@@ -24299,13 +24299,33 @@ var Renderer = class {
     const status = this.week.status === "published" ? "PUBLISHED" : "DRAFT";
     const sw = bold.widthOfTextAtSize(status, 8) + 12;
     const sx = this.width - MARGIN - sw;
+    this.attention(tx2, sx - 12, top);
     this.page.drawRectangle({ x: sx, y: top - 16, width: sw, height: 14, color: this.week.status === "published" ? C.navy : hex("#FDF1E4"), borderColor: this.week.status === "published" ? C.navy : C.open, borderWidth: 0.6 });
     this.text(this.page, status, sx + 6, top - 12, 8, bold, this.week.status === "published" ? C.white : hex("#8A3D05"));
     if (this.week.status !== "published" && this.opts.watermarkDrafts) {
       this.page.drawText("DRAFT", { x: this.width * 0.22, y: this.height * 0.3, size: Math.min(this.width, this.height) * 0.22, font: bold, color: C.line, opacity: 0.25, rotate: (0, import_pdf_lib.degrees)(30) });
     }
-    this.y = top - Math.max(subtitle ? 54 : 40, this.logo ? logoH + 8 : 0);
+    this.y = top - Math.max(subtitle ? 54 : 40, this.logo ? logoH + 8 : 0, this.attentionH + 8);
   }
+  /** The weekly note: a box headed "ATTENTION" between the title and the status badge. */
+  attention(titleX, right, top) {
+    const note = this.opts.weekNote?.trim();
+    if (!note) return;
+    const { reg, bold } = this.fonts;
+    const titleW = Math.max(bold.widthOfTextAtSize(safe(this.opts.patrolName), 13), reg.widthOfTextAtSize(safe(this.opts.title || `${LAYOUT_INFO[this.opts.layout].label} \xB7 ${fmtRange(this.week.weekStart, this.week.weekEnd)}`), 10));
+    const x = Math.max(titleX + titleW + 24, this.width * 0.36);
+    const w = right - x;
+    if (w < 120) return;
+    const lines = this.wrap(note, reg, 7.5, w - 12).slice(0, 4);
+    const h = 16 + lines.length * 9.5;
+    const red = hex("#B91C1C");
+    this.page.drawRectangle({ x, y: top - h + 2, width: w, height: h, color: hex("#FEF2F2"), borderColor: red, borderWidth: 0.8 });
+    this.page.drawRectangle({ x, y: top - h + 2, width: 3, height: h, color: red });
+    this.text(this.page, "ATTENTION", x + 8, top - 9, 7.5, bold, red);
+    lines.forEach((l, k) => this.text(this.page, l, x + 8, top - 19 - k * 9.5, 7.5, reg, C.ink));
+    this.attentionH = h;
+  }
+  attentionH = 0;
   legend(right, y) {
     const { reg, mono } = this.fonts;
     const items = [
@@ -24532,6 +24552,7 @@ function gridFromWeekView(week, opts) {
     weekStart: week.weekStart,
     weekEnd: week.weekEnd,
     status: week.status,
+    weekNote: opts.weekNote?.trim() || null,
     columns: cols.map(({ ids: _i, ...c }) => c),
     days: days.map((d) => {
       const m = new Map(d.assignments.map((a) => [a.assignmentId, a]));
@@ -24597,9 +24618,9 @@ function drawGrid(r, grid) {
     r.y -= h;
   };
   header();
-  const chipItem = (c) => c ? { kind: "chip", text: c.name ? `${c.id} ${c.name}` : c.id, label: c.color, mark: "", after: c.capt ? "Capt" : void 0, ev: c.ev } : { kind: "chip", text: "OPEN", label: null, open: true };
+  const chipItem = (c) => c ? { kind: "chip", text: c.name ? `${c.id} ${c.name}` : c.id, label: c.color, mark: "", ev: c.ev } : { kind: "chip", text: "OPEN", label: null, open: true };
   const cellFor = (c, wide = false, band = "") => {
-    if (c.kind === "closed") return { items: [{ kind: "text", text: "CLOSED", bold: true, size: 6.5, color: C.muted }], fill: C.closed };
+    if (c.kind === "closed") return { items: [], fill: C.closed, cross: true };
     const solo = (chips) => chips.length === 1 && !!chips[0];
     if (c.kind === "slots") {
       if (solo(c.chips)) return { items: [{ ...chipItem(c.chips[0]), big: true }] };
@@ -24608,8 +24629,8 @@ function drawGrid(r, grid) {
     }
     const items = c.boats.flatMap((b) => {
       const one = solo(b.chips);
-      const name = one && b.chips[0]?.capt ? `${b.name} \xB7 Capt` : b.name;
-      return [{ kind: "text", text: name, bold: true, size: 6.5, color: GROUP_TINT[band]?.ink ?? C.navy }, ...one ? [{ ...chipItem({ ...b.chips[0], capt: false }), after: void 0, big: true }] : b.chips.map(chipItem)];
+      const name = b.name;
+      return [{ kind: "text", text: name, bold: true, size: 6.5, color: GROUP_TINT[band]?.ink ?? C.navy }, ...one ? [{ ...chipItem(b.chips[0]), big: true }] : b.chips.map(chipItem)];
     });
     return { items: items.length ? items : [{ kind: "text", text: "\u2014", color: C.muted }] };
   };
@@ -24642,6 +24663,12 @@ function drawGrid(r, grid) {
     r.layout(dayCell, left, r.y, dayW, true);
     cells.forEach((c, i) => {
       r.page.drawRectangle({ x: xs[i], y: r.y - h, width: widths[i], height: h, color: c.fill ?? C.white, borderColor: C.line, borderWidth: 0.5 });
+      if (c.cross) {
+        const red = hex("#DC2626");
+        const [x0, x1, y0, y1] = [xs[i] + 3, xs[i] + widths[i] - 3, r.y - h + 3, r.y - 3];
+        r.page.drawLine({ start: { x: x0, y: y1 }, end: { x: x1, y: y0 }, thickness: 1.2, color: red, opacity: 0.35 });
+        r.page.drawLine({ start: { x: x0, y: y0 }, end: { x: x1, y: y1 }, thickness: 1.2, color: red, opacity: 0.35 });
+      }
       r.layout(c, xs[i], r.y, widths[i], true);
     });
     r.y -= h;
@@ -25218,7 +25245,7 @@ function buildWeekGrid(input) {
     }
     return { date: date2, weekday: weekdayName(date2), onDuty: onDuty.size, note: week?.notes?.[date2]?.trim() || null, training: week?.training?.[date2]?.trim() || null, cells };
   });
-  return { weekStart, weekEnd: addDays(weekStart, 6), status: week?.status ?? "draft", columns: columns.map(({ ids: _i, ...c }) => c), days };
+  return { weekStart, weekEnd: addDays(weekStart, 6), status: week?.status ?? "draft", columns: columns.map(({ ids: _i, ...c }) => c), days, weekNote: week?.weekNote?.trim() || null };
 }
 
 // src/domain/personal.ts
@@ -25321,7 +25348,8 @@ function personalWeek(input) {
     prevWeek,
     nextWeek,
     days,
-    totalHours: days.reduce((s, d) => s + d.hours, 0)
+    totalHours: days.reduce((s, d) => s + d.hours, 0),
+    weekNote: w?.weekNote?.trim() || null
   };
 }
 function beachToday(now = /* @__PURE__ */ new Date(), timeZone = "America/New_York") {
