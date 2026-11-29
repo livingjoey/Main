@@ -23272,6 +23272,20 @@ function standsLabel(codes) {
   if (nums.every((n, i) => i === 0 || n === nums[i - 1] + 1)) return `Stands ${nums[0]}\u2013${nums[nums.length - 1]}`;
   return `Stands ${nums.slice(0, -1).join(", ")} and ${nums[nums.length - 1]}`;
 }
+function isRequired(ctx, asg, slot, index, date2) {
+  return index < (asg.minGuards ?? asg.slots.length) || !!ctx.keepOpen?.has(`${slot.id}|${date2}`);
+}
+function countsAsShift(ctx, slotId, date2) {
+  const a = ctx.assignments.get(ctx.slots.get(slotId)?.assignmentId ?? -1);
+  if (!a) return false;
+  return a.kind !== "extra" || !!ctx.eventWhole?.has(`${a.id}|${date2}`);
+}
+var BACKUP_TIERS = ["SUP", "PMD", "EMT2", "EMT", "EMR"];
+function backupTier(p) {
+  if (/^B\d/i.test(p.lgNumber) || p.certs.has("SUP")) return 0;
+  const i = BACKUP_TIERS.findIndex((c) => p.certs.has(c));
+  return i < 0 ? -1 : i;
+}
 function activeSlots(ctx, asg, date2) {
   const n = ctx.slotLimit?.get(`${asg.id}|${date2}`);
   return n === void 0 ? asg.slots : asg.slots.slice(0, Math.max(0, n));
@@ -23385,8 +23399,7 @@ function weekLoad(ctx, weekDatesList) {
   const days = /* @__PURE__ */ new Set();
   for (const e of ctx.entries) {
     if (!inWeek.has(e.date)) continue;
-    const kind = ctx.assignments.get(ctx.slots.get(e.slotId)?.assignmentId ?? -1)?.kind;
-    if (kind && kind !== "extra") days.add(`${e.personnelId}|${e.date}`);
+    if (countsAsShift(ctx, e.slotId, e.date)) days.add(`${e.personnelId}|${e.date}`);
   }
   for (const k of days) {
     const pid = Number(k.split("|")[0]);
@@ -23446,6 +23459,10 @@ var mins = (hhmm2) => {
 };
 var fmtH = (n) => Math.round(n * 4) / 4;
 function dayHours(t, onShift, events) {
+  if (events.some((e) => e?.whole)) {
+    onShift = true;
+    events = events.filter((e) => !e?.whole);
+  }
   const spans = events.filter((e) => !!e && /^\d{1,2}:\d{2}$/.test(e.start) && /^\d{1,2}:\d{2}$/.test(e.end)).map((e) => {
     const a = mins(e.start);
     let b = mins(e.end);
@@ -23488,7 +23505,8 @@ function seededRandom(seed) {
 }
 var COST = { yesterday: 100, thisWeek: 25, lastTwoWeeks: 6, sameAsLastRun: 40, load: 30, jitter: 30, feedsOnlyStand: -150, feedsUnit: -45 };
 function planAutoFill(ctx, opts) {
-  const plan = { assign: [], remove: [], unfilled: [], keptLocked: 0, keptExisting: 0 };
+  const plan = { assign: [], close: [], remove: [], unfilled: [], keptLocked: 0, keptExisting: 0 };
+  ctx = { ...ctx, dayStatus: new Map(ctx.dayStatus) };
   const rnd = opts.random ?? Math.random;
   const load = weekLoad(ctx, opts.weekDates);
   const assignments = [...ctx.assignments.values()].sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id);
@@ -23542,11 +23560,11 @@ function planAutoFill(ctx, opts) {
     const filled = () => new Set(day.map((d) => d.slotId));
     const onStand = () => new Set(day.filter((d) => kindOf(d.slotId) === "stand").map((d) => d.personnelId));
     const onUnit = () => new Set(day.filter((d) => kindOf(d.slotId) !== "stand").map((d) => d.personnelId));
-    const take = (slotId, pid) => {
-      const onShiftToday = day.some((d) => d.personnelId === pid && kindOf(d.slotId) !== "extra");
-      if (kindOf(slotId) !== "extra" && !onShiftToday) load.set(pid, (load.get(pid) ?? 0) + 1);
+    const take = (slotId, pid, backup = false) => {
+      const onShiftToday = day.some((d) => d.personnelId === pid && countsAsShift(ctx, d.slotId, date2));
+      if (countsAsShift(ctx, slotId, date2) && !onShiftToday) load.set(pid, (load.get(pid) ?? 0) + 1);
       day.push({ slotId, personnelId: pid });
-      plan.assign.push({ date: date2, slotId, personnelId: pid });
+      plan.assign.push(backup ? { date: date2, slotId, personnelId: pid, backup } : { date: date2, slotId, personnelId: pid });
       const a = asgOf(slotId);
       if (a) mark(date2, pid, a.id);
     };
@@ -23563,9 +23581,9 @@ function planAutoFill(ctx, opts) {
       const f = filled();
       for (const asg of assignments) {
         if (!want(asg) || !isOpen(ctx, asg.id, date2)) continue;
-        const active = activeSlots(ctx, asg, date2);
-        const list2 = required ? active.slice(0, asg.minGuards ?? active.length) : active.slice(asg.minGuards ?? active.length);
-        for (const slot of list2) if (!f.has(slot.id)) out.push({ slot, asg });
+        activeSlots(ctx, asg, date2).forEach((slot, i) => {
+          if (isRequired(ctx, asg, slot, i, date2) === required && !f.has(slot.id)) out.push({ slot, asg });
+        });
       }
       return out;
     };
@@ -23578,20 +23596,60 @@ function planAutoFill(ctx, opts) {
     }, 0);
     const standFree = (p) => !onStand().has(p.id) && availability(p, date2).available && (load.get(p.id) ?? 0) < target(p);
     const standRows = openSlots((a) => a.kind === "stand", true).sort((x, y) => rankOf(x.asg) - rankOf(y.asg) || x.slot.position - y.slot.position);
-    const spareRows = (opts.spareStands ?? []).flatMap((code) => {
+    const spareLists = (opts.spareStands ?? []).map((code) => {
       const asg = byCode(code);
       return asg ? openSlots((a) => a.id === asg.id, false) : [];
     });
+    const spareRows = [];
+    for (let i = 0; spareLists.some((l) => i < l.length); i++) for (const l of spareLists) if (i < l.length) spareRows.push(l[i]);
     const unfilledBefore = plan.unfilled.length;
     match([...standRows, ...spareRows], (slot) => people.filter((p) => standFree(p) && evaluate(slot.rule, p.certs)), (p, slot) => cost(p, slot, feedBonus(p, ctx.assignments.get(slot.assignmentId))), take, plan, ctx, date2, true);
     const spareIds = new Set(spareRows.map((r) => r.slot.id));
     plan.unfilled.splice(unfilledBefore, plan.unfilled.length - unfilledBefore, ...plan.unfilled.slice(unfilledBefore).filter((u) => !spareIds.has(u.slotId)));
+    if (opts.standBackups) {
+      const stillEmpty = plan.unfilled.filter((u) => u.date === date2 && kindOf(u.slotId) === "stand");
+      for (const u of stillEmpty) {
+        const slot = ctx.slots.get(u.slotId);
+        const onSpare = new Map(day.filter((d) => spareIds.has(d.slotId) && plan.assign.some((x) => x.date === date2 && x.slotId === d.slotId && x.personnelId === d.personnelId)).map((d) => [d.personnelId, d.slotId]));
+        const pick = people.filter((p) => (standFree(p) || onSpare.has(p.id)) && !evaluate(slot.rule, p.certs) && backupTier(p) >= 0).sort((a, b) => backupTier(a) - backupTier(b) || cost(a, slot) - cost(b, slot))[0];
+        if (!pick) continue;
+        const spareSlot = onSpare.get(pick.id);
+        if (spareSlot !== void 0) {
+          day.splice(day.findIndex((d) => d.slotId === spareSlot && d.personnelId === pick.id), 1);
+          plan.assign.splice(plan.assign.findIndex((x) => x.date === date2 && x.slotId === spareSlot && x.personnelId === pick.id), 1);
+          day.push({ slotId: slot.id, personnelId: pick.id });
+          plan.assign.push({ date: date2, slotId: slot.id, personnelId: pick.id, backup: true });
+        } else take(slot.id, pick.id, true);
+        plan.unfilled.splice(plan.unfilled.indexOf(u), 1);
+      }
+    }
     const onStandOf = (standId) => new Set(day.filter((d) => ctx.slots.get(d.slotId)?.assignmentId === standId).map((d) => d.personnelId));
+    const poolFor = (asg) => {
+      const allowed = feederStands(asg).map(byCode).filter((a) => !!a);
+      return allowed.length ? new Set(allowed.flatMap((a) => [...onStandOf(a.id)])) : onStand();
+    };
+    const bp = opts.boats;
+    const primary = bp ? byCode(bp.primary) : void 0;
+    const fallback = bp ? byCode(bp.fallback) : void 0;
+    if (bp && primary && isOpen(ctx, primary.id, date2) && !day.some((d) => ctx.slots.get(d.slotId)?.assignmentId === primary.id)) {
+      const capt = activeSlots(ctx, primary, date2)[0];
+      const withCert = (cert, asg, slot) => people.filter((p) => poolFor(asg).has(p.id) && !onUnit().has(p.id) && p.certs.has(cert)).sort((a, b) => cost(a, slot) - cost(b, slot));
+      const p5 = capt ? withCert(bp.primaryCert, primary, capt)[0] : void 0;
+      if (capt && p5) take(capt.id, p5.id);
+      else if (fallback && isOpen(ctx, fallback.id, date2)) {
+        const fcapt = activeSlots(ctx, fallback, date2)[0];
+        const p4 = fcapt && !filled().has(fcapt.id) ? withCert(bp.fallbackCert, fallback, fcapt)[0] : void 0;
+        if (fcapt && p4) {
+          take(fcapt.id, p4.id);
+          ctx.dayStatus.set(`${primary.id}|${date2}`, false);
+          plan.close.push({ assignmentId: primary.id, date: date2 });
+        }
+      }
+    }
     match(
       openSlots((a) => isUnit(a), true),
       (slot) => {
-        const allowed = feederStands(ctx.assignments.get(slot.assignmentId)).map(byCode).filter((a) => !!a);
-        const pool = allowed.length ? new Set(allowed.flatMap((a) => [...onStandOf(a.id)])) : onStand();
+        const pool = poolFor(ctx.assignments.get(slot.assignmentId));
         return people.filter((p) => pool.has(p.id) && !onUnit().has(p.id) && evaluate(slot.rule, p.certs));
       },
       cost,
@@ -23691,11 +23749,11 @@ function buildWeekFromContext(ctx, weekStart, status = "draft", publishedAt = nu
       const min = a.minGuards ?? a.slots.length;
       const slots = activeSlots(ctx, a, date2).map((s, i) => {
         const e = entryAt.get(`${date2}|${s.id}`);
-        const required = i < min;
+        const required = isRequired(ctx, a, s, i, date2);
         if (open && (required || e)) stats.openSlots++;
         if (!e) {
           if (open && required) stats.empty++;
-          return { slotId: s.id, name: s.name, position: s.position, criteria: s.ruleText, presetName: s.presetName, entry: null };
+          return { slotId: s.id, name: s.name, position: s.position, criteria: s.ruleText, presetName: s.presetName, required, entry: null };
         }
         const p = ctx.personnel.get(e.personnelId);
         const issues = checkAssignment(ctx, { date: date2, slotId: s.id, personnelId: p.id, ignoreEntryIds: [e.id] });
@@ -23707,6 +23765,7 @@ function buildWeekFromContext(ctx, weekStart, status = "draft", publishedAt = nu
           position: s.position,
           criteria: s.ruleText,
           presetName: s.presetName,
+          required,
           entry: {
             id: e.id,
             personnelId: p.id,
@@ -23717,7 +23776,9 @@ function buildWeekFromContext(ctx, weekStart, status = "draft", publishedAt = nu
             source: e.source,
             overrideReason: e.overrideReason,
             issues,
-            alsoOn: a.kind === "stand" ? ctx.entries.filter((x) => x.date === date2 && x.personnelId === p.id && x.id !== e.id).map((x) => ctx.assignments.get(ctx.slots.get(x.slotId)?.assignmentId ?? -1)).filter((u) => u && u.kind !== "stand").map((u) => u.short ?? u.displayName) : []
+            alsoOn: a.kind === "stand" ? ctx.entries.filter((x) => x.date === date2 && x.personnelId === p.id && x.id !== e.id).map((x) => ctx.assignments.get(ctx.slots.get(x.slotId)?.assignmentId ?? -1)).filter((u) => u && u.kind !== "stand" && u.kind !== "extra").map((u) => u.short ?? u.displayName) : [],
+            onEvent: ctx.entries.some((x) => x.date === date2 && x.personnelId === p.id && ctx.assignments.get(ctx.slots.get(x.slotId)?.assignmentId ?? -1)?.kind === "extra"),
+            backup: !!e.backup && !e.overrideReason
           }
         };
       });
@@ -23734,8 +23795,8 @@ function buildWeekFromContext(ctx, weekStart, status = "draft", publishedAt = nu
 function hoursOnDay(day, p, eventTimes) {
   const mine = day.assignments.filter((a) => a.slots.some((s) => s.entry?.personnelId === p.id));
   if (!mine.length) return { worked: false, onShift: false, hours: 0, extra: 0, untimed: 0 };
-  const onShift = mine.some((a) => a.kind !== "extra");
   const events = mine.filter((a) => a.kind === "extra").map((a) => eventTimes?.[`${a.assignmentId}|${day.date}`]);
+  const onShift = mine.some((a) => a.kind !== "extra") || events.some((e) => e?.whole);
   return { worked: true, onShift, ...dayHours(personType(p.lgNumber, p.shiftsPerWeek), onShift, events) };
 }
 
@@ -24266,6 +24327,12 @@ var Renderer = class {
     if (cur) lines.push(cur);
     return lines.map((l) => this.fit(l, font, size, width));
   }
+  /** Small yellow "E" in the top-right corner of a chip: also on an Event that day. */
+  evBadge(x, y, w, h) {
+    const s = Math.min(8, h * 0.55);
+    this.page.drawRectangle({ x: x + w - s - 0.5, y: y + h - s - 0.5, width: s, height: s, color: hex("#FACC15"), borderColor: hex("#A16207"), borderWidth: 0.4 });
+    this.text(this.page, "E", x + w - s - 0.5 + (s - this.fonts.bold.widthOfTextAtSize("E", s * 0.8)) / 2, y + h - s - 0.5 + s * 0.2, s * 0.8, this.fonts.bold, hex("#422006"));
+  }
   /** Lays out a cell; draws it when `draw` is set. Returns its content height. */
   layout(cell, x, top, width, draw) {
     const inner = width - PAD * 2;
@@ -24294,6 +24361,7 @@ var Renderer = class {
           const t = this.fit(it.text + (it.mark ?? ""), f, size, w - 4);
           this.text(this.page, t, x + PAD + (w - f.widthOfTextAtSize(t, size)) / 2, y - H + (H - size * 0.72) / 2, size, f, style.text);
           if (it.after) this.text(this.page, it.after, x + PAD + w + 4, y - H + (H - SIZE * 0.72) / 2, SIZE, this.fonts.reg);
+          if (it.ev) this.evBadge(x + PAD, y - H, w, H);
         }
         y -= H + 2;
         continue;
@@ -24304,6 +24372,7 @@ var Renderer = class {
         if (rowOpen && cx + w + afterW > inner) endChipRow();
         if (draw) {
           this.chip(this.page, this.fit(it.text, it.open ? this.fonts.bold : this.fonts.mono, 7, w - 6 - (it.mark ? 4 : 0)), it.label, x + PAD + cx, y - CHIP_H, w, !!it.open, this.fonts.mono, it.mark ?? "");
+          if (it.ev) this.evBadge(x + PAD + cx, y - CHIP_H, w, CHIP_H);
           if (it.after && afterW > 8) this.text(this.page, this.fit(it.after, this.fonts.reg, SIZE, afterW - 4), x + PAD + cx + w + 4, y - CHIP_H + 2.5, SIZE, this.fonts.reg);
         }
         cx += w + afterW + 2;
@@ -24348,6 +24417,7 @@ var Renderer = class {
         const t = this.fit(c.text + (c.mark ?? ""), f, open ? Math.min(size, 7) : size, tw - 4);
         const sz = open ? Math.min(size, 7) : size;
         this.text(this.page, t, cx + (tw - f.widthOfTextAtSize(t, sz)) / 2, cy + (h - sz * 0.72) / 2, sz, f, style.text);
+        if (c.ev) this.evBadge(cx, cy, tw, h);
       });
     }
     return natural + PAD * 2 - 2;
@@ -24397,7 +24467,7 @@ var Renderer = class {
     const stamp = (/* @__PURE__ */ new Date()).toISOString().slice(0, 16).replace("T", " ");
     this.pages.forEach((p, i) => {
       const left = `Generated ${stamp} UTC by ${this.opts.generatedBy}`;
-      const marks = "! supervisor override";
+      const marks = "! supervisor override   E also on an Event";
       this.text(p, left, MARGIN, MARGIN - 14, 7, this.fonts.reg, C.muted);
       this.text(p, marks, MARGIN + this.fonts.reg.widthOfTextAtSize(left, 7) + 16, MARGIN - 14, 7, this.fonts.reg, C.muted);
       const pg = `Page ${i + 1} of ${n}`;
@@ -24433,9 +24503,9 @@ function gridFromWeekView(week, opts) {
   }
   const chip = (e, capt = false) => {
     const surname = e.name.trim().split(/\s+/).slice(-1)[0] ?? "";
-    return { id: e.lgNumber, color: e.labelColor, ...capt ? { capt } : {}, ...e.overrideReason ? { ovr: true } : {}, ...opts.showNames && surname && !/^\d+$/.test(surname) ? { name: surname } : {} };
+    return { id: e.lgNumber, color: e.labelColor, ...capt ? { capt } : {}, ...e.overrideReason ? { ovr: true } : {}, ...e.onEvent ? { ev: true } : {}, ...opts.showNames && surname && !/^\d+$/.test(surname) ? { name: surname } : {} };
   };
-  const shown = (a, captains = false) => a.slots.filter((s, i) => s.entry || opts.showEmpty && i < a.min).map((s) => s.entry ? chip(s.entry, captains && s.name === "Captain") : null);
+  const shown = (a, captains = false) => a.slots.filter((s) => s.entry || opts.showEmpty && s.required).map((s) => s.entry ? chip(s.entry, captains && s.name === "Captain") : null);
   return {
     weekStart: week.weekStart,
     weekEnd: week.weekEnd,
@@ -24450,7 +24520,7 @@ function gridFromWeekView(week, opts) {
           kind: "boats",
           boats: list2.filter((a) => a.open && (a.min > 0 || a.slots.some((s) => s.entry))).map((a) => {
             const et = a.kind === "extra" ? opts.eventTimes?.[`${a.assignmentId}|${d.date}`] : null;
-            return { name: `${a.short ?? a.displayName}${et ? ` ${et.start.replace(":", "")}\u2013${et.end.replace(":", "")}` : ""}`, chips: shown(a, a.kind === "boat") };
+            return { name: `${a.short ?? a.displayName}${et?.whole ? " Whole shift" : et ? ` ${et.start.replace(":", "")}\u2013${et.end.replace(":", "")}` : ""}`, chips: shown(a, a.kind === "boat") };
           })
         };
       });
@@ -24499,7 +24569,7 @@ function drawGrid(r, grid) {
     r.y -= h;
   };
   header();
-  const chipItem = (c) => c ? { kind: "chip", text: c.name ? `${c.id} ${c.name}` : c.id, label: c.color, mark: c.ovr ? "!" : "", after: c.capt ? "Capt" : void 0 } : { kind: "chip", text: "OPEN", label: null, open: true };
+  const chipItem = (c) => c ? { kind: "chip", text: c.name ? `${c.id} ${c.name}` : c.id, label: c.color, mark: c.ovr ? "!" : "", after: c.capt ? "Capt" : void 0, ev: c.ev } : { kind: "chip", text: "OPEN", label: null, open: true };
   const cellFor = (c, wide = false) => {
     if (c.kind === "closed") return { items: [{ kind: "text", text: "CLOSED", bold: true, size: 6.5, color: C.muted }], fill: C.closed };
     const solo = (chips) => chips.length === 1 && !!chips[0];
@@ -25084,10 +25154,13 @@ function buildWeekGrid(input) {
     const n = week?.slotCounts?.[`${a.id}|${date2}`];
     return typeof n === "number" ? a.slots.slice(0, Math.max(0, n)) : a.slots;
   };
+  const eventSlots = new Set(active.filter((a) => a.kind === "extra").flatMap((a) => a.slots.map((x) => x.id)));
+  const onEvent = new Set(Object.values(week?.entries ?? {}).filter((e) => e && eventSlots.has(e.slotId)).map((e) => `${e.date}|${e.personnelId}`));
   const chip = (date2, slotId, capt = false) => {
     const e = bySlot.get(`${date2}|${slotId}`);
     const p = e && people.get(e.personnelId);
-    return p ? { id: p.lgNumber.toUpperCase(), color: p.labelColor, ...capt ? { capt } : {}, ...e.ovr ? { ovr: true } : {} } : void 0;
+    const ev = onEvent.has(`${date2}|${e?.personnelId}`);
+    return p ? { id: p.lgNumber.toUpperCase(), color: p.labelColor, ...capt ? { capt } : {}, ...e.ovr ? { ovr: true } : {}, ...ev ? { ev } : {} } : void 0;
   };
   const shown = (a, date2, captains = false) => {
     const min = a.minGuards ?? a.slots.length;
@@ -25095,7 +25168,7 @@ function buildWeekGrid(input) {
     used(a, date2).forEach((s, i) => {
       const c = chip(date2, s.id, captains && s.name === "Captain");
       if (c) out.push(c);
-      else if (i < min) out.push(null);
+      else if (i < min || week?.keepOpen?.[`${s.id}|${date2}`]) out.push(null);
     });
     return out;
   };
@@ -25118,7 +25191,7 @@ function buildWeekGrid(input) {
       }
       const boats = c.ids.filter((a) => isOpen2(a, date2) && ((a.minGuards ?? a.slots.length) > 0 || a.slots.some((s) => bySlot.has(`${date2}|${s.id}`)))).map((a) => {
         const et = a.kind === "extra" ? week?.eventTimes?.[`${a.id}|${date2}`] : null;
-        return { name: `${a.short ?? a.displayName}${et ? ` \xB7 ${et.start.replace(":", "")}\u2013${et.end.replace(":", "")}` : ""}`, chips: shown(a, date2, a.kind === "boat") };
+        return { name: `${a.short ?? a.displayName}${et?.whole ? " \xB7 Whole shift" : et ? ` \xB7 ${et.start.replace(":", "")}\u2013${et.end.replace(":", "")}` : ""}`, chips: shown(a, date2, a.kind === "boat") };
       });
       return { kind: "boats", boats };
     });
@@ -25195,6 +25268,7 @@ function personalWeek(input) {
       const h = dayHours(t, onShift, events.map((x) => evTime(x.a)));
       const main = stands[0]?.a ?? units.find((x) => x.a.kind !== "extra")?.a;
       const firstEv = events.map((x) => evTime(x.a)).find(Boolean);
+      const wholeEv = events.some((x) => evTime(x.a)?.whole);
       return {
         date: date2,
         weekday: weekdayName(date2),
@@ -25203,12 +25277,12 @@ function personalWeek(input) {
         units: units.map((x) => {
           if (x.a.kind === "extra") {
             const et = evTime(x.a);
-            return et ? `${x.a.displayName} \xB7 ${hhmm(et.start)}\u2013${hhmm(et.end)}` : x.a.displayName;
+            return et?.whole ? `${x.a.displayName} \xB7 Whole shift` : et ? `${x.a.displayName} \xB7 ${hhmm(et.start)}\u2013${hhmm(et.end)}` : x.a.displayName;
           }
           return x.a.kind === "boat" && x.slot === "Captain" ? `${x.a.displayName} \xB7 Captain` : x.a.displayName;
         }),
-        start: main ? hhmm(main.startTime) ?? hhmm(t.start) : firstEv ? hhmm(firstEv.start) : null,
-        end: main ? hhmm(main.endTime) ?? hhmm(t.end) : firstEv ? hhmm(firstEv.end) : null,
+        start: main ? hhmm(main.startTime) ?? hhmm(t.start) : wholeEv ? hhmm(t.start) : firstEv ? hhmm(firstEv.start) : null,
+        end: main ? hhmm(main.endTime) ?? hhmm(t.end) : wholeEv ? hhmm(t.end) : firstEv ? hhmm(firstEv.end) : null,
         hours: h.hours,
         eventHours: h.extra,
         ...extras(date2),
