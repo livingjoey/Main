@@ -23321,7 +23321,7 @@ var REASON_TEXT = {
   inactive: "is marked inactive",
   regular_day_off: "has a regular day off",
   vacation: "is on vacation",
-  leave: "is on approved leave",
+  leave: "is on a personal holiday",
   training: "is in training",
   other: "is off (other)"
 };
@@ -24189,6 +24189,15 @@ function registerAvailability(r, db2) {
 
 // src/services/pdf.ts
 var import_pdf_lib = __toESM(require_cjs(), 1);
+var LOGO = null;
+async function embedLogo(d) {
+  if (!LOGO) return null;
+  try {
+    return LOGO[0] === 137 ? await d.embedPng(LOGO) : await d.embedJpg(LOGO);
+  } catch {
+    return null;
+  }
+}
 var LAYOUTS = ["week-grid"];
 var PAPERS = { letter: [612, 792], legal: [612, 1008], tabloid: [792, 1224], a4: [595.28, 841.89], a3: [841.89, 1190.55] };
 var LAYOUT_INFO = {
@@ -24247,6 +24256,7 @@ var Renderer = class {
   page;
   y = 0;
   subtitle = "";
+  logo = null;
   constructor(doc, fonts, opts, week, size) {
     this.doc = doc;
     this.fonts = fonts;
@@ -24275,20 +24285,26 @@ var Renderer = class {
     this.pages.push(this.page);
     const { reg, bold } = this.fonts;
     const top = this.height - MARGIN;
-    this.text(this.page, this.opts.patrolName, MARGIN, top - 12, 13, bold, C.navy);
+    let tx2 = MARGIN;
+    const logoH = subtitle ? 46 : 38;
+    if (this.logo) {
+      const w = this.logo.width / this.logo.height * logoH;
+      this.page.drawImage(this.logo, { x: MARGIN, y: top - logoH + 2, width: w, height: logoH });
+      tx2 = MARGIN + w + 10;
+    }
+    this.text(this.page, this.opts.patrolName, tx2, top - 12, 13, bold, C.navy);
     const title = this.opts.title || `${LAYOUT_INFO[this.opts.layout].label} \xB7 ${fmtRange(this.week.weekStart, this.week.weekEnd)}`;
-    this.text(this.page, title, MARGIN, top - 27, 10, reg, C.ink);
-    if (subtitle) this.text(this.page, subtitle, MARGIN, top - 41, 11, bold, C.ink);
+    this.text(this.page, title, tx2, top - 27, 10, reg, C.ink);
+    if (subtitle) this.text(this.page, subtitle, tx2, top - 41, 11, bold, C.ink);
     const status = this.week.status === "published" ? "PUBLISHED" : "DRAFT";
     const sw = bold.widthOfTextAtSize(status, 8) + 12;
     const sx = this.width - MARGIN - sw;
     this.page.drawRectangle({ x: sx, y: top - 16, width: sw, height: 14, color: this.week.status === "published" ? C.navy : hex("#FDF1E4"), borderColor: this.week.status === "published" ? C.navy : C.open, borderWidth: 0.6 });
     this.text(this.page, status, sx + 6, top - 12, 8, bold, this.week.status === "published" ? C.white : hex("#8A3D05"));
-    if (this.opts.colors) this.legend(sx - 8, top - 12);
     if (this.week.status !== "published" && this.opts.watermarkDrafts) {
       this.page.drawText("DRAFT", { x: this.width * 0.22, y: this.height * 0.3, size: Math.min(this.width, this.height) * 0.22, font: bold, color: C.line, opacity: 0.25, rotate: (0, import_pdf_lib.degrees)(30) });
     }
-    this.y = top - (subtitle ? 54 : 40);
+    this.y = top - Math.max(subtitle ? 54 : 40, this.logo ? logoH + 8 : 0);
   }
   legend(right, y) {
     const { reg, mono } = this.fonts;
@@ -24500,8 +24516,8 @@ function gridFromWeekView(week, opts) {
     if (!opts.kinds.includes(b.kind)) continue;
     const list2 = sample.filter((a) => a.kind === b.kind);
     if (!list2.length) continue;
-    if (b.kind === "boat" || b.kind === "extra") {
-      const used = b.kind === "boat" || days.some((d) => d.assignments.some((a) => a.kind === "extra" && a.slots.some((s) => s.entry)));
+    if (b.kind === "pwc" || b.kind === "boat" || b.kind === "extra") {
+      const used = b.kind !== "extra" || days.some((d) => d.assignments.some((a) => a.kind === "extra" && a.slots.some((s) => s.entry)));
       if (used) cols.push({ band: b.band, label: "", wide: true, merged: true, ids: list2.map((a) => a.assignmentId) });
       continue;
     }
@@ -24522,7 +24538,7 @@ function gridFromWeekView(week, opts) {
       const cells = cols.map((c) => {
         const list2 = c.ids.map((id) => m.get(id)).filter(Boolean);
         if (!c.merged) return list2[0].open ? { kind: "slots", chips: shown(list2[0]) } : { kind: "closed" };
-        if (c.band === "Boats" && list2.length && list2.every((a) => !a.open)) return { kind: "closed" };
+        if ((c.band === "Boats" || c.band === "Jet Skis") && list2.length && list2.every((a) => !a.open)) return { kind: "closed" };
         return {
           kind: "boats",
           boats: list2.filter((a) => a.open && (a.min > 0 || a.slots.some((s) => s.entry))).map((a) => {
@@ -24537,7 +24553,12 @@ function gridFromWeekView(week, opts) {
   };
 }
 function drawGrid(r, grid) {
-  const cols = grid.columns.map((c) => ({ ...c, weight: c.merged ? 1.7 : c.wide ? 1.9 : 1 }));
+  const unitCol = (b) => b === "Jet Skis" || b === "Boats";
+  const cols = [
+    ...grid.columns.map((c) => ({ ...c, weight: c.merged ? unitCol(c.band) ? 1.15 : 1.5 : c.wide ? 1.9 : 1, info: null })),
+    { band: "Training", label: "", wide: false, merged: false, weight: 1.9, info: "training" },
+    { band: "Notes", label: "", wide: false, merged: false, weight: 2.1, info: "note" }
+  ];
   r.newPage();
   if (!cols.length || !grid.days.length) return;
   const { reg, bold } = r.fonts;
@@ -24577,7 +24598,7 @@ function drawGrid(r, grid) {
   };
   header();
   const chipItem = (c) => c ? { kind: "chip", text: c.name ? `${c.id} ${c.name}` : c.id, label: c.color, mark: "", after: c.capt ? "Capt" : void 0, ev: c.ev } : { kind: "chip", text: "OPEN", label: null, open: true };
-  const cellFor = (c, wide = false) => {
+  const cellFor = (c, wide = false, band = "") => {
     if (c.kind === "closed") return { items: [{ kind: "text", text: "CLOSED", bold: true, size: 6.5, color: C.muted }], fill: C.closed };
     const solo = (chips) => chips.length === 1 && !!chips[0];
     if (c.kind === "slots") {
@@ -24585,20 +24606,23 @@ function drawGrid(r, grid) {
       if (c.chips.filter(Boolean).length >= 2) return { items: c.chips.map(chipItem), tiles: { cols: wide ? 2 : 1 } };
       return { items: c.chips.map(chipItem) };
     }
-    const items = c.boats.flatMap((b) => [{ kind: "text", text: b.name, bold: true, size: 6.5, color: b.name.startsWith("Event") ? C.navy : GROUP_TINT.Boats.ink }, ...solo(b.chips) ? [{ ...chipItem(b.chips[0]), big: true }] : b.chips.map(chipItem)]);
+    const items = c.boats.flatMap((b) => {
+      const one = solo(b.chips);
+      const name = one && b.chips[0]?.capt ? `${b.name} \xB7 Capt` : b.name;
+      return [{ kind: "text", text: name, bold: true, size: 6.5, color: GROUP_TINT[band]?.ink ?? C.navy }, ...one ? [{ ...chipItem({ ...b.chips[0], capt: false }), after: void 0, big: true }] : b.chips.map(chipItem)];
+    });
     return { items: items.length ? items : [{ kind: "text", text: "\u2014", color: C.muted }] };
   };
-  const noteFill = hex("#FFF6D6");
   for (const d of grid.days) {
-    const cells = d.cells.map((c, i) => {
-      const cell = cellFor(c, cols[i].wide);
-      const g = GROUP_TINT[cols[i].band];
+    const noteFill = hex("#FFF6D6");
+    const cells = cols.map((col, i) => {
+      if (col.info === "training")
+        return d.training ? { items: [{ kind: "chip", text: "TR", label: "dark_blue" }, { kind: "text", text: d.training, size: 6.5, bold: true, color: C.navy }], fill: hex("#EAF0F8") } : { items: [{ kind: "text", text: "\u2014", color: C.muted }] };
+      if (col.info === "note") return d.note ? { items: [{ kind: "text", text: d.note, size: 6.5, color: hex("#5C4700") }], fill: noteFill } : { items: [{ kind: "text", text: "\u2014", color: C.muted }] };
+      const cell = cellFor(d.cells[i], col.wide, col.band);
+      const g = GROUP_TINT[col.band];
       return g && !cell.fill ? { ...cell, fill: g.bg } : cell;
     });
-    const strips = [
-      ["Training:", d.training],
-      ["Note:", d.note]
-    ].filter((x) => !!x[1]);
     const dayCell = {
       items: [
         { kind: "text", text: DAY_NAMES[d.weekday], bold: true, size: 8.5 },
@@ -24610,34 +24634,17 @@ function drawGrid(r, grid) {
     const h = Math.max(36, r.layout(dayCell, left, r.y, dayW, false), ...cells.map((c, i) => r.layout(c, xs[i], r.y, widths[i], false)));
     for (const c of cells) if (c.items.length === 1 && c.items[0].kind === "chip" && c.items[0].big) c.items[0].h = h - PAD * 2;
     for (const c of cells) if (c.tiles) c.tiles.fillH = h;
-    const noteLines = strips.flatMap(([lead, text]) => r.wrap(`${lead} ${text}`, reg, 7, usable - dayW - PAD * 2 - 14));
-    const noteH = noteLines.length ? noteLines.length * 9 + 5 : 0;
-    if (r.y - h - noteH < MARGIN + 18) {
+    if (r.y - h < MARGIN + 18) {
       r.newPage();
       header();
     }
-    r.page.drawRectangle({ x: left, y: r.y - h - noteH, width: dayW, height: h + noteH, color: C.head, borderColor: C.line, borderWidth: 0.5 });
+    r.page.drawRectangle({ x: left, y: r.y - h, width: dayW, height: h, color: C.head, borderColor: C.line, borderWidth: 0.5 });
     r.layout(dayCell, left, r.y, dayW, true);
     cells.forEach((c, i) => {
       r.page.drawRectangle({ x: xs[i], y: r.y - h, width: widths[i], height: h, color: c.fill ?? C.white, borderColor: C.line, borderWidth: 0.5 });
       r.layout(c, xs[i], r.y, widths[i], true);
     });
     r.y -= h;
-    if (noteH) {
-      r.page.drawRectangle({ x: left + dayW, y: r.y - noteH, width: usable - dayW, height: noteH, color: noteFill, borderColor: hex("#E8CF6A"), borderWidth: 0.5 });
-      noteLines.forEach((line, k) => {
-        const lead = ["Training:", "Note:"].find((l) => line.startsWith(l)) ?? "";
-        const x0 = left + dayW + PAD;
-        if (lead === "Training:") {
-          r.page.drawRectangle({ x: x0, y: r.y - 10.5 - k * 9, width: 12, height: 8, color: C.navy });
-          r.text(r.page, "TR", x0 + 2, r.y - 9 - k * 9, 5.5, bold, C.white);
-        }
-        const x1 = x0 + 14;
-        if (lead) r.text(r.page, lead, x1, r.y - 9 - k * 9, 7, bold, hex("#5C4700"));
-        r.text(r.page, lead ? line.slice(lead.length) : line, x1 + (lead ? bold.widthOfTextAtSize(lead, 7) : 0), r.y - 9 - k * 9, 7, reg, hex("#5C4700"));
-      });
-      r.y -= noteH;
-    }
   }
   r.y -= 12;
 }
@@ -24662,7 +24669,7 @@ function hoursGrid(r, days, ctx, eventTimes) {
   const rowH = 9.5;
   const workFill = hex("#E7F3EA");
   const awayFill = hex("#FDF1E4");
-  const CODE = { regular_day_off: "O", inactive: "O", vacation: "V", leave: "L", training: "T", other: "X" };
+  const CODE = { regular_day_off: "O", inactive: "O", vacation: "Vac", leave: "PH", training: "Tr", other: "X" };
   const rows = people.map((p) => {
     const t = personType(p.lgNumber, p.shiftsPerWeek);
     let hours = 0;
@@ -24681,7 +24688,7 @@ function hoursGrid(r, days, ctx, eventTimes) {
     return { p, t, cells, hours, shifts };
   });
   r.text(page, "Hours worked", MARGIN, r.y - 11, 11, bold, C.ink);
-  r.text(page, "Hours each day, Event time outside the shift included.  O off  \xB7  V vacation  \xB7  L leave  \xB7  T training  \xB7  X other  \xB7  \u2013 available, not scheduled", MARGIN + 82, r.y - 10, 7, reg, C.muted);
+  r.text(page, "Hours each day, Event time outside the shift included.   O = Off   \xB7   Vac = Vacation   \xB7   Tr = Training   \xB7   PH = Personal Holiday   \xB7   X = Other   \xB7   \u2013 = available, not scheduled", MARGIN + 82, r.y - 10, 7, reg, C.muted);
   r.y -= 17;
   const cellText = (t, x, y, w, size, font, color = C.ink) => {
     const s = r.fit(t, font, size, w - 1.5);
@@ -24726,6 +24733,7 @@ async function onePage(size, opts, head, draw) {
   const scratch = await import_pdf_lib.PDFDocument.create();
   const TALL = 6e3;
   const r = new Renderer(scratch, await embedFonts(scratch), { ...opts, watermarkDrafts: false }, head, [size[0], TALL]);
+  r.logo = await embedLogo(scratch);
   draw(r);
   if (!r.pages.length) {
     r.newPage("Nothing to show");
@@ -25183,8 +25191,8 @@ function buildWeekGrid(input) {
   for (const b of BANDS) {
     const list2 = active.filter((a) => a.kind === b.kind);
     if (!list2.length) continue;
-    if (b.kind === "boat" || b.kind === "extra") {
-      const inUse = b.kind === "boat" || dates.some((d) => list2.some((a) => a.slots.some((s) => bySlot.has(`${d}|${s.id}`))));
+    if (b.kind === "pwc" || b.kind === "boat" || b.kind === "extra") {
+      const inUse = b.kind !== "extra" || dates.some((d) => list2.some((a) => a.slots.some((s) => bySlot.has(`${d}|${s.id}`))));
       if (inUse) columns.push({ band: b.band, label: "", wide: true, merged: true, ids: list2 });
       continue;
     }
@@ -25196,7 +25204,7 @@ function buildWeekGrid(input) {
         const a = c.ids[0];
         return isOpen2(a, date2) ? { kind: "slots", chips: shown(a, date2) } : { kind: "closed" };
       }
-      if (c.band === "Boats" && c.ids.every((a) => !isOpen2(a, date2))) return { kind: "closed" };
+      if ((c.band === "Boats" || c.band === "Jet Skis") && c.ids.every((a) => !isOpen2(a, date2))) return { kind: "closed" };
       const boats = c.ids.filter((a) => isOpen2(a, date2) && ((a.minGuards ?? a.slots.length) > 0 || a.slots.some((s) => bySlot.has(`${date2}|${s.id}`)))).map((a) => {
         const et = a.kind === "extra" ? week?.eventTimes?.[`${a.id}|${date2}`] : null;
         return { name: `${a.short ?? a.displayName}${et?.whole ? " \xB7 Whole shift" : et ? ` \xB7 ${et.start.replace(":", "")}\u2013${et.end.replace(":", "")}` : ""}`, chips: shown(a, date2, a.kind === "boat") };
