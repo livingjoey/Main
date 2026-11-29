@@ -23280,6 +23280,8 @@ function countsAsShift(ctx, slotId, date2) {
   if (!a) return false;
   return a.kind !== "extra" || !!ctx.eventWhole?.has(`${a.id}|${date2}`);
 }
+var BIG_STANDS = /* @__PURE__ */ new Set(["STAND-1", "STAND-9"]);
+var isBigStand = (code) => BIG_STANDS.has(code);
 var BACKUP_TIERS = ["SUP", "PMD", "EMT2", "EMT", "EMR"];
 function backupTier(p) {
   if (/^B\d/i.test(p.lgNumber) || p.certs.has("SUP")) return 0;
@@ -23310,6 +23312,10 @@ function availability(p, date2) {
   if (extra) return { available: true, reason: null, timeOffId: extra.id, note: extra.note };
   if (regularDaysOff(p, date2).has(weekdayIndex(date2))) return { available: false, reason: "regular_day_off", timeOffId: null, note: "" };
   return { available: true, reason: null, timeOffId: null, note: "" };
+}
+function dayText(iso) {
+  const wd = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][(/* @__PURE__ */ new Date(`${iso}T12:00:00Z`)).getUTCDay()];
+  return `${wd} ${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}`;
 }
 var REASON_TEXT = {
   inactive: "is marked inactive",
@@ -23344,14 +23350,14 @@ function checkAssignment(ctx, input) {
   if (!asg.active) {
     issues.push({ code: "assignment_inactive", overridable: false, message: `${asg.displayName} is inactive.` });
   } else if (!isOpen(ctx, asg.id, input.date)) {
-    issues.push({ code: "closed", overridable: false, message: `${asg.displayName} is closed on ${input.date}.` });
+    issues.push({ code: "closed", overridable: false, message: `${asg.displayName} is closed on ${dayText(input.date)}.` });
   } else if (!activeSlots(ctx, asg, input.date).some((s) => s.id === slot.id)) {
     const n = activeSlots(ctx, asg, input.date).length;
-    issues.push({ code: "slot_unused", overridable: false, message: `${asg.displayName} uses ${n} ${n === 1 ? "guard" : "guards"} on ${input.date}; ${slot.name} isn't staffed that day.` });
+    issues.push({ code: "slot_unused", overridable: false, message: `${asg.displayName} uses ${n} ${n === 1 ? "guard" : "guards"} on ${dayText(input.date)}; ${slot.name} isn't staffed.` });
   }
   const av = availability(person, input.date);
   if (!av.available && av.reason) {
-    issues.push({ code: "unavailable", overridable: true, message: `${person.lgNumber} ${REASON_TEXT[av.reason]} on ${input.date}.` });
+    issues.push({ code: "unavailable", overridable: true, message: `${person.lgNumber} ${REASON_TEXT[av.reason]} on ${dayText(input.date)}.` });
   }
   if (!evaluate(slot.rule, person.certs)) {
     issues.push({
@@ -23368,14 +23374,14 @@ function checkAssignment(ctx, input) {
       issues.push({
         code: "not_on_stand",
         overridable: true,
-        message: allowed.length ? `${person.lgNumber} isn't on a stand that day. ${asg.displayName} takes its guards from ${standsLabel(allowed)}.` : `${person.lgNumber} isn't on a stand that day. Units take their guards from the stands.`
+        message: allowed.length ? `${person.lgNumber} isn't on a stand on ${dayText(input.date)}. ${asg.displayName} takes its guards from ${standsLabel(allowed)}.` : `${person.lgNumber} isn't on a stand on ${dayText(input.date)}. Units take their guards from the stands.`
       });
     } else if (allowed.length && !myStands.some((a) => allowed.includes(a.code))) {
       const where = myStands.map((a) => a.displayName).join(", ");
       issues.push({
         code: allowed.length === 1 ? "not_on_stand" : "too_far",
         overridable: true,
-        message: allowed.length === 1 ? `${person.lgNumber} is on ${where}, not ${standsLabel(allowed)}. ${asg.displayName} takes its guards from ${standsLabel(allowed)}.` : `Too far: ${person.lgNumber} is on ${where}. ${asg.displayName} takes its guards from ${standsLabel(allowed)}.`
+        message: allowed.length === 1 ? `${person.lgNumber} is on ${where} on ${dayText(input.date)}, not ${standsLabel(allowed)}. ${asg.displayName} takes its guards from ${standsLabel(allowed)}.` : `Too far: ${person.lgNumber} is on ${where} on ${dayText(input.date)}. ${asg.displayName} takes its guards from ${standsLabel(allowed)}.`
       });
     }
   }
@@ -23387,7 +23393,7 @@ function checkAssignment(ctx, input) {
       issues.push({
         code: "double_booked",
         overridable: true,
-        message: `${person.lgNumber} is already on ${otherAsg.displayName} \xB7 ${other.name} that day.`
+        message: `${person.lgNumber} is already on ${otherAsg.displayName} \xB7 ${other.name} on ${dayText(input.date)}.`
       });
     }
   }
@@ -23727,7 +23733,7 @@ function unfilledReason(ctx, slot, date2, eligibleCount) {
   const unitAsg = ctx.assignments.get(slot.assignmentId);
   if (unitAsg && isUnit(unitAsg) && eligibleCount === 0) {
     const allowed = feederStands(unitAsg);
-    return `No guard on ${allowed.length ? standsLabel(allowed) : "a stand"} that day meets ${slot.ruleText}.`;
+    return `No guard on ${allowed.length ? standsLabel(allowed) : "a stand"} on ${dayText(date2)} meets ${slot.ruleText}.`;
   }
   if (eligibleCount > 0) return `Every lifeguard who meets ${slot.ruleText} was needed for another slot.`;
   const qualified = [...ctx.personnel.values()].filter((p) => p.active && evaluate(slot.rule, p.certs));
@@ -24467,7 +24473,7 @@ var Renderer = class {
     const stamp = (/* @__PURE__ */ new Date()).toISOString().slice(0, 16).replace("T", " ");
     this.pages.forEach((p, i) => {
       const left = `Generated ${stamp} UTC by ${this.opts.generatedBy}`;
-      const marks = "! supervisor override   E also on an Event";
+      const marks = "E also on an Event";
       this.text(p, left, MARGIN, MARGIN - 14, 7, this.fonts.reg, C.muted);
       this.text(p, marks, MARGIN + this.fonts.reg.widthOfTextAtSize(left, 7) + 16, MARGIN - 14, 7, this.fonts.reg, C.muted);
       const pg = `Page ${i + 1} of ${n}`;
@@ -24499,11 +24505,11 @@ function gridFromWeekView(week, opts) {
       if (used) cols.push({ band: b.band, label: "", wide: true, merged: true, ids: list2.map((a) => a.assignmentId) });
       continue;
     }
-    for (const a of list2) cols.push({ band: b.band, label: a.displayName.match(/(\d+)\s*$/)?.[1] ?? a.displayName, wide: a.kind === "stand" && a.capacity > 3, merged: false, ids: [a.assignmentId] });
+    for (const a of list2) cols.push({ band: b.band, label: a.displayName.match(/(\d+)\s*$/)?.[1] ?? a.displayName, wide: isBigStand(a.code), merged: false, ids: [a.assignmentId] });
   }
   const chip = (e, capt = false) => {
     const surname = e.name.trim().split(/\s+/).slice(-1)[0] ?? "";
-    return { id: e.lgNumber, color: e.labelColor, ...capt ? { capt } : {}, ...e.overrideReason ? { ovr: true } : {}, ...e.onEvent ? { ev: true } : {}, ...opts.showNames && surname && !/^\d+$/.test(surname) ? { name: surname } : {} };
+    return { id: e.lgNumber, color: e.labelColor, ...capt ? { capt } : {}, ...e.onEvent ? { ev: true } : {}, ...opts.showNames && surname && !/^\d+$/.test(surname) ? { name: surname } : {} };
   };
   const shown = (a, captains = false) => a.slots.filter((s) => s.entry || opts.showEmpty && s.required).map((s) => s.entry ? chip(s.entry, captains && s.name === "Captain") : null);
   return {
@@ -24516,6 +24522,7 @@ function gridFromWeekView(week, opts) {
       const cells = cols.map((c) => {
         const list2 = c.ids.map((id) => m.get(id)).filter(Boolean);
         if (!c.merged) return list2[0].open ? { kind: "slots", chips: shown(list2[0]) } : { kind: "closed" };
+        if (c.band === "Boats" && list2.length && list2.every((a) => !a.open)) return { kind: "closed" };
         return {
           kind: "boats",
           boats: list2.filter((a) => a.open && (a.min > 0 || a.slots.some((s) => s.entry))).map((a) => {
@@ -24569,7 +24576,7 @@ function drawGrid(r, grid) {
     r.y -= h;
   };
   header();
-  const chipItem = (c) => c ? { kind: "chip", text: c.name ? `${c.id} ${c.name}` : c.id, label: c.color, mark: c.ovr ? "!" : "", after: c.capt ? "Capt" : void 0, ev: c.ev } : { kind: "chip", text: "OPEN", label: null, open: true };
+  const chipItem = (c) => c ? { kind: "chip", text: c.name ? `${c.id} ${c.name}` : c.id, label: c.color, mark: "", after: c.capt ? "Capt" : void 0, ev: c.ev } : { kind: "chip", text: "OPEN", label: null, open: true };
   const cellFor = (c, wide = false) => {
     if (c.kind === "closed") return { items: [{ kind: "text", text: "CLOSED", bold: true, size: 6.5, color: C.muted }], fill: C.closed };
     const solo = (chips) => chips.length === 1 && !!chips[0];
@@ -25181,7 +25188,7 @@ function buildWeekGrid(input) {
       if (inUse) columns.push({ band: b.band, label: "", wide: true, merged: true, ids: list2 });
       continue;
     }
-    for (const a of list2) columns.push({ band: b.band, label: a.displayName.match(/(\d+)\s*$/)?.[1] ?? a.displayName, wide: a.kind === "stand" && a.slots.length > 3, merged: false, ids: [a] });
+    for (const a of list2) columns.push({ band: b.band, label: a.displayName.match(/(\d+)\s*$/)?.[1] ?? a.displayName, wide: isBigStand(a.code), merged: false, ids: [a] });
   }
   const days = dates.map((date2) => {
     const cells = columns.map((c) => {
@@ -25189,6 +25196,7 @@ function buildWeekGrid(input) {
         const a = c.ids[0];
         return isOpen2(a, date2) ? { kind: "slots", chips: shown(a, date2) } : { kind: "closed" };
       }
+      if (c.band === "Boats" && c.ids.every((a) => !isOpen2(a, date2))) return { kind: "closed" };
       const boats = c.ids.filter((a) => isOpen2(a, date2) && ((a.minGuards ?? a.slots.length) > 0 || a.slots.some((s) => bySlot.has(`${date2}|${s.id}`)))).map((a) => {
         const et = a.kind === "extra" ? week?.eventTimes?.[`${a.id}|${date2}`] : null;
         return { name: `${a.short ?? a.displayName}${et?.whole ? " \xB7 Whole shift" : et ? ` \xB7 ${et.start.replace(":", "")}\u2013${et.end.replace(":", "")}` : ""}`, chips: shown(a, date2, a.kind === "boat") };
