@@ -24375,6 +24375,22 @@ var Renderer = class {
     this.page.drawRectangle({ x: x + w - s - 0.5, y: y + h - s - 0.5, width: s, height: s, color: hex("#FACC15"), borderColor: hex("#A16207"), borderWidth: 0.4 });
     this.text(this.page, "E", x + w - s - 0.5 + (s - this.fonts.bold.widthOfTextAtSize("E", s * 0.8)) / 2, y + h - s - 0.5 + s * 0.2, s * 0.8, this.fonts.bold, hex("#422006"));
   }
+  /** Up to two dark unit badges (e.g. SQ4, Ski-4) along the bottom-right edge of a chip, like the scheduler. */
+  unitBadges(also, x, y, w, h) {
+    const f = this.fonts.bold;
+    const size = Math.max(4.2, Math.min(6, h * 0.3));
+    const bh = size + 2.4;
+    let right = x + w + 1;
+    for (const u of [...also.slice(0, 2)].reverse()) {
+      const t = safe(u);
+      const bw = f.widthOfTextAtSize(t, size) + 3.2;
+      const bx = right - bw;
+      const by = y - bh * 0.4;
+      this.page.drawRectangle({ x: bx, y: by, width: bw, height: bh, color: C.navy, borderColor: C.white, borderWidth: 0.6 });
+      this.text(this.page, t, bx + 1.6, by + (bh - size * 0.72) / 2, size, f, C.white);
+      right = bx - 1;
+    }
+  }
   /** Lays out a cell; draws it when `draw` is set. Returns its content height. */
   layout(cell, x, top, width, draw) {
     const inner = width - PAD * 2;
@@ -24404,6 +24420,7 @@ var Renderer = class {
           this.text(this.page, t, x + PAD + (w - f.widthOfTextAtSize(t, size)) / 2, y - H + (H - size * 0.72) / 2, size, f, style.text);
           if (it.after) this.text(this.page, it.after, x + PAD + w + 4, y - H + (H - SIZE * 0.72) / 2, SIZE, this.fonts.reg);
           if (it.ev) this.evBadge(x + PAD, y - H, w, H);
+          if (it.also?.length) this.unitBadges(it.also, x + PAD, y - H, w, H);
         }
         y -= H + 2;
         continue;
@@ -24415,6 +24432,7 @@ var Renderer = class {
         if (draw) {
           this.chip(this.page, this.fit(it.text, it.open ? this.fonts.bold : this.fonts.mono, 7, w - 6 - (it.mark ? 4 : 0)), it.label, x + PAD + cx, y - CHIP_H, w, !!it.open, this.fonts.mono, it.mark ?? "");
           if (it.ev) this.evBadge(x + PAD + cx, y - CHIP_H, w, CHIP_H);
+          if (it.also?.length) this.unitBadges(it.also, x + PAD + cx, y - CHIP_H, w, CHIP_H);
           if (it.after && afterW > 8) this.text(this.page, this.fit(it.after, this.fonts.reg, SIZE, afterW - 4), x + PAD + cx + w + 4, y - CHIP_H + 2.5, SIZE, this.fonts.reg);
         }
         cx += w + afterW + 2;
@@ -24460,6 +24478,7 @@ var Renderer = class {
         const sz = open ? Math.min(size, 7) : size;
         this.text(this.page, t, cx + (tw - f.widthOfTextAtSize(t, sz)) / 2, cy + (h - sz * 0.72) / 2, sz, f, style.text);
         if (c.ev) this.evBadge(cx, cy, tw, h);
+        if (c.also?.length) this.unitBadges(c.also, cx, cy, tw, h);
       });
     }
     return natural + PAD * 2 - 2;
@@ -24545,7 +24564,7 @@ function gridFromWeekView(week, opts) {
   }
   const chip = (e, capt = false) => {
     const surname = e.name.trim().split(/\s+/).slice(-1)[0] ?? "";
-    return { id: e.lgNumber, color: e.labelColor, ...capt ? { capt } : {}, ...e.onEvent ? { ev: true } : {}, ...opts.showNames && surname && !/^\d+$/.test(surname) ? { name: surname } : {} };
+    return { id: e.lgNumber, color: e.labelColor, ...capt ? { capt } : {}, ...e.onEvent ? { ev: true } : {}, ...e.alsoOn.length ? { also: e.alsoOn.slice(0, 2) } : {}, ...opts.showNames && surname && !/^\d+$/.test(surname) ? { name: surname } : {} };
   };
   const shown = (a, captains = false) => a.slots.filter((s) => s.entry || opts.showEmpty && s.required).map((s) => s.entry ? chip(s.entry, captains && s.name === "Captain") : null);
   return {
@@ -24618,7 +24637,7 @@ function drawGrid(r, grid) {
     r.y -= h;
   };
   header();
-  const chipItem = (c) => c ? { kind: "chip", text: c.name ? `${c.id} ${c.name}` : c.id, label: c.color, mark: "", ev: c.ev } : { kind: "chip", text: "OPEN", label: null, open: true };
+  const chipItem = (c) => c ? { kind: "chip", text: c.name ? `${c.id} ${c.name}` : c.id, label: c.color, mark: "", ev: c.ev, also: c.also } : { kind: "chip", text: "OPEN", label: null, open: true };
   const cellFor = (c, wide = false, band = "") => {
     if (c.kind === "closed") return { items: [], fill: C.closed, cross: true };
     const solo = (chips) => chips.length === 1 && !!chips[0];
@@ -25198,11 +25217,23 @@ function buildWeekGrid(input) {
   };
   const eventSlots = new Set(active.filter((a) => a.kind === "extra").flatMap((a) => a.slots.map((x) => x.id)));
   const onEvent = new Set(Object.values(week?.entries ?? {}).filter((e) => e && eventSlots.has(e.slotId)).map((e) => `${e.date}|${e.personnelId}`));
+  const asgOfSlot = new Map(active.flatMap((a) => a.slots.map((s) => [s.id, a])));
+  const unitsOn = /* @__PURE__ */ new Map();
+  for (const e of Object.values(week?.entries ?? {})) {
+    const a = e && asgOfSlot.get(e.slotId);
+    if (!e || !a || a.kind === "stand" || a.kind === "extra") continue;
+    const k = `${e.date}|${e.personnelId}`;
+    const list2 = unitsOn.get(k) ?? [];
+    const name = a.short ?? a.displayName;
+    if (!list2.includes(name)) list2.push(name);
+    unitsOn.set(k, list2);
+  }
   const chip = (date2, slotId, capt = false) => {
     const e = bySlot.get(`${date2}|${slotId}`);
     const p = e && people.get(e.personnelId);
     const ev = onEvent.has(`${date2}|${e?.personnelId}`);
-    return p ? { id: p.lgNumber.toUpperCase(), color: p.labelColor, ...capt ? { capt } : {}, ...e.ovr ? { ovr: true } : {}, ...ev ? { ev } : {} } : void 0;
+    const also = asgOfSlot.get(slotId)?.kind === "stand" ? (unitsOn.get(`${date2}|${e?.personnelId}`) ?? []).slice(0, 2) : [];
+    return p ? { id: p.lgNumber.toUpperCase(), color: p.labelColor, ...capt ? { capt } : {}, ...e.ovr ? { ovr: true } : {}, ...ev ? { ev } : {}, ...also.length ? { also } : {} } : void 0;
   };
   const shown = (a, date2, captains = false) => {
     const min = a.minGuards ?? a.slots.length;
