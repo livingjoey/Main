@@ -1030,7 +1030,9 @@ ul.plain { margin: 0; padding: 0; list-style: none; display: flex; flex-directio
 .ld-forget { border: 0; background: none; padding: 2px 4px; font: inherit; font-weight: 700; color: var(--ld-navy, #0F2740); text-decoration: underline; cursor: pointer; }
 
 /* ---------- 1.22: Daily changes (log only) + Export menu ---------- */
-.dc-btn { gap: 5px; }
+.btn.tiny.dc-btn { gap: 7px; min-height: 36px; padding: 0 16px; font-size: 14px; font-weight: 700; border: 2px solid var(--accent); background: var(--accent); color: #fff; box-shadow: 0 2px 6px rgba(10, 92, 143, .3); }
+.btn.tiny.dc-btn:hover { background: var(--accent-ink); border-color: var(--accent-ink); color: #fff; }
+.btn.tiny.dc-btn .dc-count { background: #fff; color: var(--accent-ink); }
 .dc-count { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; border-radius: 9px; background: var(--accent); color: #fff; font-size: 11px; font-weight: 800; }
 details.dc-pop { position: relative; }
 details.dc-pop > summary { list-style: none; }
@@ -1418,7 +1420,7 @@ function dcShortDay(d){return`${yt[qt(d)]} ${we(d)}`}
 function dcWho(pid,fb){let p=P.personnel.get(pid);return p?`${p.lgNumber} ${p.name??""}`.trim():fb||"Unknown"}
 function dcReasonText(c){return c.kind!=="out"?"":`${c.reason||"Other"}${c.time?`, ${c.time}`:""}${c.details?`. ${c.details}`:""}`}
 var dcNum=h=>Math.round((Number(h)||0)*100)/100;
-function dcBtn(ws){let n=dcAll(ws).length;return y`<button type="button" class="btn tiny dc-btn" id="daily-changes" title="Log guards who are sick or out each day. This does not change the schedule.">${L("schedule",12)} Daily changes${n?y`<span class="dc-count" aria-label="${n} logged this week">${n}</span>`:""}</button>`}
+function dcBtn(ws){let n=dcAll(ws).length;return y`<button type="button" class="btn tiny dc-btn" id="daily-changes" title="Log guards who are sick or out each day. This does not change the schedule.">${L("schedule",16)} Daily changes${n?y`<span class="dc-count" aria-label="${n} logged this week">${n}</span>`:""}</button>`}
 function dcCloseMenus(t){document.querySelectorAll("details.dc-pop[open]").forEach(d=>{t&&d.contains(t)||d.removeAttribute("open")})}
 document.addEventListener("click",e=>dcCloseMenus(e.target));
 function dcBindWeek(e){let b=D("#daily-changes",e);b&&(b.onclick=()=>dcOpen(Z.weekStart));let x=D("#export-data",e);x&&(x.onclick=()=>{dcCloseMenus(),dcExportData(Z.weekStart)})}
