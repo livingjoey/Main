@@ -25656,7 +25656,10 @@ function createHostedServer(db2, opts) {
           run(db2, "DELETE FROM training_logs WHERE id = ?", r.id);
           return json(res, 200, { ok: true, week, earned: earned() }, { "cache-control": "no-store" });
         }
-        return json(res, 200, { types, week, earned: earned() }, { "cache-control": "no-store" });
+        const reqOf = (v) => { const n = Math.round(Number(v)); return n >= 1 && n <= 1e3 ? n : null; };
+        const gr = tr.guardRequired && typeof tr.guardRequired === "object" ? tr.guardRequired : {};
+        const required = (gid && reqOf(gr[gid])) ?? reqOf(tr.required) ?? 40;
+        return json(res, 200, { types, required, week, earned: earned() }, { "cache-control": "no-store" });
       }
       const week = url.searchParams.get("week");
       if (week && !/^\d{4}-\d{2}-\d{2}$/.test(week)) throw new HttpErr(400, "Bad week.");
