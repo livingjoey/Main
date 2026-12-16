@@ -100,19 +100,21 @@ a { color: var(--accent); }
 .tla-card { max-width: 760px; padding: 18px 20px; }
 .tla-head .h2 { margin: 0; }
 .tla-head p { margin: 4px 0 14px; }
+.tla-cols { display: grid; grid-template-columns: 26px minmax(0, 1fr) 96px 120px 84px 124px; gap: 10px; padding: 0 10px 6px; font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted, #5b6b7d); border-bottom: 1px solid var(--line, #d8dee6); margin-bottom: 8px; }
 .tla-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-.tla-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line, #d8dee6); border-radius: 10px; background: #fff; }
+.tla-row { display: grid; grid-template-columns: 26px minmax(0, 1fr) 96px 120px 84px 124px; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line, #d8dee6); border-radius: 10px; background: #fff; }
 .tla-num { width: 26px; height: 26px; flex: none; display: grid; place-items: center; border-radius: 50%; background: #e3f0fc; color: #0b3a66; font-weight: 700; font-size: 13px; }
 .tla-name { flex: 1 1 auto; min-width: 0; }
 .tla-name .input { width: 100%; font-weight: 600; }
 .tla-per { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-size: 13px; color: var(--muted, #5b6b7d); }
-.tla-per .input { width: 58px; text-align: center; }
+.tla-per .input { width: 72px; text-align: center; }
+.tla-fill { font-size: 13px; color: var(--muted, #5b6b7d); white-space: nowrap; }
 .tla-move { display: inline-flex; gap: 2px; }
 .tla-del { width: 30px; height: 30px; flex: none; border: 0; border-radius: 8px; background: none; color: #c0392b; font-size: 20px; line-height: 1; cursor: pointer; opacity: .55; }
 .tla-del:hover { opacity: 1; background: #fdecea; }
 .tla-add { margin-top: 12px; align-self: flex-start; width: auto; }
 .tla-card { display: flex; flex-direction: column; }
-@media (max-width: 560px) { .tla-row { flex-wrap: wrap; } .tla-name { flex-basis: calc(100% - 80px); } }
+@media (max-width: 760px) { .tla-cols { display: none; } .tla-row { grid-template-columns: 26px 1fr 1fr; } .tla-name { grid-column: 2 / -1; } .tla-fill { display: none; } }
 .rail-foot { margin-top: auto; display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .me { color: #fff; font-size: 11px; font-weight: 700; background: rgba(255, 255, 255, .08); padding: 3px 6px; border-radius: 6px; }
 .main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; padding-right: env(safe-area-inset-right, 0px); }
@@ -669,20 +671,53 @@ ul.plain { margin: 0; padding: 0; list-style: none; display: flex; flex-directio
 .qa-tlog:focus-visible { outline: 3px solid rgba(40, 120, 200, .45); outline-offset: 2px; }
 .qa-tlog svg { flex: none; color: #1f6fb8; }
 @media (max-width: 560px) { .qa-idrow .qa-id { min-width: 0; padding: 10px 20px; } .qa-tlog { padding: 10px 14px; } }
-.tl-week { margin-top: 26px; width: min(640px, 100%); text-align: left; }
-.tl-wkhead { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
-.tl-wkh { margin: 0; font-family: var(--ld-display); font-size: 18px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--ld-navy); }
-.tl-wkr { margin: 2px 0 0; font-size: 14px; font-weight: 600; color: var(--ld-muted); }
-.tl-count { font-size: 14px; color: var(--ld-muted); white-space: nowrap; }
-.tl-count strong { color: var(--ld-navy); font-size: 18px; }
-.tl-bar { margin-top: 10px; height: 8px; border-radius: 99px; background: #e3eaf2; overflow: hidden; }
-.tl-bar span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #4aa8ee, #1f6fb8); }
-.tl-list { list-style: none; margin: 14px 0 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.tl-item { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border: 1px solid #c9d3de; border-radius: 12px; background: #fff; }
-.tl-ring { width: 22px; height: 22px; flex: none; border-radius: 50%; border: 2px solid #9fb3c8; }
-.tl-name { flex: 1 1 auto; font-weight: 700; font-size: 16px; color: var(--ld-ink); }
-.tl-need { font-size: 13px; font-weight: 600; color: var(--ld-muted); white-space: nowrap; }
-@media (max-width: 520px) { .tl-list { grid-template-columns: 1fr; } }
+.tl-week { margin-top: 26px; width: min(640px, 100%); text-align: left; display: flex; flex-direction: column; gap: 14px; }
+.tl-sum { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border-radius: 14px; background: #eaf4fd; border: 1px solid #c5def4; }
+.tl-sumtop { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
+.tl-wkh { margin: 0; font-family: var(--ld-display); font-size: 16px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--ld-navy); }
+.tl-wkr { margin: 2px 0 0; font-size: 13px; font-weight: 600; color: var(--ld-muted); }
+.tl-count { font-size: 15px; color: var(--ld-muted); white-space: nowrap; }
+.tl-count strong { color: #0b3a66; font-size: 26px; }
+.tl-sumbar { display: flex; align-items: center; gap: 10px; }
+.tl-sumbar .tl-bar { flex: 1; background: #fff; box-shadow: inset 0 0 0 1px #c5def4; }
+.tl-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.tl-row { display: flex; align-items: center; gap: 12px; padding: 10px 10px 10px 14px; border: 1px solid #d3dbe4; border-radius: 12px; background: #fff; }
+.tl-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 7px; }
+.tl-top { display: flex; align-items: center; gap: 8px; }
+.tl-name { font-weight: 700; font-size: 16px; color: var(--ld-ink); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tl-ck { width: 20px; height: 20px; flex: none; border-radius: 50%; background: #2e7d32; color: #fff; display: grid; place-items: center; }
+.tl-pts { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ld-muted); white-space: nowrap; }
+.tl-pts strong { font-size: 16px; color: #0b3a66; }
+.tl-bar { position: relative; height: 10px; border-radius: 99px; background: #e3eaf2; overflow: hidden; }
+.tl-fill { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #4aa8ee, #1f6fb8); transition: width .7s cubic-bezier(.2, .8, .2, 1); }
+.tl-row.done { border-color: #a9d3b0; background: #f5fbf6; }
+.tl-row.done .tl-fill { background: linear-gradient(90deg, #5dbb6b, #2e7d32); }
+.tl-row.done .tl-pts strong { color: #1b5e20; }
+.tl-row.bonus { border-color: #ebcb6e; background: linear-gradient(180deg, #fffdf5, #fff8e3); }
+.tl-row.bonus .tl-bar { height: 12px; overflow: visible; }
+.tl-row.bonus .tl-fill { opacity: .4; }
+.tl-gold { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 99px; overflow: hidden; background: linear-gradient(180deg, #fff1b8 0%, #ffd34d 38%, #f2b200 62%, #d69200 100%); box-shadow: 0 0 0 1px rgba(214, 146, 0, .55), 0 0 10px rgba(255, 196, 0, .55), inset 0 1px 0 rgba(255, 255, 255, .85); transition: width .8s cubic-bezier(.2, .8, .2, 1); }
+.tl-gold::after { content: ""; position: absolute; right: 0; top: 50%; width: 8px; height: 8px; margin-top: -4px; border-radius: 50%; background: #fffbe6; box-shadow: 0 0 8px 3px rgba(255, 220, 90, .9); animation: tl-pulse 1.6s ease-in-out infinite; }
+.tl-sheen { position: absolute; top: 0; bottom: 0; left: -40%; width: 40%; background: linear-gradient(100deg, transparent, rgba(255, 255, 255, .75), transparent); animation: tl-sheen 2.4s 1.2s ease-in-out infinite; }
+.tl-bx, .tl-tbx { display: inline-flex; align-items: center; gap: 3px; height: 20px; padding: 0 8px; border-radius: 999px; background: linear-gradient(180deg, #fff3c4, #ffe08a); border: 1px solid #e8b730; color: #7a5200; font-size: 12px; font-weight: 800; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .8); white-space: nowrap; }
+.tl-tbx { height: 22px; font-size: 12.5px; }
+.tl-plus { flex: none; width: 44px; height: 44px; border-radius: 12px; border: 1px solid rgba(110, 175, 235, .65); background: linear-gradient(180deg, rgba(226, 242, 255, .95), rgba(186, 222, 252, .75)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .9), 0 2px 8px rgba(40, 120, 200, .15); color: #1f6fb8; display: grid; place-items: center; cursor: pointer; transition: transform .1s, box-shadow .15s; }
+.tl-plus:hover { box-shadow: inset 0 1px 0 #fff, 0 4px 12px rgba(40, 120, 200, .25); }
+.tl-plus:active { transform: scale(.94); }
+.tl-plus:disabled { opacity: .5; cursor: default; }
+.tl-plus:focus-visible { outline: 3px solid rgba(40, 120, 200, .45); outline-offset: 2px; }
+.tl-row.done .tl-plus { border-color: #e8b730; background: linear-gradient(180deg, #fff6d6, #ffe08a); color: #8a5d00; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .9), 0 2px 8px rgba(214, 146, 0, .2); }
+.tl-pop { animation: tl-pop .45s ease-out; }
+.tl-anim .tl-fill, .tl-anim .tl-gold { animation: tl-grow 1.1s cubic-bezier(.2, .8, .2, 1) both; }
+.tl-anim .tl-gold { animation-delay: .5s; }
+.tl-toast { position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); display: flex; align-items: center; gap: 14px; padding: 10px 12px 10px 16px; border-radius: 12px; background: #0b2346; color: #fff; font-weight: 600; font-size: 15px; box-shadow: 0 8px 24px rgba(11, 35, 70, .3); z-index: 50; }
+.tl-toast[hidden] { display: none; }
+.tl-toast button { border: 0; border-radius: 8px; padding: 8px 12px; background: rgba(255, 255, 255, .14); color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+@keyframes tl-grow { from { width: 0; } }
+@keyframes tl-sheen { 0% { left: -40%; } 60%, 100% { left: 110%; } }
+@keyframes tl-pulse { 0%, 100% { opacity: .6; transform: scale(.8); } 50% { opacity: 1; transform: scale(1.15); } }
+@keyframes tl-pop { 0% { transform: scale(1); } 40% { transform: scale(1.015); box-shadow: 0 0 0 4px rgba(74, 168, 238, .18); } 100% { transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .tl-fill, .tl-gold { transition: none; } .tl-anim .tl-fill, .tl-anim .tl-gold, .tl-sheen, .tl-gold::after, .tl-pop { animation: none; } }
 .qa-grid { list-style: none; margin: 26px 0 0; padding: 0; width: 100%; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border: 1px solid #c9d3de; border-radius: 12px; overflow: hidden; background: #fff; box-shadow: 0 10px 30px rgba(11, 35, 70, .07); }
 .qa-day { display: grid; grid-template-rows: auto 1fr auto; border-left: 1px solid #d9e0e8; text-align: center; min-width: 0; }
 .qa-day:first-child { border-left: 0; }
@@ -2172,40 +2207,44 @@ function dcXtHtml(){let p=dcState.pending;return y`<div class="dc-reason-wrap"><
   <p class="error" id="dc-x-err" role="alert" hidden></p>
   <div class="btn-row end"><button type="button" class="btn" id="dc-x-cancel">Cancel</button><button type="submit" class="btn primary dc-xt-go">${p.id?"Save":"Submit"}</button></div></form></div>`}
 function dcXtBind(n){let f=D("#dc-xt-form",n);if(!f)return;let ws=dcState.ws,fr=D("#dc-xt-from",n),to=D("#dc-xt-to",n),hr=D("#dc-xt-hours",n),auto=()=>{let h=dcXtHours(fr.value,to.value);h!=null&&(hr.value=String(h))};fr.oninput=auto,to.oninput=auto;D("#dc-x-cancel",n).onclick=()=>{dcState.pending=null,dcRender()};f.onsubmit=e=>{e.preventDefault();let p=dcState.pending,r=D('input[name="dc-xt-reason"]:checked',n)?.value,h=Math.round((Number(hr.value)||0)*4)/4,d=D("#dc-xt-details",n).value.trim().slice(0,200),err=D("#dc-x-err",n);if(!r||r==="Other"&&!d){err.textContent=r?"Add details when the reason is Other.":"Pick why.",err.hidden=!1;return}if(!(h>0&&h<=16)){err.textContent="Enter the extra hours (up to 16), or a From and To time.",err.hidden=!1,hr.focus();return}let old=p.id?dcAll(ws).find(x=>x.id===p.id):null,c={...old??{},id:p.id??String(De()),date:p.date,personnelId:p.pid,who:p.label,where:p.where,kind:"extra",reason:r,from:fr.value||null,to:to.value||null,hours:h,time:null,details:d||null,by:Q(),at:new Date().toISOString()};dcState.pending=null,dcRun(async()=>{await dcSave(ws,c.id,c),ne(Q(),"Logged extra time",`${c.date} \xB7 ${p.label} \xB7 ${dcReasonText(c)}`),X(`${p.label}: +${h} h extra time logged.`)})}}
-/* ---------- Training Log (Joey, 2026-12-16). Admins set the weekly workout types (config/training doc {types:[{id,name,perWeek}]}).
-   Guards see them on #training/<id>. Placeholder defaults until an admin saves. ---------- */
-var TL_DEFAULTS=["Run","Swim","Paddle","Circuit 1","Circuit 2","Circuit 3","Medical","Other"].map((n,i)=>({id:"w"+(i+1),name:n,perWeek:1}));
-function tlTypes(t){let a=t&&Array.isArray(t.types)?t.types:null;return(a&&a.length?a:TL_DEFAULTS).map(x=>({id:String(x.id),name:String(x.name||"").trim()||"Workout",perWeek:Math.min(7,Math.max(1,Number(x.perWeek)||1))}))}
+/* ---------- Training Log (Joey, 2026-12-16). Admins set the weekly workouts (config/training doc {types:[{id,name,points,max}]}):
+   points = points a guard earns per log, max = points that fill the bar for the week. Guards see them on #training/<id>.
+   Placeholder defaults until an admin saves. ---------- */
+var TL_DEFAULTS=[["Run",2,10],["Swim",2,10],["Paddle",2,8],["Circuit 1",1,5],["Circuit 2",1,5],["Circuit 3",1,5],["Medical",1,6],["Other",1,4]].map(([n,p,m],i)=>({id:"w"+(i+1),name:n,points:p,max:m}));
+function tlTypes(t){let a=t&&Array.isArray(t.types)?t.types:null;return(a&&a.length?a:TL_DEFAULTS).map(x=>{let max=Number(x.max)||Number(x.perWeek)||1,pts=Number(x.points)||1;return{id:String(x.id),name:String(x.name||"").trim()||"Workout",points:Math.min(100,Math.max(1,Math.round(pts))),max:Math.min(1000,Math.max(1,Math.round(max)))}})}
 var tlA={draft:null};
 function tlDirty(){return!!tlA.draft&&JSON.stringify(tlA.draft)!==JSON.stringify(tlTypes(P.training))}
-var tlAdmin={render(){let d=tlA.draft??tlTypes(P.training),saved=!!(P.training&&P.training.types),dirty=tlDirty(),total=d.reduce((a,x)=>a+x.perWeek,0);return y`<div class="page tla">
+var tlAdmin={render(){let d=tlA.draft??tlTypes(P.training),saved=!!(P.training&&P.training.types),dirty=tlDirty(),total=d.reduce((a,x)=>a+x.max,0);return y`<div class="page tla">
       <header class="topbar"><div><div class="eyebrow">Training Log</div><h1 class="h1">Weekly workouts</h1></div><div class="spacer"></div>
-        <span class="muted">${d.length} workout${d.length===1?"":"s"} · ${total} per guard each week</span>
+        <span class="muted">Max per guard each week: <strong id="tla-total">${total} points</strong></span>
         <button type="button" class="btn" id="tla-reset" ${dirty?"":$("disabled")}>Discard</button>
         <button type="button" class="btn primary" id="tla-save" ${dirty?"":$("disabled")}>Save changes</button></header>
       <div class="page-body">
         ${saved?"":y`<p class="tla-note">These are placeholder workouts. Edit them and press <strong>Save changes</strong> to set the list guards see.</p>`}
         <section class="card tla-card">
-          <div class="tla-head"><h2 class="h2">Workouts each guard completes every week</h2><p class="muted small">Guards see this list, in this order, at the bottom of their Training Log.</p></div>
+          <div class="tla-head"><h2 class="h2">Workouts each guard completes every week</h2><p class="muted small">Each time a guard logs a workout they earn its points. The bar is full at the max; extra points after that show as a gold bonus.</p></div>
+          <div class="tla-cols" aria-hidden="true"><span></span><span>Workout</span><span>Points per log</span><span>Max points / week</span><span>Fills after</span><span></span></div>
           <ol class="tla-list">${d.map((x,i)=>y`<li class="tla-row" data-i="${i}">
             <span class="tla-num">${i+1}</span>
             <label class="tla-name"><span class="sr">Workout name</span><input class="input" data-name="${i}" value="${x.name}" maxlength="40"></label>
-            <label class="tla-per"><input class="input" type="number" min="1" max="7" data-per="${i}" value="${x.perWeek}"><span>× per week</span></label>
-            <span class="tla-move"><button type="button" class="btn small ghost" data-up="${i}" aria-label="Move ${x.name} up" ${i===0?$("disabled"):""}>↑</button><button type="button" class="btn small ghost" data-down="${i}" aria-label="Move ${x.name} down" ${i===d.length-1?$("disabled"):""}>↓</button></span>
-            <button type="button" class="tla-del" data-del="${i}" aria-label="Remove ${x.name}" title="Remove">×</button>
+            <label class="tla-per"><span class="sr">Points per log for ${x.name}</span><input class="input" type="number" min="1" max="100" data-pts="${i}" value="${x.points}"></label>
+            <label class="tla-per"><span class="sr">Max points per week for ${x.name}</span><input class="input" type="number" min="1" max="1000" data-max="${i}" value="${x.max}"></label>
+            <span class="tla-fill">${Math.ceil(x.max/x.points)} log${Math.ceil(x.max/x.points)===1?"":"s"}</span>
+            <span class="tla-move"><button type="button" class="btn small ghost" data-up="${i}" aria-label="Move ${x.name} up" ${i===0?$("disabled"):""}>↑</button><button type="button" class="btn small ghost" data-down="${i}" aria-label="Move ${x.name} down" ${i===d.length-1?$("disabled"):""}>↓</button><button type="button" class="tla-del" data-del="${i}" aria-label="Remove ${x.name}" title="Remove">×</button></span>
           </li>`)}</ol>
           <button type="button" class="btn tla-add" id="tla-add">${L("plus",14)} Add workout</button>
         </section>
       </div>
-    </div>`},bind(e){let d=()=>tlA.draft??=tlTypes(P.training),re=()=>Yn(!0);
-  Y("[data-name]",e).forEach(a=>a.oninput=()=>{d()[a.dataset.name].name=a.value;D("#tla-save",e).disabled=!tlDirty();D("#tla-reset",e).disabled=!tlDirty()});
-  Y("[data-per]",e).forEach(a=>a.onchange=()=>{d()[a.dataset.per].perWeek=Math.min(7,Math.max(1,Number(a.value)||1));re()});
+    </div>`},bind(e){let d=()=>tlA.draft??=tlTypes(P.training),re=()=>Yn(!0),upd=()=>{D("#tla-save",e).disabled=!tlDirty();D("#tla-reset",e).disabled=!tlDirty()};
+  Y("[data-name]",e).forEach(a=>a.oninput=()=>{d()[a.dataset.name].name=a.value;upd()});
+  Y("[data-pts]",e).forEach(a=>a.onchange=()=>{d()[a.dataset.pts].points=Math.min(100,Math.max(1,Math.round(Number(a.value)||1)));re()});
+  Y("[data-max]",e).forEach(a=>a.onchange=()=>{d()[a.dataset.max].max=Math.min(1000,Math.max(1,Math.round(Number(a.value)||1)));re()});
   Y("[data-up]",e).forEach(a=>a.onclick=()=>{let l=d(),i=+a.dataset.up;[l[i-1],l[i]]=[l[i],l[i-1]];re()});
   Y("[data-down]",e).forEach(a=>a.onclick=()=>{let l=d(),i=+a.dataset.down;[l[i+1],l[i]]=[l[i],l[i+1]];re()});
   Y("[data-del]",e).forEach(a=>a.onclick=()=>{let l=d();if(l.length<=1)return X("Keep at least one workout.","warn");l.splice(+a.dataset.del,1);re()});
-  D("#tla-add",e).onclick=()=>{let l=d();l.push({id:"w"+Date.now().toString(36),name:"New workout",perWeek:1});re();setTimeout(()=>{let i=Y("[data-name]",D("#view")).pop();i?.focus(),i?.select()},0)};
+  D("#tla-add",e).onclick=()=>{let l=d();l.push({id:"w"+Date.now().toString(36),name:"New workout",points:1,max:5});re();setTimeout(()=>{let i=Y("[data-name]",D("#view")).pop();i?.focus(),i?.select()},0)};
   D("#tla-reset",e).onclick=()=>{tlA.draft=null;re()};
-  D("#tla-save",e).onclick=()=>{let t=tlTypes({types:d()});pn(()=>Mt(()=>at.doc("config/training").set(Yr({types:t,updatedBy:Q(),updatedAt:new Date().toISOString()}))),"Training Log workouts saved.");ne(Q(),"Updated Training Log workouts",t.map(x=>x.perWeek>1?`${x.name} ×${x.perWeek}`:x.name).join(", "));P.training={types:t};tlA.draft=null;re()}}};
+  D("#tla-save",e).onclick=()=>{let t=tlTypes({types:d()});pn(()=>Mt(()=>at.doc("config/training").set(Yr({types:t,updatedBy:Q(),updatedAt:new Date().toISOString()}))),"Training Log workouts saved.");ne(Q(),"Updated Training Log workouts",t.map(x=>`${x.name} ${x.points}/${x.max}`).join(", "));P.training={types:t};tlA.draft=null;re()}}};
 var Og={render(){bpeSync();let E=!!P.weeks.get(Z.weekStart)?._edit,e=Ta(Z.weekStart),t=e.totals,r=t.openSlots?Math.round(t.filled/t.openSlots*100):0,n=e.status==="published";return n&&(_.selected=null),y`
       <header class="topbar${Z.weekStart===et(ll())?" is-current":""}">
         <div class="weeknav">
@@ -2615,14 +2654,28 @@ function r0(e,t,r){let n=r?Zn(r,t):null;return y`<nav class="qa-switch" aria-lab
     <div class="qa-hrs">${Il(e.hours)}${e.eventHours&&(e.stands.length||e.units.some(s=>!s.startsWith("Event")))?y`<span class="qa-evh">incl. ${e.eventHours} h event</span>`:""}</div>
   </li>`}var TL_ICON='<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5V5a2 2 0 0 1 2-2h13v16H6.5A2.5 2.5 0 0 0 4 21.5"/><path d="M19 17v4H6.5A2.5 2.5 0 0 1 4 18.5"/><path d="M9 8h6M9 12h4"/></svg>';
 /* Training Log (Joey, 2026-12-16): opened from the Training Log button beside the guard's ID pill on My schedule. Route #training/<id>. Page shell only for now; the log itself is being built next. */
-var tlG={state:"idle",types:null,at:0};
-async function tlLoad(){if(wt!=="hosted")return tlTypes(P.training);let r=await fetch("/public/training",{credentials:"omit",headers:$i()?{"x-access-pin":$i()}:{}}),o=await r.json().catch(()=>null);if(r.status===401&&o?.pinRequired)throw new Xn(o.error,!!o.wrongPin);if(!r.ok||!o)throw new Error(o?.error??"Could not load the Training Log.");return tlTypes(o)}
+var tlG={state:"idle",types:null,earned:{},id:"",at:0,anim:!0};
+var TL_PLUS='<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',TL_CK='<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',TL_STAR='<svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5l2.9 6.2 6.6.8-4.9 4.6 1.3 6.6L12 17.4l-5.9 3.3 1.3-6.6-4.9-4.6 6.6-.8z"/></svg>';
+async function tlApi(path,id,payload){if(wt!=="hosted"){let t=tlTypes(P.training);if(path==="log"){let x=t.find(w=>w.id===payload.workout);tlG.earned[x.id]=(tlG.earned[x.id]||0)+x.points;return{logId:Date.now(),added:x.points,earned:tlG.earned,undo:{w:x.id,p:x.points}}}if(path==="undo"){let u=payload.undo;tlG.earned[u.w]-=u.p;return{earned:tlG.earned}}return{types:P.training?.types??null,earned:tlG.earned}}
+  let pin=$i(),h={"x-requested-with":"bps","content-type":"application/json",...(pin?{"x-access-pin":pin}:{})},r=await fetch(path?`/public/training/${path}`:`/public/training?id=${encodeURIComponent(id)}`,path?{method:"POST",credentials:"omit",headers:h,body:JSON.stringify({id,...payload})}:{credentials:"omit",headers:h}),o=await r.json().catch(()=>null);if(r.status===401&&o?.pinRequired)throw new Xn(o.error,!!o.wrongPin);if(!r.ok||!o)throw new Error(o?.error??"Could not reach the Training Log. Try again.");return o}
 function tlWeek(){let n=new Date(),t=`${n.getFullYear()}-${String(n.getMonth()+1).padStart(2,"0")}-${String(n.getDate()).padStart(2,"0")}`,ws=wdWeekOf(t),e=new Date(ws+"T12:00:00Z");e.setUTCDate(e.getUTCDate()+6);return[ws,e.toISOString().slice(0,10)]}
-function tlBody(){if(tlG.state==="loading"||tlG.state==="idle")return y`<div class="qa-loading" role="status"><div class="spinner" aria-hidden="true"></div><span>Loading your Training Log…</span></div>`;if(tlG.state==="error")return y`<div class="qa-empty" role="alert"><strong>${tlG.message}</strong><a href="#" data-tl-retry>Try again</a></div>`;let t=tlG.types,[ws,we]=tlWeek(),need=t.reduce((a,x)=>a+x.perWeek,0),done=0;return y`<section class="tl-week" aria-labelledby="tl-wk-h">
-        <div class="tl-wkhead"><div><h2 class="tl-wkh" id="tl-wk-h">This week's workouts</h2><p class="tl-wkr">${n0(ws,we)}</p></div><span class="tl-count"><strong>${done}</strong> of ${need} done</span></div>
-        <div class="tl-bar" role="progressbar" aria-label="Workouts done this week" aria-valuemin="0" aria-valuemax="${need}" aria-valuenow="${done}"><span style="width:${need?Math.round(done/need*100):0}%"></span></div>
-        <ul class="tl-list">${t.map(x=>y`<li class="tl-item"><span class="tl-ring" aria-hidden="true"></span><span class="tl-name">${x.name}</span><span class="tl-need">0 / ${x.perWeek}</span></li>`)}</ul>
-      </section>`}
+function tlCalc(x,e){e=e||0;let base=Math.min(e,x.max),bonus=Math.max(0,e-x.max),gold=bonus?((bonus%x.max)||x.max)/x.max*100:0;return{base,bonus,full:e>=x.max,w:base/x.max*100,gold}}
+function tlRow(x){let c=tlCalc(x,tlG.earned[x.id]);return`<li class="tl-row${c.full?" done":""}${c.bonus?" bonus":""}" data-w="${dl(x.id)}">
+  <div class="tl-main"><div class="tl-top"><span class="tl-name">${dl(x.name)}</span>${c.full?`<span class="tl-ck" role="img" aria-label="Full">${TL_CK}</span>`:""}<span class="tl-pts">${c.bonus?`<span class="tl-bx">${TL_STAR}+${c.bonus}</span>`:""}<span><strong>${c.base}</strong> / ${x.max} ${x.max===1?"pt":"pts"}</span></span></div>
+  <div class="tl-bar" role="progressbar" aria-label="${dl(x.name)} points" aria-valuemin="0" aria-valuemax="${x.max}" aria-valuenow="${c.base}"><span class="tl-fill" style="width:${c.w}%"></span>${c.bonus?`<span class="tl-gold" style="width:${c.gold}%"><i class="tl-sheen"></i></span>`:""}</div></div>
+  <button type="button" class="tl-plus" data-tl-add="${dl(x.id)}" aria-label="Log ${dl(x.name)} (+${x.points} pts)" title="Log ${dl(x.name)}">${TL_PLUS}</button></li>`}
+function tlSum(){let t=tlG.types,need=t.reduce((a,x)=>a+x.max,0),got=0,bon=0;for(let x of t){let c=tlCalc(x,tlG.earned[x.id]);got+=c.base,bon+=c.bonus}return{need,got,bon}}
+function tlSumHtml(){let s=tlSum(),[ws,we]=tlWeek();return`<div class="tl-sumtop"><div><h2 class="tl-wkh" id="tl-wk-h">This week's points</h2><p class="tl-wkr">${n0(ws,we)} · resets Saturday</p></div><span class="tl-count"><strong>${s.got}</strong> / ${s.need}</span></div>
+  <div class="tl-sumbar"><div class="tl-bar tl-tbar" role="progressbar" aria-label="Points this week" aria-valuemin="0" aria-valuemax="${s.need}" aria-valuenow="${s.got}"><span class="tl-fill" style="width:${s.need?s.got/s.need*100:0}%"></span></div>${s.bon?`<span class="tl-tbx">${TL_STAR}+${s.bon} bonus</span>`:""}</div>`}
+function tlBody(){if(tlG.state==="loading"||tlG.state==="idle")return y`<div class="qa-loading" role="status"><div class="spinner" aria-hidden="true"></div><span>Loading your Training Log…</span></div>`;if(tlG.state==="error")return y`<div class="qa-empty" role="alert"><strong>${tlG.message}</strong><a href="#" data-tl-retry>Try again</a></div>`;let a=tlG.anim;tlG.anim=!1;return y`<section class="tl-week${a?" tl-anim":""}" aria-labelledby="tl-wk-h">
+    <div class="tl-sum" id="tl-sum">${$(tlSumHtml())}</div>
+    <ul class="tl-list">${$(tlG.types.map(tlRow).join(""))}</ul>
+    <div class="tl-toast" id="tl-toast" role="status" hidden></div>
+  </section>`}
+function tlUpdate(root,wid){let li=root.querySelector(`.tl-row[data-w="${CSS.escape(wid)}"]`),x=tlG.types.find(t=>t.id===wid);if(!li||!x)return;let old=[li.querySelector(".tl-fill")?.style.width,li.querySelector(".tl-gold")?.style.width],tmp=document.createElement("ul");tmp.innerHTML=tlRow(x);let nu=tmp.firstElementChild,f=nu.querySelector(".tl-fill"),g=nu.querySelector(".tl-gold"),nw=[f.style.width,g?.style.width];f.style.width=old[0]||"0%";if(g)g.style.width=old[1]&&li.classList.contains("bonus")&&parseFloat(old[1])<=parseFloat(nw[1])?old[1]:"0%";li.replaceWith(nu);nu.classList.add("tl-pop");requestAnimationFrame(()=>requestAnimationFrame(()=>{f.style.width=nw[0];if(g)g.style.width=nw[1]}));root.querySelector("#tl-sum").innerHTML=tlSumHtml();tlBind(root)}
+var tlToastT=0;
+function tlToast(root,msg,undo){let t=root.querySelector("#tl-toast");if(!t)return;clearTimeout(tlToastT);t.innerHTML=`<span>${msg}</span>${undo?'<button type="button" data-tl-undo>Undo</button>':""}`;t.hidden=!1;if(undo)t.querySelector("[data-tl-undo]").onclick=async()=>{t.hidden=!0;try{let o=await tlApi("undo",tlG.id,undo.payload);tlG.earned=o.earned||{};tlUpdate(root,undo.wid);tlToast(root,"Log removed.")}catch(er){tlToast(root,er.message)}};tlToastT=setTimeout(()=>{t.hidden=!0},undo?8e3:3e3)}
+function tlBind(root){root.querySelectorAll("[data-tl-add]").forEach(b=>b.onclick=async()=>{if(b.disabled)return;b.disabled=!0;let wid=b.dataset.tlAdd,x=tlG.types.find(t=>t.id===wid);try{let o=await tlApi("log",tlG.id,{workout:wid});tlG.earned=o.earned||{};tlUpdate(root,wid);tlToast(root,`+${o.added} ${dl(x.name)} logged`,{wid,payload:o.undo?{undo:o.undo}:{logId:o.logId}})}catch(er){b.disabled=!1;if(er instanceof Xn){location.hash=`#my/${tlG.id}`;return}tlToast(root,dl(er.message))}})}
 function tlPage(id){return y`<div class="ld qa tl">
     <div class="ld-inner">
       <a href="${Zn(id)}" class="qa-back" aria-label="Back to my schedule">${Sr.back}<span>Back</span></a>
@@ -2727,7 +2780,7 @@ function Rk(e){let t=(r,n)=>r?y`<a class="qa-nav ${n}" href="${Zn(e.id,r)}" aria
     </div>
     ${Pu}
     ${Cu}
-  </div>`}function l0(e,t){let r=e.querySelector("#login-id"),n=e.querySelector("#login-pw"),a=e.querySelector("#login-err"),o=e.querySelector("#login-go"),i=e.querySelector("#login-eye");i.addEventListener("click",()=>{let f=n.type==="password";n.type=f?"text":"password",i.setAttribute("aria-pressed",String(f)),i.setAttribute("aria-label",f?"Hide password":"Show password"),i.innerHTML=(f?Qn.eye:Qn.eyeOff).value,n.focus()}),e.querySelector("#login").addEventListener("submit",async f=>{if(f.preventDefault(),a.hidden=!0,!r.value.trim()||!n.value){a.textContent="Enter your username and password.",a.hidden=!1,(r.value.trim()?n:r).focus();return}o.disabled=!0,o.textContent="Signing in\u2026";try{await t(r.value,n.value)}catch(h){a.textContent=h.message||"Could not sign in. Try again.",a.hidden=!1,o.disabled=!1,o.textContent="Log in",n.select()}});let s=e.querySelector("#quick-id"),d=e.querySelector("#quick-msg"),l=e.querySelector("#quick-prefix");s.addEventListener("input",()=>{let f=s.value.trim().match(/^([A-Za-z]+)/)?.[1]?.toUpperCase();f&&il.some(h=>h.prefix===f)&&(l.value=f),s.value=s.value.replace(/^\s*[A-Za-z]+/,"").replace(/\D/g,"").slice(0,4),d.hidden=!0});let c=e.querySelector("#quick-pin");c&&c.addEventListener("input",()=>(c.value=c.value.replace(/\D/g,"").slice(0,8),d.hidden=!0));let u=e.querySelector("#quick-forget");u&&(u.onclick=()=>{t0(),s.value="",l.selectedIndex=0,c&&(c.value=""),u.closest("p")?.remove(),s.focus()}),l.addEventListener("change",()=>{d.hidden=!0,s.focus()}),e.querySelector("#quick").addEventListener("submit",f=>{f.preventDefault();let h=s.value.trim();d.classList.remove("ok");let p=e.querySelector("#quick-pin");if(p&&!/^\d{4,8}$/.test(p.value))d.textContent="Enter the access PIN (ask your supervisor).",p.focus();else{p&&Ml(p.value),location.hash=h?`#my/${l.value}${Number(h)}`:"#week";return}d.hidden=!1}),matchMedia("(pointer: fine)").matches&&s.focus()}var Eu=[{id:"schedule",label:"Schedule",icon:"schedule",view:Og},{id:"training",label:"Training Log",icon:"training",view:tlAdmin},{id:"personnel",label:"Personnel",icon:"personnel",view:Lg},{id:"timeoff",label:"Time Off",icon:"timeoff",view:qg},{id:"assignments",label:"Assign",icon:"assignments",view:Kg},{id:"layouts",label:"Layouts",icon:"layouts",view:Sg},{id:"criteria",label:"Criteria",icon:"criteria",view:Xg},{id:"admins",label:"Admins",icon:"admins",view:Zg}],Ok=()=>Eu.find(e=>`#${e.id}`===location.hash)??Eu[0],Tu=!1,Nr=()=>D("#app");function c0(){let e=document.activeElement;return!!e&&Nr().contains(e)&&(e.tagName==="INPUT"||e.tagName==="TEXTAREA"||e.tagName==="SELECT")}function Yn(e=!1){if(!e&&c0()){Tu=!0;return}Tu=!1;let t=[...Nr().querySelectorAll("[data-keep-scroll]")].map(n=>[n.dataset.keepScroll,n.scrollLeft,n.scrollTop]),r=window.scrollY;u0();for(let[n,a,o]of t){let i=Nr().querySelector(`[data-keep-scroll="${n}"]`);i&&(i.scrollLeft=a,i.scrollTop=o)}window.scrollTo(0,r)}function u0(){let tlm=location.hash.match(/^#training\/([A-Za-z]{0,3}\d{1,4})$/);if(tlm&&(wt==="hosted"||Ic())){let id=tlm[1].toUpperCase();if(tlG.state==="idle"||tlG.state!=="loading"&&Date.now()-tlG.at>6e4){tlG.state="loading";tlLoad().then(t=>{tlG={state:"done",types:t,at:Date.now()},Yn(!0)},er=>{if(er instanceof Xn){tlG={state:"idle",types:null,at:0};location.hash=`#my/${id}`;return}tlG={state:"error",message:er.message,at:Date.now()},Yn(!0)})}Nr().innerHTML=tlPage(id).value,document.title=`Training Log \xB7 ${id}`;Nr().querySelector("[data-tl-retry]")?.addEventListener("click",ev=>{ev.preventDefault(),tlG.state="idle",Yn(!0)});return}let e=a0(location.hash);if(e&&(wt==="hosted"||Ic())){Nr().innerHTML=o0(e.id,e.week,()=>Yn(!0)).value,document.title=`${e.id} \xB7 Beach Patrol Schedule`,i0(Nr(),e.id,e.week);return}if(document.title="Beach Patrol Scheduler",!Ic()){Nr().innerHTML='<div class="center-screen"><div class="spinner" aria-hidden="true"></div><p>Loading the scheduler\u2026</p></div>';return}if(wt==="hosted"){let r=_e.status;if(r.setupNeeded)return d0();if(!r.admin)return Au();if(!_e.synced){Nr().innerHTML='<div class="center-screen"><div class="spinner" aria-hidden="true"></div><p>Loading the scheduler\u2026</p></div>';return}if(Bc(),!Qe)return Au()}else{if(!P.certs||P.admins.size===0)return d0();if(Bc(),!Qe)return Au()}ug().then(r=>r&&X("Updated to the new Squads, Jet Skis and Boats layout. Your schedules and people are unchanged."),()=>{});let t=Ok();Nr().innerHTML=y`
+  </div>`}function l0(e,t){let r=e.querySelector("#login-id"),n=e.querySelector("#login-pw"),a=e.querySelector("#login-err"),o=e.querySelector("#login-go"),i=e.querySelector("#login-eye");i.addEventListener("click",()=>{let f=n.type==="password";n.type=f?"text":"password",i.setAttribute("aria-pressed",String(f)),i.setAttribute("aria-label",f?"Hide password":"Show password"),i.innerHTML=(f?Qn.eye:Qn.eyeOff).value,n.focus()}),e.querySelector("#login").addEventListener("submit",async f=>{if(f.preventDefault(),a.hidden=!0,!r.value.trim()||!n.value){a.textContent="Enter your username and password.",a.hidden=!1,(r.value.trim()?n:r).focus();return}o.disabled=!0,o.textContent="Signing in\u2026";try{await t(r.value,n.value)}catch(h){a.textContent=h.message||"Could not sign in. Try again.",a.hidden=!1,o.disabled=!1,o.textContent="Log in",n.select()}});let s=e.querySelector("#quick-id"),d=e.querySelector("#quick-msg"),l=e.querySelector("#quick-prefix");s.addEventListener("input",()=>{let f=s.value.trim().match(/^([A-Za-z]+)/)?.[1]?.toUpperCase();f&&il.some(h=>h.prefix===f)&&(l.value=f),s.value=s.value.replace(/^\s*[A-Za-z]+/,"").replace(/\D/g,"").slice(0,4),d.hidden=!0});let c=e.querySelector("#quick-pin");c&&c.addEventListener("input",()=>(c.value=c.value.replace(/\D/g,"").slice(0,8),d.hidden=!0));let u=e.querySelector("#quick-forget");u&&(u.onclick=()=>{t0(),s.value="",l.selectedIndex=0,c&&(c.value=""),u.closest("p")?.remove(),s.focus()}),l.addEventListener("change",()=>{d.hidden=!0,s.focus()}),e.querySelector("#quick").addEventListener("submit",f=>{f.preventDefault();let h=s.value.trim();d.classList.remove("ok");let p=e.querySelector("#quick-pin");if(p&&!/^\d{4,8}$/.test(p.value))d.textContent="Enter the access PIN (ask your supervisor).",p.focus();else{p&&Ml(p.value),location.hash=h?`#my/${l.value}${Number(h)}`:"#week";return}d.hidden=!1}),matchMedia("(pointer: fine)").matches&&s.focus()}var Eu=[{id:"schedule",label:"Schedule",icon:"schedule",view:Og},{id:"training",label:"Training Log",icon:"training",view:tlAdmin},{id:"personnel",label:"Personnel",icon:"personnel",view:Lg},{id:"timeoff",label:"Time Off",icon:"timeoff",view:qg},{id:"assignments",label:"Assign",icon:"assignments",view:Kg},{id:"layouts",label:"Layouts",icon:"layouts",view:Sg},{id:"criteria",label:"Criteria",icon:"criteria",view:Xg},{id:"admins",label:"Admins",icon:"admins",view:Zg}],Ok=()=>Eu.find(e=>`#${e.id}`===location.hash)??Eu[0],Tu=!1,Nr=()=>D("#app");function c0(){let e=document.activeElement;return!!e&&Nr().contains(e)&&(e.tagName==="INPUT"||e.tagName==="TEXTAREA"||e.tagName==="SELECT")}function Yn(e=!1){if(!e&&c0()){Tu=!0;return}Tu=!1;let t=[...Nr().querySelectorAll("[data-keep-scroll]")].map(n=>[n.dataset.keepScroll,n.scrollLeft,n.scrollTop]),r=window.scrollY;u0();for(let[n,a,o]of t){let i=Nr().querySelector(`[data-keep-scroll="${n}"]`);i&&(i.scrollLeft=a,i.scrollTop=o)}window.scrollTo(0,r)}function u0(){let tlm=location.hash.match(/^#training\/([A-Za-z]{0,3}\d{1,4})$/);if(tlm&&(wt==="hosted"||Ic())){let id=tlm[1].toUpperCase();if(tlG.id!==id)tlG={state:"idle",types:null,earned:{},id,at:0,anim:!0};if(tlG.state==="idle"||tlG.state!=="loading"&&Date.now()-tlG.at>6e4){let first=tlG.state==="idle";tlG.state="loading";tlApi("",id).then(o=>{Object.assign(tlG,{state:"done",types:tlTypes(o),earned:o.earned||{},at:Date.now(),anim:first}),Yn(!0)},er=>{if(er instanceof Xn){tlG.state="idle";location.hash=`#my/${id}`;return}Object.assign(tlG,{state:"error",message:er.message,at:Date.now()}),Yn(!0)})}Nr().innerHTML=tlPage(id).value,document.title=`Training Log \xB7 ${id}`;Nr().querySelector("[data-tl-retry]")?.addEventListener("click",ev=>{ev.preventDefault(),tlG.state="idle",Yn(!0)});tlBind(Nr());return}let e=a0(location.hash);if(e&&(wt==="hosted"||Ic())){Nr().innerHTML=o0(e.id,e.week,()=>Yn(!0)).value,document.title=`${e.id} \xB7 Beach Patrol Schedule`,i0(Nr(),e.id,e.week);return}if(document.title="Beach Patrol Scheduler",!Ic()){Nr().innerHTML='<div class="center-screen"><div class="spinner" aria-hidden="true"></div><p>Loading the scheduler\u2026</p></div>';return}if(wt==="hosted"){let r=_e.status;if(r.setupNeeded)return d0();if(!r.admin)return Au();if(!_e.synced){Nr().innerHTML='<div class="center-screen"><div class="spinner" aria-hidden="true"></div><p>Loading the scheduler\u2026</p></div>';return}if(Bc(),!Qe)return Au()}else{if(!P.certs||P.admins.size===0)return d0();if(Bc(),!Qe)return Au()}ug().then(r=>r&&X("Updated to the new Squads, Jet Skis and Boats layout. Your schedules and people are unchanged."),()=>{});let t=Ok();Nr().innerHTML=y`
     <div class="shell">
       <nav class="rail" aria-label="Main">
         <div class="brand">${L("logo",28,P.settings.patrolName)}</div>
