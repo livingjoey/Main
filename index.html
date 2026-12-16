@@ -2173,13 +2173,18 @@ ${pk(e)}
 .nv-toggle .nv-glyph { font: 800 11px/1 var(--mono, ui-monospace, monospace); letter-spacing: .02em; padding: 3px 5px; border-radius: 5px; background: #eef2f7; color: var(--ink, #10233f); }
 .nv-toggle[aria-pressed="true"] { background: var(--ld-navy, #0d2847); border-color: var(--ld-navy, #0d2847); color: #fff; }
 .nv-toggle[aria-pressed="true"] .nv-glyph { background: rgba(255,255,255,.18); color: #fff; }
-.nv-row { display: flex; justify-content: center; margin-top: 10px; }
-.nv-row .nv-toggle { min-height: 34px; border-radius: 999px; font-size: 13px; padding: 0 14px; }
+/* Bigger squad / ski / boat pills on guard chips, still clear of the number */
+.grid .cell.multi .also-wrap .also { font-size: 10.5px; line-height: 14px; padding: 0 4px; }
+.grid .cell.solo .also-wrap .also, .grid .boat.solo .also-wrap .also { font-size: 12px; line-height: 16px; padding: 0 5px; border-radius: 5px; }
+.pv-pair .also-wrap .also { font-size: 9.5px; line-height: 13px; padding: 0 3.5px; }
+.pv-cell.multi .pv-pair .also-wrap { bottom: -6px; }
+.pv-cell.multi .pv-pair:has(.also-wrap) .chip { padding-bottom: 5px; }
+.pv-cell.solo .also-wrap .also, .pv-boat.solo .also-wrap .also { font-size: 11px; line-height: 15px; padding: 0 4px; }
 </style>
 <script>
-/* Numbers-only view (Joey, 2026-12-16). Display only: stored IDs, search, exports and PDFs keep B / LG. */
+/* Numbers-only view (Joey, 2026-12-16): scheduler + View window drop the LG prefix; supervisors keep B#, the guard viewer keeps LG#. Display only: stored IDs, search, exports and PDFs are unchanged. */
 (function(){
-  var KEY = "bp.numbersOnly", RX = /^(\s*)(?:LG|B)0*(\d{1,4})(\s*)$/i, SEL = ".chip, .qa-pid, .qa-id";
+  var KEY = "bp.numbersOnly", RX = /^(\s*)LG0*(\d{1,4})(\s*)$/i, SEL = ".chip", SKIP = ".ld-inner, .qa";
   var on = false; try { on = localStorage.getItem(KEY) === "1"; } catch (e) {}
   var orig = new Map();
   function stripIn(root) {
@@ -2188,6 +2193,7 @@ ${pk(e)}
     if (root.closest && root.closest(SEL)) hosts.push(root);
     hosts = hosts.concat([].slice.call(root.querySelectorAll(SEL)));
     hosts.forEach(function (h) {
+      if (h.closest(SKIP)) return; /* guard viewer keeps LG# */
       var w = document.createTreeWalker(h, NodeFilter.SHOW_TEXT), n;
       while ((n = w.nextNode())) {
         var m = n.data.match(RX);
@@ -2202,7 +2208,7 @@ ${pk(e)}
   function button(cls) {
     var b = document.createElement("button");
     b.type = "button"; b.className = "btn nv-toggle " + (cls || "");
-    b.title = "Show guard numbers without B / LG";
+    b.title = "Show lifeguard numbers without LG (supervisors keep B)";
     b.innerHTML = '<span class="nv-glyph" aria-hidden="true">123</span><span>Numbers only</span>';
     b.setAttribute("aria-pressed", on ? "true" : "false");
     b.addEventListener("click", function () { set(!on); });
@@ -2213,11 +2219,6 @@ ${pk(e)}
     if (pv && !document.getElementById("nv-sched")) { var b1 = button(); b1.id = "nv-sched"; pv.insertAdjacentElement("afterend", b1); }
     var pdf = document.getElementById("pv-pdf");
     if (pdf && !document.getElementById("nv-view")) { var b2 = button(); b2.id = "nv-view"; pdf.insertAdjacentElement("beforebegin", b2); }
-    var sw = document.querySelector(".qa-switch");
-    if (sw && !document.getElementById("nv-qa")) {
-      var row = document.createElement("div"); row.className = "nv-row";
-      var b3 = button(); b3.id = "nv-qa"; row.appendChild(b3); sw.insertAdjacentElement("afterend", row);
-    }
   }
   function set(v) {
     on = v; try { localStorage.setItem(KEY, v ? "1" : "0"); } catch (e) {}
