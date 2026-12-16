@@ -25437,6 +25437,15 @@ CREATE TABLE IF NOT EXISTS month_reports (
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   data       BLOB NOT NULL      -- the Monthly report PDF
 );
+CREATE TABLE IF NOT EXISTS training_logs (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  guard      TEXT NOT NULL,     -- lgNumber, upper case (e.g. LG42, B5)
+  week       TEXT NOT NULL,     -- week start (Saturday), YYYY-MM-DD
+  workout    TEXT NOT NULL,     -- workout type id from config/training
+  points     INTEGER NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS training_logs_gw ON training_logs (guard, week);
 `;
 var MAX_PDF = 20 * 1024 * 1024;
 async function rawBody(req, max) {
@@ -25590,7 +25599,8 @@ function createHostedServer(db2, opts) {
       opts.api.emit("request", req, res);
       return;
     }
-    if ((path === "/public/schedule" || path === "/public/week") && method === "GET") {
+    if ((path === "/public/schedule" || path === "/public/week" || path === "/public/training") && method === "GET" || (path === "/public/training/log" || path === "/public/training/undo") && method === "POST") {
+      if (method === "POST" && req.headers["x-requested-with"] !== "bps") throw new HttpErr(403, "Request refused.");
       const ip = String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "").split(",").pop().trim();
       const now = Date.now();
       const hit = lookups.get(ip);
@@ -25611,6 +25621,46 @@ function createHostedServer(db2, opts) {
           return json(res, 401, { error: "That PIN is not right.", pinRequired: true, wrongPin: true }, { "cache-control": "no-store" });
         }
         pinFails.delete(ip);
+      }
+      if (path.startsWith("/public/training")) {
+        // Training Log (guard side): workout types + this week's points for one guard; + button logs points.
+        const tr = readDoc(db2, "config", "training") ?? {};
+        const types = Array.isArray(tr.types) ? tr.types.map((x) => ({ id: String(x.id ?? ""), cat: ["land", "swim", "paddle"].includes(x.cat) ? x.cat : "land", desc: String(x.desc ?? "").slice(0, 2e3), name: String(x.name ?? ""), points: Math.max(1, Math.min(100, Number(x.points) || 1)), max: Math.max(1, Math.min(1000, Number(x.max) || 1)) })) : null;
+        const b2 = method === "POST" ? await body(req) : {};
+        const gid = normaliseId(String((method === "POST" ? b2.id : url.searchParams.get("id")) ?? "").slice(0, 12));
+        const week = weekStartOf(beachToday());
+        const earned = () => {
+          const out = {};
+          if (!gid) return out;
+          for (const r of all(db2, "SELECT workout, SUM(points) AS p FROM training_logs WHERE guard = ? AND week = ? GROUP BY workout", gid, week)) out[r.workout] = r.p;
+          return out;
+        };
+        if (gid || method === "POST") {
+          const people = all(db2, "SELECT data FROM app_docs WHERE collection = 'personnel' AND data IS NOT NULL").map((r) => JSON.parse(r.data));
+          if (!gid || !people.some((p) => p.active && String(p.lgNumber ?? "").toUpperCase() === gid)) return json(res, 404, { error: "We couldn't find that ID.", found: false }, { "cache-control": "no-store" });
+        }
+        if (path === "/public/training/log") {
+          const wid = String(b2.workout ?? "");
+          const list = types ?? [];
+          const t2 = list.find((x) => x.id === wid);
+          if (!t2) throw new HttpErr(400, "That workout isn't on the list anymore. Reload the page.");
+          const n = get(db2, "SELECT COUNT(*) AS n FROM training_logs WHERE guard = ? AND week = ?", gid, week).n;
+          if (n >= 200) throw new HttpErr(429, "That's a lot of logs for one week. Ask a supervisor.");
+          run(db2, "INSERT INTO training_logs (guard, week, workout, points) VALUES (?, ?, ?, ?)", gid, week, wid, t2.points);
+          const logId = get(db2, "SELECT last_insert_rowid() AS id").id;
+          return json(res, 200, { ok: true, logId, added: t2.points, week, earned: earned() }, { "cache-control": "no-store" });
+        }
+        if (path === "/public/training/undo") {
+          const r = get(db2, "SELECT id FROM training_logs WHERE id = ? AND guard = ? AND week = ? AND created_at >= datetime('now', '-15 minutes')", Number(b2.logId) || 0, gid, week);
+          if (!r) throw new HttpErr(409, "That log can't be undone anymore.");
+          run(db2, "DELETE FROM training_logs WHERE id = ?", r.id);
+          return json(res, 200, { ok: true, week, earned: earned() }, { "cache-control": "no-store" });
+        }
+        const reqOf = (v) => { const n = Math.round(Number(v)); return n >= 1 && n <= 1e3 ? n : null; };
+        const gr = tr.guardRequired && typeof tr.guardRequired === "object" ? tr.guardRequired : {};
+        const required = (gid && reqOf(gr[gid])) ?? reqOf(tr.required) ?? 40;
+        const minOf = (v, d) => { const n = Math.round(Number(v)); return v !== "" && v != null && Number.isFinite(n) && n >= 0 && n <= 1e3 ? n : d; };
+        return json(res, 200, { types, required, landMin: minOf(tr.landMin, 12), aquaMin: minOf(tr.aquaMin, 18), week, earned: earned() }, { "cache-control": "no-store" });
       }
       const week = url.searchParams.get("week");
       if (week && !/^\d{4}-\d{2}-\d{2}$/.test(week)) throw new HttpErr(400, "Bad week.");
