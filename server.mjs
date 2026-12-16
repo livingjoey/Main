@@ -25429,6 +25429,14 @@ CREATE TABLE IF NOT EXISTS week_pdfs (
   data       BLOB NOT NULL      -- the PDF itself
 );
 CREATE INDEX IF NOT EXISTS week_pdfs_week ON week_pdfs (week);
+CREATE TABLE IF NOT EXISTS month_reports (
+  month      TEXT PRIMARY KEY,  -- YYYY-MM
+  size       INTEGER NOT NULL,
+  auto       INTEGER NOT NULL DEFAULT 0, -- 1 = saved automatically after the month ended
+  created_by TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  data       BLOB NOT NULL      -- the Monthly report PDF
+);
 `;
 var MAX_PDF = 20 * 1024 * 1024;
 async function rawBody(req, max) {
@@ -25720,6 +25728,28 @@ function createHostedServer(db2, opts) {
       const id2 = `${week}-v${version}-${randomBytes3(6).toString("hex")}`;
       run(db2, "INSERT INTO week_pdfs (id, week, version, size, created_by, data) VALUES (?, ?, ?, ?, ?, ?)", id2, week, version, buf.length, String(me.identifier ?? ""), buf);
       return json(res, 200, { id: id2, size: buf.length });
+    }
+    if (path === "/store/month-reports" && method === "GET") {
+      const rows = all(db2, "SELECT month, size, auto, created_by, created_at FROM month_reports ORDER BY month DESC");
+      return json(res, 200, { reports: rows.map((r) => ({ month: r.month, size: r.size, auto: !!r.auto, by: r.created_by, at: r.created_at })) }, { "cache-control": "no-store" });
+    }
+    const mr = path.match(/^\/store\/month-report(?:\/(\d{4}-\d{2}))?$/);
+    if (mr && method === "POST" && !mr[1]) {
+      const month = url.searchParams.get("month") ?? "";
+      if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new HttpErr(400, "Bad month.");
+      const auto = url.searchParams.get("auto") === "1";
+      const buf = await rawBody(req, MAX_PDF);
+      if (buf.length < 5 || buf.subarray(0, 5).toString("latin1") !== "%PDF-") throw new HttpErr(400, "That file is not a PDF.");
+      if (auto && get(db2, "SELECT month FROM month_reports WHERE month = ?", month)) return json(res, 409, { error: "Already saved." });
+      run(db2, "INSERT OR REPLACE INTO month_reports (month, size, auto, created_by, created_at, data) VALUES (?, ?, ?, ?, datetime('now'), ?)", month, buf.length, auto ? 1 : 0, String(me.identifier ?? ""), buf);
+      return json(res, 200, { month, size: buf.length });
+    }
+    if (mr && method === "GET" && mr[1]) {
+      const r = get(db2, "SELECT month, data FROM month_reports WHERE month = ?", mr[1]);
+      if (!r) throw new HttpErr(404, "That report was not found.");
+      res.writeHead(200, { "content-type": "application/pdf", "content-disposition": `attachment; filename="monthly-report-${r.month}.pdf"`, "cache-control": "no-store" });
+      res.end(Buffer.from(r.data));
+      return;
     }
     const pm = path.match(/^\/store\/pdf\/([A-Za-z0-9_.-]{1,80})$/);
     if (pm && method === "GET") {
