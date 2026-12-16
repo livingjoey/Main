@@ -25419,7 +25419,28 @@ CREATE TABLE IF NOT EXISTS app_docs (
   PRIMARY KEY (collection, id)
 );
 CREATE INDEX IF NOT EXISTS app_docs_seq ON app_docs (seq);
+CREATE TABLE IF NOT EXISTS week_pdfs (
+  id         TEXT PRIMARY KEY,
+  week       TEXT NOT NULL,     -- week start (Saturday), YYYY-MM-DD
+  version    INTEGER NOT NULL,  -- the published version this PDF captured
+  size       INTEGER NOT NULL,
+  created_by TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  data       BLOB NOT NULL      -- the PDF itself
+);
+CREATE INDEX IF NOT EXISTS week_pdfs_week ON week_pdfs (week);
 `;
+var MAX_PDF = 20 * 1024 * 1024;
+async function rawBody(req, max) {
+  const chunks = [];
+  let size = 0;
+  for await (const c of req) {
+    size += c.length;
+    if (size > max) throw new HttpErr(413, "That PDF is too large to store.");
+    chunks.push(c);
+  }
+  return Buffer.concat(chunks);
+}
 var HttpErr = class extends Error {
   status;
   constructor(status, message) {
@@ -25689,6 +25710,24 @@ function createHostedServer(db2, opts) {
       const rows = all(db2, "SELECT collection, id, data FROM app_docs WHERE data IS NOT NULL ORDER BY collection, id");
       const day = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
       return json(res, 200, { app: "beach-patrol-scheduler", exportedAt: (/* @__PURE__ */ new Date()).toISOString(), docs: rows.map((r) => ({ collection: r.collection, id: r.id, data: publicView(r.collection, JSON.parse(r.data)) })) }, { "content-disposition": `attachment; filename="beach-patrol-backup-${day}.json"` });
+    }
+    if (path === "/store/pdf" && method === "POST") {
+      const week = url.searchParams.get("week") ?? "";
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(week)) throw new HttpErr(400, "Bad week.");
+      const version = Math.max(1, Math.min(9999, Math.floor(Number(url.searchParams.get("v"))) || 1));
+      const buf = await rawBody(req, MAX_PDF);
+      if (buf.length < 5 || buf.subarray(0, 5).toString("latin1") !== "%PDF-") throw new HttpErr(400, "That file is not a PDF.");
+      const id2 = `${week}-v${version}-${randomBytes3(6).toString("hex")}`;
+      run(db2, "INSERT INTO week_pdfs (id, week, version, size, created_by, data) VALUES (?, ?, ?, ?, ?, ?)", id2, week, version, buf.length, String(me.identifier ?? ""), buf);
+      return json(res, 200, { id: id2, size: buf.length });
+    }
+    const pm = path.match(/^\/store\/pdf\/([A-Za-z0-9_.-]{1,80})$/);
+    if (pm && method === "GET") {
+      const r = get(db2, "SELECT week, version, data FROM week_pdfs WHERE id = ?", pm[1]);
+      if (!r) throw new HttpErr(404, "That PDF was not found.");
+      res.writeHead(200, { "content-type": "application/pdf", "content-disposition": `attachment; filename="schedule-${r.week}-version-${r.version}.pdf"`, "cache-control": "no-store" });
+      res.end(Buffer.from(r.data));
+      return;
     }
     const m = path.match(/^\/store\/([a-z]+)\/([^/]+)$/);
     if (!m) throw new HttpErr(404, "Not found.");
