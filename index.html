@@ -111,8 +111,16 @@ a { color: var(--accent); }
 :root { --pub-bg: #e7f5e9; --pub-line: #7cc48a; --pub-strong: #2e7d32; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --pub-bg: #11301c; --pub-line: #2f7a45; --pub-strong: #3f9a56; } }
 :root[data-theme="dark"] { --pub-bg: #11301c; --pub-line: #2f7a45; --pub-strong: #3f9a56; }
-.topbar:has(.pill.pub) { background: var(--pub-bg); border-bottom-color: var(--pub-line); box-shadow: inset 4px 0 0 var(--pub-strong); }
+.topbar.is-current:has(.pill.pub) { background: var(--pub-bg); border-bottom-color: var(--pub-line); box-shadow: inset 4px 0 0 var(--pub-strong); }
 .topbar .pill.pub { background: var(--pub-strong); border-color: var(--pub-strong); color: #fff; }
+/* Live sign: next to the Published pill on every published week. Only the current week gets the full green header. */
+.live-sign { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 800; letter-spacing: .12em; color: #1b5e20; white-space: nowrap; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .live-sign { color: #7fd18b; } }
+:root[data-theme="dark"] .live-sign { color: #7fd18b; }
+.live-dot { position: relative; width: 9px; height: 9px; border-radius: 50%; background: #22a845; flex: none; }
+.live-dot::after { content: ""; position: absolute; inset: -4px; border-radius: 50%; border: 2px solid #22a845; opacity: 0; animation: live-ping 1.8s ease-out infinite; }
+@keyframes live-ping { 0% { transform: scale(.5); opacity: .9; } 100% { transform: scale(1.6); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .live-dot::after { animation: none; } }
 .topbar.topbar:has(.pill.pub) #publish, .btn#up-go.btn { background: var(--lc-red); border-color: var(--lc-red); color: #fff; }
 .topbar.topbar:has(.pill.pub) #publish:hover, .btn#up-go.btn:hover { background: #a61f1f; border-color: #a61f1f; }
 
@@ -1668,7 +1676,7 @@ function bpdOwn(C,key){return!!key&&[...C.querySelectorAll(".slot[data-key]")].s
 function bpdShow(C,pid,src){if(pid==null||bpdOwn(C,src)){bpdClear(C);return null}let r=bpdPick(C,pid);bpdClear(C);let lg=P.personnel.get(pid)?.lgNumber??"This guard";if(r.kind==="ok"){C.classList.add("drop-ok");r.slot.classList.add("over");C._bpdSlot=r.slot;let nm=(r.slot.getAttribute("title")||"").split(" · ")[0]||"an open slot";C.setAttribute("data-drop-msg","Drops into "+nm)}else if(r.kind==="unq"){C.classList.add("drop-unq");C.setAttribute("data-drop-msg",lg+" isn’t qualified for the open slots")}else{C.classList.add("drop-full");C.setAttribute("data-drop-msg",r.kind==="closed"?"Closed today":"Full · drop on a guard to swap, or on + to add")}return r}
 var bpdDrag={pid:null,src:null};
 var Og={render(){let e=Ta(Z.weekStart),t=e.totals,r=t.openSlots?Math.round(t.filled/t.openSlots*100):0,n=e.status==="published";return n&&(_.selected=null),y`
-      <header class="topbar">
+      <header class="topbar${Z.weekStart===et(ll())?" is-current":""}">
         <div class="weeknav">
           <button type="button" class="icon-btn boxed" id="prev" aria-label="Previous week">${L("left",16)}</button>
           <div><div class="eyebrow">Weekly schedule</div><h1 class="h1">${$r(Z.weekStart)}</h1></div>
@@ -1676,6 +1684,7 @@ var Og={render(){let e=Ta(Z.weekStart),t=e.totals,r=t.openSlots?Math.round(t.fil
           <button type="button" class="btn small ghost" id="today">This week</button>
         </div>
         <span class="pill ${n?"pub":"draft"}">${n?"Published":"Draft"}</span>
+        ${n?y`<span class="live-sign" title="Published: lifeguards can see this week in Quick Access"><span class="live-dot" aria-hidden="true"></span>LIVE</span>`:""}
         <div class="progress" title="${t.filled} of ${t.openSlots} open slots filled"><div class="bar"><div style="width:${r}%"></div></div><span>${t.filled} of ${t.openSlots} filled</span></div>
         ${t.conflicts?y`<button type="button" class="pill warnpill" id="attn" title="Click to go through them one by one">${L("alert",13)} ${_.attnIndex>=0&&_.attnIndex<t.conflicts?`${_.attnIndex+1} of ${t.conflicts}`:t.conflicts} conflict${t.conflicts===1?"":"s"} ${L("right",12)}</button>`:t.empty?"":y`<span class="pill okpill">${L("check",13)} Fully staffed</span>`}
         <div class="spacer"></div>
