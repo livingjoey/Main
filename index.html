@@ -2167,5 +2167,84 @@ ${pk(e)}
     </div>`.value,D("#setup").addEventListener("submit",async e=>{e.preventDefault();let t=o=>D(`#${o}`).value.trim(),r=D("#su-err"),n=o=>{r.textContent=o,r.hidden=!1};if(!ml.test(t("su-id")))return n("The identifier can use 2\u201320 letters, digits, - or _.");if(D("#su-pw").value.length<8)return n("Choose a password with at least 8 characters.");let a=D("#su-go");a.disabled=!0,a.textContent="Setting up\u2026";try{await Zv({identifier:t("su-id"),displayName:t("su-dn")||t("su-id"),password:D("#su-pw").value,patrolName:t("su-name"),demo:D("#su-demo").checked,setupCode:D("#su-code")?.value.trim()}),X("Scheduler created. You are signed in."),location.hash="#schedule",Yn(!0)}catch(o){a.disabled=!1,a.textContent="Create scheduler",n(o.message)}})}document.addEventListener("focusout",()=>{setTimeout(()=>{Tu&&!c0()&&Yn()},0)});window.addEventListener("hashchange",()=>Yn(!0));Pv(()=>{P.admins.size&&!Qe&&Gv(),Yn()});Mu(Yn);u0();Dv().catch(e=>{console.error(e),X("Could not reach the scheduler database.","error")});try{let e=Da.slice(Da.indexOf(",")+1);sv(Uint8Array.from(atob(e),t=>t.charCodeAt(0)))}catch{}})();
 
 </script>
+<style id="numbers-only-css">
+/* Numbers-only view: a toggle that shows guard IDs without their B / LG prefix */
+.nv-toggle { gap: 6px; }
+.nv-toggle .nv-glyph { font: 800 11px/1 var(--mono, ui-monospace, monospace); letter-spacing: .02em; padding: 3px 5px; border-radius: 5px; background: #eef2f7; color: var(--ink, #10233f); }
+.nv-toggle[aria-pressed="true"] { background: var(--ld-navy, #0d2847); border-color: var(--ld-navy, #0d2847); color: #fff; }
+.nv-toggle[aria-pressed="true"] .nv-glyph { background: rgba(255,255,255,.18); color: #fff; }
+.nv-row { display: flex; justify-content: center; margin-top: 10px; }
+.nv-row .nv-toggle { min-height: 34px; border-radius: 999px; font-size: 13px; padding: 0 14px; }
+</style>
+<script>
+/* Numbers-only view (Joey, 2026-12-16). Display only: stored IDs, search, exports and PDFs keep B / LG. */
+(function(){
+  var KEY = "bp.numbersOnly", RX = /^(\s*)(?:LG|B)0*(\d{1,4})(\s*)$/i, SEL = ".chip, .qa-pid, .qa-id";
+  var on = false; try { on = localStorage.getItem(KEY) === "1"; } catch (e) {}
+  var orig = new Map();
+  function stripIn(root) {
+    if (!on || !root || root.nodeType !== 1) return;
+    var hosts = root.matches && root.matches(SEL) ? [root] : [];
+    if (root.closest && root.closest(SEL)) hosts.push(root);
+    hosts = hosts.concat([].slice.call(root.querySelectorAll(SEL)));
+    hosts.forEach(function (h) {
+      var w = document.createTreeWalker(h, NodeFilter.SHOW_TEXT), n;
+      while ((n = w.nextNode())) {
+        var m = n.data.match(RX);
+        if (m) { orig.set(n, n.data); n.data = m[1] + m[2] + m[3]; }
+      }
+    });
+  }
+  function restore() {
+    orig.forEach(function (v, n) { if (n.isConnected) n.data = v; });
+    orig.clear();
+  }
+  function button(cls) {
+    var b = document.createElement("button");
+    b.type = "button"; b.className = "btn nv-toggle " + (cls || "");
+    b.title = "Show guard numbers without B / LG";
+    b.innerHTML = '<span class="nv-glyph" aria-hidden="true">123</span><span>Numbers only</span>';
+    b.setAttribute("aria-pressed", on ? "true" : "false");
+    b.addEventListener("click", function () { set(!on); });
+    return b;
+  }
+  function inject() {
+    var pv = document.getElementById("preview-btn");
+    if (pv && !document.getElementById("nv-sched")) { var b1 = button(); b1.id = "nv-sched"; pv.insertAdjacentElement("afterend", b1); }
+    var pdf = document.getElementById("pv-pdf");
+    if (pdf && !document.getElementById("nv-view")) { var b2 = button(); b2.id = "nv-view"; pdf.insertAdjacentElement("beforebegin", b2); }
+    var sw = document.querySelector(".qa-switch");
+    if (sw && !document.getElementById("nv-qa")) {
+      var row = document.createElement("div"); row.className = "nv-row";
+      var b3 = button(); b3.id = "nv-qa"; row.appendChild(b3); sw.insertAdjacentElement("afterend", row);
+    }
+  }
+  function set(v) {
+    on = v; try { localStorage.setItem(KEY, v ? "1" : "0"); } catch (e) {}
+    document.documentElement.classList.toggle("numbers-only", v);
+    [].forEach.call(document.querySelectorAll(".nv-toggle"), function (b) { b.setAttribute("aria-pressed", v ? "true" : "false"); });
+    if (v) stripIn(document.body); else restore();
+  }
+  function boot() {
+    document.documentElement.classList.toggle("numbers-only", on);
+    inject(); stripIn(document.body);
+    new MutationObserver(function (list) {
+      inject();
+      if (!on) return;
+      for (var i = 0; i < list.length; i++) {
+        var r = list[i];
+        if (r.type === "childList") {
+          for (var j = 0; j < r.addedNodes.length; j++) {
+            var n = r.addedNodes[j];
+            if (n.nodeType === 1) stripIn(n);
+            else if (n.nodeType === 3 && n.parentElement && n.parentElement.closest(SEL)) stripIn(n.parentElement);
+          }
+        }
+      }
+    }).observe(document.body, { childList: true, subtree: true });
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot); else boot();
+})();
+</script>
 </body>
 </html>
