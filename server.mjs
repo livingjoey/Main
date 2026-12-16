@@ -25502,6 +25502,14 @@ var SECURITY_HEADERS = {
   "x-frame-options": "DENY",
   "permissions-policy": "camera=(), microphone=(), geolocation=()"
 };
+var HOME_ICONS = {
+  "/apple-touch-icon.png": ["apple-touch-icon.png", "image/png"],
+  "/apple-touch-icon-precomposed.png": ["apple-touch-icon.png", "image/png"],
+  "/icon-192.png": ["icon-192.png", "image/png"],
+  "/icon-512.png": ["icon-512.png", "image/png"],
+  "/icon-maskable-512.png": ["icon-maskable-512.png", "image/png"],
+  "/manifest.webmanifest": ["manifest.webmanifest", "application/manifest+json"]
+};
 var PAGE_CSP = [
   "default-src 'self'",
   "script-src 'self' 'unsafe-inline'",
@@ -25535,6 +25543,14 @@ function createHostedServer(db2, opts) {
     const method = req.method ?? "GET";
     for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.setHeader(k, v);
     if (path === "/healthz") return json(res, 200, { ok: true });
+    if (method === "GET" && Object.hasOwn(HOME_ICONS, path)) {
+      const [file, type] = HOME_ICONS[path];
+      const full = fileURLToPath(new URL(`./icons/${file}`, import.meta.url));
+      if (!existsSync2(full)) return json(res, 404, { error: "Not found" });
+      res.writeHead(200, { "content-type": type, "cache-control": "public, max-age=86400" });
+      res.end(readFileSync2(full));
+      return;
+    }
     if (method === "GET" && (path === "/" || path === "/index.html")) {
       if (!existsSync2(opts.pagePath)) return json(res, 500, { error: "The web app has not been built. Run npm run build:web." });
       res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache", "content-security-policy": PAGE_CSP });
