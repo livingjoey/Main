@@ -2176,7 +2176,8 @@ ${pk(e)}
 .grid .cell.solo { justify-content: center; }
 .grid .cell.solo .slots { flex: 0 0 auto; }
 .grid .cell.solo .slot.filled { flex: 0 0 auto; align-items: center; justify-content: center; min-height: 0; }
-.grid .cell.solo .slot.filled .chip, .grid .boat.solo .slot.filled .chip { width: min(100%, 64px); aspect-ratio: 1; height: auto; min-height: 0; padding: 0; font-size: 20px; }
+.grid .cell.solo .slot.filled .chip { width: min(100%, 64px); aspect-ratio: 1; height: auto; min-height: 0; padding: 0; font-size: 20px; }
+.grid .boat.solo .slot.filled .chip { width: min(100%, 46px); aspect-ratio: 1; height: auto; min-height: 0; padding: 0; font-size: 17px; }
 .grid .boat.solo .slot.filled { align-items: center; justify-content: center; min-height: 0; }
 .pv-cell.multi { grid-auto-rows: auto; align-content: center; justify-items: center; }
 .pv-cell.multi .pv-pair { width: auto; justify-content: center; }
@@ -2185,6 +2186,22 @@ ${pk(e)}
 .pv-cell.solo .pv-pair { width: auto; }
 .pv-cell.solo .chip, .pv-boat.solo .chip { width: 48px; height: 48px; min-height: 0; padding: 0; font-size: 15px; }
 .pv-boat.solo .pv-pair { flex: 0 0 auto; }
+/* Compact day column in the scheduler, so rows can shrink to their guards: date + count on one line,
+   Stands / Note / Training as small icon buttons on one line (their hover titles and aria-labels stay). */
+.grid .dayhead { flex-direction: row; flex-wrap: wrap; align-content: center; align-items: center; column-gap: 3px; row-gap: 2px; padding: 4px 6px; }
+.grid .dayhead > .dayname { display: contents; }
+.grid .dayhead .dayname strong { order: 1; flex: 0 0 100%; }
+.grid .dayhead > .muted { order: 2; flex: 0 0 100%; }
+.grid .dayhead > .mono { order: 3; flex: 0 0 auto; margin-right: 4px; }
+.grid .dayhead > .small.muted { order: 4; flex: 0 0 auto; }
+.grid .dayhead .day-roster { order: 5; flex-basis: auto; margin-top: 3px; }
+.grid .dayhead .clear-day { order: 6; margin-top: 3px; }
+.grid .dayhead > .stands-btn { order: 7; margin-top: 3px; }
+.grid .dayhead > .day-info { order: 8; flex-direction: row; gap: 3px; margin-top: 0; }
+.grid .dayhead .day-roster, .grid .dayhead .clear-day, .grid .dayhead .stands-btn, .grid .dayhead .note-btn { width: 22px; min-width: 22px; height: 22px; min-height: 22px; padding: 0; gap: 0; justify-content: center; align-self: center; }
+.grid .dayhead .stands-btn, .grid .dayhead .note-btn { font-size: 0; margin-top: 3px; }
+.grid .dayhead > .day-info .note-btn { margin-top: 0; }
+.grid .dayhead .note-btn .tr-tag { font-size: 8px; min-width: 15px; padding: 0 2px; }
 </style>
 <style id="numbers-only-css">
 /* Numbers-only view: a toggle that shows guard IDs without their B / LG prefix */
