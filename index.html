@@ -2203,6 +2203,13 @@ ${pk(e)}
 .grid .dayhead .day-roster, .grid .dayhead .clear-day, .grid .dayhead .stands-btn, .grid .dayhead .note-btn { width: 22px; min-width: 22px; height: 22px; min-height: 22px; padding: 0; gap: 0; justify-content: center; align-self: center; }
 .grid .dayhead .stands-btn, .grid .dayhead .note-btn { font-size: 0; }
 .grid .dayhead .note-btn .tr-tag { font-size: 8px; min-width: 15px; padding: 0 2px; }
+/* Close / Close all as a small round × on the box corner; frees the 20px strip at the top of every box */
+.grid .cell { padding-top: 6px; }
+.grid .boats-cell:not(.closed) { padding-top: 6px !important; }
+.grid .cell-tools { top: -7px; right: -7px; z-index: 3; }
+.grid .close-chip { width: 18px; height: 18px; min-width: 18px; padding: 0; gap: 0; font-size: 0; justify-content: center; border-radius: 50%; box-shadow: 0 1px 2px rgba(15, 39, 64, .12); }
+.grid .close-chip svg { width: 10px; height: 10px; }
+@media (pointer: coarse) { .grid .close-chip { width: 22px; height: 22px; min-width: 22px; } .grid .cell-tools { top: -9px; right: -9px; } }
 /* Narrower Jet Skis / Boats columns */
 .grid .boats-cell .boat-add { flex-wrap: nowrap; gap: 2px; }
 .grid .boats-cell { gap: 3px; }
