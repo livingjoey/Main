@@ -1285,6 +1285,10 @@ details.dc-pop > summary::-webkit-details-marker { display: none; }
 .bpe-vi { flex: 1; display: flex; flex-direction: column; gap: 2px; }
 .bpe-vt { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; }
 .pill.bpe-live { height: 22px; padding: 0 8px; font-size: 11px; background: var(--pub-strong); border-color: var(--pub-strong); color: #fff; }
+/* Sick / Out panel close (X) buttons: small, plain icon buttons like the rest of the app. */
+.dc-act .dc-act-btns #dc-act-x, .dc-split .dc-split-head .icon-btn { width: 30px; height: 30px; min-width: 30px; min-height: 30px; flex: none; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--muted); box-shadow: none; }
+.dc-act .dc-act-btns #dc-act-x:hover, .dc-split .dc-split-head .icon-btn:hover { background: var(--surface2); color: var(--ink); }
+.dc-split .dc-split-head .icon-btn:hover { background: rgba(255, 255, 255, .5); }
 </style>
 <div id="app"><div class="center-screen"><p>Loading the scheduler…</p></div></div>
 <div id="modal" hidden></div>
