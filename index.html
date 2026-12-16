@@ -1217,6 +1217,34 @@ details.dc-pop > summary::-webkit-details-marker { display: none; }
   .dc-reason-wrap { align-items: flex-end; padding: 0; }
   .dc-reason { width: 100%; border-radius: 16px 16px 0 0; padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px)); }
 }
+
+/* ---------- Daily changes on phones: split glass Sick / Out panel ---------- */
+.dc-split { display: none; }
+@media (max-width: 760px) {
+  .dc-act { display: none !important; }
+  .dc-split.on { position: absolute; left: 0; right: 0; bottom: 0; z-index: 4; display: flex; flex-direction: column; gap: 12px; padding: 12px 14px calc(16px + env(safe-area-inset-bottom, 0px)); background: linear-gradient(to top, rgba(255, 255, 255, .92) 35%, rgba(255, 255, 255, .55)); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); border-top: 1px solid rgba(225, 230, 236, .8); border-radius: 22px 22px 0 0; box-shadow: 0 -10px 30px rgba(15, 39, 64, .16); animation: dcSplitIn .18s ease-out; }
+  .dc-split-on .dc-body { padding-bottom: 330px; }
+  .dc-split-on .dc-foot { display: none; }
+  .dc-split-head { display: flex; align-items: center; gap: 8px; }
+  .dc-split-who { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .dc-split-who strong { font-size: 15px; font-weight: 800; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dc-split-who span { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dc-split-halves { display: flex; gap: 12px; height: min(230px, 34vh); }
+  .dc-half { all: unset; box-sizing: border-box; flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; border-radius: 22px; border: 1.5px solid; cursor: pointer; -webkit-backdrop-filter: blur(14px) saturate(1.5); backdrop-filter: blur(14px) saturate(1.5); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .75), inset 0 -12px 24px rgba(255, 255, 255, .18), 0 10px 28px rgba(15, 39, 64, .16); -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+  .dc-half strong { font-size: 22px; font-weight: 800; }
+  .dc-half.sick { background: linear-gradient(160deg, rgba(255, 236, 214, .72), rgba(253, 223, 190, .45)); border-color: rgba(214, 140, 70, .65); color: #7A3504; --pulse: rgba(214, 140, 70, .5); }
+  .dc-half.out { background: linear-gradient(160deg, rgba(236, 228, 255, .72), rgba(214, 200, 250, .45)); border-color: rgba(122, 92, 206, .6); color: #43278F; --pulse: rgba(122, 92, 206, .5); }
+  .dc-half:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .dc-half.over { border-width: 3px; transform: scale(1.02); }
+  .dc-half.pulse { animation: dcPulse .45s ease-out; }
+}
+@keyframes dcSplitIn { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes dcPulse {
+  0% { transform: scale(1); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .75), 0 0 0 0 var(--pulse); }
+  35% { transform: scale(1.04); }
+  100% { transform: scale(1); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .75), 0 0 0 18px transparent; }
+}
+@media (prefers-reduced-motion: reduce) { .dc-split.on, .dc-half.pulse { animation: none; } }
 </style>
 <div id="app"><div class="center-screen"><p>Loading the scheduler…</p></div></div>
 <div id="modal" hidden></div>
@@ -1557,24 +1585,30 @@ return y`<div class="dlg-head">${L("schedule",20)}<div class="dc-title"><h2 clas
   <aside class="dc-side" aria-label="Changes for ${dcDayLabel(date)}">${dcBox("sick","Sick",today.filter(c=>c.kind==="sick"),sel)}${dcBox("out","Out / Other",today.filter(c=>c.kind==="out"),sel)}</aside>
 </div>
 ${sel?y`<div class="dc-act" role="region" aria-label="Log the selected guard"><div class="dc-act-who"><strong>${sel.label}</strong><span>${sel.where}</span></div><div class="dc-act-btns"><button type="button" class="btn dc-act-sick" data-dc-place="sick">${L("alert",15)} Sick</button><button type="button" class="btn dc-act-out" data-dc-place="out">${L("out",15)} Out / Other</button><button type="button" class="icon-btn" id="dc-act-x" aria-label="Cancel">${L("x",16)}</button></div></div>`:""}
+<div class="dc-split${sel?" on":""}" role="region" aria-label="Log the selected guard"><div class="dc-split-head"><div class="dc-split-who"><strong>${sel?.label??""}</strong><span>${sel?.where??""}</span></div><button type="button" class="icon-btn" data-dc-unsel aria-label="Cancel">${L("x",16)}</button></div><div class="dc-split-halves"><button type="button" class="dc-half sick" data-dc-half="sick" data-dc-drop="sick">${L("alert",30)}<strong>Sick</strong></button><button type="button" class="dc-half out" data-dc-half="out" data-dc-drop="out">${L("out",30)}<strong>Out / Other</strong></button></div></div>
 ${dcState.pending?dcReasonHtml():""}
 <div class="dc-foot muted small"><span class="dc-foot-tip">To clear a flag, press \xD7 or drag the guard back to the list. Changes save right away.</span><span><strong>${today.length}</strong> today \xB7 <strong>${all.length}</strong> this week</span></div>`}
-function dcRender(){let n=D("#modal .dc-dialog");if(!n)return;dcTouchStop();let keep=[".dc-duty",".dc-body",".dc-side"].map(k=>[k,n.querySelector(k)?.scrollTop??0]),dl=n.querySelector(".dc-days")?.scrollLeft??0;n.innerHTML=dcPanelHtml().value,n.querySelectorAll("[data-close]").forEach(b=>b.addEventListener("click",()=>dcState.close?.())),dcBind(n);keep.forEach(([k,v])=>{let d=n.querySelector(k);d&&(d.scrollTop=v)});let dd=n.querySelector(".dc-days"),on=dd?.querySelector(".dc-day.on");dd&&(dd.scrollLeft=dl,on&&(on.offsetLeft<dd.scrollLeft||on.offsetLeft+on.offsetWidth>dd.scrollLeft+dd.clientWidth)&&(dd.scrollLeft=on.offsetLeft-(dd.clientWidth-on.offsetWidth)/2)),dcFilter(n);let f=n.querySelector("#dc-reason-form input:checked, #dc-reason-form input");dcState.pending&&f?.focus()}
+function dcRender(){let n=D("#modal .dc-dialog");if(!n)return;dcTouchStop();let keep=[".dc-duty",".dc-body",".dc-side"].map(k=>[k,n.querySelector(k)?.scrollTop??0]),dl=n.querySelector(".dc-days")?.scrollLeft??0;n.innerHTML=dcPanelHtml().value,n.classList.toggle("dc-split-on",!!dcState.sel),n.querySelectorAll("[data-close]").forEach(b=>b.addEventListener("click",()=>dcState.close?.())),dcBind(n);keep.forEach(([k,v])=>{let d=n.querySelector(k);d&&(d.scrollTop=v)});let dd=n.querySelector(".dc-days"),on=dd?.querySelector(".dc-day.on");dd&&(dd.scrollLeft=dl,on&&(on.offsetLeft<dd.scrollLeft||on.offsetLeft+on.offsetWidth>dd.scrollLeft+dd.clientWidth)&&(dd.scrollLeft=on.offsetLeft-(dd.clientWidth-on.offsetWidth)/2)),dcFilter(n);let f=n.querySelector("#dc-reason-form input:checked, #dc-reason-form input");dcState.pending&&f?.focus()}
 function dcFilter(n){let q=dcState.q.trim().toLowerCase();n.querySelectorAll(".dc-group").forEach(g=>{let any=!1;g.querySelectorAll(".dc-chip").forEach(c=>{let ok=!q||c.dataset.find.includes(q);c.hidden=!ok,any||=ok}),g.hidden=!any})}
 async function dcRun(fn){try{await fn()}catch(e){X(e instanceof xe?e.message:"Could not save. Check your connection and try again.","error"),console.error(e)}dcRender()}
 function dcPlace(kind,pid,where,label){let ws=dcState.ws,date=dcState.day;if(dcAll(ws).some(c=>c.date===date&&c.personnelId===pid)){X(`${label} is already logged for ${dcDayLabel(date)}.`,"error");return}dcState.sel=null;if(kind==="out"){dcState.pending={pid,date,where,label,reason:null,time:"",details:""},dcRender();return}let c={id:String(De()),date,personnelId:pid,who:label,where,kind:"sick",reason:null,time:null,details:null,by:Q(),at:new Date().toISOString()};dcRun(async()=>{await dcSave(ws,c.id,c),ne(Q(),"Logged sick",`${date} \xB7 ${label} \xB7 ${where}`),X(`${label} logged as sick.`)})}
 function dcMove(id,kind){let ws=dcState.ws,c=dcAll(ws).find(x=>x.id===id);if(!c||c.kind===kind)return;if(kind==="out"){dcState.pending={id:c.id,pid:c.personnelId,date:c.date,where:c.where,label:dcWho(c.personnelId,c.who),reason:null,time:"",details:""},dcRender();return}dcRun(async()=>{await dcSave(ws,c.id,{...c,kind:"sick",reason:null,time:null,details:null,by:Q(),at:new Date().toISOString()}),ne(Q(),"Logged sick",`${c.date} \xB7 ${dcWho(c.personnelId,c.who)}`)})}
 function dcClear(id){let ws=dcState.ws,c=dcAll(ws).find(x=>x.id===id);if(!c)return;dcRun(async()=>{await dcSave(ws,id,null),ne(Q(),"Cleared daily change",`${c.date} \xB7 ${dcWho(c.personnelId,c.who)} \xB7 ${c.kind}`),X("Flag cleared.")})}
+/* phones: split Sick / Out panel. A soft pulse plays on the half a guard lands in, then the change is logged */
+function dcPhone(){return matchMedia("(max-width: 760px)").matches}
+function dcPulseThen(el,fn){if(!dcPhone()||matchMedia("(prefers-reduced-motion: reduce)").matches)return fn();el.classList.remove("pulse"),el.offsetWidth,el.classList.add("pulse"),navigator.vibrate?.(10),setTimeout(fn,450)}
+function dcSplitShow(s){let sp=D("#modal .dc-split");if(!sp)return;let who=s.data.type==="p"?{label:s.data.label,where:s.data.where}:(c=>c?{label:dcWho(c.personnelId,c.who),where:c.where||""}:{label:"",where:""})(dcAll(dcState.ws).find(x=>x.id===s.data.id));sp.querySelector(".dc-split-who strong").textContent=who.label,sp.querySelector(".dc-split-who span").textContent=who.where,sp.classList.add("on")}
+function dcSplitHide(){dcState.sel||D("#modal .dc-split")?.classList.remove("on")}
 /* touch: press and hold a guard, then drag it into a box (HTML5 drag and drop does not fire on touch screens) */
 var dcTouch=null;
 function dcTouchStart(el,data,e){if(e.touches.length!==1||dcTouch)return;let t=e.touches[0],s={el,data,x:t.clientX,y:t.clientY,active:!1,ghost:null,over:null,raf:0};s.move=ev=>dcTouchMove(ev),s.end=ev=>dcTouchEnd(ev),s.cancel=()=>dcTouchStop();el.addEventListener("touchmove",s.move,{passive:!1}),el.addEventListener("touchend",s.end,{passive:!1}),el.addEventListener("touchcancel",s.cancel),s.timer=setTimeout(dcTouchActivate,400),dcTouch=s}
-function dcTouchActivate(){let s=dcTouch;if(!s||!s.el.isConnected)return dcTouchStop();s.active=!0,navigator.vibrate?.(12),s.el.classList.add("dragging");let r=s.el.getBoundingClientRect(),g=s.el.cloneNode(!0);g.classList.add("touch-ghost","dc-ghost"),g.classList.remove("dragging","sel"),g.removeAttribute("id"),Object.assign(g.style,{width:`${r.width}px`,height:`${r.height}px`,left:`${s.x-r.width/2}px`,top:`${s.y-r.height/2}px`}),document.body.append(g),s.ghost=g,D("#modal .dc-dialog")?.classList.add("dc-touching");let tick=()=>{if(dcTouch!==s)return;dcAutoScroll(s),s.raf=requestAnimationFrame(tick)};s.raf=requestAnimationFrame(tick)}
+function dcTouchActivate(){let s=dcTouch;if(!s||!s.el.isConnected)return dcTouchStop();s.active=!0,navigator.vibrate?.(12),s.el.classList.add("dragging");let r=s.el.getBoundingClientRect(),g=s.el.cloneNode(!0);g.classList.add("touch-ghost","dc-ghost"),g.classList.remove("dragging","sel"),g.removeAttribute("id"),Object.assign(g.style,{width:`${r.width}px`,height:`${r.height}px`,left:`${s.x-r.width/2}px`,top:`${s.y-r.height/2}px`}),document.body.append(g),s.ghost=g,D("#modal .dc-dialog")?.classList.add("dc-touching"),dcSplitShow(s);let tick=()=>{if(dcTouch!==s)return;dcAutoScroll(s),s.raf=requestAnimationFrame(tick)};s.raf=requestAnimationFrame(tick)}
 function dcTarget(x,y,data){let el=document.elementFromPoint(x,y);if(!el)return null;let box=el.closest("[data-dc-drop]");if(box)return box;let back=el.closest("[data-dc-back]");return back&&data.type==="c"?back:null}
 function dcHover(s){let o=dcTarget(s.x,s.y,s.data);o!==s.over&&(s.over?.classList.remove("over"),o?.classList.add("over"),s.over=o)}
-function dcAutoScroll(s){let n=D("#modal .dc-dialog");if(!n)return;for(let k of[".dc-duty",".dc-side",".dc-body"]){let c=n.querySelector(k);if(!c||c.scrollHeight<=c.clientHeight+2)continue;let r=c.getBoundingClientRect();if(s.x<r.left||s.x>r.right)continue;let edge=Math.min(70,r.height/4),dy=s.y<r.top+edge&&s.y>r.top-80?-Math.ceil((r.top+edge-s.y)/5):s.y>r.bottom-edge&&s.y<r.bottom+80?Math.ceil((s.y-(r.bottom-edge))/5):0;if(dy){c.scrollTop+=Math.max(-18,Math.min(18,dy)),dcHover(s);return}}}
+function dcAutoScroll(s){let n=D("#modal .dc-dialog");if(!n||document.elementFromPoint(s.x,s.y)?.closest(".dc-split.on"))return;for(let k of[".dc-duty",".dc-side",".dc-body"]){let c=n.querySelector(k);if(!c||c.scrollHeight<=c.clientHeight+2)continue;let r=c.getBoundingClientRect();if(s.x<r.left||s.x>r.right)continue;let edge=Math.min(70,r.height/4),dy=s.y<r.top+edge&&s.y>r.top-80?-Math.ceil((r.top+edge-s.y)/5):s.y>r.bottom-edge&&s.y<r.bottom+80?Math.ceil((s.y-(r.bottom-edge))/5):0;if(dy){c.scrollTop+=Math.max(-18,Math.min(18,dy)),dcHover(s);return}}}
 function dcTouchMove(e){let s=dcTouch;if(!s)return;let t=e.touches[0];if(!s.active){Math.hypot(t.clientX-s.x,t.clientY-s.y)>10&&dcTouchStop();return}e.cancelable&&e.preventDefault(),s.x=t.clientX,s.y=t.clientY,s.ghost&&Object.assign(s.ghost.style,{left:`${s.x-s.ghost.offsetWidth/2}px`,top:`${s.y-s.ghost.offsetHeight/2}px`}),dcHover(s)}
-function dcTouchEnd(e){let s=dcTouch;if(!s)return;if(!s.active)return dcTouchStop();e.cancelable&&e.preventDefault();let o=dcTarget(s.x,s.y,s.data),d=s.data;if(dcTouchStop(),!o)return;if(o.dataset.dcDrop){let k=o.dataset.dcDrop;d.type==="p"?dcPlace(k,d.pid,d.where,d.label):dcMove(d.id,k)}else d.type==="c"&&dcClear(d.id)}
-function dcTouchStop(){let s=dcTouch;if(!s)return;dcTouch=null,clearTimeout(s.timer),cancelAnimationFrame(s.raf),s.ghost?.remove(),s.el.classList.remove("dragging"),s.over?.classList.remove("over"),s.el.removeEventListener("touchmove",s.move),s.el.removeEventListener("touchend",s.end),s.el.removeEventListener("touchcancel",s.cancel),D("#modal .dc-dialog")?.classList.remove("dc-touching")}
+function dcTouchEnd(e){let s=dcTouch;if(!s)return;if(!s.active)return dcTouchStop();e.cancelable&&e.preventDefault();let o=dcTarget(s.x,s.y,s.data),d=s.data,half=o?.matches(".dc-half");if(dcTouchStop(half),!o)return;let act=()=>{if(o.dataset.dcDrop){let k=o.dataset.dcDrop;d.type==="p"?dcPlace(k,d.pid,d.where,d.label):dcMove(d.id,k)}else d.type==="c"&&dcClear(d.id)};half?dcPulseThen(o,act):act()}
+function dcTouchStop(keepSplit){let s=dcTouch;if(!s)return;keepSplit||setTimeout(dcSplitHide,0);dcTouch=null,clearTimeout(s.timer),cancelAnimationFrame(s.raf),s.ghost?.remove(),s.el.classList.remove("dragging"),s.over?.classList.remove("over"),s.el.removeEventListener("touchmove",s.move),s.el.removeEventListener("touchend",s.end),s.el.removeEventListener("touchcancel",s.cancel),D("#modal .dc-dialog")?.classList.remove("dc-touching")}
 function dcBind(n){let ws=dcState.ws;
 Y("[data-dc-day]",n).forEach(b=>b.onclick=()=>{dcState.day=b.dataset.dcDay,dcState.sel=null,dcState.pending=null,dcRender()});
 let q=D("#dc-q",n);q&&(q.oninput=()=>{dcState.q=q.value,dcFilter(n)});
@@ -1587,6 +1621,8 @@ Y("[data-dc-place]",n).forEach(b=>b.onclick=()=>{let s=dcState.sel;s?dcPlace(b.d
 Y("[data-dc-clear]",n).forEach(b=>b.onclick=()=>dcClear(b.dataset.dcClear));
 Y("[data-dc-move]",n).forEach(b=>b.onclick=()=>dcMove(b.dataset.dcMove,b.dataset.dcTo));
 let ax=D("#dc-act-x",n);ax&&(ax.onclick=()=>{dcState.sel=null,dcRender()});
+Y("[data-dc-unsel]",n).forEach(b=>b.onclick=()=>{dcState.sel=null,dcRender()});
+Y("[data-dc-half]",n).forEach(b=>b.onclick=()=>{let s=dcState.sel;s&&dcPulseThen(b,()=>dcPlace(b.dataset.dcHalf,s.pid,s.where,s.label))});
 Y("[data-dc-edit]",n).forEach(b=>b.onclick=()=>{let c=dcAll(ws).find(x=>x.id===b.dataset.dcEdit);c&&(dcState.pending={id:c.id,pid:c.personnelId,date:c.date,where:c.where,label:dcWho(c.personnelId,c.who),reason:c.reason,time:c.time||"",details:c.details||""},dcRender())});
 let csv=D("#dc-csv",n);csv&&(csv.onclick=()=>dcCsvDownload(ws));
 Y("[data-dc-print]",n).forEach(b=>b.onclick=()=>{dcCloseMenus(),dcPrintLog(ws,b.dataset.dcPrint==="day"?dcState.day:null)});
