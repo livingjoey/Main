@@ -1672,10 +1672,10 @@ Ke(y`<div class="dlg-head">${L("file",20)}<div><h2 class="h2">Export week data</
 <div class="btn-row end"><button type="button" class="btn" data-close>Cancel</button><button type="button" class="btn primary" id="wd-go">${L("file",15)} Download report</button></div>`,(n,close)=>{let go=D("#wd-go",n);go.onclick=async()=>{let err=D("#wd-err",n);err.hidden=!0;let f=D('input[name="wd-fmt"]:checked',n)?.value??"pdf",ks=Y('input[name="wd-inc"]:checked',n).map(i=>i.value);if(!ks.length){err.textContent="Pick at least one section.",err.hidden=!1;return}let inc2=Object.fromEntries(["summary","hours","changes","assignments","notes"].map(k=>[k,ks.includes(k)]));yv("bps-weekdata",JSON.stringify({fmt:f,inc:inc2})),go.disabled=!0,go.textContent="Building…";try{let secs=dcSections(ws,inc2);if(f==="pdf")await dcDownload(`week-data-${ws}.pdf`,await dcBuildPdf(ws,`Week data report \xB7 ${ol(ws,ze(ws,6))}`,secs,inc2.notes?wk?.weekNote??null:null),"application/pdf");else if(f==="xlsx")await dcDownload(`week-data-${ws}.xlsx`,dcXlsx(secs),"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");else await dcDownload(`week-data-${ws}.zip`,dcZip(secs.map(s=>({name:`${s.key}.csv`,data:dcCsv([s.cols.map(c=>c.t),...s.rows,...s.total?[s.total]:[]])}))),"application/zip");close(),X("Week data downloaded.")}catch(e){go.disabled=!1,go.textContent="Download report";if(e?.code==="declined")return;err.textContent=e?.code==="rate_limited"?"A download is already waiting for you to confirm.":"Could not build the report. Try again.",err.hidden=!1,console.error(e)}}})}
 
 /* Drop a guard anywhere on a stand: pick the first open slot (top to bottom) they qualify for. */
-function bpdPick(C,pid){if(!C||C.classList.contains("closed"))return{kind:"closed"};let E=[...C.querySelectorAll(".slot.empty:not(:disabled)")];if(!E.length)return{kind:"full"};let w=$t(Z.weekStart);for(let el of E){let iss=Zr(w,{date:el.dataset.date,slotId:Number(el.dataset.slot),personnelId:pid,ignoreEntryIds:[]});if(!iss.some(x=>x.code==="unqualified"||!x.overridable))return{kind:"ok",slot:el}}return{kind:"unq"}}
+function bpdAdd(C){let m=C.matches(".unit")?null:C.querySelector(".slot.more:not(:disabled)");return m?{kind:"ok",slot:m,add:!0}:{kind:"full"}}function bpdPick(C,pid){if(!C||C.classList.contains("closed"))return{kind:"closed"};let E=[...C.querySelectorAll(".slot.empty:not(:disabled)")];if(!E.length)return bpdAdd(C);let w=$t(Z.weekStart);for(let el of E){let iss=Zr(w,{date:el.dataset.date,slotId:Number(el.dataset.slot),personnelId:pid,ignoreEntryIds:[]});if(!iss.some(x=>x.code==="unqualified"||!x.overridable))return{kind:"ok",slot:el}}return{kind:"unq"}}
 function bpdClear(C){if(!C)return;C.classList.remove("drop-ok","drop-unq","drop-full");C.removeAttribute("data-drop-msg");C._bpdSlot?.classList.remove("over");C._bpdSlot=null}
 function bpdOwn(C,key){return!!key&&[...C.querySelectorAll(".slot[data-key]")].some(x=>x.dataset.key===key)}
-function bpdShow(C,pid,src){if(pid==null||bpdOwn(C,src)){bpdClear(C);return null}let r=bpdPick(C,pid);bpdClear(C);let lg=P.personnel.get(pid)?.lgNumber??"This guard";if(r.kind==="ok"){C.classList.add("drop-ok");r.slot.classList.add("over");C._bpdSlot=r.slot;let nm=(r.slot.getAttribute("title")||"").split(" · ")[0]||"an open slot";C.setAttribute("data-drop-msg","Drops into "+nm)}else if(r.kind==="unq"){C.classList.add("drop-unq");C.setAttribute("data-drop-msg",lg+" isn’t qualified for the open slots")}else{C.classList.add("drop-full");C.setAttribute("data-drop-msg",r.kind==="closed"?"Closed today":"Full · drop on a guard to swap, or on + to add")}return r}
+function bpdShow(C,pid,src){if(pid==null||bpdOwn(C,src)){bpdClear(C);return null}let r=bpdPick(C,pid);bpdClear(C);let lg=P.personnel.get(pid)?.lgNumber??"This guard";if(r.kind==="ok"){C.classList.add("drop-ok");r.slot.classList.add("over");C._bpdSlot=r.slot;let nm=r.add?"a new slot":(r.slot.getAttribute("title")||"").split(" · ")[0]||"an open slot";C.setAttribute("data-drop-msg","Drops into "+nm)}else if(r.kind==="unq"){C.classList.add("drop-unq");C.setAttribute("data-drop-msg",lg+" isn’t qualified for the open slots")}else{C.classList.add("drop-full");C.setAttribute("data-drop-msg",r.kind==="closed"?"Closed today":"Full · drop on a guard to swap, or on + to add")}return r}
 var bpdDrag={pid:null,src:null};
 var Og={render(){let e=Ta(Z.weekStart),t=e.totals,r=t.openSlots?Math.round(t.filled/t.openSlots*100):0,n=e.status==="published";return n&&(_.selected=null),y`
       <header class="topbar${Z.weekStart===et(ll())?" is-current":""}">
@@ -2222,6 +2222,18 @@ ${pk(e)}
 .grid .boat:not(.solo) .slots > .slot.more { grid-column: 1 / -1; }
 .grid .boat:not(.solo) .slot.filled { min-height: 0; padding: 0; align-items: center; justify-content: center; }
 .grid .boat:not(.solo) .slot.filled .chip { width: 100%; aspect-ratio: 1; height: auto; min-height: 0; padding: 0; font-size: 13px; }
+/* Stands: no + pill (tap the empty box instead), guards centered, close x on hover */
+.grid .cell:not(.unit) .slot.more { display: none !important; }
+.grid .cell:not(.unit):not(.closed) { justify-content: center; cursor: pointer; }
+.grid .cell:not(.unit):not(.closed) .slot.filled { cursor: grab; }
+.grid .cell:not(.unit) .slots { justify-content: center; align-content: center; }
+.grid .cell.multi:not(.unit) .slots { margin: auto 0; }
+.grid .cell:not(.unit):not(.closed):hover { background-color: color-mix(in srgb, var(--accent-soft) 45%, transparent); }
+.grid .cell:not(.unit):has(.slot.more.sel) { box-shadow: inset 0 0 0 2px var(--accent); }
+.grid .cell:not(.closed) > .cell-tools { opacity: 0; transition: opacity .12s; }
+.grid .cell:not(.closed):hover > .cell-tools, .grid .cell:not(.closed) > .cell-tools:focus-within, .grid .cell:not(.unit):has(.slot.more.sel) > .cell-tools { opacity: 1; }
+.grid .close-chip { color: #D2524F; background: #FFF1F0; border-color: #F4C4C1; }
+.grid .close-chip:hover, .grid .close-chip:focus-visible { color: #fff; background: #E0605C; border-color: #E0605C; }
 </style>
 <style id="numbers-only-css">
 /* Numbers-only view: a toggle that shows guard IDs without their B / LG prefix */
@@ -2308,6 +2320,10 @@ ${pk(e)}
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot); else boot();
 })();
+</script>
+<script>
+/* Tap the empty part of a stand box = the old + pill */
+document.addEventListener("click",function(e){var t=e.target;if(!t.closest)return;var c=t.closest(".grid .cell");if(!c||c.matches(".unit,.closed"))return;if(t.closest(".slot,button,a,input,.cell-tools"))return;var m=c.querySelector(".slot.more:not(:disabled)");if(m)m.click();});
 </script>
 </body>
 </html>
