@@ -1127,6 +1127,96 @@ details.dc-pop > summary::-webkit-details-marker { display: none; }
 .split-main .cell.drop-ok::after { background: var(--accent); color: #fff; }
 .split-main .cell.drop-unq::after { background: #FDF1E3; color: #7A4508; border: 1px solid #E8B77B; }
 .split-main .cell.drop-full::after { background: #EEF1F4; color: #3D4A5A; border: 1px solid #C9D2DC; }
+
+/* ---------- Tablets and phones ---------- */
+/* Browser toolbars on iPad and iPhone: size to the visible screen, not the tallest one */
+@supports (height: 100dvh) {
+  .dialog { max-height: calc(100dvh - 32px); }
+  .split-main .grid-scroll { max-height: calc(100dvh - 205px); }
+}
+@media (min-width: 761px) { @supports (height: 100dvh) { .rail { height: calc(100dvh - env(safe-area-inset-top, 0px)); } } }
+/* Schedule grid: keep the day names in view while scrolling sideways through stands and units */
+.grid .grow > .dayhead { position: sticky; left: 0; z-index: 4; background: var(--bg); box-shadow: 6px 0 6px -6px rgba(10, 30, 60, .28); }
+.grid .grow > .dayhead.today { background: var(--accent-soft); }
+.grid .gtop .grow > :first-child { position: sticky; left: 0; z-index: 7; background: var(--bg); }
+/* Personnel, Layouts, Criteria and Admins on a tablet held upright: list on top, details below it, full width */
+@media (min-width: 761px) and (max-width: 960px) {
+  .list-pane { flex-basis: 100%; max-width: none; border-right: 0; border-bottom: 1px solid var(--line); }
+  .plist { max-height: 340px; }
+}
+/* Touch screens (tablets and phones): bigger tap targets, no double-tap zoom, no long-press menu on draggable guards */
+@media (pointer: coarse) {
+  button, a, summary, label, select, [role="button"], .slot, .cand, .mx { touch-action: manipulation; }
+  .close-chip { height: 24px; padding: 0 5px; gap: 2px; font-size: 9.5px; }
+  .grid .cell { padding-top: 30px; }
+  .grid .slot.more:not(.sw), .grid .slot.empty { min-height: 30px; }
+  .icon-btn { min-width: 40px; min-height: 40px; }
+  .icon-btn.tiny { min-width: 30px; min-height: 30px; }
+  .day-roster, .clear-day { min-width: 30px; min-height: 30px; }
+  .btn.tiny { min-height: 34px; padding: 0 10px; }
+  .btn.small { min-height: 38px; }
+  .slot.filled[draggable="true"], .cand[draggable="true"], .dc-chip, .dc-entry, .dor-row { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+  .dc-chip, .dc-entry { -webkit-user-drag: none; }
+  .dc-chip:hover { border-color: var(--line2); }
+  .dc-chip.sel:hover { border-color: var(--accent); }
+  .dc-by .linkish { display: inline-block; padding: 6px 0; }
+}
+/* Phones: stop iOS zooming the page when a text box is tapped */
+@media (max-width: 760px) and (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]), select, textarea { font-size: 16px; }
+}
+
+/* ---------- Daily changes on touch screens ---------- */
+.dc-touch { display: none; }
+@media (pointer: coarse) { .dc-touch { display: inline; } .dc-mouse { display: none; } }
+.dc-touching .dc-duty, .dc-touching .dc-side, .dc-touching .dc-body { overscroll-behavior: contain; }
+.dc-ghost { display: flex; align-items: center; gap: 8px; padding: 0 10px; background: var(--surface); border: 2px solid var(--accent); }
+.dc-ghost.dc-entry { padding: 8px 12px; }
+.dc-box.over { background-clip: padding-box; }
+/* bar that appears when a guard is tapped: Sick / Out / Other in one tap */
+.dc-act { display: none; }
+@media (max-width: 760px), (pointer: coarse) {
+  .dc-act { display: flex; align-items: center; gap: 12px; padding: 10px 20px; border-top: 1px solid var(--line); background: var(--surface); box-shadow: 0 -6px 14px -8px rgba(10, 30, 60, .3); }
+  .dc-act-who { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .dc-act-who strong { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink); }
+  .dc-act-who span { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dc-act-btns { display: flex; align-items: center; gap: 8px; }
+  .dc-act .btn { min-height: 46px; padding: 0 16px; font-size: 15px; font-weight: 700; border-width: 2px; }
+  .dc-act .dc-act-sick { background: var(--warn-soft); border-color: var(--vac-b); color: var(--warn-ink); }
+  .dc-act .dc-act-out { background: var(--ovr-soft); border-color: var(--lv-b); color: var(--ovr-ink); }
+}
+/* Phones: Daily changes fills the screen, today's Sick and Out lists sit on top, the guard list scrolls below */
+@media (max-width: 760px) {
+  #modal:has(.dc-dialog) { padding: 0; }
+  .dialog.dc-dialog { width: 100%; height: 100vh; max-height: none; border-radius: 0; padding-top: env(safe-area-inset-top, 0px); }
+  @supports (height: 100dvh) { .dialog.dc-dialog { height: 100dvh; } }
+  .dc-dialog .dlg-head { gap: 8px 10px; }
+  .dc-dialog .dlg-head > svg { display: none; }
+  .dc-title .h2 { font-size: 18px; }
+  .dc-days { gap: 6px; padding: 8px 12px; scrollbar-width: none; }
+  .dc-days::-webkit-scrollbar { display: none; }
+  .dc-day { flex: 0 0 68px; min-height: 46px; }
+  .dc-day .dc-n { top: 3px; right: 3px; min-width: 16px; height: 16px; padding: 0 4px; font-size: 10px; }
+  .dc-body { display: flex; flex-direction: column; overscroll-behavior: contain; }
+  .dc-side { order: -1; flex: none; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+  .dc-duty { flex: none; padding: 12px; gap: 12px; }
+  .dc-duty-head > div { min-width: 0; flex-basis: 100%; }
+  .dc-search { width: 100%; min-height: 42px; }
+  .dc-chips { grid-template-columns: minmax(0, 1fr); }
+  .dc-chip { min-height: 52px; }
+  .dc-box { padding: 10px; gap: 6px; }
+  .dc-box .dc-drop { display: none; }
+  .dc-entry { padding: 8px 4px 8px 10px; }
+  .dc-act { flex-wrap: wrap; gap: 8px; padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px)); }
+  .dc-act-who { flex: 1 1 100%; }
+  .dc-act-btns { flex: 1 1 100%; }
+  .dc-act-btns .btn { flex: 1 1 0; padding: 0 10px; }
+  .dc-foot { flex-direction: row; align-items: center; padding: 8px 12px calc(8px + env(safe-area-inset-bottom, 0px)); }
+  .dc-act ~ .dc-foot { display: none; }
+  .dc-foot-tip { display: none; }
+  .dc-reason-wrap { align-items: flex-end; padding: 0; }
+  .dc-reason { width: 100%; border-radius: 16px 16px 0 0; padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px)); }
+}
 </style>
 <div id="app"><div class="center-screen"><p>Loading the scheduler…</p></div></div>
 <div id="modal" hidden></div>
@@ -1441,9 +1531,9 @@ function dcBox(kind,title,list,sel){let verb=kind==="sick"?"mark sick":"log as o
   ${list.map(c=>y`<div class="dc-entry" draggable="true" data-dc-id="${c.id}">
     <div class="dc-entry-main"><strong>${dcWho(c.personnelId,c.who)}</strong><span class="muted small">${c.where||""}</span>
     ${kind==="out"?y`<span class="dc-reason-text"><strong>${c.reason||"Other"}</strong>${c.time?` \xB7 ${c.time}`:""}${c.details?`. ${c.details}`:""}</span>`:""}
-    <span class="dc-by">Logged by ${c.by||"—"} \xB7 ${dcTime(c.at)}${kind==="out"?y` \xB7 <button type="button" class="linkish" data-dc-edit="${c.id}">Edit reason</button>`:""}</span></div>
+    <span class="dc-by">Logged by ${c.by||"—"} \xB7 ${dcTime(c.at)}${kind==="out"?y` \xB7 <button type="button" class="linkish" data-dc-edit="${c.id}">Edit reason</button>`:""} \xB7 <button type="button" class="linkish" data-dc-move="${c.id}" data-dc-to="${kind==="sick"?"out":"sick"}">Move to ${kind==="sick"?"Out / Other":"Sick"}</button></span></div>
     <button type="button" class="icon-btn" data-dc-clear="${c.id}" aria-label="Clear ${kind==="sick"?"sick":"out"} flag for ${dcWho(c.personnelId,c.who)}">${L("x",14)}</button></div>`)}
-  <button type="button" class="dc-drop" data-dc-place="${kind}">${sel?`Click to ${verb}: ${sel.label}`:`Drop a guard here to ${verb}`}</button></div>`}
+  <button type="button" class="dc-drop" data-dc-place="${kind}">${sel?y`<span><span class="dc-mouse">Click</span><span class="dc-touch">Tap</span> to ${verb}: ${sel.label}</span>`:`Drop a guard here to ${verb}`}</button></div>`}
 function dcReasonHtml(){let p=dcState.pending;return y`<div class="dc-reason-wrap"><form class="dc-reason" id="dc-reason-form" aria-labelledby="dc-r-title">
   <h3 class="h2" id="dc-r-title">Why is ${p.label} out?</h3><p class="muted small">${dcDayLabel(p.date)} \xB7 ${p.where}</p>
   <fieldset class="fs"><legend class="eyebrow">Reason</legend><div class="chips-row">${dcReasons.map(r=>y`<label class="toggle-chip"><input type="radio" name="dc-reason" value="${r}" ${p.reason===r?$("checked"):""}><span>${r}</span></label>`)}</div></fieldset>
@@ -1460,30 +1550,43 @@ return y`<div class="dlg-head">${L("schedule",20)}<div class="dc-title"><h2 clas
 <div class="dc-days" role="tablist" aria-label="Day">${Ye(ws).map(d=>{let n=all.filter(c=>c.date===d).length;return y`<button type="button" role="tab" class="dc-day${d===date?" on":""}" aria-selected="${d===date}" data-dc-day="${d}"><strong>${yt[qt(d)]}</strong><span>${we(d)}</span>${n?y`<span class="dc-n">${n}</span>`:""}</button>`})}</div>
 <div class="dc-body">
   <section class="dc-duty" aria-label="On duty" data-dc-back>
-    <div class="dc-duty-head"><div><div class="eyebrow">On duty \xB7 ${dcDayLabel(date)}</div><div class="muted small">Drag a guard into Sick or Out / Other, or click a guard and then a box.</div></div>
+    <div class="dc-duty-head"><div><div class="eyebrow">On duty \xB7 ${dcDayLabel(date)}</div><div class="muted small"><span class="dc-mouse">Drag a guard into Sick or Out / Other, or click a guard and then a box.</span><span class="dc-touch">Tap a guard, then choose Sick or Out / Other. You can also press and hold a guard to drag it into a box.</span></div></div>
     <label class="search dc-search">${L("search",14)}<input type="search" id="dc-q" placeholder="Find a guard" aria-label="Find a guard" value="${dcState.q}"></label></div>
     ${groups.length?groups.map(g=>y`<div class="dc-group"><div class="dc-gname">${g.name}</div><div class="dc-chips">${g.people.map(p=>{let f=flags.get(p.pid),on=sel&&sel.pid===p.pid&&sel.where===p.where;return y`<div role="button" tabindex="${f?-1:0}" class="dc-chip${f?" logged":""}${on?" sel":""}" ${f?$('aria-disabled="true"'):$('draggable="true"')} data-pid="${p.pid}" data-where="${p.where}" data-label="${`${p.lg} ${p.name}`.trim()}" data-find="${`${p.lg} ${p.name}`.toLowerCase()}" aria-pressed="${!!on}"><span class="dc-grip" aria-hidden="true">⋮⋮</span><span class="dc-who"><strong>${p.lg} ${p.name}</strong><span>${p.slot}</span></span>${f?y`<span class="dc-tag ${f.kind}">${f.kind==="sick"?"Sick":"Out"}</span>`:""}</div>`})}</div></div>`):y`<p class="muted small">Nobody is scheduled on ${dcDayLabel(date)}.</p>`}
   </section>
   <aside class="dc-side" aria-label="Changes for ${dcDayLabel(date)}">${dcBox("sick","Sick",today.filter(c=>c.kind==="sick"),sel)}${dcBox("out","Out / Other",today.filter(c=>c.kind==="out"),sel)}</aside>
 </div>
+${sel?y`<div class="dc-act" role="region" aria-label="Log the selected guard"><div class="dc-act-who"><strong>${sel.label}</strong><span>${sel.where}</span></div><div class="dc-act-btns"><button type="button" class="btn dc-act-sick" data-dc-place="sick">${L("alert",15)} Sick</button><button type="button" class="btn dc-act-out" data-dc-place="out">${L("out",15)} Out / Other</button><button type="button" class="icon-btn" id="dc-act-x" aria-label="Cancel">${L("x",16)}</button></div></div>`:""}
 ${dcState.pending?dcReasonHtml():""}
-<div class="dc-foot muted small"><span>To clear a flag, press \xD7 or drag the guard back to the list. Changes save right away.</span><span><strong>${today.length}</strong> today \xB7 <strong>${all.length}</strong> this week</span></div>`}
-function dcRender(){let n=D("#modal .dc-dialog");if(!n)return;let sc=n.querySelector(".dc-duty")?.scrollTop??0;n.innerHTML=dcPanelHtml().value,n.querySelectorAll("[data-close]").forEach(b=>b.addEventListener("click",()=>dcState.close?.())),dcBind(n);let d=n.querySelector(".dc-duty");d&&(d.scrollTop=sc),dcFilter(n);let f=n.querySelector("#dc-reason-form input:checked, #dc-reason-form input");dcState.pending&&f?.focus()}
+<div class="dc-foot muted small"><span class="dc-foot-tip">To clear a flag, press \xD7 or drag the guard back to the list. Changes save right away.</span><span><strong>${today.length}</strong> today \xB7 <strong>${all.length}</strong> this week</span></div>`}
+function dcRender(){let n=D("#modal .dc-dialog");if(!n)return;dcTouchStop();let keep=[".dc-duty",".dc-body",".dc-side"].map(k=>[k,n.querySelector(k)?.scrollTop??0]),dl=n.querySelector(".dc-days")?.scrollLeft??0;n.innerHTML=dcPanelHtml().value,n.querySelectorAll("[data-close]").forEach(b=>b.addEventListener("click",()=>dcState.close?.())),dcBind(n);keep.forEach(([k,v])=>{let d=n.querySelector(k);d&&(d.scrollTop=v)});let dd=n.querySelector(".dc-days"),on=dd?.querySelector(".dc-day.on");dd&&(dd.scrollLeft=dl,on&&(on.offsetLeft<dd.scrollLeft||on.offsetLeft+on.offsetWidth>dd.scrollLeft+dd.clientWidth)&&(dd.scrollLeft=on.offsetLeft-(dd.clientWidth-on.offsetWidth)/2)),dcFilter(n);let f=n.querySelector("#dc-reason-form input:checked, #dc-reason-form input");dcState.pending&&f?.focus()}
 function dcFilter(n){let q=dcState.q.trim().toLowerCase();n.querySelectorAll(".dc-group").forEach(g=>{let any=!1;g.querySelectorAll(".dc-chip").forEach(c=>{let ok=!q||c.dataset.find.includes(q);c.hidden=!ok,any||=ok}),g.hidden=!any})}
 async function dcRun(fn){try{await fn()}catch(e){X(e instanceof xe?e.message:"Could not save. Check your connection and try again.","error"),console.error(e)}dcRender()}
 function dcPlace(kind,pid,where,label){let ws=dcState.ws,date=dcState.day;if(dcAll(ws).some(c=>c.date===date&&c.personnelId===pid)){X(`${label} is already logged for ${dcDayLabel(date)}.`,"error");return}dcState.sel=null;if(kind==="out"){dcState.pending={pid,date,where,label,reason:null,time:"",details:""},dcRender();return}let c={id:String(De()),date,personnelId:pid,who:label,where,kind:"sick",reason:null,time:null,details:null,by:Q(),at:new Date().toISOString()};dcRun(async()=>{await dcSave(ws,c.id,c),ne(Q(),"Logged sick",`${date} \xB7 ${label} \xB7 ${where}`),X(`${label} logged as sick.`)})}
 function dcMove(id,kind){let ws=dcState.ws,c=dcAll(ws).find(x=>x.id===id);if(!c||c.kind===kind)return;if(kind==="out"){dcState.pending={id:c.id,pid:c.personnelId,date:c.date,where:c.where,label:dcWho(c.personnelId,c.who),reason:null,time:"",details:""},dcRender();return}dcRun(async()=>{await dcSave(ws,c.id,{...c,kind:"sick",reason:null,time:null,details:null,by:Q(),at:new Date().toISOString()}),ne(Q(),"Logged sick",`${c.date} \xB7 ${dcWho(c.personnelId,c.who)}`)})}
 function dcClear(id){let ws=dcState.ws,c=dcAll(ws).find(x=>x.id===id);if(!c)return;dcRun(async()=>{await dcSave(ws,id,null),ne(Q(),"Cleared daily change",`${c.date} \xB7 ${dcWho(c.personnelId,c.who)} \xB7 ${c.kind}`),X("Flag cleared.")})}
+/* touch: press and hold a guard, then drag it into a box (HTML5 drag and drop does not fire on touch screens) */
+var dcTouch=null;
+function dcTouchStart(el,data,e){if(e.touches.length!==1||dcTouch)return;let t=e.touches[0],s={el,data,x:t.clientX,y:t.clientY,active:!1,ghost:null,over:null,raf:0};s.move=ev=>dcTouchMove(ev),s.end=ev=>dcTouchEnd(ev),s.cancel=()=>dcTouchStop();el.addEventListener("touchmove",s.move,{passive:!1}),el.addEventListener("touchend",s.end,{passive:!1}),el.addEventListener("touchcancel",s.cancel),s.timer=setTimeout(dcTouchActivate,400),dcTouch=s}
+function dcTouchActivate(){let s=dcTouch;if(!s||!s.el.isConnected)return dcTouchStop();s.active=!0,navigator.vibrate?.(12),s.el.classList.add("dragging");let r=s.el.getBoundingClientRect(),g=s.el.cloneNode(!0);g.classList.add("touch-ghost","dc-ghost"),g.classList.remove("dragging","sel"),g.removeAttribute("id"),Object.assign(g.style,{width:`${r.width}px`,height:`${r.height}px`,left:`${s.x-r.width/2}px`,top:`${s.y-r.height/2}px`}),document.body.append(g),s.ghost=g,D("#modal .dc-dialog")?.classList.add("dc-touching");let tick=()=>{if(dcTouch!==s)return;dcAutoScroll(s),s.raf=requestAnimationFrame(tick)};s.raf=requestAnimationFrame(tick)}
+function dcTarget(x,y,data){let el=document.elementFromPoint(x,y);if(!el)return null;let box=el.closest("[data-dc-drop]");if(box)return box;let back=el.closest("[data-dc-back]");return back&&data.type==="c"?back:null}
+function dcHover(s){let o=dcTarget(s.x,s.y,s.data);o!==s.over&&(s.over?.classList.remove("over"),o?.classList.add("over"),s.over=o)}
+function dcAutoScroll(s){let n=D("#modal .dc-dialog");if(!n)return;for(let k of[".dc-duty",".dc-side",".dc-body"]){let c=n.querySelector(k);if(!c||c.scrollHeight<=c.clientHeight+2)continue;let r=c.getBoundingClientRect();if(s.x<r.left||s.x>r.right)continue;let edge=Math.min(70,r.height/4),dy=s.y<r.top+edge&&s.y>r.top-80?-Math.ceil((r.top+edge-s.y)/5):s.y>r.bottom-edge&&s.y<r.bottom+80?Math.ceil((s.y-(r.bottom-edge))/5):0;if(dy){c.scrollTop+=Math.max(-18,Math.min(18,dy)),dcHover(s);return}}}
+function dcTouchMove(e){let s=dcTouch;if(!s)return;let t=e.touches[0];if(!s.active){Math.hypot(t.clientX-s.x,t.clientY-s.y)>10&&dcTouchStop();return}e.cancelable&&e.preventDefault(),s.x=t.clientX,s.y=t.clientY,s.ghost&&Object.assign(s.ghost.style,{left:`${s.x-s.ghost.offsetWidth/2}px`,top:`${s.y-s.ghost.offsetHeight/2}px`}),dcHover(s)}
+function dcTouchEnd(e){let s=dcTouch;if(!s)return;if(!s.active)return dcTouchStop();e.cancelable&&e.preventDefault();let o=dcTarget(s.x,s.y,s.data),d=s.data;if(dcTouchStop(),!o)return;if(o.dataset.dcDrop){let k=o.dataset.dcDrop;d.type==="p"?dcPlace(k,d.pid,d.where,d.label):dcMove(d.id,k)}else d.type==="c"&&dcClear(d.id)}
+function dcTouchStop(){let s=dcTouch;if(!s)return;dcTouch=null,clearTimeout(s.timer),cancelAnimationFrame(s.raf),s.ghost?.remove(),s.el.classList.remove("dragging"),s.over?.classList.remove("over"),s.el.removeEventListener("touchmove",s.move),s.el.removeEventListener("touchend",s.end),s.el.removeEventListener("touchcancel",s.cancel),D("#modal .dc-dialog")?.classList.remove("dc-touching")}
 function dcBind(n){let ws=dcState.ws;
 Y("[data-dc-day]",n).forEach(b=>b.onclick=()=>{dcState.day=b.dataset.dcDay,dcState.sel=null,dcState.pending=null,dcRender()});
 let q=D("#dc-q",n);q&&(q.oninput=()=>{dcState.q=q.value,dcFilter(n)});
-Y(".dc-chip",n).forEach(c=>{let pid=Number(c.dataset.pid),info={pid,where:c.dataset.where,label:c.dataset.label};if(c.classList.contains("logged"))return;c.onclick=()=>{let s=dcState.sel;dcState.sel=s&&s.pid===pid&&s.where===info.where?null:info,dcRender(),D(`.dc-chip[data-pid="${pid}"][data-where="${CSS.escape(info.where)}"]`,D("#modal"))?.focus()};c.onkeydown=e=>{(e.key==="Enter"||e.key===" ")&&(e.preventDefault(),c.onclick())};c.ondragstart=e=>{dcState.drag={type:"p",...info},e.dataTransfer.effectAllowed="move",e.dataTransfer.setData("text/plain",info.label),c.classList.add("dragging")};c.ondragend=()=>{dcState.drag=null,c.classList.remove("dragging"),Y(".over",n).forEach(o=>o.classList.remove("over"))}});
-Y(".dc-entry",n).forEach(c=>{c.ondragstart=e=>{dcState.drag={type:"c",id:c.dataset.dcId},e.dataTransfer.effectAllowed="move",e.dataTransfer.setData("text/plain",c.dataset.dcId)};c.ondragend=()=>{dcState.drag=null,Y(".over",n).forEach(o=>o.classList.remove("over"))}});
+Y(".dc-chip",n).forEach(c=>{let pid=Number(c.dataset.pid),info={pid,where:c.dataset.where,label:c.dataset.label};if(c.classList.contains("logged"))return;c.onclick=()=>{let s=dcState.sel;dcState.sel=s&&s.pid===pid&&s.where===info.where?null:info,dcRender(),D(`.dc-chip[data-pid="${pid}"][data-where="${CSS.escape(info.where)}"]`,D("#modal"))?.focus()};c.onkeydown=e=>{(e.key==="Enter"||e.key===" ")&&(e.preventDefault(),c.onclick())};c.addEventListener("touchstart",e=>dcTouchStart(c,{type:"p",...info},e),{passive:!0});c.ondragstart=e=>{if(dcTouch)return e.preventDefault();dcState.drag={type:"p",...info},e.dataTransfer.effectAllowed="move",e.dataTransfer.setData("text/plain",info.label),c.classList.add("dragging")};c.ondragend=()=>{dcState.drag=null,c.classList.remove("dragging"),Y(".over",n).forEach(o=>o.classList.remove("over"))}});
+Y(".dc-entry",n).forEach(c=>{c.addEventListener("touchstart",e=>{e.target.closest("button")||dcTouchStart(c,{type:"c",id:c.dataset.dcId},e)},{passive:!0});c.ondragstart=e=>{if(dcTouch)return e.preventDefault();dcState.drag={type:"c",id:c.dataset.dcId},e.dataTransfer.effectAllowed="move",e.dataTransfer.setData("text/plain",c.dataset.dcId)};c.ondragend=()=>{dcState.drag=null,Y(".over",n).forEach(o=>o.classList.remove("over"))}});
 let zone=(el,ok,act)=>{el.ondragover=e=>{dcState.drag&&ok(dcState.drag)&&(e.preventDefault(),e.dataTransfer.dropEffect="move",el.classList.add("over"))},el.ondragleave=e=>{el.contains(e.relatedTarget)||el.classList.remove("over")},el.ondrop=e=>{e.preventDefault(),el.classList.remove("over");let d=dcState.drag;dcState.drag=null,d&&ok(d)&&act(d)}};
 Y("[data-dc-drop]",n).forEach(b=>{let kind=b.dataset.dcDrop;zone(b,d=>!0,d=>d.type==="p"?dcPlace(kind,d.pid,d.where,d.label):dcMove(d.id,kind))});
 let back=D("[data-dc-back]",n);back&&zone(back,d=>d.type==="c",d=>dcClear(d.id));
 Y("[data-dc-place]",n).forEach(b=>b.onclick=()=>{let s=dcState.sel;s?dcPlace(b.dataset.dcPlace,s.pid,s.where,s.label):X("Click a guard first, or drag one into this box.","error")});
 Y("[data-dc-clear]",n).forEach(b=>b.onclick=()=>dcClear(b.dataset.dcClear));
+Y("[data-dc-move]",n).forEach(b=>b.onclick=()=>dcMove(b.dataset.dcMove,b.dataset.dcTo));
+let ax=D("#dc-act-x",n);ax&&(ax.onclick=()=>{dcState.sel=null,dcRender()});
 Y("[data-dc-edit]",n).forEach(b=>b.onclick=()=>{let c=dcAll(ws).find(x=>x.id===b.dataset.dcEdit);c&&(dcState.pending={id:c.id,pid:c.personnelId,date:c.date,where:c.where,label:dcWho(c.personnelId,c.who),reason:c.reason,time:c.time||"",details:c.details||""},dcRender())});
 let csv=D("#dc-csv",n);csv&&(csv.onclick=()=>dcCsvDownload(ws));
 Y("[data-dc-print]",n).forEach(b=>b.onclick=()=>{dcCloseMenus(),dcPrintLog(ws,b.dataset.dcPrint==="day"?dcState.day:null)});
