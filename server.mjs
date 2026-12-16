@@ -25590,7 +25590,7 @@ function createHostedServer(db2, opts) {
       opts.api.emit("request", req, res);
       return;
     }
-    if ((path === "/public/schedule" || path === "/public/week") && method === "GET") {
+    if ((path === "/public/schedule" || path === "/public/week" || path === "/public/training") && method === "GET") {
       const ip = String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "").split(",").pop().trim();
       const now = Date.now();
       const hit = lookups.get(ip);
@@ -25611,6 +25611,10 @@ function createHostedServer(db2, opts) {
           return json(res, 401, { error: "That PIN is not right.", pinRequired: true, wrongPin: true }, { "cache-control": "no-store" });
         }
         pinFails.delete(ip);
+      }
+      if (path === "/public/training") {
+        const tr = readDoc(db2, "config", "training") ?? {};
+        return json(res, 200, { types: Array.isArray(tr.types) ? tr.types.map((x) => ({ id: String(x.id ?? ""), name: String(x.name ?? ""), perWeek: Number(x.perWeek) || 1 })) : null }, { "cache-control": "no-store" });
       }
       const week = url.searchParams.get("week");
       if (week && !/^\d{4}-\d{2}-\d{2}$/.test(week)) throw new HttpErr(400, "Bad week.");
