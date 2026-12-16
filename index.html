@@ -1631,7 +1631,7 @@ function dcReasonHtml(){let p=dcState.pending;return y`<div class="dc-reason-wra
   <label class="field"><span>Details <span class="muted">(required for Other)</span></span><textarea class="input" id="dc-details" rows="3" maxlength="200">${p.details||""}</textarea></label>
   <p class="muted small">This only adds a line to the daily log. ${p.label} stays on the schedule.</p>
   <p class="error" id="dc-r-err" role="alert" hidden></p>
-  <div class="btn-row end"><button type="button" class="btn" id="dc-r-cancel">Cancel</button><button type="submit" class="btn primary">${p.id?"Save reason":"Log as out"}</button></div></form></div>`}
+  <div class="btn-row end"><button type="button" class="btn" id="dc-r-cancel">Cancel</button><button type="submit" class="btn primary">${p.id?"Save reason":"Submit"}</button></div></form></div>`}
 function dcPanelHtml(){let ws=dcState.ws,date=dcState.day,all=dcAll(ws),today=all.filter(c=>c.date===date),flags=new Map(today.map(c=>[c.personnelId,c])),groups=dcOnDuty(ws,date),sel=dcState.sel;
 return y`<div class="dlg-head">${L("schedule",20)}<div class="dc-title"><h2 class="h2">Daily changes</h2><p class="muted small">Week of ${iu(ws)} \xB7 <strong>Log only:</strong> the schedule is not changed</p></div>
   <div class="dc-head-actions"><button type="button" class="btn small" id="dc-csv">${L("file",14)} Export CSV</button>
