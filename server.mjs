@@ -25659,7 +25659,8 @@ function createHostedServer(db2, opts) {
         const reqOf = (v) => { const n = Math.round(Number(v)); return n >= 1 && n <= 1e3 ? n : null; };
         const gr = tr.guardRequired && typeof tr.guardRequired === "object" ? tr.guardRequired : {};
         const required = (gid && reqOf(gr[gid])) ?? reqOf(tr.required) ?? 40;
-        return json(res, 200, { types, required, week, earned: earned() }, { "cache-control": "no-store" });
+        const minOf = (v, d) => { const n = Math.round(Number(v)); return v !== "" && v != null && Number.isFinite(n) && n >= 0 && n <= 1e3 ? n : d; };
+        return json(res, 200, { types, required, landMin: minOf(tr.landMin, 12), aquaMin: minOf(tr.aquaMin, 18), week, earned: earned() }, { "cache-control": "no-store" });
       }
       const week = url.searchParams.get("week");
       if (week && !/^\d{4}-\d{2}-\d{2}$/.test(week)) throw new HttpErr(400, "Bad week.");
