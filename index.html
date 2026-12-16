@@ -2216,6 +2216,12 @@ ${pk(e)}
 .grid .boats-cell .boat { gap: 2px; }
 .grid .boats-cell .boat .slot.more:not(.boat-more) { min-height: 14px; }
 .grid .boats-cell .slot.more.boat-more { flex: 1 1 0; min-width: 0; font-size: 9px; padding: 0 1px; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; }
+/* Boats with several guards: 2 x 2 squares */
+.grid .boat:not(.solo) .slots { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; }
+.grid .boat:not(.solo) .slots > .slot { min-width: 0; }
+.grid .boat:not(.solo) .slots > .slot.more { grid-column: 1 / -1; }
+.grid .boat:not(.solo) .slot.filled { min-height: 0; padding: 0; align-items: center; justify-content: center; }
+.grid .boat:not(.solo) .slot.filled .chip { width: 100%; aspect-ratio: 1; height: auto; min-height: 0; padding: 0; font-size: 13px; }
 </style>
 <style id="numbers-only-css">
 /* Numbers-only view: a toggle that shows guard IDs without their B / LG prefix */
