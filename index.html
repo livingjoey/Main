@@ -1790,13 +1790,13 @@ var Og={render(){bpeSync();let E=!!P.weeks.get(Z.weekStart)?._edit,e=Ta(Z.weekSt
           <details class="dc-pop export-pop"><summary class="btn" id="export-menu">${L("file",15)} Export ${L("down",12)}</summary><div class="dc-pop-list" role="menu"><button type="button" role="menuitem" id="export"><strong>Week grid (PDF)</strong><span>The schedule to post or hand out</span></button><button type="button" role="menuitem" id="export-data"><strong>Week data report</strong><span>Hours, shifts and the Daily changes log</span></button><button type="button" role="menuitem" id="export-versions"><strong>Past versions${(P.rawWeeks?.get(Z.weekStart)?.versions?.length??0)?` (${P.rawWeeks.get(Z.weekStart).versions.length})`:""}</strong><span>PDFs of this week from before it was replaced</span></button></div></details>
           ${E?y`<button type="button" class="btn" id="bpe-discard">Discard copy</button><button type="button" class="btn primary" id="bpe-replace">${L("lock",14)} Replace published…</button>`:y`${n?bpeEditBtn(Z.weekStart):""}<button type="button" class="btn ${n?"":"primary"}" id="publish">${n?y`${L("lock",14)} Unpublish`:"Publish week"}</button>`}
         </div>
+        <div class="dc-top">${dcBtn(Z.weekStart)}</div>
       </header>
       <div class="subbar">
         <div class="tabs" role="tablist" aria-label="Assignment group">
           ${Xi.map(a=>y`<button type="button" role="tab" class="tab${a.id===_.tab?" on":""}" aria-selected="${a.id===_.tab}" data-tab="${a.id}">${a.label} <span class="muted">${e.days[0]?.assignments.filter(a.match).length??0}</span></button>`)}
         </div>
         ${nk(Z.weekStart)}
-        ${dcBtn(Z.weekStart)}
         ${ak(Z.weekStart)}
       </div>
       ${n?y`<div class="pub-banner" role="status">${L("lock",15)} <span><strong>Published.</strong> Every slot is locked and lifeguards can see this week in Quick Access. Use Edit mode to work on a copy, or Unpublish.</span></div>${bpeOtherNote(Z.weekStart)}`:""}${E?bpeBanner(Z.weekStart):""}
@@ -2319,6 +2319,19 @@ ${pk(e)}
 .grid .cell:not(.closed):hover > .cell-tools, .grid .cell:not(.closed) > .cell-tools:focus-within, .grid .cell:not(.unit):has(.slot.more.sel) > .cell-tools { opacity: 1; }
 .grid .close-chip { color: #D2524F; background: #FFF1F0; border-color: #F4C4C1; }
 .grid .close-chip:hover, .grid .close-chip:focus-visible { color: #fff; background: #E0605C; border-color: #E0605C; }
+/* Daily changes in the top header: right side on desktop and tablet, next to the date / LIVE on phones */
+.topbar > .actions { order: 3; }
+.topbar > .dc-top { order: 2; margin-left: auto; display: flex; align-items: center; }
+.topbar .btn.tiny.dc-btn { min-height: 44px; padding: 0 20px; gap: 9px; font-size: 15px; border-radius: 11px; letter-spacing: .005em; box-shadow: 0 3px 10px rgba(10, 92, 143, .28); }
+.topbar .btn.tiny.dc-btn .ic { width: 18px; height: 18px; }
+.topbar .btn.tiny.dc-btn .dc-count { min-width: 22px; height: 22px; font-size: 12px; }
+@media (max-width: 760px) {
+  .topbar > * { order: 4; }
+  .topbar > .weeknav, .topbar > .weeknav + .pill, .topbar > .live-sign { order: 0; }
+  .topbar > .dc-top { order: 1; margin-left: auto; }
+  .topbar > .actions { order: 5; }
+  .topbar .btn.tiny.dc-btn { min-height: 40px; padding: 0 14px; font-size: 14.5px; }
+}
 </style>
 <style id="numbers-only-css">
 /* Numbers-only view: a toggle that shows guard IDs without their B / LG prefix */
