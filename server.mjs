@@ -25625,6 +25625,7 @@ function createHostedServer(db2, opts) {
       if (path.startsWith("/public/training")) {
         // Training Log (guard side): workout types + this week's points for one guard; + button logs points.
         const tr = readDoc(db2, "config", "training") ?? {};
+        if (tr.enabled !== true) return json(res, 403, { error: "The Training Log is coming soon.", off: true }, { "cache-control": "no-store" });
         const types = Array.isArray(tr.types) ? tr.types.map((x) => ({ id: String(x.id ?? ""), cat: ["land", "swim", "paddle"].includes(x.cat) ? x.cat : "land", desc: String(x.desc ?? "").slice(0, 2e3), name: String(x.name ?? ""), points: Math.max(1, Math.min(100, Number(x.points) || 1)), max: Math.max(1, Math.min(1000, Number(x.max) || 1)) })) : null;
         const b2 = method === "POST" ? await body(req) : {};
         const gid = normaliseId(String((method === "POST" ? b2.id : url.searchParams.get("id")) ?? "").slice(0, 12));
@@ -25687,6 +25688,7 @@ function createHostedServer(db2, opts) {
         assignments: docs("assignments").map((d) => d.data),
         weeks
       });
+      result.trainingOn = (readDoc(db2, "config", "training") ?? {}).enabled === true;
       return json(res, result.found ? 200 : 404, result, { "cache-control": "no-store" });
     }
     if (!path.startsWith("/auth/") && !path.startsWith("/store/")) return json(res, 404, { error: "Not found." });

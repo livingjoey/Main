@@ -697,6 +697,22 @@ ul.plain { margin: 0; padding: 0; list-style: none; display: flex; flex-directio
 .qa-idrow { margin-top: 18px; display: flex; align-items: stretch; justify-content: center; gap: 12px; flex-wrap: wrap; }
 .qa-idrow .qa-id { margin-top: 0; }
 .qa-tlog { display: inline-flex; align-items: center; gap: 8px; padding: 10px 20px; border-radius: 12px; border: 1px solid rgba(110, 175, 235, .65); background: linear-gradient(180deg, rgba(226, 242, 255, .92) 0%, rgba(186, 222, 252, .72) 100%); -webkit-backdrop-filter: blur(10px) saturate(1.4); backdrop-filter: blur(10px) saturate(1.4); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .9), inset 0 -1px 0 rgba(90, 160, 225, .25), 0 4px 14px rgba(40, 120, 200, .16); color: #0b3a66; font-weight: 700; font-size: 16px; text-decoration: none; white-space: nowrap; transition: background .15s, box-shadow .15s, transform .1s; }
+.qa-tlog.off { cursor: not-allowed; background: #eef2f6; border-color: #cfd8e2; box-shadow: none; color: #6b7a8c; -webkit-backdrop-filter: none; backdrop-filter: none; }
+.qa-tlog.off svg { color: #8a99ab; }
+.qa-tlog.off:hover { background: #eef2f6; box-shadow: none; }
+.qa-tl2 { display: flex; flex-direction: column; line-height: 1.15; }
+.qa-tl2 small { font-size: 11.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #8a6d00; }
+.tla-card.tla-onoff { flex-direction: row; text-align: left; }
+.tla-onoff { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
+.tla-onoff .h2 { margin: 0; }
+.tla-onoff p { margin: 4px 0 0; }
+.tla-switch { position: relative; display: inline-flex; align-items: center; gap: 10px; cursor: pointer; font-weight: 700; }
+.tla-switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.tla-track { width: 52px; height: 30px; border-radius: 99px; background: #c9d3de; position: relative; transition: background .15s; }
+.tla-track::after { content: ""; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.25); transition: transform .15s; }
+.tla-switch input:checked + .tla-track { background: #2e7d32; }
+.tla-switch input:checked + .tla-track::after { transform: translateX(22px); }
+.tla-switch input:focus-visible + .tla-track { outline: 3px solid rgba(40, 120, 200, .45); outline-offset: 2px; }
 .qa-tlog:hover { background: linear-gradient(180deg, rgba(236, 247, 255, .96) 0%, rgba(196, 229, 255, .82) 100%); box-shadow: inset 0 1px 0 #fff, inset 0 -1px 0 rgba(90, 160, 225, .3), 0 6px 18px rgba(40, 120, 200, .24); }
 .qa-tlog:active { transform: translateY(1px); }
 .qa-tlog:focus-visible { outline: 3px solid rgba(40, 120, 200, .45); outline-offset: 2px; }
@@ -2330,6 +2346,8 @@ var tlAdmin={render(){let C=tlA.draft??tlCfg(P.training),all=C.types,cat=tlA.cat
         <button type="button" class="btn" id="tla-reset" ${dirty?"":$("disabled")}>Discard</button>
         <button type="button" class="btn primary" id="tla-save" ${dirty?"":$("disabled")}>Save changes</button></header>
       <div class="page-body">
+        <section class="card tla-card tla-onoff"><div><h2 class="h2">Training Log for guards</h2><p class="muted small">${P.training?.enabled===!0?"On: guards see the Training Log button on their schedule.":"Off: guards see a grayed-out button marked \u201cComing soon\u201d."}</p></div>
+          <label class="tla-switch"><input type="checkbox" id="tla-on" ${P.training?.enabled===!0?$("checked"):""}><span class="tla-track" aria-hidden="true"></span><span class="tla-swl">${P.training?.enabled===!0?"On":"Off"}</span><span class="sr">Show the Training Log to guards</span></label></section>
         ${saved?"":y`<p class="tla-note">These are placeholder workouts. Rename them, set their points and descriptions, then press <strong>Save changes</strong>.</p>`}
         <section class="card tla-card">
           <div class="tla-head"><h2 class="h2">Workouts by category</h2><p class="muted small">Guards pick a category, then log a workout with +. Each log earns its points; the workout's bar is full at its max, and extra points show as a gold bonus. Every workout counts toward the weekly requirement.</p></div>
@@ -2374,6 +2392,7 @@ var tlAdmin={render(){let C=tlA.draft??tlCfg(P.training),all=C.types,cat=tlA.cat
   Y("[data-down]",e).forEach(a=>a.onclick=()=>{let l=d(),i=+a.dataset.down,j=sib(i,1);j>=0&&([l[j],l[i]]=[l[i],l[j]]);re()});
   Y("[data-del]",e).forEach(a=>a.onclick=()=>{let l=d(),i=+a.dataset.del;if(l.filter(x=>x.cat===l[i].cat).length<=1)return X("Keep at least one workout in each category.","warn");l.splice(i,1);re()});
   D("#tla-add",e).onclick=()=>{let l=d();if(l.length>=150)return X("That's the most workouts the log can hold.","warn");l.push({id:tlA.cat[0]+Date.now().toString(36),cat:tlA.cat,name:"New workout",points:2,max:6,desc:""});re();setTimeout(()=>{let i=Y("[data-name]",D("#view")).pop();i?.focus(),i?.select()},0)};
+  D("#tla-on",e).onchange=ev=>{let on=ev.target.checked,doc={...(P.training??{}),enabled:on};pn(()=>Mt(()=>at.doc("config/training").set(Yr({...doc,updatedBy:Q(),updatedAt:new Date().toISOString()}))),on?"Training Log is on for guards.":"Training Log is off for guards (Coming soon).");ne(Q(),on?"Turned Training Log on":"Turned Training Log off","");P.training=doc;re()};
   D("#tla-lmin",e).onchange=ev=>{cf().landMin=tlMin(ev.target.value,TL_LANDMIN);re()};
   D("#tla-amin",e).onchange=ev=>{cf().aquaMin=tlMin(ev.target.value,TL_AQUAMIN);re()};
   D("#tla-req",e).onchange=ev=>{let n=Math.round(Number(ev.target.value));cf().required=n>=1&&n<=1000?n:TL_REQ;re()};
@@ -2381,7 +2400,7 @@ var tlAdmin={render(){let C=tlA.draft??tlCfg(P.training),all=C.types,cat=tlA.cat
   Y("[data-greq]",e).forEach(a=>a.onchange=()=>{let n=Math.round(Number(a.value)),g=cf().guards;a.value===""||!(n>=1&&n<=1000)||n===cf().required?delete g[a.dataset.greq]:g[a.dataset.greq]=n;re()});
   Y("[data-greset]",e).forEach(a=>a.onclick=()=>{delete cf().guards[a.dataset.greset];re()});
   D("#tla-reset",e).onclick=()=>{tlA.draft=null;re()};
-  D("#tla-save",e).onclick=()=>{let C=cf(),t=tlTypes({types:C.types}),doc={types:t,required:C.required,landMin:C.landMin,aquaMin:C.aquaMin,guardRequired:{...C.guards}};pn(()=>Mt(()=>at.doc("config/training").set(Yr({...doc,updatedBy:Q(),updatedAt:new Date().toISOString()}))),"Training Log saved.");ne(Q(),"Updated Training Log",`${t.length} workouts; required ${C.required} (land ${C.landMin}, aquatic ${C.aquaMin})${Object.keys(C.guards).length?`; own: ${Object.entries(C.guards).map(([k,v])=>`${k} ${v}`).join(", ")}`:""}`);P.training=doc;tlA.draft=null;re()}}};
+  D("#tla-save",e).onclick=()=>{let C=cf(),t=tlTypes({types:C.types}),doc={...(P.training??{}),types:t,required:C.required,landMin:C.landMin,aquaMin:C.aquaMin,guardRequired:{...C.guards}};pn(()=>Mt(()=>at.doc("config/training").set(Yr({...doc,updatedBy:Q(),updatedAt:new Date().toISOString()}))),"Training Log saved.");ne(Q(),"Updated Training Log",`${t.length} workouts; required ${C.required} (land ${C.landMin}, aquatic ${C.aquaMin})${Object.keys(C.guards).length?`; own: ${Object.entries(C.guards).map(([k,v])=>`${k} ${v}`).join(", ")}`:""}`);P.training=doc;tlA.draft=null;re()}}};
 var Og={render(){bpeSync();let E=!!P.weeks.get(Z.weekStart)?._edit,e=Ta(Z.weekStart),t=e.totals,r=t.openSlots?Math.round(t.filled/t.openSlots*100):0,n=e.status==="published";return n&&(_.selected=null),y`
       <header class="topbar${Z.weekStart===et(ll())?" is-current":""}">
         <div class="weeknav">
@@ -2793,8 +2812,8 @@ function r0(e,t,r){let n=r?Zn(r,t):null;return y`<nav class="qa-switch" aria-lab
 /* Training Log (Joey, 2026-12-16): opened from the Training Log button beside the guard's ID pill on My schedule. Route #training/<id>. Page shell only for now; the log itself is being built next. */
 var tlG={state:"idle",types:null,earned:{},id:"",at:0,anim:!0,cat:null};
 var TL_PLUS='<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',TL_CK='<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',TL_STAR='<svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5l2.9 6.2 6.6.8-4.9 4.6 1.3 6.6L12 17.4l-5.9 3.3 1.3-6.6-4.9-4.6 6.6-.8z"/></svg>';
-async function tlApi(path,id,payload){if(wt!=="hosted"){let t=tlTypes(P.training);if(path==="log"){let x=t.find(w=>w.id===payload.workout);tlG.earned[x.id]=(tlG.earned[x.id]||0)+x.points;return{logId:Date.now(),added:x.points,earned:tlG.earned,undo:{w:x.id,p:x.points}}}if(path==="undo"){let u=payload.undo;tlG.earned[u.w]-=u.p;return{earned:tlG.earned}}let c=tlCfg(P.training);return{types:P.training?.types??null,required:c.guards[id]??c.required,landMin:c.landMin,aquaMin:c.aquaMin,earned:tlG.earned}}
-  let pin=$i(),h={"x-requested-with":"bps","content-type":"application/json",...(pin?{"x-access-pin":pin}:{})},r=await fetch(path?`/public/training/${path}`:`/public/training?id=${encodeURIComponent(id)}`,path?{method:"POST",credentials:"omit",headers:h,body:JSON.stringify({id,...payload})}:{credentials:"omit",headers:h}),o=await r.json().catch(()=>null);if(r.status===401&&o?.pinRequired)throw new Xn(o.error,!!o.wrongPin);if(!r.ok||!o)throw new Error(o?.error??"Could not reach the Training Log. Try again.");return o}
+async function tlApi(path,id,payload){if(wt!=="hosted"){if(P.training?.enabled!==!0)throw new Error("The Training Log is coming soon.");let t=tlTypes(P.training);if(path==="log"){let x=t.find(w=>w.id===payload.workout);tlG.earned[x.id]=(tlG.earned[x.id]||0)+x.points;return{logId:Date.now(),added:x.points,earned:tlG.earned,undo:{w:x.id,p:x.points}}}if(path==="undo"){let u=payload.undo;tlG.earned[u.w]-=u.p;return{earned:tlG.earned}}let c=tlCfg(P.training);return{types:P.training?.types??null,required:c.guards[id]??c.required,landMin:c.landMin,aquaMin:c.aquaMin,earned:tlG.earned}}
+  let pin=$i(),h={"x-requested-with":"bps","content-type":"application/json",...(pin?{"x-access-pin":pin}:{})},r=await fetch(path?`/public/training/${path}`:`/public/training?id=${encodeURIComponent(id)}`,path?{method:"POST",credentials:"omit",headers:h,body:JSON.stringify({id,...payload})}:{credentials:"omit",headers:h}),o=await r.json().catch(()=>null);if(r.status===401&&o?.pinRequired)throw new Xn(o.error,!!o.wrongPin);if(r.status===403&&o?.off)throw new Error("The Training Log is coming soon.");if(!r.ok||!o)throw new Error(o?.error??"Could not reach the Training Log. Try again.");return o}
 function tlWeek(){let n=new Date(),t=`${n.getFullYear()}-${String(n.getMonth()+1).padStart(2,"0")}-${String(n.getDate()).padStart(2,"0")}`,ws=wdWeekOf(t),e=new Date(ws+"T12:00:00Z");e.setUTCDate(e.getUTCDate()+6);return[ws,e.toISOString().slice(0,10)]}
 function tlCalc(x,e){e=e||0;let base=Math.min(e,x.max),bonus=Math.max(0,e-x.max),gold=bonus?((bonus%x.max)||x.max)/x.max*100:0;return{base,bonus,full:e>=x.max,w:base/x.max*100,gold}}
 function tlRow(x){let c=tlCalc(x,tlG.earned[x.id]);return`<li class="tl-row${c.full?" done":""}${c.bonus?" bonus":""}" data-w="${dl(x.id)}">
@@ -2843,7 +2862,7 @@ function Rk(e){let t=(r,n)=>r?y`<a class="qa-nav ${n}" href="${Zn(e.id,r)}" aria
     </div>
     ${e.isCurrent?"":y`<a class="qa-today" href="${Zn(e.id)}">Go to this week</a>`}
     ${r0("mine",e.weekStart,e.id)}
-    <div class="qa-idrow"><div class="qa-id">${Sr.badge}<span>${e.id}</span></div><a class="qa-tlog" href="#training/${e.id}">${$(TL_ICON)}<span>Training Log</span></a></div>
+    <div class="qa-idrow"><div class="qa-id">${Sr.badge}<span>${e.id}</span></div>${(wt==="hosted"?e.trainingOn:P.training?.enabled===!0)?y`<a class="qa-tlog" href="#training/${e.id}">${$(TL_ICON)}<span>Training Log</span></a>`:y`<span class="qa-tlog off" aria-disabled="true" title="The Training Log is coming soon">${$(TL_ICON)}<span class="qa-tl2"><span>Training Log</span><small>Coming soon</small></span></span>`}</div>
     ${e.published?Gi(e.weekNote):""}
     ${e.published?y`<ol class="qa-grid">${e.days.map(r=>Tk(r,e.today))}</ol>
         <div class="qa-foot"><button type="button" class="qa-dl" data-download>${Sr.download}<span>Download PDF</span></button><p class="qa-total">Weekly total: <strong>${Il(e.totalHours)}</strong></p></div>`:y`<div class="qa-empty"><strong>This week's schedule hasn't been posted yet.</strong><span>Check back later${e.prevWeek?", or use the arrow to see an earlier week":""}.</span></div>`}`}function Ik(e){let t=(r,n)=>r?y`<a class="qa-nav ${n}" href="${Zn("",r)}" aria-label="${n==="prev"?"Previous":"Next"} schedule (week of ${Po(r)})">${n==="prev"?Sr.left:Sr.right}</a>`:y`<span class="qa-nav ${n} empty" aria-hidden="true"></span>`;return y`
