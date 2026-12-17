@@ -2400,7 +2400,7 @@ function dcXtBind(n){let f=D("#dc-xt-form",n);if(!f)return;let ws=dcState.ws,fr=
 /* ---------- Training Log (Joey, 2026-12-16). Admins set the weekly workouts in config/training:
    {types:[{id,cat,name,points,max,desc}], required, guardRequired:{LG42:35}}. cat = land | swim | paddle.
    points = earned per log, max = points that fill that workout's bar. Guards: #training/<id>[/<cat>]. ---------- */
-var TL_CATS=[{id:"land",name:"Land",sub:"Runs, circuits, medical drills",icon:'<circle cx="13.5" cy="4.5" r="2"/><path d="M8 21l3-6 3 2v5"/><path d="M6 11l3-3 4 1 2 4 3 1"/><path d="M11 15l1.5-5"/>'},{id:"swim",name:"Swim",sub:"Swims and water rescues",icon:'<path d="M2 15c2 0 2-1.5 4-1.5S8 15 10 15s2-1.5 4-1.5 2 1.5 4 1.5 2-1.5 4-1.5"/><path d="M2 19.5c2 0 2-1.5 4-1.5s2 1.5 4 1.5 2-1.5 4-1.5 2 1.5 4 1.5 2-1.5 4-1.5"/><path d="M7 11a5 5 0 0 1 10 0"/>'},{id:"paddle",name:"Paddle",sub:"Board paddles and rescues",icon:'<path d="M5 19L15 9"/><path d="M14.5 4.5c2-2 5-2 5 0s0 3-2 5-4 2-4 2-1-5 1-7z"/><path d="M3 21l2-2"/>'}];
+var TL_CATS=[{id:"land",name:"Land",sub:"Stay dry",icon:'<circle cx="13.5" cy="4.5" r="2"/><path d="M8 21l3-6 3 2v5"/><path d="M6 11l3-3 4 1 2 4 3 1"/><path d="M11 15l1.5-5"/>'},{id:"swim",name:"Swim",sub:"Get wet",icon:'<path d="M2 15c2 0 2-1.5 4-1.5S8 15 10 15s2-1.5 4-1.5 2 1.5 4 1.5 2-1.5 4-1.5"/><path d="M2 19.5c2 0 2-1.5 4-1.5s2 1.5 4 1.5 2-1.5 4-1.5 2 1.5 4 1.5 2-1.5 4-1.5"/><path d="M7 11a5 5 0 0 1 10 0"/>'},{id:"paddle",name:"Paddle",sub:"Best of both",icon:'<path d="M5 19L15 9"/><path d="M14.5 4.5c2-2 5-2 5 0s0 3-2 5-4 2-4 2-1-5 1-7z"/><path d="M3 21l2-2"/>'}];
 var TL_CATIDS=TL_CATS.map(c=>c.id),tlCatIcon=(c,n=30)=>`<svg width="${n}" height="${n}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${(TL_CATS.find(x=>x.id===c)||TL_CATS[0]).icon}</svg>`;
 var TL_DEFAULTS=[["land",["Run 1 mile","Run 2 miles","Run 3 miles","Sprint intervals","Soft sand run","Stairs or bleachers","Circuit 1","Circuit 2","Circuit 3","Push-ups and sit-ups","Pull-ups","Core workout","CPR practice","First aid scenario","Stretch and mobility"]],["swim",["Pool swim 500 m","Pool swim 1,000 m","Ocean swim","Run-swim-run","Rescue tube swim","Surf entry drill","Sprint intervals","Underwater swim","Treading water","Victim carry drill","Fins swim","Buoy turn swim","Dolphin dives","Spinal rescue drill","Multiple victim drill"]],["paddle",["Prone paddle 500 m","Prone paddle 1 mile","Long paddle 2 miles","Paddle sprints","Surf zone paddle","Board rescue drill","Rescue board launch","Two-person board rescue","Knee paddle","Stand-up paddle","Board turn drill","Paddle relay","Paddle and swim combo","Paddle-run-paddle","Paddle intervals"]]].flatMap(([c,l])=>l.map((n,i)=>({id:`${c[0]}${i+1}`,cat:c,name:n,points:2,max:6,desc:""})));
 function tlTypes(t){let a=t&&Array.isArray(t.types)?t.types:null;return(a&&a.length?a:TL_DEFAULTS).map(x=>{let max=Number(x.max)||Number(x.perWeek)||1,pts=Number(x.points)||1;return{id:String(x.id),cat:TL_CATIDS.includes(x.cat)?x.cat:"land",name:String(x.name||"").trim()||"Workout",points:Math.min(100,Math.max(1,Math.round(pts))),max:Math.min(1000,Math.max(1,Math.round(max))),desc:String(x.desc??"").slice(0,2000)}})}
@@ -2897,6 +2897,7 @@ function tlSum(){let t=tlG.types,lm=tlG.landMin??TL_LANDMIN,am=tlG.aquaMin??TL_A
 function tlSumHtml(){let s=tlSum(),[ws,we]=tlWeek();return`<div class="tl-sumtop"><div><h2 class="tl-wkh" id="tl-wk-h">This week's points</h2><p class="tl-wkr">${n0(ws,we)} · resets Saturday</p></div><span class="tl-count">${s.got>=s.need?`<span class="tl-ck" role="img" aria-label="Requirement met">${TL_CK}</span>`:""}<span><strong>${Math.min(s.got,s.need)}</strong> / ${s.need} pts</span></span></div>
   <div class="tl-segs" role="img" aria-label="${s.seg.map(g=>`${g.name} ${g.got} of ${g.need}${g.bonus?` plus ${g.bonus} bonus`:""}`).join(", ")}">${s.seg.map(g=>`<div class="tl-seg tl-s-${g.k}${g.got>=g.need?" full":""}${g.bonus?" sbonus":""}" style="flex:${g.need}"><div class="tl-bar"><span class="tl-fill" style="width:${g.got/g.need*100}%"></span>${g.bonus?`<span class="tl-gold" style="width:${((g.bonus%g.need)||g.need)/g.need*100}%"><i class="tl-sheen"></i></span>`:""}</div><span class="tl-slab">${g.got>=g.need?`<span class="tl-sck">${TL_CK}</span>`:""}${g.name} <strong>${g.got}</strong>/${g.need}</span></div>`).join("")}</div>
   ${s.bon?`<div class="tl-sumbar"><span class="tl-tbx">${TL_STAR}+${s.bon} bonus</span></div>`:""}`}
+var TL_SEC_IC={phys:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 7v10M3 9v6M18 7v10M21 9v6M6 12h12"/></svg>',med:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6z"/></svg>',medBig:'<svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6z"/></svg>'};
 function tlBody(){if(tlG.state==="loading"||tlG.state==="idle")return y`<div class="qa-loading" role="status"><div class="spinner" aria-hidden="true"></div><span>Loading your Training Log…</span></div>`;if(tlG.state==="error")return y`<div class="qa-empty" role="alert"><strong>${tlG.message}</strong><a href="#" data-tl-retry>Try again</a></div>`;let a=tlG.anim;tlG.anim=!1;let cat=tlG.cat&&TL_CATS.find(c=>c.id===tlG.cat),sum=y`<div class="tl-sum${tlSum().got>=tlSum().need?" met":""}" id="tl-sum">${$(tlSumHtml())}</div>`;return cat?y`<section class="tl-week${a?" tl-anim":""}" aria-labelledby="tl-cat-h">
     <a class="tl-crumb" href="#training/${tlG.id}">‹ All categories</a>
     <div class="tl-chead tl-c-${cat.id}"><span class="tl-cic">${$(tlCatIcon(cat.id,28))}</span><div><h2 class="tl-cn" id="tl-cat-h">${cat.name}</h2><p class="tl-cs">Tap a workout to see what it is and submit it.</p></div></div>
@@ -2905,8 +2906,11 @@ function tlBody(){if(tlG.state==="loading"||tlG.state==="idle")return y`<div cla
     <div class="tl-toast" id="tl-toast" role="status" hidden></div>
     <div class="tl-info" id="tl-info" hidden></div>
   </section>`:y`<section class="tl-week${a?" tl-anim":""}" aria-labelledby="tl-wk-h">
+    <div class="tl-sec tl-phys" role="group" aria-labelledby="tl-phys-h"><header class="tl-sec-h"><span class="tl-sec-ic" aria-hidden="true">${$(TL_SEC_IC.phys)}</span><h2 id="tl-phys-h">Physical Training</h2></header>
     ${sum}
-    <nav class="tl-cats" aria-label="Workout categories">${TL_CATS.map(c=>{let st=tlSum().cat[c.id];return y`<a class="tl-cat tl-c-${c.id}${st.done?" cdone":""}${st.bonus?" cbonus":""}" href="#training/${tlG.id}/${c.id}" aria-label="${c.name}${st.bonus?`, earning bonus points (+${st.bonus})`:st.done?", complete":""}"><span class="tl-cic">${$(tlCatIcon(c.id,32))}${st.done?$(`<span class="tl-cck">${TL_CK}</span>`):""}</span><span class="tl-ctx"><span class="tl-cn">${c.name}</span><span class="tl-cs">${c.sub}</span>${st.bonus?$(`<span class="tl-cbx">${TL_STAR}+${st.bonus} bonus</span>`):""}</span><span class="tl-chev" aria-hidden="true">›</span></a>`})}</nav>
+    <nav class="tl-cats" aria-label="Workout categories">${TL_CATS.map(c=>{let st=tlSum().cat[c.id];return y`<a class="tl-cat tl-c-${c.id}${st.done?" cdone":""}${st.bonus?" cbonus":""}" href="#training/${tlG.id}/${c.id}" aria-label="${c.name}${st.bonus?`, earning bonus points (+${st.bonus})`:st.done?", complete":""}"><span class="tl-cic">${$(tlCatIcon(c.id,32))}${st.done?$(`<span class="tl-cck">${TL_CK}</span>`):""}</span><span class="tl-ctx"><span class="tl-cn">${c.name}</span><span class="tl-cs">${c.sub}</span>${st.bonus?$(`<span class="tl-cbx">${TL_STAR}+${st.bonus} bonus</span>`):""}</span><span class="tl-chev" aria-hidden="true">›</span></a>`})}</nav></div>
+    <div class="tl-sec tl-med" role="group" aria-labelledby="tl-med-h"><header class="tl-sec-h"><span class="tl-sec-ic" aria-hidden="true">${$(TL_SEC_IC.med)}</span><h2 id="tl-med-h">Medical Training</h2><span class="tl-soon">Coming soon</span></header>
+      <div class="tl-med-body"><span class="tl-med-ic" aria-hidden="true">${$(TL_SEC_IC.medBig)}</span><p>Scenarios, lectures, labs, quizzes and results.</p></div></div>
   </section>`}
 function tlUpdate(root,wid){let li=root.querySelector(`.tl-row[data-w="${CSS.escape(wid)}"]`),x=tlG.types.find(t=>t.id===wid);if(li&&x){let tmp=document.createElement("ul");tmp.innerHTML=tlRow(x);let nu=tmp.firstElementChild;li.replaceWith(nu);nu.classList.add("tl-pop")}{let m=root.querySelector("#tl-sum");if(m){let old=[...m.querySelectorAll(".tl-seg .tl-fill")].map(f=>f.style.width);m.innerHTML=tlSumHtml();m.classList.toggle("met",tlSum().met);let fs=[...m.querySelectorAll(".tl-seg .tl-fill")];fs.forEach((f,i)=>{let nw=f.style.width;f.style.width=old[i]||"0%";requestAnimationFrame(()=>requestAnimationFrame(()=>f.style.width=nw))})}}tlBind(root)}
 var tlToastT=0;
@@ -3152,8 +3156,11 @@ function Rk(e){let t=(r,n)=>r?y`<a class="qa-nav ${n}" href="${Zn(e.id,r)}" aria
   var KEY = "bp.numbersOnly", RX = /^(\s*)LG0*(\d{1,4})(\s*)$/i, SEL = ".chip, .qa-pid, .qa-id";
   var on = false; try { on = localStorage.getItem(KEY) === "1"; } catch (e) {}
   var orig = new Map();
+  /* Guard viewer (Joey 2026-12-17): always numbers only, no toggle there. */
+  function guardView() { return !!document.querySelector(".qa-switch, .qa-id, .qa-pid, .qa-idrow"); }
+  function eff() { return on || guardView(); }
   function stripIn(root) {
-    if (!on || !root || root.nodeType !== 1) return;
+    if (!eff() || !root || root.nodeType !== 1) return;
     var hosts = root.matches && root.matches(SEL) ? [root] : [];
     if (root.closest && root.closest(SEL)) hosts.push(root);
     hosts = hosts.concat([].slice.call(root.querySelectorAll(SEL)));
@@ -3191,24 +3198,21 @@ function Rk(e){let t=(r,n)=>r?y`<a class="qa-nav ${n}" href="${Zn(e.id,r)}" aria
     }
     var pdf = document.getElementById("pv-pdf");
     if (pdf && !document.getElementById("nv-view")) { var b2 = button(); b2.id = "nv-view"; pdf.insertAdjacentElement("beforebegin", b2); }
-    var sw = document.querySelector(".qa-switch");
-    if (sw && !document.getElementById("nv-qa")) {
-      var row = document.createElement("div"); row.className = "nv-row";
-      var b3 = button(); b3.id = "nv-qa"; row.appendChild(b3); sw.insertAdjacentElement("afterend", row);
-    }
+
   }
   function set(v) {
     on = v; try { localStorage.setItem(KEY, v ? "1" : "0"); } catch (e) {}
-    document.documentElement.classList.toggle("numbers-only", v);
+    document.documentElement.classList.toggle("numbers-only", eff());
     [].forEach.call(document.querySelectorAll(".nv-toggle"), function (b) { b.setAttribute("aria-pressed", v ? "true" : "false"); if (b.classList.contains("bpg-tg")) b.classList.toggle("on", v); });
-    if (v) stripIn(document.body); else restore();
+    if (eff()) stripIn(document.body); else restore();
   }
   function boot() {
-    document.documentElement.classList.toggle("numbers-only", on);
+    document.documentElement.classList.toggle("numbers-only", eff());
     inject(); stripIn(document.body);
     new MutationObserver(function (list) {
       inject();
-      if (!on) return;
+      var e = eff(); document.documentElement.classList.toggle("numbers-only", e);
+      if (!e) { if (orig.size) restore(); return; }
       for (var i = 0; i < list.length; i++) {
         var r = list[i];
         if (r.type === "childList") {
@@ -3398,6 +3402,17 @@ document.addEventListener("click",function(e){var t=e.target;if(!t.closest)retur
 .bps-month{display:flex;align-items:center;gap:10px;font-size:13px;font-weight:600;color:var(--muted)}.bps-month input{font:inherit;color:var(--ink);padding:6px 8px;border:1px solid var(--line2);border-radius:8px;background:var(--surface)}
 .bps-opt strong{font-size:15px}.bps-opt span{font-size:13px;color:var(--muted)}
 .bps-opt:hover,.bps-opt:focus-visible{border-color:var(--accent);background:var(--accent-soft)}
+.tl-sec{border:1.5px solid #cfdbe8;border-radius:22px;background:#f7fafd;padding:16px 16px 18px;display:flex;flex-direction:column;gap:14px}
+.tl-sec-h{display:flex;align-items:center;gap:10px;margin:0 4px;flex-wrap:wrap}
+.tl-sec-h h2{margin:0;font:800 20px/1.1 var(--ld-display,Montserrat,sans-serif);color:#0b2346}
+.tl-sec-ic{width:34px;height:34px;border-radius:10px;background:#0b2346;color:#fff;display:inline-flex;align-items:center;justify-content:center;flex:none}
+.tl-med{border-style:dashed;border-color:#cfd6de;background:#f4f6f8;margin-top:18px}
+.tl-med .tl-sec-ic{background:#c9d1db}.tl-med .tl-sec-h h2{color:#6b7a8c}
+.tl-soon{display:inline-flex;align-items:center;height:24px;padding:0 10px;border-radius:999px;background:#fff4cc;border:1px solid #e8c75a;color:#7a5a00;font:800 11px/1 var(--sans,inherit);letter-spacing:.08em;text-transform:uppercase}
+.tl-med-body{display:flex;align-items:center;gap:16px;border:1px solid #dde3ea;border-radius:16px;background:#fff;padding:16px 18px;color:#7b8796;opacity:.8}
+.tl-med-body p{margin:0;font-size:14px;line-height:1.45}
+.tl-med-ic{width:60px;height:60px;border-radius:14px;background:#b9c2cd;color:#fff;display:inline-flex;align-items:center;justify-content:center;flex:none}
+@media (max-width:520px){.tl-sec{padding:12px 10px 14px;border-radius:18px}.tl-med-ic{width:48px;height:48px}}
 </style>
 <script>
 /* Guard viewer: group icons on My schedule and Whole day */
