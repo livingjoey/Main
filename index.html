@@ -2739,23 +2739,48 @@ function wtStepVal(q){let rec=q.querySelector("[data-wtrec]"),chk=q.querySelecto
   if(chk){let v=Y("input[type=checkbox]:checked",chk).map(c=>c.value),o=chk.querySelector("[data-other]")?.value.trim();o&&v.push(o);return v.join(", ")}
   let el=q.querySelector("input,select,textarea");if(!el)return"";if(el.tagName==="SELECT")return el.value?el.selectedOptions[0].textContent:"";
   if(el.type==="datetime-local")return el.value?new Date(el.value).toLocaleString([],{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}):"";return el.value.trim()}
-function wtTapList(sel){if(sel.dataset.tap||sel.options.length>30)return;sel.dataset.tap="1";let box=document.createElement("div");box.className="wt-taps";
+var wtItemsOf=s=>s.classList.contains("wt-grp")?Y(".wt-fq",s):[s];
+function wtDateUI(inp){if(inp.dataset.dt)return;inp.dataset.dt="1";let w=document.createElement("div");w.className="wt-dt";
+  w.innerHTML='<div class="wt-dtv"><b></b><span></span></div><div class="wt-dtc"><button type="button" data-d="0">Today</button><button type="button" data-d="-1">Yesterday</button><button type="button" data-now>Now</button></div><div class="wt-dtp"><label><small>Date</small><input type="date"></label><label><small>Time</small><input type="time"></label></div>';
+  inp.hidden=!0;inp.after(w);let di=w.querySelector('input[type=date]'),ti=w.querySelector('input[type=time]'),pad=n=>String(n).padStart(2,"0"),
+  paint=()=>{let v=inp.value;di.value=v.slice(0,10);ti.value=v.slice(11,16);let d=v?new Date(v):null;w.querySelector("b").textContent=d?d.toLocaleDateString([],{weekday:"short",month:"short",day:"numeric"}):"Pick a date";w.querySelector(".wt-dtv span").textContent=d?d.toLocaleTimeString([],{hour:"numeric",minute:"2-digit"}):"";
+    let today=wtLocalNow().slice(0,10),y=new Date(Date.now()-864e5),yd=`${y.getFullYear()}-${pad(y.getMonth()+1)}-${pad(y.getDate())}`;w.querySelector('[data-d="0"]').classList.toggle("on",v.slice(0,10)===today);w.querySelector('[data-d="-1"]').classList.toggle("on",v.slice(0,10)===yd)},
+  set=v=>{inp.value=v;inp.dispatchEvent(new Event("change",{bubbles:!0}));paint()};
+  di.onchange=ti.onchange=()=>{di.value&&set(`${di.value}T${ti.value||"00:00"}`)};
+  w.querySelector("[data-now]").onclick=()=>set(wtLocalNow());
+  Y("[data-d]",w).forEach(b=>b.onclick=()=>{let d=new Date(Date.now()+Number(b.dataset.d)*864e5);set(`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${ti.value||wtLocalNow().slice(11,16)}`)});
+  !inp.value&&(inp.value=wtLocalNow());paint()}
+function wtGroup1(dlg,f){let items=f.fields.flatMap(x=>x.items).filter(i=>i.submittable),
+  nm=items.find(i=>i.type==="users"&&/name|crew|personnel|guard|lifeguard|member|staff/i.test(i.label))??items.find(i=>i.type==="users"),
+  un=items.find(i=>(i.type==="assets"||i.type==="positions")&&/squad|unit|vehicle|truck/i.test(i.label))??items.find(i=>i.type==="assets"),
+  dt=items.find(i=>i.type==="dateTime"&&/date|time|when/i.test(i.label))??items.find(i=>i.type==="dateTime"),
+  q=i=>i&&D(`.wt-fq[data-it="${i.id}"]`,dlg),when=D('[name="wt__when"]',dlg)?.closest(".wt-fq"),dq=q(dt);
+  if(dq&&when){when.remove();dq.dataset.when="1";let di=dq.querySelector("input[type=datetime-local]");di&&!di.value&&(di.value=wtLocalNow())}
+  let parts=[q(nm),q(un),dq||when].filter(Boolean);if(!parts.length)return;
+  let grp=document.createElement("fieldset");grp.className="wt-fs wt-grp wt-fq";grp.dataset.sec="Check-out";grp.innerHTML='<legend>Check-out</legend>';parts.forEach(p=>grp.append(p));D(".wt-fbody",dlg).prepend(grp);
+  Y(".wt-fs",dlg).forEach(fs=>fs!==grp&&!fs.querySelector(".wt-fq")&&fs.remove());
+  let nb=q(nm)?.querySelector("[data-wtrec]");if(nb){nb.classList.add("wt-namebox");let card=document.createElement("div");card.className="wt-namecard";card.hidden=!0;card.innerHTML='<span class="wt-av"></span><span class="wt-nct"><b></b><small></small></span><button type="button" class="wt-nchg">Change</button>';nb.before(card);
+    let sync=()=>{let sel=nb.querySelector("select");if(!sel)return;let v=sel.value&&sel.selectedOptions[0]?.textContent||"";card.hidden=!v||nb.classList.contains("open");nb.classList.toggle("hide",!!v&&!nb.classList.contains("open"));card.querySelector("b").textContent=v;card.querySelector(".wt-av").textContent=v.split(/\s+/).map(w=>w[0]).slice(0,2).join("").toUpperCase();let pre=nb.parentElement.querySelector(".wt-pre");card.querySelector("small").textContent=pre?.textContent.replace(/\.$/,"")||"Your name"};
+    card.querySelector(".wt-nchg").onclick=()=>{nb.classList.add("open");sync();nb.querySelector("select")?.focus()};nb.addEventListener("change",()=>{nb.classList.remove("open");setTimeout(sync,0)});new MutationObserver(()=>setTimeout(sync,0)).observe(nb,{childList:!0,subtree:!0});sync()}
+  let ub=q(un)?.querySelector("[data-wtrec]");if(ub){ub.classList.add("wt-bubbles");let mk=()=>{let sel=ub.querySelector("select");sel&&wtTapList(sel)};new MutationObserver(mk).observe(ub,{childList:!0});mk()}}
+var wtWhenVal=dlg=>D('[name="wt__when"]',dlg)?.value||D('[data-when] input[type=datetime-local]',dlg)?.value||"";
+function wtTapList(sel){if(sel.dataset.tap||sel.options.length>30||sel.closest(".wt-namebox"))return;sel.dataset.tap="1";let box=document.createElement("div");box.className="wt-taps";
   [...sel.options].filter(o=>o.value).forEach(o=>{let b=document.createElement("button");b.type="button";b.textContent=o.textContent;b.dataset.v=o.value;b.onclick=()=>{sel.value=o.value;Y("button",box).forEach(x=>x.classList.toggle("on",x===b));sel.dispatchEvent(new Event("change",{bubbles:!0}))};sel.value===o.value&&b.classList.add("on");box.append(b)});
   sel.classList.add("wt-tapsel");sel.after(box)}
 function wtSteps(dlg){let form=D("form",dlg);form.classList.add("wt-wiz");dlg.classList.add("wt-wizdlg");
-  Y(".wt-fs",dlg).forEach(fs=>{let t=fs.querySelector("legend")?.childNodes[0]?.textContent.trim()??"";Y(".wt-fq",fs).forEach(q=>q.dataset.sec=t)});
+  Y(".wt-fs",dlg).forEach(fs=>{if(fs.classList.contains("wt-grp"))return;let t=fs.querySelector("legend")?.childNodes[0]?.textContent.trim()??"";Y(".wt-fq",fs).forEach(q=>q.closest(".wt-grp")||(q.dataset.sec=t))});
   Y(".wt-fq",dlg).forEach(q=>q.querySelector(".wt-note")&&q.classList.add("wt-skip"));
-  let steps=Y(".wt-fq",dlg).filter(q=>!q.classList.contains("wt-skip")),rev=document.createElement("div");rev.className="wt-fq wt-review";D(".wt-fbody",dlg).append(rev);steps.push(rev);
+  let steps=Y(".wt-fq",dlg).filter(q=>!q.classList.contains("wt-skip")&&!q.parentElement.closest(".wt-grp")),rev=document.createElement("div");rev.className="wt-fq wt-review";D(".wt-fbody",dlg).append(rev);steps.push(rev);
   let bar=document.createElement("div");bar.className="wt-prog";bar.innerHTML='<span class="wt-pn"></span><div class="wt-pbar"><i></i></div>';D(".wt-fh",dlg).after(bar);
   let ff=D(".wt-ff",dlg),back=document.createElement("button"),next=document.createElement("button");back.type=next.type="button";back.className="btn wt-back";back.textContent="Back";next.className="btn primary wt-next";next.textContent="Next";ff.append(back,next);
   let err=D(".wt-ferr",dlg),go=D(".wt-go",dlg),body=D(".wt-fbody",dlg),k=0,
   show=()=>{let last=k===steps.length-1;steps.forEach((s,i)=>s.classList.toggle("on",i===k));
-    if(last){rev.innerHTML=`<span>Check and send</span><small class="muted">Tap an answer to change it.</small><ul class="wt-rv">${steps.slice(0,-1).map((s,i)=>`<li><button type="button" data-go="${i}"><small>${dl((s.firstElementChild?.textContent??"").replace("*","").trim())}</small><b>${dl(wtStepVal(s)||"—")}</b></button></li>`).join("")}</ul>`;Y("[data-go]",rev).forEach(b=>b.onclick=()=>{k=Number(b.dataset.go);show()})}
+    if(last){rev.innerHTML=`<span>Check and send</span><small class="muted">Tap an answer to change it.</small><ul class="wt-rv">${steps.slice(0,-1).flatMap((s,i)=>wtItemsOf(s).map(q=>`<li><button type="button" data-go="${i}"><small>${dl((q.dataset.when?"Date":(q.firstElementChild?.textContent??"")).replace("*","").trim())}</small><b>${dl(wtStepVal(q)||"—")}</b></button></li>`)).join("")}</ul>`;Y("[data-go]",rev).forEach(b=>b.onclick=()=>{k=Number(b.dataset.go);show()})}
     D(".wt-pn",bar).textContent=last?"Review":`${k+1} of ${steps.length-1}`;D(".wt-pbar i",bar).style.width=`${Math.round((k+1)/steps.length*100)}%`;
     back.style.display=k===0?"none":"";next.style.display=last?"none":"";go.style.display=last?"":"none";Y("select",steps[k]).forEach(wtTapList);err.hidden=!0;body.scrollTop=0;
     let f=!last&&steps[k].querySelector("input[type=number],input:not([type]):not(.wt-recq):not([data-other]),input[type=email],input[type=tel],textarea");f&&setTimeout(()=>f.focus({preventScroll:!0}),60)};
   back.onclick=()=>{k>0&&(k--,show())};
-  next.onclick=()=>{let s=steps[k];if(s.querySelector(".wt-req")&&!wtStepVal(s)){err.textContent="This one is required.";err.hidden=!1;return}k++;show()};
+  next.onclick=()=>{let miss=wtItemsOf(steps[k]).filter(q=>q.querySelector(".wt-req")&&!wtStepVal(q));if(miss.length){err.textContent=miss.length>1||steps[k].classList.contains("wt-grp")?`Fill in: ${miss.map(q=>(q.firstElementChild?.textContent??"").replace("*","").trim()).join(", ")}.`:"This one is required.";err.hidden=!1;return}k++;show()};
   form.addEventListener("keydown",e=>{e.key==="Enter"&&e.target.tagName!=="TEXTAREA"&&k<steps.length-1&&(e.preventDefault(),next.click())});
   body.addEventListener("change",e=>{let s=e.target;if(s.tagName!=="SELECT")return;let st=s.closest(".wt-fq");st===steps[k]&&s.value&&!st.querySelector("[data-wtchecks],input:not([type=checkbox])")&&setTimeout(()=>next.click(),180)});
   new MutationObserver(()=>Y("select",steps[k]).forEach(wtTapList)).observe(body,{childList:!0,subtree:!0});
@@ -2765,16 +2790,16 @@ function wtNameHit(wn,hn){let a=wtNorm(wn),b=wtNorm(hn);if(!a||!b)return!1;if(a=
 var wtSqNum=s=>{let m=String(s??"").match(/(?:sq|squad|unit)\D{0,3}(\d+)/i)||String(s??"").match(/^\D*(\d+)\D*$/);return m?String(Number(m[1])):null};
 async function wtPrefill(dlg,f,lg){let items=f.fields.flatMap(x=>x.items.map(i=>({...i,fid:x.id}))).filter(i=>i.submittable),
   sqIt=items.find(i=>(i.type==="assets"||i.type==="positions")&&/squad|unit|vehicle|truck/i.test(i.label))??items.find(i=>i.type==="assets"),
-  crIt=items.find(i=>i.type==="users"&&i.multiple&&/crew|personnel|guard|staff|member|lifeguard/i.test(i.label))??items.find(i=>i.type==="users"&&i.multiple);
-  if(!crIt)return;let when=D('[name="wt__when"]',dlg)?.value||wtLocalNow(),date=when.slice(0,10),data;
+  crIt=items.find(i=>i.type==="users"&&/name|crew|personnel|guard|staff|member|lifeguard/i.test(i.label))??items.find(i=>i.type==="users");
+  if(!crIt)return;let when=wtWhenVal(dlg)||wtLocalNow(),date=when.slice(0,10),data;
   try{data=await wtReq(`/store/watchtower/crew?date=${date}`,`/public/watchtower/crew?${wtQ({date})}`)}catch{return}
   let squads=data.squads??[];if(!squads.length)return;
   let [crOpts,sqOpts]=await Promise.all([wtItemOpts(f.id,crIt.id),sqIt?wtItemOpts(f.id,sqIt.id):Promise.resolve([])]);await new Promise(r=>setTimeout(r,0));
   let crBox=D(`[data-wtrec="wt_${crIt.fid}_${crIt.id}"]`,dlg),sqBox=sqIt&&D(`[data-wtrec="wt_${sqIt.fid}_${sqIt.id}"]`,dlg);if(!crBox)return;
   let note=document.createElement("small");note.className="wt-pre";crBox.after(note);
   let apply=sq=>{if(!sq){note.textContent="";return}let hit=[],miss=[];
-    for(let g of sq.crew){let o=crOpts.find(o=>wtNameHit(o.name,g.name));o?hit.push(o):miss.push(g.name||g.lg)}
-    Y("input[type=checkbox]",crBox).forEach(c=>{c.checked=hit.some(o=>o.id===c.value)});let s=D("select",crBox);s&&hit[0]&&(s.value=hit[0].id);
+    for(let g of [...sq.crew].sort((a,b)=>(String(b.lg).toUpperCase()===String(lg).toUpperCase())-(String(a.lg).toUpperCase()===String(lg).toUpperCase()))){let o=crOpts.find(o=>wtNameHit(o.name,g.name));o?hit.push(o):miss.push(g.name||g.lg)}
+    Y("input[type=checkbox]",crBox).forEach(c=>{c.checked=hit.some(o=>o.id===c.value)});let s=D("select",crBox);s&&hit[0]&&(s.value=hit[0].id,s.dispatchEvent(new Event("change",{bubbles:!0})));
     note.textContent=`Filled from the ${sq.squad} schedule${lg?"":" for that day"}.${miss.length?` Not found in Watchtower: ${miss.join(", ")}.`:""}`};
   let mine=lg?squads.find(q=>q.crew.some(g=>g.lg.toUpperCase()===lg.toUpperCase())):null;
   let pickSquad=sq=>{if(!sq||!sqBox)return;let o=sqOpts.find(o=>wtSqNum(o.name)&&wtSqNum(o.name)===wtSqNum(sq.squad||sq.code));let s=D("select",sqBox);if(o&&s){s.value=o.id;Y(".wt-taps button",sqBox).forEach(b=>b.classList.toggle("on",b.dataset.v===o.id))}};
@@ -2783,10 +2808,10 @@ async function wtPrefill(dlg,f,lg){let items=f.fields.flatMap(x=>x.items.map(i=>
 function wtFill(fid,lg){wtG=lg?{lg,pin:wtG?.pin}:null;let f=wtS.detail[fid]?.form;if(!f)return;let key=(crypto.randomUUID?.()??`${Date.now()}-${Math.random().toString(36).slice(2)}`).replace(/[^A-Za-z0-9-]/g,"");
   Ke(y`<form class="wt-fill" autocomplete="off" novalidate><div class="wt-fh"><div><div class="eyebrow wt-eb">Send to Watchtower</div><h2 class="h2">${f.name}</h2></div><span class="spacer"></span><button type="button" class="icon-btn" data-close aria-label="Close">${L("x",18)}</button></div>
     <div class="wt-fbody"><label class="wt-fq"><span>When it happened</span><input type="datetime-local" name="wt__when" value="${wtLocalNow()}"><small class="muted">Watchtower records the form at this time.</small></label>
-    ${f.fields.map(x=>y`<fieldset class="wt-fs"><legend>${x.title||"Details"}${x.repeatable?y` <span class="wt-tag">One entry for now</span>`:""}</legend>${x.items.map(i=>y`<div class="wt-fq"><span>${i.label||"(no label)"}${i.required&&i.submittable?y`<b class="wt-req">*</b>`:""}</span>${wtInput(f,x,i)}</div>`)}</fieldset>`)}</div>
+    ${f.fields.map(x=>y`<fieldset class="wt-fs"><legend>${x.title||"Details"}${x.repeatable?y` <span class="wt-tag">One entry for now</span>`:""}</legend>${x.items.map(i=>y`<div class="wt-fq" data-it="${i.id}"><span>${i.label||"(no label)"}${i.required&&i.submittable?y`<b class="wt-req">*</b>`:""}</span>${wtInput(f,x,i)}</div>`)}</fieldset>`)}</div>
     <p class="wt-ferr" role="alert" hidden></p>
     <div class="wt-ff"><span class="muted small">${lg?`Sent from ${lg}.`:"Sent as the Watchtower user who made the API key."}</span><span class="spacer"></span><button type="button" class="btn" data-close>Cancel</button><button type="submit" class="btn primary wt-go">Send to Watchtower</button></div></form>`,(dlg,close)=>{
-    let form=D("form",dlg),err=D(".wt-ferr",dlg),go=D(".wt-go",dlg);matchMedia("(max-width: 760px)").matches&&wtSteps(dlg);
+    let form=D("form",dlg),err=D(".wt-ferr",dlg),go=D(".wt-go",dlg);wtGroup1(dlg,f);Y("input[type=datetime-local]",dlg).forEach(wtDateUI);matchMedia("(max-width: 760px)").matches&&wtSteps(dlg);
     Y("[data-wtrec]",dlg).forEach(async box=>{let multi=!!box.dataset.multi,it=f.fields.flatMap(x=>x.items).find(i=>i.id===box.dataset.i),req=it?.required;try{let opts=await wtItemOpts(f.id,box.dataset.i);box.innerHTML=multi?y`<input class="wt-recq" placeholder="Search ${opts.length} names…"><div class="wt-checks wt-recl">${opts.map(o=>y`<label><input type="checkbox" value="${o.id}"> ${o.name}</label>`)}</div>`.value:y`<select ${req?$("required"):""}><option value="">Choose…</option>${opts.map(o=>y`<option value="${o.id}">${o.name}</option>`)}</select>`.value;let q=D(".wt-recq",box);q&&(q.oninput=()=>{let s=q.value.trim().toLowerCase();Y("label",box).forEach(l=>l.hidden=!!s&&!l.textContent.toLowerCase().includes(s))})}catch(e){box.innerHTML=`<span class="wt-err small">${dl(e?.message||"Couldn't load the list.")}</span>`}});
     wtPrefill(dlg,f,lg);
     form.onsubmit=async ev=>{ev.preventDefault();err.hidden=!0;let answers=[],missing=[],sum=[];
@@ -2798,7 +2823,7 @@ function wtFill(fid,lg){wtG=lg?{lg,pin:wtG?.pin}:null;let f=wtS.detail[fid]?.for
         items.length&&answers.push({fieldId:x.id,items})}
       if(missing.length){err.textContent=`Fill in: ${missing.slice(0,4).join(", ")}${missing.length>4?` and ${missing.length-4} more`:""}.`;err.hidden=!1;return}
       if(!answers.length){err.textContent="Fill in at least one answer.";err.hidden=!1;return}
-      let when=form.elements.wt__when.value;go.disabled=!0;go.textContent="Sending…";
+      let when=wtWhenVal(dlg);go.disabled=!0;go.textContent="Sending…";
       try{await wtReq(`/store/watchtower/forms/${encodeURIComponent(f.id)}/responses`,"/public/watchtower/send",{method:"POST",body:JSON.stringify({id:wtG?.lg,form:f.id,key,formName:f.name,summary:sum.join(" · "),answers,...(when?{creationDateTime:new Date(when).toISOString()}:{})})});close();X(`Sent to Watchtower: ${f.name}`);wtG||wtLoadSends()}
       catch(e){err.textContent=e?.message||"Couldn't send. Try again.";err.hidden=!1;go.disabled=!1;go.textContent="Send to Watchtower";wtG||wtLoadSends()}}},!0)}
 async function wtGuardOpen(fid,lg,btn,pin){wtG={lg,pin};btn&&(btn.disabled=!0);try{let d=await wtReq("",`/public/watchtower/form?${wtQ({form:fid})}`);wtS.detail[fid]={form:d.form};wtFill(fid,lg)}catch(e){X(e?.message||"Couldn't open the form.","error")}finally{btn&&(btn.disabled=!1)}}
@@ -3998,6 +4023,21 @@ document.addEventListener("click",function(e){var t=e.target;if(!t.closest)retur
 .dl-opt[disabled]{cursor:not-allowed;background:#f8fafc;border-style:dashed}.dl-opt[disabled] .dl-oi{background:#e2e8f0;color:#94a3b8}.dl-opt[disabled] b{color:#64748b}.dl-soon{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:#64748b;background:#e2e8f0;border-radius:999px;padding:3px 8px}
 .dl-idrow{display:flex;gap:8px}.dl-pre,.dl-num,.dl-pin{font:inherit;font-size:18px;border:1px solid #cbd5e1;border-radius:10px;padding:12px}.dl-num{flex:1;min-width:0}
 .dl-err{margin:0;color:#b91c1c;background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:8px 10px}.dl-foot{display:flex;gap:10px}.dl-foot .btn{flex:1;min-height:48px}
+.wt-grp{border-color:#cbd5e1}.wt-grp>legend{color:#c2410c}
+.wt-bubbles .wt-taps,.wt-wiz .wt-bubbles .wt-taps{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:10px}
+.wt-bubbles .wt-taps button{border-radius:999px;text-align:center;font-weight:700;font-size:18px;padding:16px 10px;border:1.5px solid #cbd5e1;background:#fff}
+.wt-bubbles .wt-taps button.on{background:#ede9fe;border-color:#5b21b6;color:#4c1d95;box-shadow:0 0 0 2px #5b21b6 inset}.wt-bubbles select.wt-tapsel{display:none}
+.wt-dt{display:flex;flex-direction:column;gap:10px;border:1px solid #cbd5e1;border-radius:14px;padding:12px 14px;background:#fff}
+.wt-dtv{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}.wt-dtv b{font-size:20px;color:#0b2346}.wt-dtv span{font-size:18px;color:#334155;font-weight:600}
+.wt-dtc{display:flex;gap:8px;flex-wrap:wrap}.wt-dtc button{all:unset;cursor:pointer;font-size:14px;font-weight:600;padding:8px 14px;border-radius:999px;border:1px solid #cbd5e1;background:#f8fafc;color:#0f172a}.wt-dtc button.on{background:#0b2346;border-color:#0b2346;color:#fff}
+.wt-dtp{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}.wt-dtp label{min-width:0}.wt-dtp label{display:flex;flex-direction:column;gap:4px;font-weight:600}.wt-dtp small{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:#64748b}
+.wt-dtp input{font:inherit;font-size:17px;border:1px solid #cbd5e1;border-radius:10px;padding:10px;min-height:46px;background:#fff;color:#0f172a;width:100%;box-sizing:border-box}
+@media (max-width:760px){.wt-wiz .wt-grp.on{display:flex;flex-direction:column;gap:16px;border:0;padding:0}.wt-wiz .wt-grp .wt-fq{display:flex;font-size:16px;gap:8px}.wt-wiz .wt-grp .wt-bubbles .wt-taps button{padding:11px 8px;font-size:17px}.wt-wiz .wt-grp .wt-namecard{padding:9px 12px}.wt-wiz .wt-grp .wt-dt{padding:10px 12px;gap:8px}.wt-wiz .wt-grp .wt-dtv b{font-size:18px}.wt-wiz .wt-grp .wt-fq[data-sec]::before{content:none}}
+.wt-grp{min-width:0}.wt-namebox.hide{display:none}.wt-namebox+.wt-pre{display:none}
+.wt-namecard{display:flex;align-items:center;gap:12px;border:1.5px solid #0b2346;border-radius:14px;padding:12px 14px;background:#f8fafc}.wt-namecard[hidden]{display:none}
+.wt-av{display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:#0b2346;color:#fff;font-weight:700;font-size:16px;flex:none}
+.wt-nct{display:flex;flex-direction:column;gap:2px;flex:1;min-width:0}.wt-nct b{font-size:18px;color:#0b2346}.wt-nct small{font-size:12px;color:#0f766e;font-weight:600}
+.wt-nchg{all:unset;cursor:pointer;font-size:14px;font-weight:600;color:#1d4ed8;padding:6px 8px}
 </style>
 </body>
 </html>
