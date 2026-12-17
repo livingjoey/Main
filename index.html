@@ -2732,13 +2732,39 @@ function wtInput(f,x,i){let n=`wt_${x.id}_${i.id}`,req=i.required?$("required"):
   if(i.options.length&&!i.allowOther)return y`<select name="${n}" ${req}><option value="">Choose…</option>${i.options.map(o=>y`<option>${o}</option>`)}</select>`;
   if(i.options.length)return y`<input name="${n}" list="${n}_l" ${req} placeholder="Choose or type…"><datalist id="${n}_l">${i.options.map(o=>y`<option value="${o}"></option>`)}</datalist>`;
   return i.format==="paragraph"?y`<textarea name="${n}" rows="3" ${req}></textarea>`:y`<input name="${n}" ${i.format==="email"?$('type="email"'):i.format==="phone"?$('type="tel"'):""} ${req}>`}
+function wtStepVal(q){let rec=q.querySelector("[data-wtrec]"),chk=q.querySelector("[data-wtchecks]");
+  if(rec){let s=rec.querySelector("select");if(s)return s.value?s.selectedOptions[0].textContent:"";return Y("input[type=checkbox]:checked",rec).map(c=>c.parentNode.textContent.trim()).join(", ")}
+  if(chk){let v=Y("input[type=checkbox]:checked",chk).map(c=>c.value),o=chk.querySelector("[data-other]")?.value.trim();o&&v.push(o);return v.join(", ")}
+  let el=q.querySelector("input,select,textarea");if(!el)return"";if(el.tagName==="SELECT")return el.value?el.selectedOptions[0].textContent:"";
+  if(el.type==="datetime-local")return el.value?new Date(el.value).toLocaleString([],{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}):"";return el.value.trim()}
+function wtTapList(sel){if(sel.dataset.tap||sel.options.length>30)return;sel.dataset.tap="1";let box=document.createElement("div");box.className="wt-taps";
+  [...sel.options].filter(o=>o.value).forEach(o=>{let b=document.createElement("button");b.type="button";b.textContent=o.textContent;b.dataset.v=o.value;b.onclick=()=>{sel.value=o.value;Y("button",box).forEach(x=>x.classList.toggle("on",x===b));sel.dispatchEvent(new Event("change",{bubbles:!0}))};sel.value===o.value&&b.classList.add("on");box.append(b)});
+  sel.classList.add("wt-tapsel");sel.after(box)}
+function wtSteps(dlg){let form=D("form",dlg);form.classList.add("wt-wiz");dlg.classList.add("wt-wizdlg");
+  Y(".wt-fs",dlg).forEach(fs=>{let t=fs.querySelector("legend")?.childNodes[0]?.textContent.trim()??"";Y(".wt-fq",fs).forEach(q=>q.dataset.sec=t)});
+  Y(".wt-fq",dlg).forEach(q=>q.querySelector(".wt-note")&&q.classList.add("wt-skip"));
+  let steps=Y(".wt-fq",dlg).filter(q=>!q.classList.contains("wt-skip")),rev=document.createElement("div");rev.className="wt-fq wt-review";D(".wt-fbody",dlg).append(rev);steps.push(rev);
+  let bar=document.createElement("div");bar.className="wt-prog";bar.innerHTML='<span class="wt-pn"></span><div class="wt-pbar"><i></i></div>';D(".wt-fh",dlg).after(bar);
+  let ff=D(".wt-ff",dlg),back=document.createElement("button"),next=document.createElement("button");back.type=next.type="button";back.className="btn wt-back";back.textContent="Back";next.className="btn primary wt-next";next.textContent="Next";ff.append(back,next);
+  let err=D(".wt-ferr",dlg),go=D(".wt-go",dlg),body=D(".wt-fbody",dlg),k=0,
+  show=()=>{let last=k===steps.length-1;steps.forEach((s,i)=>s.classList.toggle("on",i===k));
+    if(last){rev.innerHTML=`<span>Check and send</span><small class="muted">Tap an answer to change it.</small><ul class="wt-rv">${steps.slice(0,-1).map((s,i)=>`<li><button type="button" data-go="${i}"><small>${dl((s.firstElementChild?.textContent??"").replace("*","").trim())}</small><b>${dl(wtStepVal(s)||"—")}</b></button></li>`).join("")}</ul>`;Y("[data-go]",rev).forEach(b=>b.onclick=()=>{k=Number(b.dataset.go);show()})}
+    D(".wt-pn",bar).textContent=last?"Review":`${k+1} of ${steps.length-1}`;D(".wt-pbar i",bar).style.width=`${Math.round((k+1)/steps.length*100)}%`;
+    back.style.display=k===0?"none":"";next.style.display=last?"none":"";go.style.display=last?"":"none";Y("select",steps[k]).forEach(wtTapList);err.hidden=!0;body.scrollTop=0;
+    let f=!last&&steps[k].querySelector("input[type=number],input:not([type]),input[type=email],input[type=tel],textarea");f&&setTimeout(()=>f.focus({preventScroll:!0}),60)};
+  back.onclick=()=>{k>0&&(k--,show())};
+  next.onclick=()=>{let s=steps[k];if(s.querySelector(".wt-req")&&!wtStepVal(s)){err.textContent="This one is required.";err.hidden=!1;return}k++;show()};
+  form.addEventListener("keydown",e=>{e.key==="Enter"&&e.target.tagName!=="TEXTAREA"&&k<steps.length-1&&(e.preventDefault(),next.click())});
+  body.addEventListener("change",e=>{let s=e.target;if(s.tagName!=="SELECT")return;let st=s.closest(".wt-fq");st===steps[k]&&s.value&&!st.querySelector("[data-wtchecks],input:not([type=checkbox])")&&setTimeout(()=>next.click(),180)});
+  new MutationObserver(()=>Y("select",steps[k]).forEach(wtTapList)).observe(body,{childList:!0,subtree:!0});
+  show()}
 function wtFill(fid){let f=wtS.detail[fid]?.form;if(!f)return;let key=(crypto.randomUUID?.()??`${Date.now()}-${Math.random().toString(36).slice(2)}`).replace(/[^A-Za-z0-9-]/g,"");
   Ke(y`<form class="wt-fill" autocomplete="off" novalidate><div class="wt-fh"><div><div class="eyebrow wt-eb">Send to Watchtower</div><h2 class="h2">${f.name}</h2></div><span class="spacer"></span><button type="button" class="icon-btn" data-close aria-label="Close">${L("x",18)}</button></div>
     <div class="wt-fbody"><label class="wt-fq"><span>When it happened</span><input type="datetime-local" name="wt__when" value="${wtLocalNow()}"><small class="muted">Watchtower records the form at this time.</small></label>
     ${f.fields.map(x=>y`<fieldset class="wt-fs"><legend>${x.title||"Details"}${x.repeatable?y` <span class="wt-tag">One entry for now</span>`:""}</legend>${x.items.map(i=>y`<div class="wt-fq"><span>${i.label||"(no label)"}${i.required&&i.submittable?y`<b class="wt-req">*</b>`:""}</span>${wtInput(f,x,i)}</div>`)}</fieldset>`)}</div>
     <p class="wt-ferr" role="alert" hidden></p>
     <div class="wt-ff"><span class="muted small">Sent as the Watchtower user who made the API key.</span><span class="spacer"></span><button type="button" class="btn" data-close>Cancel</button><button type="submit" class="btn primary wt-go">Send to Watchtower</button></div></form>`,(dlg,close)=>{
-    let form=D("form",dlg),err=D(".wt-ferr",dlg),go=D(".wt-go",dlg);
+    let form=D("form",dlg),err=D(".wt-ferr",dlg),go=D(".wt-go",dlg);matchMedia("(max-width: 760px)").matches&&wtSteps(dlg);
     Y("[data-wtrec]",dlg).forEach(async box=>{let multi=!!box.dataset.multi,it=f.fields.flatMap(x=>x.items).find(i=>i.id===box.dataset.i),req=it?.required;try{let opts=await wtItemOpts(f.id,box.dataset.i);box.innerHTML=multi?y`<input class="wt-recq" placeholder="Search ${opts.length} names…"><div class="wt-checks wt-recl">${opts.map(o=>y`<label><input type="checkbox" value="${o.id}"> ${o.name}</label>`)}</div>`.value:y`<select ${req?$("required"):""}><option value="">Choose…</option>${opts.map(o=>y`<option value="${o.id}">${o.name}</option>`)}</select>`.value;let q=D(".wt-recq",box);q&&(q.oninput=()=>{let s=q.value.trim().toLowerCase();Y("label",box).forEach(l=>l.hidden=!!s&&!l.textContent.toLowerCase().includes(s))})}catch(e){box.innerHTML=`<span class="wt-err small">${dl(e?.message||"Couldn't load the list.")}</span>`}});
     form.onsubmit=async ev=>{ev.preventDefault();err.hidden=!0;let answers=[],missing=[],sum=[];
       for(let x of f.fields){let items=[];for(let i of x.items){if(!i.submittable)continue;let n=`wt_${x.id}_${i.id}`,v=null;
@@ -3902,6 +3928,25 @@ document.addEventListener("click",function(e){var t=e.target;if(!t.closest)retur
 .wt-note{margin:0;color:#64748b;font-weight:400}.wt-ferr{margin:6px 0 0;color:#b91c1c;background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:8px 10px}
 .wt-ff{display:flex;align-items:center;gap:8px;padding-top:12px;border-top:1px solid #e2e8f0;flex-wrap:wrap}
 .wt-srow{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;padding:10px 6px;border-bottom:1px solid #e2e8f0}.wt-serr{flex-basis:100%;color:#b91c1c}
+@media (max-width:760px){
+.dialog.wt-wizdlg{position:fixed;inset:0;transform:none;width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;border-radius:0;margin:0;box-sizing:border-box;display:flex;flex-direction:column;padding:16px 16px calc(12px + env(safe-area-inset-bottom))}
+.wt-wiz{height:100%;max-height:none}.wt-wiz .wt-fbody{flex:1;padding-top:6px}
+.wt-wiz .wt-fs{border:0;padding:0;display:contents}.wt-wiz .wt-fs legend{display:none}
+.wt-wiz .wt-fq{display:none;font-size:20px;gap:12px}.wt-wiz .wt-fq.on{display:flex}.wt-wiz .wt-skip{display:none!important}
+.wt-wiz .wt-fq[data-sec]:not([data-sec=""])::before{content:attr(data-sec);font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#c2410c}
+.wt-wiz .wt-fq input,.wt-wiz .wt-fq select,.wt-wiz .wt-fq textarea{font-size:18px;padding:14px;border-radius:12px;min-height:52px}
+.wt-wiz .wt-checks{flex-direction:column;gap:8px}.wt-wiz .wt-checks label{display:flex;align-items:center;gap:12px;font-size:17px;border:1px solid #cbd5e1;border-radius:12px;padding:14px;background:#fff}
+.wt-wiz .wt-checks label:has(input:checked){border-color:#0f172a;background:#f1f5f9;box-shadow:inset 0 0 0 1px #0f172a}.wt-wiz .wt-checks input[type=checkbox]{width:22px;height:22px;min-height:0}
+.wt-wiz .wt-recl{max-height:none;border:0;padding:0}
+.wt-wiz .wt-fq select{width:100%}.wt-wiz select.wt-tapsel{display:none}
+.wt-taps{display:flex;flex-direction:column;gap:8px}.wt-taps button{all:unset;box-sizing:border-box;font-size:17px;font-weight:500;border:1px solid #cbd5e1;border-radius:12px;padding:15px 14px;background:#fff;cursor:pointer}
+.wt-taps button.on{border-color:#0f172a;background:#f1f5f9;box-shadow:inset 0 0 0 1px #0f172a;font-weight:700}
+.wt-wiz .wt-ff{gap:10px}.wt-wiz .wt-ff>.spacer{display:none}.wt-wiz .wt-back{order:1}.wt-wiz .wt-next,.wt-wiz .wt-go{order:2}
+.wt-prog{display:flex;flex-direction:column;gap:6px;padding:10px 0 4px}.wt-pn{font-size:12px;font-weight:700;color:#64748b}.wt-pbar{height:6px;border-radius:99px;background:#e2e8f0;overflow:hidden}.wt-pbar i{display:block;height:100%;background:#f0703a;border-radius:99px;transition:width .25s}
+.wt-wiz .wt-ff{flex-wrap:nowrap}.wt-wiz .wt-ff>.muted,.wt-wiz .wt-ff>.btn[data-close]{display:none}.wt-wiz .wt-ff .btn{flex:1;min-height:52px;font-size:17px}
+.wt-rv{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}.wt-rv button{all:unset;box-sizing:border-box;display:flex;flex-direction:column;gap:2px;width:100%;padding:12px 14px;border:1px solid #e2e8f0;border-radius:12px;cursor:pointer}.wt-rv small{font-size:12px;color:#64748b;font-weight:600}.wt-rv b{font-size:16px;font-weight:600}
+}
+.wt-review{display:none}
 </style>
 </body>
 </html>
