@@ -25588,52 +25588,108 @@ async function wtCall(pathAndQuery, init = {}) {
 var wtGet = (p) => wtCall(p);
 var wtBool = (v) => v === true;
 var wtStr = (v, n = 300) => String(v ?? "").slice(0, n);
+async function wtFormDetail(id) {
+  const f = await wtGet(`/v2/forms/${encodeURIComponent(id)}`);
+  const fields = (Array.isArray(f.fields) ? f.fields : []).map((x) => ({
+    id: wtStr(x.id, 100), title: wtStr(x.title), repeatable: wtBool(x.repeatable),
+    items: (Array.isArray(x.items) ? x.items : []).map((i) => ({ id: wtStr(i.id, 100), label: wtStr(i.label, 500), type: wtStr(i.type, 30), format: wtStr(i.format, 60), required: wtBool(i.required), multiple: wtBool(i.multiple), submittable: i.submittable !== false, options: Array.isArray(i.options) ? i.options.slice(0, 200).map((o) => wtStr(typeof o === "object" && o ? o.label ?? o.value ?? o.id : o, 200)) : [], allowOther: wtBool(i.allowOther) }))
+  }));
+  return { id: wtStr(f.id, 100), name: wtStr(f.name), requiresIncident: wtBool(f.requiresIncident), submittable: wtBool(f.submittable), fields };
+}
+async function wtOptions(formId, itemId) {
+  const d = await wtGet(`/v2/forms/${encodeURIComponent(formId)}/items/${encodeURIComponent(itemId)}/options`);
+  return (Array.isArray(d.data) ? d.data : []).slice(0, 2e3).map((o) => ({ id: wtStr(o.id, 100), name: wtStr(o.name ?? o.label ?? o.id, 200) }));
+}
+async function wtSend(db2, formId, b, by) {
+  const key = String(b.key ?? "");
+  if (!/^[A-Za-z0-9-]{8,64}$/.test(key)) throw new HttpErr(400, "Missing send key.");
+  if (!Array.isArray(b.answers) || !b.answers.length) throw new HttpErr(400, "Fill in the form first.");
+  const answers = b.answers.slice(0, 200).map((a) => ({ fieldId: wtStr(a?.fieldId, 100), items: (Array.isArray(a?.items) ? a.items : []).slice(0, 200).map((i) => ({ itemId: wtStr(i?.itemId, 100), value: i?.value })) }));
+  const out = { answers };
+  if (typeof b.creationDateTime === "string" && /^\d{4}-\d{2}-\d{2}T/.test(b.creationDateTime)) out.creationDateTime = b.creationDateTime.slice(0, 40);
+  if (typeof b.submissionId === "string" && b.submissionId) out.submissionId = wtStr(b.submissionId, 100);
+  const payload = JSON.stringify(out);
+  if (payload.length > 9e5) throw new HttpErr(413, "That form is too large to send.");
+  const prev = get(db2, "SELECT status, response_id FROM watchtower_sends WHERE key = ?", key);
+  if (prev && prev.status === "sent") return { ok: true, already: true, responseId: prev.response_id };
+  if (prev && (prev.status === "sending" || prev.status === "unknown")) throw new HttpErr(409, "This form was already sent once and Watchtower's answer is unclear. Check Watchtower before sending it again.");
+  run(db2, "INSERT OR REPLACE INTO watchtower_sends (key, form_id, form_name, sent_by, status, summary, body) VALUES (?, ?, ?, ?, 'sending', ?, ?)", key, formId, wtStr(b.formName, 300), String(by ?? ""), wtStr(b.summary, 300), payload);
+  try {
+    const d = await wtCall(`/v2/forms/${encodeURIComponent(formId)}/responses`, { method: "POST", body: out, timeout: 3e4 });
+    const rid = wtStr(d?.data?.id ?? d?.id ?? "", 100);
+    run(db2, "UPDATE watchtower_sends SET status = 'sent', response_id = ?, error = NULL WHERE key = ?", rid, key);
+    return { ok: true, responseId: rid };
+  } catch (e) {
+    run(db2, "UPDATE watchtower_sends SET status = ?, error = ? WHERE key = ?", e && e.unknown ? "unknown" : "failed", String(e?.message ?? e).slice(0, 500), key);
+    throw e;
+  }
+}
+var wtGuardForms = (db2) => { const c = readDoc(db2, "config", "watchtower") ?? {}; return Array.isArray(c.guardForms) ? c.guardForms.filter((f) => f && typeof f.id === "string").map((f) => ({ id: wtStr(f.id, 100), name: wtStr(f.name) })) : []; };
+async function watchtowerPublic(res, path, url, db2, req, method) {
+  wtTable(db2);
+  const k = wtKeys();
+  const b = method === "POST" ? await body(req) : {};
+  const gid = normaliseId(String((method === "POST" ? b.id : url.searchParams.get("id")) ?? "").slice(0, 12));
+  const person = gid && all(db2, "SELECT data FROM app_docs WHERE collection = 'personnel' AND data IS NOT NULL").map((r) => JSON.parse(r.data)).find((p) => p.active && String(p.lgNumber ?? "").toUpperCase() === gid);
+  if (!person) return json(res, 404, { error: "We couldn't find that ID." }, { "cache-control": "no-store" });
+  const forms = k.id && k.secret ? wtGuardForms(db2) : [];
+  const formId = String((method === "POST" ? b.form : url.searchParams.get("form")) ?? "");
+  const allowed = forms.find((f) => f.id === formId);
+  if (path !== "/public/watchtower/crew" && !allowed) throw new HttpErr(403, "That form isn't available here.");
+  if (path === "/public/watchtower/form" && method === "GET") return json(res, 200, { form: await wtFormDetail(formId) }, { "cache-control": "no-store" });
+  if (path === "/public/watchtower/options" && method === "GET") {
+    const item = String(url.searchParams.get("item") ?? "");
+    if (!/^[A-Za-z0-9_-]{1,100}$/.test(item)) throw new HttpErr(400, "Bad question.");
+    return json(res, 200, { options: await wtOptions(formId, item) }, { "cache-control": "no-store" });
+  }
+  if (path === "/public/watchtower/crew" && method === "GET") {
+    const q = url.searchParams.get("date") ?? "";
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(q) ? q : beachToday();
+    return json(res, 200, { date, squads: wtSquadCrew(db2, date).filter((s) => s.crew.some((g) => g.lg.toUpperCase() === gid)) }, { "cache-control": "no-store" });
+  }
+  if (path === "/public/watchtower/send" && method === "POST") {
+    const today = get(db2, "SELECT COUNT(*) AS n FROM watchtower_sends WHERE sent_by = ? AND at >= datetime('now', '-1 day')", gid).n;
+    if (today >= 30) throw new HttpErr(429, "That's a lot of forms for one day. Ask a supervisor.");
+    return json(res, 200, await wtSend(db2, formId, { ...b, formName: allowed.name }, gid), { "cache-control": "no-store" });
+  }
+  throw new HttpErr(404, "Not found.");
+}
 var wtReady = /* @__PURE__ */ new WeakSet();
 function wtTable(db2) {
   if (wtReady.has(db2)) return;
   db2.exec("CREATE TABLE IF NOT EXISTS watchtower_sends (key TEXT PRIMARY KEY, form_id TEXT NOT NULL, form_name TEXT, sent_by TEXT, at TEXT NOT NULL DEFAULT (datetime('now')), status TEXT NOT NULL, response_id TEXT, error TEXT, summary TEXT, body TEXT)");
   wtReady.add(db2);
 }
+function wtSquadCrew(db2, date) {
+  const docs = (c) => all(db2, "SELECT data FROM app_docs WHERE collection = ? AND data IS NOT NULL", c).map((r) => JSON.parse(r.data));
+  const w = readDoc(db2, "weeks", weekStartOf(date));
+  if (!w || w.status !== "published" || !w.entries) return [];
+  const people = new Map(docs("personnel").filter((p) => p.active !== false).map((p) => [p.id, p]));
+  const out = [];
+  for (const a of docs("assignments")) {
+    if (a.kind !== "medical" || !Array.isArray(a.slots)) continue;
+    const ids = new Set(a.slots.map((x) => x.id));
+    const crew = Object.values(w.entries).filter((e) => e && e.date === date && ids.has(e.slotId)).map((e) => people.get(e.personnelId)).filter(Boolean).map((p) => ({ lg: String(p.lgNumber ?? ""), name: String(p.name ?? "") }));
+    if (crew.length) out.push({ squad: String(a.displayName ?? a.code ?? ""), code: String(a.code ?? ""), crew });
+  }
+  return out;
+}
 async function watchtowerRoute(res, path, ctx = {}) {
   const { db2, me, req, method = "GET" } = ctx;
   if (db2) wtTable(db2);
+  if (path === "/store/watchtower/crew" && method === "GET") {
+    const q = new URL(req.url ?? "/", "http://x").searchParams.get("date") ?? "";
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(q) ? q : beachToday();
+    return json(res, 200, { date, squads: wtSquadCrew(db2, date) }, { "cache-control": "no-store" });
+  }
   if (path === "/store/watchtower/sends" && method === "GET") {
     const rows = all(db2, "SELECT key, form_id, form_name, sent_by, at, status, response_id, error, summary FROM watchtower_sends ORDER BY at DESC LIMIT 50");
     return json(res, 200, { sends: rows.map((r) => ({ key: r.key, formId: r.form_id, formName: r.form_name, by: r.sent_by, at: r.at, status: r.status, responseId: r.response_id, error: r.error, summary: r.summary })) }, { "cache-control": "no-store" });
   }
   const om = path.match(/^\/store\/watchtower\/forms\/([A-Za-z0-9_-]{1,100})\/items\/([A-Za-z0-9_-]{1,100})\/options$/);
-  if (om && method === "GET") {
-    const d = await wtGet(`/v2/forms/${encodeURIComponent(om[1])}/items/${encodeURIComponent(om[2])}/options`);
-    const options = (Array.isArray(d.data) ? d.data : []).slice(0, 2e3).map((o) => ({ id: wtStr(o.id, 100), name: wtStr(o.name ?? o.label ?? o.id, 200) }));
-    return json(res, 200, { options }, { "cache-control": "no-store" });
-  }
+  if (om && method === "GET") return json(res, 200, { options: await wtOptions(om[1], om[2]) }, { "cache-control": "no-store" });
   const sm = path.match(/^\/store\/watchtower\/forms\/([A-Za-z0-9_-]{1,100})\/responses$/);
-  if (sm && method === "POST") {
-    const b = await body(req);
-    const key = String(b.key ?? "");
-    if (!/^[A-Za-z0-9-]{8,64}$/.test(key)) throw new HttpErr(400, "Missing send key.");
-    if (!Array.isArray(b.answers) || !b.answers.length) throw new HttpErr(400, "Fill in the form first.");
-    const answers = b.answers.slice(0, 200).map((a) => ({ fieldId: wtStr(a?.fieldId, 100), items: (Array.isArray(a?.items) ? a.items : []).slice(0, 200).map((i) => ({ itemId: wtStr(i?.itemId, 100), value: i?.value })) }));
-    const out = { answers };
-    if (typeof b.creationDateTime === "string" && /^\d{4}-\d{2}-\d{2}T/.test(b.creationDateTime)) out.creationDateTime = b.creationDateTime.slice(0, 40);
-    if (typeof b.submissionId === "string" && b.submissionId) out.submissionId = wtStr(b.submissionId, 100);
-    const payload = JSON.stringify(out);
-    if (payload.length > 9e5) throw new HttpErr(413, "That form is too large to send.");
-    const prev = get(db2, "SELECT status, response_id, error FROM watchtower_sends WHERE key = ?", key);
-    if (prev && prev.status === "sent") return json(res, 200, { ok: true, already: true, responseId: prev.response_id });
-    if (prev && (prev.status === "sending" || prev.status === "unknown")) throw new HttpErr(409, "This form was already sent once and Watchtower's answer is unclear. Check Watchtower before sending it again.");
-    const formName = wtStr(b.formName, 300), summary = wtStr(b.summary, 300);
-    run(db2, "INSERT OR REPLACE INTO watchtower_sends (key, form_id, form_name, sent_by, status, summary, body) VALUES (?, ?, ?, ?, 'sending', ?, ?)", key, sm[1], formName, String(me?.identifier ?? ""), summary, payload);
-    try {
-      const d = await wtCall(`/v2/forms/${encodeURIComponent(sm[1])}/responses`, { method: "POST", body: out, timeout: 3e4 });
-      const rid = wtStr(d?.data?.id ?? d?.id ?? "", 100);
-      run(db2, "UPDATE watchtower_sends SET status = 'sent', response_id = ?, error = NULL WHERE key = ?", rid, key);
-      return json(res, 200, { ok: true, responseId: rid });
-    } catch (e) {
-      run(db2, "UPDATE watchtower_sends SET status = ?, error = ? WHERE key = ?", e && e.unknown ? "unknown" : "failed", String(e?.message ?? e).slice(0, 500), key);
-      throw e;
-    }
-  }
+  if (sm && method === "POST") return json(res, 200, await wtSend(db2, sm[1], await body(req), me?.identifier));
   if (method !== "GET") throw new HttpErr(405, "Method not allowed.");
   if (path === "/store/watchtower/status") {
     const k = wtKeys();
@@ -25649,14 +25705,7 @@ async function watchtowerRoute(res, path, ctx = {}) {
     return json(res, 200, { forms }, { "cache-control": "no-store" });
   }
   const m = path.match(/^\/store\/watchtower\/forms\/([A-Za-z0-9_-]{1,100})$/);
-  if (m) {
-    const f = await wtGet(`/v2/forms/${encodeURIComponent(m[1])}`);
-    const fields = (Array.isArray(f.fields) ? f.fields : []).map((x) => ({
-      id: wtStr(x.id, 100), title: wtStr(x.title), repeatable: wtBool(x.repeatable),
-      items: (Array.isArray(x.items) ? x.items : []).map((i) => ({ id: wtStr(i.id, 100), label: wtStr(i.label, 500), type: wtStr(i.type, 30), format: wtStr(i.format, 60), required: wtBool(i.required), multiple: wtBool(i.multiple), submittable: i.submittable !== false, options: Array.isArray(i.options) ? i.options.slice(0, 200).map((o) => wtStr(typeof o === "object" && o ? o.label ?? o.value ?? o.id : o, 200)) : [], allowOther: wtBool(i.allowOther) }))
-    }));
-    return json(res, 200, { form: { id: wtStr(f.id, 100), name: wtStr(f.name), requiresIncident: wtBool(f.requiresIncident), submittable: wtBool(f.submittable), fields } }, { "cache-control": "no-store" });
-  }
+  if (m) return json(res, 200, { form: await wtFormDetail(m[1]) }, { "cache-control": "no-store" });
   throw new HttpErr(404, "Not found.");
 }
 function createHostedServer(db2, opts) {
@@ -25699,7 +25748,7 @@ function createHostedServer(db2, opts) {
       opts.api.emit("request", req, res);
       return;
     }
-    if ((path === "/public/schedule" || path === "/public/week" || path === "/public/training") && method === "GET" || (path === "/public/training/log" || path === "/public/training/undo") && method === "POST") {
+    if ((path === "/public/schedule" || path === "/public/week" || path === "/public/training" || path === "/public/watchtower/form" || path === "/public/watchtower/options" || path === "/public/watchtower/crew") && method === "GET" || (path === "/public/training/log" || path === "/public/training/undo" || path === "/public/watchtower/send") && method === "POST") {
       if (method === "POST" && req.headers["x-requested-with"] !== "bps") throw new HttpErr(403, "Request refused.");
       const ip = String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "").split(",").pop().trim();
       const now = Date.now();
@@ -25722,6 +25771,7 @@ function createHostedServer(db2, opts) {
         }
         pinFails.delete(ip);
       }
+      if (path.startsWith("/public/watchtower/")) return watchtowerPublic(res, path, url, db2, req, method);
       if (path.startsWith("/public/training")) {
         // Training Log (guard side): workout types + this week's points for one guard; + button logs points.
         const tr = readDoc(db2, "config", "training") ?? {};
@@ -25789,6 +25839,7 @@ function createHostedServer(db2, opts) {
         weeks
       });
       result.trainingOn = (readDoc(db2, "config", "training") ?? {}).enabled === true;
+      result.wtForms = wtKeys().id && wtKeys().secret ? wtGuardForms(db2) : [];
       return json(res, result.found ? 200 : 404, result, { "cache-control": "no-store" });
     }
     if (!path.startsWith("/auth/") && !path.startsWith("/store/")) return json(res, 404, { error: "Not found." });
