@@ -2317,7 +2317,9 @@ function bpsFmt(r){return typeof r=="number"&&isFinite(r)?r.toFixed(2):""}
 function bpsHist(p){let h=Array.isArray(p?.rateHistory)?p.rateHistory.filter(x=>x&&typeof x.from=="string"):[];return h.length?[...h].sort((x,y)=>x.from<y.from?-1:x.from>y.from?1:0):null}
 function bpsRateOn(p,d){let h=bpsHist(p);if(!h)return typeof p?.hourlyRate=="number"?p.hourlyRate:null;let r=h[0].rate;for(let x of h)if(x.from<=d)r=x.rate;return typeof r=="number"?r:null}
 function bpsMon(m){let[a,b,c]=m.split("-").map(Number);return new Date(Date.UTC(a,b-1,c||1)).toLocaleDateString("en-US",{month:"long",day:"numeric",year:"numeric",timeZone:"UTC"})}
-function bpsDlg(r,v,save){let today=Et(),old=r.hourlyRate,clr=v==null;Ke(y`<h2 class="h2">${clr?"Clear":"Change"} ${r.lgNumber}'s hourly rate?</h2>
+function bpsNow(p){return p?.hourlyRate==null?null:bpsRateOn(p,Et())}
+function bpsUpcoming(p){let h=bpsHist(p),t=Et();if(!h)return"";let out=[],prev=bpsRateOn(p,t);for(let x of h){if(x.from<=t||typeof x.rate!="number")continue;let pct=prev?Math.round((x.rate-prev)/prev*1000)/10:null,[Y,M,D]=x.from.split("-"),d=`${M}/${D}/${Y.slice(2)}`,up=pct==null||pct>=0;out.push(`<p class="sal-raise${up?"":" down"}">${pct==null?"New rate":`${Math.abs(pct)}% ${up?"raise":"decrease"}`} scheduled for ${d} <span>($${bpsFmt(x.rate)}/hr)</span></p>`);prev=x.rate}return out.join("")}
+function bpsDlg(r,v,save){let today=Et(),old=bpsNow(r),clr=v==null;Ke(y`<h2 class="h2">${clr?"Clear":"Change"} ${r.lgNumber}'s hourly rate?</h2>
   <p>From <strong>$${bpsFmt(old)}/hr</strong> to <strong>${clr?"no rate":`$${bpsFmt(v)}/hr`}</strong>${clr?"":y` (overtime $${bpsFmt(bpsOt(v))}/hr)`}.</p>
   <div class="bps-opts">
     <button type="button" class="bps-opt" id="bps-rep"><strong>Replace</strong><span>${clr?"Remove the rate everywhere, including past reports.":"Use the new rate for every date, past and future. Reports you build from now on use it. Monthly reports already saved stay as they are."}</span></button>
@@ -2325,12 +2327,12 @@ function bpsDlg(r,v,save){let today=Et(),old=r.hourlyRate,clr=v==null;Ke(y`<h2 c
   </div>
   <div class="btn-row end"><button type="button" class="btn" data-close>Cancel</button></div>`,(dl,close)=>{D("#bps-rep",dl).onclick=()=>{close();save("replace")};let u=D("#bps-upd",dl),mi=D("#bps-month",dl),mt=D("#bps-upd-t",dl),mv=()=>/^\d{4}-\d{2}-\d{2}$/.test(mi?.value??"")?mi.value:today;mi&&(mi.oninput=()=>{let m=mv();mt.textContent=`Keep $${bpsFmt(old)}/hr before ${bpsMon(m)}. The new rate counts from ${bpsMon(m)} on.`});u&&(u.onclick=()=>{close();save("update",mv())})})}
 function bpsBind(e,r,n){let rb=D("#p-report",e);rb&&(rb.onclick=()=>bpoDlg(r.id));let i=D("#p-rate",e);if(!i)return;let box=D("#p-rate-box",e),ot=D("#p-ot",e),val=D("#p-ot-val",e),err=D("#p-rate-err",e),sv=D("#p-rate-save",e),had=typeof r.hourlyRate=="number",
-show=v=>{let bad=Number.isNaN(v);box.classList.toggle("err",bad);i.setAttribute("aria-invalid",bad?"true":"false");err.hidden=!bad;let none=v==null||bad;ot.classList.toggle("empty",none);val.textContent=none?"\u2014":bpsFmt(bpsOt(v));if(sv){let ch=!bad&&v!==(r.hourlyRate??null);sv.disabled=!ch;sv.classList.toggle("primary",ch)}},
+show=v=>{let bad=Number.isNaN(v);box.classList.toggle("err",bad);i.setAttribute("aria-invalid",bad?"true":"false");err.hidden=!bad;let none=v==null||bad;ot.classList.toggle("empty",none);val.textContent=none?"\u2014":bpsFmt(bpsOt(v));if(sv){let ch=!bad&&v!==(bpsNow(r)??null);sv.disabled=!ch;sv.classList.toggle("primary",ch)}},
 put=(v,mode,from)=>{let h=bpsHist(r),who=Q(),at=new Date().toISOString(),patch;if(mode==="update"){h=h??[{rate:r.hourlyRate,from:"0000-01-01",by:who,at}];h=h.filter(x=>x.from<from);h.push({rate:v,from,by:who,at});patch={hourlyRate:v,rateHistory:h}}else patch={hourlyRate:v,rateHistory:null};
-n(patch,v==null?`${r.lgNumber}: hourly rate cleared.`:mode==="update"?`${r.lgNumber}: $${bpsFmt(v)}/hr from ${bpsMon(from)}. Earlier days keep $${bpsFmt(r.hourlyRate)}/hr.`:`${r.lgNumber}: $${bpsFmt(v)}/hr, overtime $${bpsFmt(bpsOt(v))}/hr.`);had&&ne(who,mode==="update"?"Rate updated":"Rate replaced",`${r.lgNumber} $${bpsFmt(r.hourlyRate)} \u2192 ${v==null?"none":"$"+bpsFmt(v)}${mode==="update"?" from "+from:""}`)};
+n(patch,v==null?`${r.lgNumber}: hourly rate cleared.`:mode==="update"?`${r.lgNumber}: $${bpsFmt(v)}/hr from ${bpsMon(from)}. Earlier days keep $${bpsFmt(bpsNow(r))}/hr.`:`${r.lgNumber}: $${bpsFmt(v)}/hr, overtime $${bpsFmt(bpsOt(v))}/hr.`);had&&ne(who,mode==="update"?"Rate updated":"Rate replaced",`${r.lgNumber} $${bpsFmt(bpsNow(r))} \u2192 ${v==null?"none":"$"+bpsFmt(v)}${mode==="update"?" from "+from:""}`)};
 i.oninput=()=>show(bpsParse(i.value));
-if(!had){i.onchange=()=>{let v=bpsParse(i.value);show(v);if(Number.isNaN(v))return;if(v===(r.hourlyRate??null)){i.value=bpsFmt(v);return}i.value=bpsFmt(v);put(v,"replace")};return}
-let go=()=>{let v=bpsParse(i.value);show(v);if(Number.isNaN(v)||v===(r.hourlyRate??null))return;i.value=bpsFmt(v);bpsDlg(r,v,(m,f)=>put(v,m,f))};
+if(!had){i.onchange=()=>{let v=bpsParse(i.value);show(v);if(Number.isNaN(v))return;if(v===(bpsNow(r)??null)){i.value=bpsFmt(v);return}i.value=bpsFmt(v);put(v,"replace")};return}
+let go=()=>{let v=bpsParse(i.value);show(v);if(Number.isNaN(v)||v===(bpsNow(r)??null))return;i.value=bpsFmt(v);bpsDlg(r,v,(m,f)=>put(v,m,f))};
 i.onchange=()=>{let v=bpsParse(i.value);Number.isNaN(v)||v==null||(i.value=bpsFmt(v));show(v)};i.onkeydown=ev=>{ev.key==="Enter"&&(ev.preventDefault(),go())};sv&&(sv.onclick=go)}
 /* ---------- Overtime counter + Personnel report (Joey, 2026-12-16) ----------
    Scheduled hours = each day that is not one of the guard's regular days off x their shift hours.
@@ -2583,10 +2585,11 @@ ${pk(e)}
     <section class="card sal-card" aria-label="Salary">
       <div class="card-head"><h3 class="h3">Salary</h3><span class="sal-pill">${L("lock",12)} Admins only</span></div>
       <div class="sal-row">
-        <label class="field"><span>Hourly rate</span><span class="sal-money" id="p-rate-box"><span class="sal-cur" aria-hidden="true">$</span><input id="p-rate" class="mono" inputmode="decimal" autocomplete="off" value="${bpsFmt(e.hourlyRate)}" placeholder="0.00" aria-describedby="p-rate-err"><span class="sal-per">/ hr</span></span></label>
+        <label class="field"><span>Hourly rate</span><span class="sal-money" id="p-rate-box"><span class="sal-cur" aria-hidden="true">$</span><input id="p-rate" class="mono" inputmode="decimal" autocomplete="off" value="${bpsFmt(bpsNow(e))}" placeholder="0.00" aria-describedby="p-rate-err"><span class="sal-per">/ hr</span></span></label>
         ${e.hourlyRate!=null?y`<button type="button" class="btn sal-save" id="p-rate-save" disabled>Save</button>`:""}
         <span class="sal-x" aria-hidden="true">\xD7 1.5</span>
-        <div class="field"><span>Overtime rate <span class="sal-sub">(1.5\xD7, calculated)</span><span class="sal-sub-m">1.5\xD7</span></span><output id="p-ot" for="p-rate" class="sal-ot${e.hourlyRate==null?" empty":""}" aria-live="polite"><span class="sal-cur">$</span><span class="sal-val" id="p-ot-val">${e.hourlyRate==null?"\u2014":bpsFmt(bpsOt(e.hourlyRate))}</span><span class="sal-per">/ hr</span></output></div>
+        <div class="field"><span>Overtime rate <span class="sal-sub">(1.5\xD7, calculated)</span><span class="sal-sub-m">1.5\xD7</span></span><output id="p-ot" for="p-rate" class="sal-ot${bpsNow(e)==null?" empty":""}" aria-live="polite"><span class="sal-cur">$</span><span class="sal-val" id="p-ot-val">${bpsNow(e)==null?"\u2014":bpsFmt(bpsOt(bpsNow(e)))}</span><span class="sal-per">/ hr</span></output></div>
+        ${bpsUpcoming(e)?$(`<div class="sal-raises">${bpsUpcoming(e)}</div>`):""}
       </div>
       <p class="error small" id="p-rate-err" hidden>Enter dollars and cents, like 22.50.</p>
       <p class="muted small">${e.hourlyRate!=null?y`Change the rate, then press Save to replace it everywhere or update it from a chosen date on.${bpsHist(e)?y` <span class="sal-hist">History: ${bpsHist(e).map((h,k)=>y`${k?" → ":""}$${bpsFmt(h.rate)}${h.from>"0001"?` from ${bpsMon(h.from)}`:""}`)}</span>`:""}`:"Overtime updates as you type. Leave hourly blank if this guard's pay isn't set yet."}</p>
@@ -3384,8 +3387,10 @@ document.addEventListener("click",function(e){var t=e.target;if(!t.closest)retur
 .sal-row:has(.sal-save){grid-template-columns:minmax(0,1fr) auto auto minmax(0,1fr)}
 .sal-save{min-height:44px;align-self:end}
 .sal-save:disabled{opacity:.55;cursor:default}
-@media (max-width:520px){.sal-row:has(.sal-save){grid-template-columns:minmax(0,1fr) auto}.sal-row:has(.sal-save) .sal-x{display:none}.sal-row:has(.sal-save) > .field:last-child{grid-column:1 / -1}}
+@media (max-width:520px){.sal-row:has(.sal-save){grid-template-columns:minmax(0,1fr) 84px}.sal-row:has(.sal-save) .sal-x{display:none}.sal-row:has(.sal-save) > .field:has(#p-ot),.sal-row > .sal-raises{grid-column:1 / -1}.sal-row .sal-save{width:100%;padding:0 8px}}
 .sal-hist{display:block;margin-top:4px;color:var(--ink)}
+.sal-raises{grid-column:-2 / -1;margin-top:-4px}
+.sal-raise{margin:0 0 2px;font-size:13px;font-weight:700;color:#1f7a3a}.sal-raise.down{color:#b3261e}.sal-raise span{font-weight:500;color:var(--muted)}
 .bps-opts{display:grid;gap:10px;margin:14px 0 6px}
 .bps-opt{display:flex;flex-direction:column;align-items:flex-start;gap:4px;text-align:left;padding:12px 14px;border:1px solid var(--line2);border-radius:12px;background:var(--surface);color:var(--ink);font:inherit;cursor:pointer}
 .bps-upd-box{gap:10px;cursor:default}.bps-upd-box:hover{border-color:var(--line2);background:var(--surface)}
