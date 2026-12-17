@@ -2681,7 +2681,7 @@ function flPill(s){return y`<span class="fl-st fl-st-${s}"><i></i>${flStName(s)}
 /* Notes threads (Joey 2026-12-17, design A): chat-like notes beside the top controls on Fleet and Training. 200 chars per note, shows who + date/time.
    Stored in config docs <prefix>YYYY-MM {entries:{id:{id,at,by,byName,text}}}: fleetnotes-* -> P.fleetNotes, trainingnotes-* -> P.trainingNotes.
    Phone (<=760px): one-line bar opens the thread in a window. */
-var FL_NMAX=200,NT_KINDS={fleet:{prefix:"fleetnotes-",prop:"fleetNotes",title:"Fleet notes",label:"Notes",ph:"Post a note for the fleet"},training:{prefix:"trainingnotes-",prop:"trainingNotes",title:"Training notes",label:"Training Notes",ph:"Post a note about training"}},ntDraft={};
+var FL_NMAX=200,NT_KINDS={fleet:{prefix:"fleetnotes-",prop:"fleetNotes",title:"Fleet Notes",label:"Fleet Notes",ph:"Post a note for the fleet"},training:{prefix:"trainingnotes-",prop:"trainingNotes",title:"Training notes",label:"Training Notes",ph:"Post a note about training"}},ntDraft={};
 function flNotes(k="fleet"){return(P[NT_KINDS[k].prop]??[]).filter(n=>n&&n.at&&n.text).slice().sort((a,b)=>a.at.localeCompare(b.at))}
 function flNDay(iso){return new Date(iso).toLocaleDateString("en-CA",{timeZone:"America/New_York"})}
 function flNTime(iso){let d=new Date(iso),md=d.toLocaleDateString("en-US",{timeZone:"America/New_York",month:"numeric",day:"numeric"}),yr=d.toLocaleDateString("en-US",{timeZone:"America/New_York",year:"numeric"}),t=d.toLocaleTimeString("en-US",{timeZone:"America/New_York",hour:"numeric",minute:"2-digit"});return`${md}${yr===ll().slice(0,4)?"":"/"+yr.slice(2)} · ${t}`}
