@@ -2777,7 +2777,7 @@ function wtGroupVeh(dlg,f){let sec=f.fields.find(x=>/vehicle/i.test(x.title??"")
         ol.onclick=()=>{q.classList.add("other");clear();inp.value="";inp.focus()};inp.addEventListener("input",()=>{let j=i.options.indexOf(inp.value);j>=0?set(j,!1):clear()})}}
     if(i.type==="boolean"){q.classList.add("wt-ynrow");/light/i.test(i.label)&&(q.dataset.ic="light");/siren/i.test(i.label)&&(q.dataset.ic="siren")}
     if(i.type==="text"&&!i.options.length){let ta=q.querySelector("textarea,input");if(!ta)return;
-      if(dmg&&dmg[0]===i){q.classList.add("wt-dmg");let box=document.createElement("div");box.className="wt-taps wt-dmgtaps";box.innerHTML='<button type="button" data-v="none">✓ No damage</button><button type="button" data-v="rep">Report damage</button>';ta.before(box);
+      if(dmg&&dmg[0]===i){q.classList.add("wt-dmg");let box=document.createElement("div");box.className="wt-taps wt-dmgtaps";box.innerHTML='<button type="button" data-v="none">None</button><button type="button" data-v="rep">Report</button>';q.dataset.ic="damage";ta.before(box);
         let [no,rep]=Y("button",box);no.onclick=()=>{ta.value="No damage";q.classList.remove("open");no.classList.add("on");rep.classList.remove("on")};
         rep.onclick=()=>{ta.value==="No damage"&&(ta.value="");q.classList.add("open");rep.classList.add("on");no.classList.remove("on");ta.placeholder="What's damaged, and where?";ta.focus()}}
       else{q.classList.add("wt-notes");let t=document.createElement("button");t.type="button";t.className="wt-addnote";t.textContent=`+ Add ${i.label.toLowerCase()}`;ta.before(t);ta.placeholder="Optional";t.onclick=()=>{q.classList.add("open");ta.focus()}}}});
@@ -4120,6 +4120,16 @@ document.addEventListener("click",function(e){var t=e.target;if(!t.closest)retur
 .wt-ynbar.done .wt-allyes{background:linear-gradient(180deg,rgba(21,128,61,.95),rgba(20,83,45,.95))!important}
 .wt-fsl.set .wt-fknob{background:radial-gradient(circle at 35% 30%,#fff 0 35%,#fef3c7 70%);box-shadow:inset 0 1px 0 #fff,0 4px 12px -2px rgba(245,158,11,.6)}
 .wt-ffill{box-shadow:0 0 10px rgba(245,158,11,.45)}
+
+/* damage row = same row style as lights/siren */
+.wt-veh .wt-dmg{display:flex!important;flex-direction:row!important;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 10px;padding:4px 0!important;border-bottom:1px solid #f1f5f9}
+.wt-veh .wt-dmg>span{flex:1;font-size:16px;font-weight:700}
+.wt-veh .wt-dmg[data-ic]>span::before{content:"";display:inline-block;width:22px;height:22px;margin-right:8px;vertical-align:-5px;background:#0b2346;-webkit-mask:var(--ic) center/contain no-repeat;mask:var(--ic) center/contain no-repeat}
+.wt-veh .wt-dmg[data-ic=damage]{--ic:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0zM12 9v4M12 17h.01'/%3E%3C/svg%3E")}
+.wt-veh .wt-dmgtaps{display:grid!important;grid-template-columns:72px 72px!important;gap:6px!important;flex:none}
+.wt-veh .wt-ynrow .wt-taps{grid-template-columns:72px 72px!important}
+.wt-veh .wt-dmgtaps button{min-height:42px!important;font-size:14px!important;padding:0!important;border-radius:12px!important}
+.wt-veh .wt-dmg textarea{flex:1 0 100%;order:9}
 </style>
 </body>
 </html>
