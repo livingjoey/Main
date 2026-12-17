@@ -25563,26 +25563,78 @@ var PAGE_CSP = [
 // Keys live in the host's environment (WATCHTOWER_CLIENT_ID / WATCHTOWER_CLIENT_SECRET) and never reach the browser.
 var WT_BASE = (process.env.WATCHTOWER_API_BASE || "https://api.yourwatchtower.com/api").replace(/\/+$/, "");
 var wtKeys = () => ({ id: (process.env.WATCHTOWER_CLIENT_ID ?? "").trim(), secret: (process.env.WATCHTOWER_CLIENT_SECRET ?? "").trim() });
-async function wtGet(pathAndQuery) {
+async function wtCall(pathAndQuery, init = {}) {
   const k = wtKeys();
   if (!k.id || !k.secret) throw new HttpErr(503, "Watchtower isn't connected yet. Add WATCHTOWER_CLIENT_ID and WATCHTOWER_CLIENT_SECRET in Render, then redeploy.");
   let r;
   try {
-    r = await fetch(`${WT_BASE}${pathAndQuery}`, { headers: { "x-client-id": k.id, "x-client-secret": k.secret, accept: "application/json" }, signal: AbortSignal.timeout(15e3) });
+    r = await fetch(`${WT_BASE}${pathAndQuery}`, { method: init.method ?? "GET", headers: { "x-client-id": k.id, "x-client-secret": k.secret, accept: "application/json", ...(init.body ? { "content-type": "application/json" } : {}) }, body: init.body ? JSON.stringify(init.body) : void 0, signal: AbortSignal.timeout(init.timeout ?? 15e3) });
   } catch {
-    throw new HttpErr(502, "Couldn't reach Watchtower. Try again in a minute.");
+    const e = new HttpErr(502, init.method === "POST" ? "Watchtower didn't answer in time. The form may or may not have gone through: check Watchtower before sending it again." : "Couldn't reach Watchtower. Try again in a minute.");
+    e.unknown = true;
+    throw e;
   }
   let data = null;
   try { data = await r.json(); } catch {}
   if (r.ok) return data ?? {};
+  const why = data && (data.message || data.error) ? `: ${String(data.message || data.error).slice(0, 300)}` : "";
   if (r.status === 401) throw new HttpErr(502, "Watchtower didn't accept the API key. Check WATCHTOWER_CLIENT_ID and WATCHTOWER_CLIENT_SECRET in Render.");
+  if (r.status === 403 && init.method === "POST") throw new HttpErr(502, `Watchtower refused the submission. The key may not have "Allow form submissions" turned on, or too many were sent${why}`);
   if (r.status === 403 || r.status === 429) throw new HttpErr(502, "Watchtower refused the request (not allowed for this key, or too many requests). Wait a few minutes and try again.");
-  if (r.status === 404) throw new HttpErr(404, "Watchtower couldn't find that form. Medical and supervisor review forms can't be read through the API.");
+  if (r.status === 404) throw new HttpErr(404, "Watchtower couldn't find that form. Medical and supervisor review forms can't be used through the API.");
+  if (r.status === 400 || r.status === 422) throw new HttpErr(422, `Watchtower didn't accept the answers${why || "."}`);
   throw new HttpErr(502, `Watchtower answered with an error (${r.status}).`);
 }
+var wtGet = (p) => wtCall(p);
 var wtBool = (v) => v === true;
 var wtStr = (v, n = 300) => String(v ?? "").slice(0, n);
-async function watchtowerRoute(res, path) {
+var wtReady = /* @__PURE__ */ new WeakSet();
+function wtTable(db2) {
+  if (wtReady.has(db2)) return;
+  db2.exec("CREATE TABLE IF NOT EXISTS watchtower_sends (key TEXT PRIMARY KEY, form_id TEXT NOT NULL, form_name TEXT, sent_by TEXT, at TEXT NOT NULL DEFAULT (datetime('now')), status TEXT NOT NULL, response_id TEXT, error TEXT, summary TEXT, body TEXT)");
+  wtReady.add(db2);
+}
+async function watchtowerRoute(res, path, ctx = {}) {
+  const { db2, me, req, method = "GET" } = ctx;
+  if (db2) wtTable(db2);
+  if (path === "/store/watchtower/sends" && method === "GET") {
+    const rows = all(db2, "SELECT key, form_id, form_name, sent_by, at, status, response_id, error, summary FROM watchtower_sends ORDER BY at DESC LIMIT 50");
+    return json(res, 200, { sends: rows.map((r) => ({ key: r.key, formId: r.form_id, formName: r.form_name, by: r.sent_by, at: r.at, status: r.status, responseId: r.response_id, error: r.error, summary: r.summary })) }, { "cache-control": "no-store" });
+  }
+  const om = path.match(/^\/store\/watchtower\/forms\/([A-Za-z0-9_-]{1,100})\/items\/([A-Za-z0-9_-]{1,100})\/options$/);
+  if (om && method === "GET") {
+    const d = await wtGet(`/v2/forms/${encodeURIComponent(om[1])}/items/${encodeURIComponent(om[2])}/options`);
+    const options = (Array.isArray(d.data) ? d.data : []).slice(0, 2e3).map((o) => ({ id: wtStr(o.id, 100), name: wtStr(o.name ?? o.label ?? o.id, 200) }));
+    return json(res, 200, { options }, { "cache-control": "no-store" });
+  }
+  const sm = path.match(/^\/store\/watchtower\/forms\/([A-Za-z0-9_-]{1,100})\/responses$/);
+  if (sm && method === "POST") {
+    const b = await body(req);
+    const key = String(b.key ?? "");
+    if (!/^[A-Za-z0-9-]{8,64}$/.test(key)) throw new HttpErr(400, "Missing send key.");
+    if (!Array.isArray(b.answers) || !b.answers.length) throw new HttpErr(400, "Fill in the form first.");
+    const answers = b.answers.slice(0, 200).map((a) => ({ fieldId: wtStr(a?.fieldId, 100), items: (Array.isArray(a?.items) ? a.items : []).slice(0, 200).map((i) => ({ itemId: wtStr(i?.itemId, 100), value: i?.value })) }));
+    const out = { answers };
+    if (typeof b.creationDateTime === "string" && /^\d{4}-\d{2}-\d{2}T/.test(b.creationDateTime)) out.creationDateTime = b.creationDateTime.slice(0, 40);
+    if (typeof b.submissionId === "string" && b.submissionId) out.submissionId = wtStr(b.submissionId, 100);
+    const payload = JSON.stringify(out);
+    if (payload.length > 9e5) throw new HttpErr(413, "That form is too large to send.");
+    const prev = get(db2, "SELECT status, response_id, error FROM watchtower_sends WHERE key = ?", key);
+    if (prev && prev.status === "sent") return json(res, 200, { ok: true, already: true, responseId: prev.response_id });
+    if (prev && (prev.status === "sending" || prev.status === "unknown")) throw new HttpErr(409, "This form was already sent once and Watchtower's answer is unclear. Check Watchtower before sending it again.");
+    const formName = wtStr(b.formName, 300), summary = wtStr(b.summary, 300);
+    run(db2, "INSERT OR REPLACE INTO watchtower_sends (key, form_id, form_name, sent_by, status, summary, body) VALUES (?, ?, ?, ?, 'sending', ?, ?)", key, sm[1], formName, String(me?.identifier ?? ""), summary, payload);
+    try {
+      const d = await wtCall(`/v2/forms/${encodeURIComponent(sm[1])}/responses`, { method: "POST", body: out, timeout: 3e4 });
+      const rid = wtStr(d?.data?.id ?? d?.id ?? "", 100);
+      run(db2, "UPDATE watchtower_sends SET status = 'sent', response_id = ?, error = NULL WHERE key = ?", rid, key);
+      return json(res, 200, { ok: true, responseId: rid });
+    } catch (e) {
+      run(db2, "UPDATE watchtower_sends SET status = ?, error = ? WHERE key = ?", e && e.unknown ? "unknown" : "failed", String(e?.message ?? e).slice(0, 500), key);
+      throw e;
+    }
+  }
+  if (method !== "GET") throw new HttpErr(405, "Method not allowed.");
   if (path === "/store/watchtower/status") {
     const k = wtKeys();
     return json(res, 200, { configured: !!(k.id && k.secret) }, { "cache-control": "no-store" });
@@ -25803,7 +25855,7 @@ function createHostedServer(db2, opts) {
     if (path === "/auth/logout" && method === "POST") return json(res, 200, { ok: true }, { "set-cookie": sessionCookie("", 0) });
     const me = currentAdmin(req);
     if (!me) throw new HttpErr(401, "Sign in required.");
-    if (path.startsWith("/store/watchtower/") && method === "GET") return watchtowerRoute(res, path);
+    if (path.startsWith("/store/watchtower/")) return watchtowerRoute(res, path, { db2, me, req, method });
     if (path === "/store/snapshot" && method === "GET") {
       const rows = all(db2, "SELECT collection, id, data FROM app_docs WHERE data IS NOT NULL");
       const seq2 = get(db2, "SELECT COALESCE(MAX(seq), 0) AS s FROM app_docs").s;
