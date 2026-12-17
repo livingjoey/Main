@@ -3156,8 +3156,11 @@ function Rk(e){let t=(r,n)=>r?y`<a class="qa-nav ${n}" href="${Zn(e.id,r)}" aria
   var KEY = "bp.numbersOnly", RX = /^(\s*)LG0*(\d{1,4})(\s*)$/i, SEL = ".chip, .qa-pid, .qa-id";
   var on = false; try { on = localStorage.getItem(KEY) === "1"; } catch (e) {}
   var orig = new Map();
+  /* Guard viewer (Joey 2026-12-17): always numbers only, no toggle there. */
+  function guardView() { return !!document.querySelector(".qa-switch, .qa-id, .qa-pid, .qa-idrow"); }
+  function eff() { return on || guardView(); }
   function stripIn(root) {
-    if (!on || !root || root.nodeType !== 1) return;
+    if (!eff() || !root || root.nodeType !== 1) return;
     var hosts = root.matches && root.matches(SEL) ? [root] : [];
     if (root.closest && root.closest(SEL)) hosts.push(root);
     hosts = hosts.concat([].slice.call(root.querySelectorAll(SEL)));
@@ -3195,24 +3198,21 @@ function Rk(e){let t=(r,n)=>r?y`<a class="qa-nav ${n}" href="${Zn(e.id,r)}" aria
     }
     var pdf = document.getElementById("pv-pdf");
     if (pdf && !document.getElementById("nv-view")) { var b2 = button(); b2.id = "nv-view"; pdf.insertAdjacentElement("beforebegin", b2); }
-    var sw = document.querySelector(".qa-switch");
-    if (sw && !document.getElementById("nv-qa")) {
-      var row = document.createElement("div"); row.className = "nv-row";
-      var b3 = button(); b3.id = "nv-qa"; row.appendChild(b3); sw.insertAdjacentElement("afterend", row);
-    }
+
   }
   function set(v) {
     on = v; try { localStorage.setItem(KEY, v ? "1" : "0"); } catch (e) {}
-    document.documentElement.classList.toggle("numbers-only", v);
+    document.documentElement.classList.toggle("numbers-only", eff());
     [].forEach.call(document.querySelectorAll(".nv-toggle"), function (b) { b.setAttribute("aria-pressed", v ? "true" : "false"); if (b.classList.contains("bpg-tg")) b.classList.toggle("on", v); });
-    if (v) stripIn(document.body); else restore();
+    if (eff()) stripIn(document.body); else restore();
   }
   function boot() {
-    document.documentElement.classList.toggle("numbers-only", on);
+    document.documentElement.classList.toggle("numbers-only", eff());
     inject(); stripIn(document.body);
     new MutationObserver(function (list) {
       inject();
-      if (!on) return;
+      var e = eff(); document.documentElement.classList.toggle("numbers-only", e);
+      if (!e) { if (orig.size) restore(); return; }
       for (var i = 0; i < list.length; i++) {
         var r = list[i];
         if (r.type === "childList") {
