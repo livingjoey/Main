@@ -2763,8 +2763,8 @@ function wtGroupVeh(dlg,f){let sec=f.fields.find(x=>/vehicle/i.test(x.title??"")
   parts.forEach(([i,q])=>{
     if(i.type==="number"){q.classList.add("wt-bignum");let n=q.querySelector("input");n&&(n.inputMode="numeric",n.placeholder="0")}
     if(i.type==="text"&&i.options.length&&i.options.length<=6&&!i.multiple){q.classList.add("wt-seg","wt-fuel");let inp=q.querySelector("input,select"),box=document.createElement("div");box.className="wt-taps";
-      let mark=v=>Y("button",box).forEach(x=>x.classList.toggle("on",x.dataset.v===v));
-      i.options.forEach(o=>{let b=document.createElement("button"),pc=WT_FUELPCT[o.toLowerCase()];b.type="button";b.dataset.v=o;b.innerHTML=`<b>${o}</b>${pc!=null?`<i class="wt-gauge"><u style="width:${pc}%"></u></i>`:""}`;
+      box.classList.add("wt-fuelbar");let mark=v=>{let bs=Y("button",box),k=bs.findIndex(x=>x.dataset.v===v);bs.forEach((x,j)=>{x.classList.toggle("on",j===k);x.classList.toggle("fill",k>=0&&j<=k)})};
+      i.options.forEach(o=>{let b=document.createElement("button"),pc=WT_FUELPCT[o.toLowerCase()];b.type="button";b.dataset.v=o;b.innerHTML=`<b>${o}</b>`;
         b.onclick=()=>{inp.value=o;q.classList.remove("other");mark(o);inp.dispatchEvent(new Event("change",{bubbles:!0}))};box.append(b)});
       inp.classList.add("wt-tapsel");inp.after(box);
       if(i.allowOther&&inp.tagName==="INPUT"){let ol=document.createElement("button");ol.type="button";ol.className="wt-otherlink";ol.textContent="Other…";box.after(ol);ol.after(inp);inp.placeholder="Type the fuel level";
@@ -4076,6 +4076,12 @@ document.addEventListener("click",function(e){var t=e.target;if(!t.closest)retur
 .wt-veh .wt-seg .wt-taps button{font-weight:800;font-size:17px;padding:8px 4px;min-height:68px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;border-radius:12px;border:2px solid #cbd5e1;background:#fff;color:#0b2346}
 .wt-veh .wt-seg .wt-taps button.on{background:#0b2346;border-color:#0b2346;color:#fff}
 .wt-gauge{display:block;width:70%;height:6px;border-radius:9px;background:#e2e8f0;overflow:hidden}.wt-gauge u{display:block;height:100%;background:#f59e0b;border-radius:9px}.wt-taps button.on .wt-gauge{background:rgba(255,255,255,.25)}.wt-taps button.on .wt-gauge u{background:#fbbf24}
+.wt-veh .wt-fuelbar,.wt-wiz .wt-veh .wt-fuelbar{display:flex!important;flex-direction:row!important;gap:0!important;border:2px solid #cbd5e1;border-radius:16px;overflow:hidden;background:#fff}
+.wt-veh .wt-fuelbar button,.wt-wiz .wt-veh .wt-fuelbar button{flex:1;width:auto!important;padding:0 2px!important;min-width:0;min-height:64px;border:0!important;border-right:1px solid #e2e8f0!important;border-radius:0!important;background:#fff!important;color:#0b2346!important;font-size:17px;font-weight:800;transition:background .15s}
+.wt-veh .wt-fuelbar button:last-child{border-right:0!important}
+.wt-veh .wt-fuelbar button.fill{background:#fbbf24!important;border-right-color:#f59e0b!important;color:#422006!important}
+.wt-veh .wt-fuelbar button.on{background:#f59e0b!important;color:#fff!important;box-shadow:inset 0 -4px 0 #b45309}
+.wt-veh .wt-fuelbar:has(.fill){border-color:#f59e0b}
 .wt-otherlink,.wt-addnote{all:unset;cursor:pointer;font-size:14px;font-weight:700;color:#1d4ed8;padding:8px 2px}
 .wt-ynbar{display:flex;align-items:center;justify-content:space-between;gap:10px;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:14px;padding:10px 12px}.wt-ynbar b{display:block;font-size:15px;color:#14532d}.wt-ynbar span{font-size:12.5px;color:#166534}
 .wt-allyes{all:unset;cursor:pointer;flex:none;font-size:15px;font-weight:800;color:#fff;background:#16a34a;border-radius:12px;padding:12px 16px;min-height:24px}.wt-ynbar.done .wt-allyes{background:#14532d}
