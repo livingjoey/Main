@@ -3685,5 +3685,47 @@ document.addEventListener("click",function(e){var t=e.target;if(!t.closest)retur
   if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",run);else run();
 })();
 </script>
+<style>
+/* Label color fill toggle (outline only when off) */
+.bpg-tg.lcf-tg .lcf-sw{display:block;width:13px;height:13px;border-radius:4px;border:2px solid currentColor;background:currentColor;box-sizing:border-box}
+.bpg-tg.lcf-tg:not(.on) .lcf-sw{background:transparent}
+:root.lc-outline .grid .chip:is(.lc-red,.lc-green,.lc-dark_blue,.lc-light_blue,.lc-white){background:var(--surface,#fff);color:var(--ink,#0e1a2b);border-style:solid;border-width:2px}
+:root.lc-outline .grid .chip.lc-red{border-color:var(--lc-red)}
+:root.lc-outline .grid .chip.lc-green{border-color:var(--lc-green)}
+:root.lc-outline .grid .chip.lc-dark_blue{border-color:#3c5f9c}
+:root.lc-outline .grid .chip.lc-light_blue{border-color:var(--lc-lblue-b)}
+:root.lc-outline .grid .chip.lc-white{border-color:var(--lc-yellow)}
+.lcf-pf-row{margin-top:8px;font-size:13px}
+:root.lc-outline .grid .cell.solo .slot.filled .chip,:root.lc-outline .grid .boat.solo .slot.filled .chip{border-width:3px}
+</style>
+<script>
+/* Scheduler: label color fill on/off toggle. Off = guard boxes keep only their personnel color as an outline. */
+(function(){
+  var KEY="bp.lcFill";
+  function on(){try{return localStorage.getItem(KEY)!=="0"}catch(e){return true}}
+  function apply(){var v=on();document.documentElement.classList.toggle("lc-outline",!v);var pc=document.getElementById("lcf-pf");if(pc)pc.checked=v;[].forEach.call(document.querySelectorAll(".lcf-tg"),function(b){b.classList.toggle("on",v);b.setAttribute("aria-pressed",String(v))})}
+  function inject(){
+    var tg=document.querySelector(".grid .bpg-tgs");
+    if(!tg||tg.querySelector(".lcf-tg"))return;
+    var b=document.createElement("button");b.type="button";b.className="bpg-tg lcf-tg"+(on()?" on":"");
+    b.title="Color fill: fill guard boxes with their label color (off shows only the colored outline)";b.setAttribute("aria-label",b.title);b.setAttribute("aria-pressed",String(on()));
+    b.innerHTML='<span class="lcf-sw" aria-hidden="true"></span>';
+    b.addEventListener("click",function(e){e.preventDefault();e.stopPropagation();try{localStorage.setItem(KEY,on()?"0":"1")}catch(x){}apply()});
+    tg.appendChild(b);
+  }
+  function injectProfile(){
+    var note=document.getElementById("lc-op-note");
+    if(!note||document.getElementById("lcf-pf"))return;
+    var l=document.createElement("label");l.className="check lcf-pf-row";
+    l.innerHTML='<input type="checkbox" id="lcf-pf"> Fill guard boxes with their label color (off shows only the colored outline)';
+    note.insertAdjacentElement("afterend",l);
+    var c=l.querySelector("input");c.checked=on();
+    c.addEventListener("change",function(){try{localStorage.setItem(KEY,c.checked?"1":"0")}catch(x){}apply()});
+  }
+  apply();
+  var q=0;new MutationObserver(function(){if(q)return;q=requestAnimationFrame(function(){q=0;inject();injectProfile()})}).observe(document.documentElement,{childList:true,subtree:true});
+  if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",inject);else inject();
+})();
+</script>
 </body>
 </html>
