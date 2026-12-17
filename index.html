@@ -3909,6 +3909,15 @@ document.addEventListener("click",function(e){var t=e.target;if(!t.closest)retur
 :root.lc-outline .grid .cell.solo .slot.filled .chip,:root.lc-outline .grid .boat.solo .slot.filled .chip{border-width:3px}
 </style>
 <script>
+/* Guard viewer pages (.ld) and every window opened from them (Daily Logs, Watchtower forms) stay in the light theme, even when the device is in dark mode. */
+(function(){
+  var r=document.documentElement;
+  function sync(){var g=!!document.querySelector(".ld");if(g&&r.getAttribute("data-theme")!=="light"){r.setAttribute("data-theme","light");r.setAttribute("data-bp-ld","1")}else if(!g&&r.hasAttribute("data-bp-ld")){r.removeAttribute("data-theme");r.removeAttribute("data-bp-ld")}}
+  var q=0;new MutationObserver(function(){if(q)return;q=requestAnimationFrame(function(){q=0;sync()})}).observe(r,{childList:true,subtree:true});
+  if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",sync);else sync();
+})();
+</script>
+<script>
 /* Scheduler: label color fill on/off toggle. Off = guard boxes keep only their personnel color as an outline. */
 (function(){
   var KEY="bp.lcFill";
