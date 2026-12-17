@@ -25589,7 +25589,8 @@ var wtGet = (p) => wtCall(p);
 var wtBool = (v) => v === true;
 var wtStr = (v, n = 300) => String(v ?? "").slice(0, n);
 async function wtFormDetail(id) {
-  const f = await wtGet(`/v2/forms/${encodeURIComponent(id)}`);
+  const raw = await wtGet(`/v2/forms/${encodeURIComponent(id)}`);
+  const f = raw && raw.data && typeof raw.data === "object" && !Array.isArray(raw.data) ? raw.data : raw ?? {};
   const fields = (Array.isArray(f.fields) ? f.fields : []).map((x) => ({
     id: wtStr(x.id, 100), title: wtStr(x.title), repeatable: wtBool(x.repeatable),
     items: (Array.isArray(x.items) ? x.items : []).map((i) => ({ id: wtStr(i.id, 100), label: wtStr(i.label, 500), type: wtStr(i.type, 30), format: wtStr(i.format, 60), required: wtBool(i.required), multiple: wtBool(i.multiple), submittable: i.submittable !== false, options: Array.isArray(i.options) ? i.options.slice(0, 200).map((o) => wtStr(typeof o === "object" && o ? o.label ?? o.value ?? o.id : o, 200)) : [], allowOther: wtBool(i.allowOther) }))
