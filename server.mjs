@@ -25559,6 +25559,54 @@ var PAGE_CSP = [
   "base-uri 'none'",
   "form-action 'self'"
 ].join("; ");
+// Watchtower (app.yourwatchtower.com) API, read-only for now: list forms and their fields.
+// Keys live in the host's environment (WATCHTOWER_CLIENT_ID / WATCHTOWER_CLIENT_SECRET) and never reach the browser.
+var WT_BASE = (process.env.WATCHTOWER_API_BASE || "https://api.yourwatchtower.com/api").replace(/\/+$/, "");
+var wtKeys = () => ({ id: (process.env.WATCHTOWER_CLIENT_ID ?? "").trim(), secret: (process.env.WATCHTOWER_CLIENT_SECRET ?? "").trim() });
+async function wtGet(pathAndQuery) {
+  const k = wtKeys();
+  if (!k.id || !k.secret) throw new HttpErr(503, "Watchtower isn't connected yet. Add WATCHTOWER_CLIENT_ID and WATCHTOWER_CLIENT_SECRET in Render, then redeploy.");
+  let r;
+  try {
+    r = await fetch(`${WT_BASE}${pathAndQuery}`, { headers: { "x-client-id": k.id, "x-client-secret": k.secret, accept: "application/json" }, signal: AbortSignal.timeout(15e3) });
+  } catch {
+    throw new HttpErr(502, "Couldn't reach Watchtower. Try again in a minute.");
+  }
+  let data = null;
+  try { data = await r.json(); } catch {}
+  if (r.ok) return data ?? {};
+  if (r.status === 401) throw new HttpErr(502, "Watchtower didn't accept the API key. Check WATCHTOWER_CLIENT_ID and WATCHTOWER_CLIENT_SECRET in Render.");
+  if (r.status === 403 || r.status === 429) throw new HttpErr(502, "Watchtower refused the request (not allowed for this key, or too many requests). Wait a few minutes and try again.");
+  if (r.status === 404) throw new HttpErr(404, "Watchtower couldn't find that form. Medical and supervisor review forms can't be read through the API.");
+  throw new HttpErr(502, `Watchtower answered with an error (${r.status}).`);
+}
+var wtBool = (v) => v === true;
+var wtStr = (v, n = 300) => String(v ?? "").slice(0, n);
+async function watchtowerRoute(res, path) {
+  if (path === "/store/watchtower/status") {
+    const k = wtKeys();
+    return json(res, 200, { configured: !!(k.id && k.secret) }, { "cache-control": "no-store" });
+  }
+  if (path === "/store/watchtower/forms") {
+    const forms = [];
+    for (let page = 1; page <= 10; page++) {
+      const d = await wtGet(`/v2/forms?limit=100&page=${page}`);
+      for (const f of Array.isArray(d.data) ? d.data : []) forms.push({ id: wtStr(f.id, 100), name: wtStr(f.name), requiresIncident: wtBool(f.requiresIncident), submittable: wtBool(f.submittable), modified: wtStr(f.modifiedDateTime, 40) });
+      if (!d.pagination || !d.pagination.hasNextPage) break;
+    }
+    return json(res, 200, { forms }, { "cache-control": "no-store" });
+  }
+  const m = path.match(/^\/store\/watchtower\/forms\/([A-Za-z0-9_-]{1,100})$/);
+  if (m) {
+    const f = await wtGet(`/v2/forms/${encodeURIComponent(m[1])}`);
+    const fields = (Array.isArray(f.fields) ? f.fields : []).map((x) => ({
+      id: wtStr(x.id, 100), title: wtStr(x.title), repeatable: wtBool(x.repeatable),
+      items: (Array.isArray(x.items) ? x.items : []).map((i) => ({ id: wtStr(i.id, 100), label: wtStr(i.label, 500), type: wtStr(i.type, 30), format: wtStr(i.format, 60), required: wtBool(i.required), multiple: wtBool(i.multiple), submittable: i.submittable !== false, options: Array.isArray(i.options) ? i.options.slice(0, 200).map((o) => wtStr(typeof o === "object" && o ? o.label ?? o.value ?? o.id : o, 200)) : [], allowOther: wtBool(i.allowOther) }))
+    }));
+    return json(res, 200, { form: { id: wtStr(f.id, 100), name: wtStr(f.name), requiresIncident: wtBool(f.requiresIncident), submittable: wtBool(f.submittable), fields } }, { "cache-control": "no-store" });
+  }
+  throw new HttpErr(404, "Not found.");
+}
 function createHostedServer(db2, opts) {
   db2.exec(HOSTED_SCHEMA);
   const attempts = /* @__PURE__ */ new Map();
@@ -25755,6 +25803,7 @@ function createHostedServer(db2, opts) {
     if (path === "/auth/logout" && method === "POST") return json(res, 200, { ok: true }, { "set-cookie": sessionCookie("", 0) });
     const me = currentAdmin(req);
     if (!me) throw new HttpErr(401, "Sign in required.");
+    if (path.startsWith("/store/watchtower/") && method === "GET") return watchtowerRoute(res, path);
     if (path === "/store/snapshot" && method === "GET") {
       const rows = all(db2, "SELECT collection, id, data FROM app_docs WHERE data IS NOT NULL");
       const seq2 = get(db2, "SELECT COALESCE(MAX(seq), 0) AS s FROM app_docs").s;

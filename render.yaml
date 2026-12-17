@@ -22,3 +22,8 @@ services:
         generateValue: true
       - key: SETUP_CODE
         generateValue: true
+      # Watchtower API key (Account Settings > Security in Watchtower). Set the values in the Render dashboard.
+      - key: WATCHTOWER_CLIENT_ID
+        sync: false
+      - key: WATCHTOWER_CLIENT_SECRET
+        sync: false
