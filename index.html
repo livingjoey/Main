@@ -2710,7 +2710,7 @@ function flNBind(root,k,after){let f=root.querySelector("[data-flnform]");if(!f)
   let list=root.querySelector("[data-flnlist]");list&&(list.scrollTop=list.scrollHeight)}
 function flNOpen(k){let K=NT_KINDS[k];flNMarkSeen(k);Ke(y`<div class="fl-nmodal nt-${k}"><div class="fl-nh">${L("message",18)}<b>${K.title}</b><span class="fl-ncount">${flNotes(k).length}</span><span class="spacer"></span><button type="button" class="icon-btn" data-close aria-label="Close">${L("x",18)}</button></div><div class="fl-nlist" data-flnlist>${$(flNMsgs(k))}</div>${$(flNCompose(k))}</div>`,(n)=>{let re=()=>{D("[data-flnlist]",n).innerHTML=flNMsgs(k);D(".fl-ncount",n).textContent=flNotes(k).length;let c=D(".fl-ncnt",n),i=D(".fl-nin",n);i.value="";c.textContent=`0/${FL_NMAX}`;let l=D("[data-flnlist]",n);l.scrollTop=l.scrollHeight;i.focus()};flNBind(n,k,re);n.classList.add("fl-ndlg");D("#modal").querySelectorAll("[data-close]").forEach(b=>b.addEventListener("click",()=>setTimeout(()=>Yn(!0))))})}
 function ntBindPage(e,k){flNBind(e,k,()=>{Yn(!0);let i=D("#fl-nin",D("#view"));i&&matchMedia("(min-width: 761px)").matches&&i.focus()});Y("[data-flnopen]",e).forEach(b=>b.onclick=()=>flNOpen(b.dataset.flnopen));matchMedia("(min-width: 761px)").matches&&flNMarkSeen(k)}
-b1.watchtower='<path d="M8 21 10 10h4l2 11"/><path d="M6.5 10h11"/><path d="M8.5 10V6.5L12 3l3.5 3.5V10"/><path d="M9.2 15.5h5.6"/>';
+b1.watchtower='<path d="M6 3.5h12"/><rect x="7.5" y="5.5" width="9" height="5" rx=".8"/><path d="M10.5 7.5v1M13.5 7.5v1"/><path d="M6 10.5h12"/><path d="M8.2 10.5 6.4 20.5M15.8 10.5l1.8 10"/><path d="M8.8 13.5 15.6 18.6M15.2 13.5 8.4 18.6"/><path d="M4.5 20.5h15"/>';
 var wtS={state:"idle",forms:null,err:"",configured:null,open:null,detail:{},q:""};
 async function wtLoad(force){if(wtS.state==="loading")return;if(wtS.forms&&!force)return;wtS.state="loading";wtS.err="";Yn(!0);try{let s=await Tr("/store/watchtower/status");wtS.configured=!!s.configured;if(wtS.configured){let d=await Tr("/store/watchtower/forms");wtS.forms=Array.isArray(d.forms)?d.forms:[]}wtS.state="ready"}catch(e){wtS.state="error";wtS.err=e?.message||"Couldn't load Watchtower forms."}Yn(!0)}
 async function wtOpen(id){if(wtS.open===id){wtS.open=null;Yn(!0);return}wtS.open=id;if(!wtS.detail[id]||wtS.detail[id].err){wtS.detail[id]={loading:!0};Yn(!0);try{let d=await Tr(`/store/watchtower/forms/${encodeURIComponent(id)}`);wtS.detail[id]={form:d.form}}catch(e){wtS.detail[id]={err:e?.message||"Couldn't load this form."}}}Yn(!0)}
@@ -3851,6 +3851,10 @@ document.addEventListener("click",function(e){var t=e.target;if(!t.closest)retur
 .wt-detail{padding:4px 6px 14px 16px}.wt-field{margin-top:10px}.wt-ftitle{font-weight:700;font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:#334155}
 .wt-items{list-style:none;margin:6px 0 0;padding:0}.wt-items li{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;padding:6px 0;border-bottom:1px dashed #e2e8f0}
 .wt-q{flex:1 1 240px}.wt-req{color:#dc2626;margin-left:2px}.wt-type{font-size:12px;color:#0369a1}.wt-opts{flex-basis:100%}.wt-empty{padding:12px 6px}
+.navi[href="#watchtower"]{box-shadow:inset 0 0 0 1.5px rgba(240,112,58,.9);color:#f0703a;font-size:.9em;letter-spacing:-.01em;text-align:center;line-height:1.2}
+.navi[href="#watchtower"]:hover{color:#f0703a;background:rgba(240,112,58,.1)}
+.navi[href="#watchtower"].on{background:var(--rail-on);box-shadow:inset 0 0 0 2px #f0703a}
+.wt .eyebrow{color:#c2410c}
 </style>
 </body>
 </html>
