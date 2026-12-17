@@ -860,6 +860,8 @@ ul.plain { margin: 0; padding: 0; list-style: none; display: flex; flex-directio
 .qa-title { font-size: clamp(22px, 3.6vw, 42px); margin-top: 12px; }
 .qa .ld-sub { width: min(860px, 100%); }
 .qa .ld-sub span { font-size: clamp(13px, 1.8vw, 18px); }
+.ld-hub { color: var(--ld-red); }
+.ld-sub-bar { display: inline-block; width: 2px; height: 1em; background: var(--ld-red); vertical-align: -.12em; margin: 0 .8em 0 .4em; }
 .qa-week { margin-top: 26px; display: flex; align-items: center; justify-content: center; gap: 14px; }
 .qa-range { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 18px; border-radius: 12px; font-family: var(--ld-display); font-weight: 700; font-size: clamp(17px, 2.4vw, 26px); letter-spacing: .12em; color: var(--ld-ink); text-align: center; padding-left: calc(18px + .12em); }
 .qa-range.current { background: #e3f5e6; box-shadow: inset 0 0 0 1px #b9e2c0; }
@@ -3319,8 +3321,8 @@ function Rk(e){let t=(r,n)=>r?y`<a class="qa-nav ${n}" href="${Zn(e.id,r)}" aria
 </svg>`);function s0(){return y`<div class="ld">
     <div class="ld-inner">
       <img class="ld-logo" src="${Da}" alt="${xr.logoAlt}" width="${xr.logoWidth}" height="${xr.logoHeight}">
-      <h1 class="ld-title">${xr.title}</h1>
-      <div class="ld-sub" role="presentation"><span>${xr.subtitle}</span></div>
+      <h1 class="ld-title">Beach Patrol <span class="ld-hub">Hub</span></h1>
+      <div class="ld-sub" role="presentation"><span>Operations<i class="ld-sub-bar" aria-hidden="true"></i><span class="sr"> / </span>Logistics</span></div>
 
       <form class="ld-quick ld-quick-top${Qc()?" with-pin":""}" id="quick" novalidate>
         <label class="ld-field ld-quick-id">
