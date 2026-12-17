@@ -2762,13 +2762,19 @@ function wtGroupVeh(dlg,f){let sec=f.fields.find(x=>/vehicle/i.test(x.title??"")
   let yn=parts.filter(([i])=>i.type==="boolean"),dmg=parts.find(([i])=>i.type==="text"&&!i.options.length&&/damage/i.test(i.label));
   parts.forEach(([i,q])=>{
     if(i.type==="number"){q.classList.add("wt-bignum");let n=q.querySelector("input");n&&(n.inputMode="numeric",n.placeholder="0")}
-    if(i.type==="text"&&i.options.length&&i.options.length<=6&&!i.multiple){q.classList.add("wt-seg","wt-fuel");let inp=q.querySelector("input,select"),box=document.createElement("div");box.className="wt-taps";
-      box.classList.add("wt-fuelbar");let mark=v=>{let bs=Y("button",box),k=bs.findIndex(x=>x.dataset.v===v);bs.forEach((x,j)=>{x.classList.toggle("on",j===k);x.classList.toggle("fill",k>=0&&j<=k)})};
-      i.options.forEach(o=>{let b=document.createElement("button"),pc=WT_FUELPCT[o.toLowerCase()];b.type="button";b.dataset.v=o;b.innerHTML=`<b>${o}</b>`;
-        b.onclick=()=>{inp.value=o;q.classList.remove("other");mark(o);inp.dispatchEvent(new Event("change",{bubbles:!0}))};box.append(b)});
-      inp.classList.add("wt-tapsel");inp.after(box);
-      if(i.allowOther&&inp.tagName==="INPUT"){let ol=document.createElement("button");ol.type="button";ol.className="wt-otherlink";ol.textContent="Other…";box.after(ol);ol.after(inp);inp.placeholder="Type the fuel level";
-        ol.onclick=()=>{q.classList.add("other");mark("");inp.value="";inp.focus()};inp.addEventListener("input",()=>mark(i.options.includes(inp.value)?inp.value:""))}}
+    if(i.type==="text"&&i.options.length&&i.options.length<=6&&!i.multiple){q.classList.add("wt-fuel");let inp=q.querySelector("input,select"),n=i.options.length,sl=document.createElement("div");sl.className="wt-fsl";sl.tabIndex=0;sl.setAttribute("role","slider");sl.setAttribute("aria-label",i.label);sl.setAttribute("aria-valuemin","0");sl.setAttribute("aria-valuemax",String(n-1));
+      sl.innerHTML=`<div class="wt-ftrack"><i class="wt-ffill"></i>${i.options.map((o,j)=>`<b class="wt-fstop" style="left:${j/(n-1)*100}%"></b>`).join("")}<span class="wt-fknob"></span></div><div class="wt-flabels">${i.options.map((o,j)=>`<span data-j="${j}" style="left:${j/(n-1)*100}%">${o}</span>`).join("")}</div>`;
+      let cur=-1,set=(j,fire=!0)=>{cur=j;let pc=j/(n-1)*100;sl.classList.add("set");sl.style.setProperty("--p",pc+"%");Y(".wt-fstop",sl).forEach((d,k)=>d.classList.toggle("in",k<=j));Y(".wt-flabels span",sl).forEach((d,k)=>d.classList.toggle("on",k===j));sl.setAttribute("aria-valuenow",String(j));sl.setAttribute("aria-valuetext",i.options[j]);
+        if(fire){inp.value=i.options[j];q.classList.remove("other");inp.dispatchEvent(new Event("change",{bubbles:!0}))}},
+        at=e=>{let r=D(".wt-ftrack",sl).getBoundingClientRect();return Math.max(0,Math.min(n-1,Math.round((e.clientX-r.left)/r.width*(n-1))))},drag=!1;
+      sl.addEventListener("pointerdown",e=>{drag=!0;sl.setPointerCapture(e.pointerId);sl.classList.add("drag");set(at(e))});
+      sl.addEventListener("pointermove",e=>{if(drag){let j=at(e);j!==cur&&set(j)}});
+      sl.addEventListener("pointerup",()=>{drag=!1;sl.classList.remove("drag")});sl.addEventListener("pointercancel",()=>{drag=!1;sl.classList.remove("drag")});
+      sl.addEventListener("keydown",e=>{if(e.key==="ArrowRight"||e.key==="ArrowUp"){e.preventDefault();set(Math.min(n-1,cur+1))}if(e.key==="ArrowLeft"||e.key==="ArrowDown"){e.preventDefault();set(Math.max(0,cur-1))}});
+      inp.classList.add("wt-tapsel");inp.after(sl);
+      if(i.allowOther&&inp.tagName==="INPUT"){let ol=document.createElement("button");ol.type="button";ol.className="wt-otherlink";ol.textContent="Other…";sl.after(ol);ol.after(inp);inp.placeholder="Type the fuel level";
+        let clear=()=>{cur=-1;sl.classList.remove("set");Y(".wt-fstop,.wt-flabels span",sl).forEach(d=>d.classList.remove("in","on"))};
+        ol.onclick=()=>{q.classList.add("other");clear();inp.value="";inp.focus()};inp.addEventListener("input",()=>{let j=i.options.indexOf(inp.value);j>=0?set(j,!1):clear()})}}
     if(i.type==="boolean"){q.classList.add("wt-ynrow");/light/i.test(i.label)&&(q.dataset.ic="light");/siren/i.test(i.label)&&(q.dataset.ic="siren")}
     if(i.type==="text"&&!i.options.length){let ta=q.querySelector("textarea,input");if(!ta)return;
       if(dmg&&dmg[0]===i){q.classList.add("wt-dmg");let box=document.createElement("div");box.className="wt-taps wt-dmgtaps";box.innerHTML='<button type="button" data-v="none">✓ No damage</button><button type="button" data-v="rep">Report damage</button>';ta.before(box);
@@ -4076,12 +4082,14 @@ document.addEventListener("click",function(e){var t=e.target;if(!t.closest)retur
 .wt-veh .wt-seg .wt-taps button{font-weight:800;font-size:17px;padding:8px 4px;min-height:68px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;border-radius:12px;border:2px solid #cbd5e1;background:#fff;color:#0b2346}
 .wt-veh .wt-seg .wt-taps button.on{background:#0b2346;border-color:#0b2346;color:#fff}
 .wt-gauge{display:block;width:70%;height:6px;border-radius:9px;background:#e2e8f0;overflow:hidden}.wt-gauge u{display:block;height:100%;background:#f59e0b;border-radius:9px}.wt-taps button.on .wt-gauge{background:rgba(255,255,255,.25)}.wt-taps button.on .wt-gauge u{background:#fbbf24}
-.wt-veh .wt-fuelbar,.wt-wiz .wt-veh .wt-fuelbar{display:flex!important;flex-direction:row!important;gap:0!important;border:2px solid #cbd5e1;border-radius:16px;overflow:hidden;background:#fff}
-.wt-veh .wt-fuelbar button,.wt-wiz .wt-veh .wt-fuelbar button{flex:1;width:auto!important;padding:0 2px!important;min-width:0;min-height:64px;border:0!important;border-right:1px solid #e2e8f0!important;border-radius:0!important;background:#fff!important;color:#0b2346!important;font-size:17px;font-weight:800;transition:background .15s}
-.wt-veh .wt-fuelbar button:last-child{border-right:0!important}
-.wt-veh .wt-fuelbar button.fill{background:#fbbf24!important;border-right-color:#f59e0b!important;color:#422006!important}
-.wt-veh .wt-fuelbar button.on{background:#f59e0b!important;color:#fff!important;box-shadow:inset 0 -4px 0 #b45309}
-.wt-veh .wt-fuelbar:has(.fill){border-color:#f59e0b}
+.wt-fsl{position:relative;padding:14px 16px 4px;touch-action:none;cursor:pointer;outline:none;user-select:none;-webkit-user-select:none}
+.wt-ftrack{position:relative;height:8px;border-radius:9px;background:#e2e8f0}
+.wt-ffill{position:absolute;left:0;top:0;bottom:0;width:var(--p,0%);border-radius:9px;background:linear-gradient(90deg,#fbbf24,#f59e0b);transition:width .15s}
+.wt-fstop{position:absolute;top:50%;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;background:#fff;border:2px solid #cbd5e1;box-sizing:border-box}.wt-fstop.in{border-color:#f59e0b;background:#f59e0b}
+.wt-fknob{position:absolute;top:50%;left:var(--p,0%);width:30px;height:30px;margin:-15px 0 0 -15px;border-radius:50%;background:#fff;border:3px solid #94a3b8;box-shadow:0 2px 6px rgba(15,23,42,.25);box-sizing:border-box;transition:left .15s,transform .1s}
+.wt-fsl:not(.set) .wt-fknob{opacity:0}.wt-fsl:not(.set)::after{content:"Tap or drag to set";position:absolute;right:16px;top:-14px;font-size:12.5px;font-weight:600;color:#94a3b8}.wt-fsl.set .wt-fknob{border-color:#f59e0b}.wt-fsl.drag .wt-fknob{transform:scale(1.15);transition:transform .1s}.wt-fsl:focus-visible .wt-fknob{outline:3px solid #93c5fd;outline-offset:2px}
+.wt-flabels{position:relative;height:22px;margin-top:10px}.wt-flabels span{position:absolute;transform:translateX(-50%);font-size:15px;font-weight:700;color:#64748b;white-space:nowrap}.wt-flabels span:first-child{transform:none;margin-left:-8px}.wt-flabels span:last-child{transform:translateX(-100%);margin-left:8px}
+.wt-flabels span.on{color:#0b2346;font-weight:900;font-size:17px}
 .wt-otherlink,.wt-addnote{all:unset;cursor:pointer;font-size:14px;font-weight:700;color:#1d4ed8;padding:8px 2px}
 .wt-ynbar{display:flex;align-items:center;justify-content:space-between;gap:10px;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:14px;padding:10px 12px}.wt-ynbar b{display:block;font-size:15px;color:#14532d}.wt-ynbar span{font-size:12.5px;color:#166534}
 .wt-allyes{all:unset;cursor:pointer;flex:none;font-size:15px;font-weight:800;color:#fff;background:#16a34a;border-radius:12px;padding:12px 16px;min-height:24px}.wt-ynbar.done .wt-allyes{background:#14532d}
