@@ -3898,8 +3898,10 @@ document.addEventListener("click",function(e){var t=e.target;if(!t.closest)retur
 :root.lc-outline .grid .chip.lc-light_blue{border-color:var(--lc-lblue-b)}
 :root.lc-outline .grid .chip.lc-white{border-color:var(--lc-yellow)}
 .lcf-pf-row{margin-top:8px;font-size:13px}
+/* Guard viewer is a light page: keep it light when the phone is in dark mode */
+.ld{--bg:#f4f6f8;--surface:#ffffff;--surface2:#eef2f6;--line:#dde3ea;--line2:#cbd5e1;--ink:#0e1a2b;--muted:#4f5d6d;--accent:#0a5c8f;--accent-soft:#e6f0f7;--accent-ink:#0a4f7a;--rail:#0f2740;--rail-ink:#c3d1df;--rail-on:#244a6e;--warn:#b45309;--warn-soft:#fdf1e4;--warn-ink:#8a3d05;--ovr:#6d4bc4;--ovr-soft:#f2eefb;--ovr-ink:#4c2e9e;--ok:#0a5c8f;--closed1:#eef1f4;--closed2:#e3e8ed;--vac:#fdf1e4;--vac-b:#e3a86c;--vac-i:#8a3d05;--lv:#f2eefb;--lv-b:#b8a6e6;--lv-i:#4c2e9e;--trn:#e3f2f1;--trn-b:#86c3bd;--trn-i:#0b5a53;--oth:#e9edf1;--oth-b:#9aa8b8;--oth-i:#2b3644;--xtra:#e6f0f7;--xtra-b:#7fb0d3;--xtra-i:#0a4f7a;--shadow:0 12px 32px rgba(15, 39, 64, .18);--pub-bg:#e7f5e9;--pub-line:#7cc48a;--pub-strong:#2e7d32;--sq-bg:#F3EEFC;--sq-line:#CDBEF0;--sq-ink:#5B3FA8;--js-bg:#E2F5F2;--js-line:#9FD8CF;--js-ink:#0F766E;--bt-bg:#FCF2E1;--bt-line:#E8C98F;--bt-ink:#93530A;--bpe-bg:#fff4e0;--bpe-line:#e8b46a;--bpe-strong:#8a4b00;--bpe-soft:#fff9ef;--sand:#f9f1de;--sand-b:#e4d3ae;--sand-h:#f1e5c9;--sand-s:#ede0bd;color-scheme:light}
 /* Guard viewer (Joey 2026-12-17): always outline only, no fill */
-.ld .chip:is(.lc-red,.lc-green,.lc-dark_blue,.lc-light_blue,.lc-white){background:#fff;color:var(--ink,#0e1a2b);border-style:solid;border-width:2px}
+.ld .chip:is(.lc-red,.lc-green,.lc-dark_blue,.lc-light_blue,.lc-white){background:#fff;color:#0e1a2b;border-style:solid;border-width:2px}
 .ld .chip.lc-red{border-color:var(--lc-red)}
 .ld .chip.lc-green{border-color:var(--lc-green)}
 .ld .chip.lc-dark_blue{border-color:#3c5f9c}
