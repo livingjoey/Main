@@ -172,7 +172,7 @@ a { color: var(--accent); }
 :root { --pub-bg: #e7f5e9; --pub-line: #7cc48a; --pub-strong: #2e7d32; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --pub-bg: #11301c; --pub-line: #2f7a45; --pub-strong: #3f9a56; } }
 :root[data-theme="dark"] { --pub-bg: #11301c; --pub-line: #2f7a45; --pub-strong: #3f9a56; }
-.topbar.is-current:has(.pill.pub) { background: var(--pub-bg); border-bottom-color: var(--pub-line); box-shadow: inset 4px 0 0 var(--pub-strong); }
+.topbar.to-cur-pub, .topbar.is-current:has(.pill.pub) { background: var(--pub-bg); border-bottom-color: var(--pub-line); box-shadow: inset 4px 0 0 var(--pub-strong); }
 .topbar .pill.pub { background: var(--pub-strong); border-color: var(--pub-strong); color: #fff; }
 /* Live sign: next to the Published pill on every published week. Only the current week gets the full green header. */
 .live-sign { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 800; letter-spacing: .12em; color: #1b5e20; white-space: nowrap; }
@@ -2647,7 +2647,7 @@ var sr={view:"week",q:""},El=[{id:"vacation",label:"Vacation",short:"VAC"},{id:"
       ${t.length?"":y`<p class="muted small">None. Click a cell in the matrix or use the form above.</p>`}
       ${t.map(n=>{let a=P.personnel.get(n.personnelId);return y`<div class="ov-item"><span class="mx ${vu[n.type]} tag-cell">${Fo(n.type).short}</span><div class="grow1"><strong><span class="mono">${a?.lgNumber??"?"}</span> · ${Fo(n.type).label}</strong><div class="muted small">${we(n.startDate)}${n.endDate!==n.startDate?` \u2013 ${we(n.endDate)}`:""}${n.note?` \xB7 ${n.note}`:""}</div></div><button type="button" class="icon-btn" data-del-to="${n.id}" aria-label="Remove override">${L("x",14)}</button></div>`})}
     </div>`}var qg={render(){return y`
-      <header class="topbar">
+      <header class="topbar${sr.view==="week"&&Z.weekStart===et(ll())&&P.weeks.get(Z.weekStart)?.status==="published"?" to-cur-pub":""}">
         <div><div class="eyebrow">Time off &amp; availability</div><h1 class="h1">${sr.view==="week"?`Who's working, ${$r(Z.weekStart)}`:"Regular weekly pattern"}</h1></div>
         <div class="tabs" role="tablist" aria-label="View">
           <button type="button" role="tab" class="tab${sr.view==="pattern"?" on":""}" aria-selected="${sr.view==="pattern"}" data-view="pattern">Regular weekly pattern</button>
