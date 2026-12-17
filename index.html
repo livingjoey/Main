@@ -193,7 +193,11 @@ body.fl-dragging .fl-ltab[data-flzone] { border-style: dashed; border-color: #d9
 .fl-why { background: #fff8eb; border: 1px solid #f0d9a8; border-radius: 10px; padding: 8px 10px; }
 .fl-req { font-size: 10.5px; font-weight: 700; color: #8a3d05; background: #fdf1e4; border-radius: 999px; padding: 1px 7px; margin-left: 4px; text-transform: uppercase; letter-spacing: .04em; }
 .fl-hist { border-top: 1px solid var(--line); padding-top: 8px; display: flex; flex-direction: column; gap: 6px; }
-.fl-hi { display: flex; flex-direction: column; font-size: 13px; }
+.fl-hh { display: flex; align-items: center; gap: 8px; }
+.fl-hl { list-style: none; margin: 0; padding: 0 0 0 20px; max-height: 260px; overflow: auto; background: linear-gradient(var(--line), var(--line)) 4px 0 / 2px 100% no-repeat; display: flex; flex-direction: column; gap: 8px; }
+.fl-hi { position: relative; display: flex; flex-direction: column; font-size: 13px; }
+.fl-hi::before { content: ""; position: absolute; left: -20px; top: 4px; width: 9px; height: 9px; border-radius: 50%; background: var(--line2); }
+.fl-hi.st::before { background: #d98a2b; }
 .fl-lg { max-height: 42vh; overflow: auto; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 10px; }
 .fl-li { padding: 8px 12px; border-bottom: 1px solid var(--surface2); font-size: 13px; } .fl-li:last-child { border-bottom: 0; }
 .fl-lt { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; } .fl-lc { margin-top: 2px; } .fl-lr { margin-top: 2px; color: #8a3d05; font-size: 12.5px; }
@@ -2683,7 +2687,7 @@ function flEdit(id,newType){let all=flAssets(),x=id?all.find(a=>a.id===id):null;
     </div>
     <label class="field fl-why" id="fl-why" hidden><span>Reason for the status change <b class="fl-req">required</b></span><textarea class="input" id="fl-reason" rows="2" maxlength="300" placeholder="What happened? e.g. Flat rear tire, towed to the county shop."></textarea></label>
     <label class="field"><span>Description</span><textarea class="input" id="fl-desc" rows="3" maxlength="1000" placeholder="Color, year, equipment, known issues…">${x.desc}</textarea></label>
-    ${(()=>{let h=isNew?[]:flLogAll().filter(e=>e.assetId===x.id).slice(0,4);return h.length?y`<div class="fl-hist"><div class="eyebrow">Recent changes</div>${h.map(e=>y`<div class="fl-hi"><span class="muted small">${flWhen(e.at)} · ${flBy(e)}</span><span>${flChText(e)}${e.reason?` · “${e.reason}”`:""}</span></div>`)}</div>`:""})()}
+    ${(()=>{let h=isNew?[]:flLogAll().filter(e=>e.assetId===x.id);return isNew?"":y`<div class="fl-hist"><div class="fl-hh"><span class="eyebrow">History</span><span class="fl-cnt">${h.length}</span><span class="spacer"></span>${h.length?y`<span class="muted small">Since ${flWhen(h[h.length-1].at).replace(/,? \d{1,2}:\d{2}.*$/,"")}</span>`:""}</div>${h.length?y`<ol class="fl-hl">${h.map(e=>y`<li class="fl-hi${e.changes.some(c=>c.f==="status")?" st":""}"><span class="muted small">${flWhen(e.at)} · ${flBy(e)}</span><span>${flChText(e)}</span>${e.reason?y`<span class="fl-lr">Reason: ${e.reason}</span>`:""}</li>`)}</ol>`:y`<p class="muted small" style="margin:0">No changes logged for this unit yet.</p>`}</div>`})()}
     <p class="error" id="fl-err" role="alert" hidden></p>
     <div class="btn-row fl-mf">${isNew?"":y`<button type="button" class="btn ghost fl-del" id="fl-del">${L("trash",14)} Delete</button>`}<span class="spacer"></span><button type="button" class="btn" data-close>Cancel</button><button type="button" class="btn primary" id="fl-go">${isNew?"Add":"Save"}</button></div>`,(n,close)=>{n.classList.add("fl-modal");
     let ty=D("#fl-type",n);ty.onchange=()=>{D("#fl-ul",n).textContent=ty.value==="truck"?"Miles":"Hours";D("#fl-mi",n).innerHTML=flIco(ty.value,22);D("#fl-mt",n).textContent=isNew?"New asset":flTypeName(ty.value)};
