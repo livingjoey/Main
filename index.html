@@ -2750,6 +2750,7 @@ function wtDateUI(inp){if(inp.dataset.dt)return;inp.dataset.dt="1";let w=documen
   w.querySelector("[data-now]").onclick=()=>set(wtLocalNow());
   Y("[data-d]",w).forEach(b=>b.onclick=()=>{let d=new Date(Date.now()+Number(b.dataset.d)*864e5);set(`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${ti.value||wtLocalNow().slice(11,16)}`)});
   !inp.value&&(inp.value=wtLocalNow());paint()}
+var WT_SQUADS=["4","11"];
 function wtGroup1(dlg,f){let items=f.fields.flatMap(x=>x.items).filter(i=>i.submittable),
   nm=items.find(i=>i.type==="users"&&/name|crew|personnel|guard|lifeguard|member|staff/i.test(i.label))??items.find(i=>i.type==="users"),
   un=items.find(i=>(i.type==="assets"||i.type==="positions")&&/squad|unit|vehicle|truck/i.test(i.label))??items.find(i=>i.type==="assets"),
@@ -2762,7 +2763,7 @@ function wtGroup1(dlg,f){let items=f.fields.flatMap(x=>x.items).filter(i=>i.subm
   let nb=q(nm)?.querySelector("[data-wtrec]");if(nb){nb.classList.add("wt-namebox");let card=document.createElement("div");card.className="wt-namecard";card.hidden=!0;card.innerHTML='<span class="wt-av"></span><span class="wt-nct"><b></b><small></small></span><button type="button" class="wt-nchg">Change</button>';nb.before(card);
     let sync=()=>{let sel=nb.querySelector("select");if(!sel)return;let v=sel.value&&sel.selectedOptions[0]?.textContent||"";card.hidden=!v||nb.classList.contains("open");nb.classList.toggle("hide",!!v&&!nb.classList.contains("open"));card.querySelector("b").textContent=v;card.querySelector(".wt-av").textContent=v.split(/\s+/).map(w=>w[0]).slice(0,2).join("").toUpperCase();let pre=nb.parentElement.querySelector(".wt-pre");card.querySelector("small").textContent=pre?.textContent.replace(/\.$/,"")||"Your name"};
     card.querySelector(".wt-nchg").onclick=()=>{nb.classList.add("open");sync();nb.querySelector("select")?.focus()};nb.addEventListener("change",()=>{nb.classList.remove("open");setTimeout(sync,0)});new MutationObserver(()=>setTimeout(sync,0)).observe(nb,{childList:!0,subtree:!0});sync()}
-  let ub=q(un)?.querySelector("[data-wtrec]");if(ub){ub.classList.add("wt-bubbles");let mk=()=>{let sel=ub.querySelector("select");sel&&wtTapList(sel)};new MutationObserver(mk).observe(ub,{childList:!0});mk()}}
+  let ub=q(un)?.querySelector("[data-wtrec]");if(ub){ub.classList.add("wt-bubbles");let mk=()=>{let sel=ub.querySelector("select");if(!sel||sel.dataset.tap)return;let keep=[...sel.options].filter(o=>o.value&&WT_SQUADS.includes(wtSqNum(o.textContent)));if(keep.length){[...sel.options].forEach(o=>o.value&&!keep.includes(o)&&o.remove());keep.forEach(o=>o.textContent=`Squad ${wtSqNum(o.textContent)}`)}wtTapList(sel)};new MutationObserver(mk).observe(ub,{childList:!0});mk()}}
 var wtWhenVal=dlg=>D('[name="wt__when"]',dlg)?.value||D('[data-when] input[type=datetime-local]',dlg)?.value||"";
 function wtTapList(sel){if(sel.dataset.tap||sel.options.length>30||sel.closest(".wt-namebox"))return;sel.dataset.tap="1";let box=document.createElement("div");box.className="wt-taps";
   [...sel.options].filter(o=>o.value).forEach(o=>{let b=document.createElement("button");b.type="button";b.textContent=o.textContent;b.dataset.v=o.value;b.onclick=()=>{sel.value=o.value;Y("button",box).forEach(x=>x.classList.toggle("on",x===b));sel.dispatchEvent(new Event("change",{bubbles:!0}))};sel.value===o.value&&b.classList.add("on");box.append(b)});
@@ -4024,15 +4025,15 @@ document.addEventListener("click",function(e){var t=e.target;if(!t.closest)retur
 .dl-idrow{display:flex;gap:8px}.dl-pre,.dl-num,.dl-pin{font:inherit;font-size:18px;border:1px solid #cbd5e1;border-radius:10px;padding:12px}.dl-num{flex:1;min-width:0}
 .dl-err{margin:0;color:#b91c1c;background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:8px 10px}.dl-foot{display:flex;gap:10px}.dl-foot .btn{flex:1;min-height:48px}
 .wt-grp{border-color:#cbd5e1}.wt-grp>legend{color:#c2410c}
-.wt-bubbles .wt-taps,.wt-wiz .wt-bubbles .wt-taps{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
-.wt-bubbles .wt-taps button{border-radius:999px;text-align:center;font-weight:800;font-size:24px;letter-spacing:.02em;padding:26px 12px;min-height:84px;border:2px solid #cbd5e1;background:#fff}
+.wt-bubbles .wt-taps,.wt-wiz .wt-bubbles .wt-taps{display:grid;grid-template-columns:repeat(auto-fit,minmax(0,1fr));gap:12px}
+.wt-bubbles .wt-taps button{border-radius:22px;text-align:center;font-weight:800;font-size:26px;letter-spacing:.02em;padding:0 10px;min-height:120px;display:flex;align-items:center;justify-content:center;border:2px solid #cbd5e1;background:#fff}
 .wt-bubbles .wt-taps button.on{background:#ede9fe;border-color:#5b21b6;color:#4c1d95;box-shadow:0 0 0 2px #5b21b6 inset,0 6px 16px rgba(91,33,182,.18)}.wt-bubbles select.wt-tapsel{display:none}
 .wt-dt{display:flex;flex-direction:column;gap:10px;border:1px solid #cbd5e1;border-radius:14px;padding:12px 14px;background:#fff}
 .wt-dtv{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}.wt-dtv b{font-size:20px;color:#0b2346}.wt-dtv span{font-size:18px;color:#334155;font-weight:600}
 .wt-dtc{display:flex;gap:8px;flex-wrap:wrap}.wt-dtc button{all:unset;cursor:pointer;font-size:14px;font-weight:600;padding:8px 14px;border-radius:999px;border:1px solid #cbd5e1;background:#f8fafc;color:#0f172a}.wt-dtc button.on{background:#0b2346;border-color:#0b2346;color:#fff}
 .wt-dtp{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}.wt-dtp label{min-width:0}.wt-dtp label{display:flex;flex-direction:column;gap:4px;font-weight:600}.wt-dtp small{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:#64748b}
 .wt-dtp input{font:inherit;font-size:17px;border:1px solid #cbd5e1;border-radius:10px;padding:10px;min-height:46px;background:#fff;color:#0f172a;width:100%;box-sizing:border-box}
-@media (max-width:760px){.wt-wiz .wt-grp.on{display:flex;flex-direction:column;gap:16px;border:0;padding:0}.wt-wiz .wt-grp .wt-fq{display:flex;font-size:16px;gap:8px}.wt-wiz .wt-grp .wt-bubbles .wt-taps button{padding:22px 10px;font-size:24px;min-height:76px}.wt-wiz .wt-grp .wt-namecard{padding:9px 12px}.wt-wiz .wt-grp .wt-dt{padding:10px 12px;gap:8px}.wt-wiz .wt-grp .wt-dtv b{font-size:18px}.wt-wiz .wt-grp .wt-fq[data-sec]::before{content:none}}
+@media (max-width:760px){.wt-wiz .wt-grp.on{display:flex;flex-direction:column;gap:16px;border:0;padding:0}.wt-wiz .wt-grp .wt-fq{display:flex;font-size:16px;gap:8px}.wt-wiz .wt-grp .wt-bubbles .wt-taps button{font-size:26px;min-height:112px}.wt-wiz .wt-grp .wt-namecard{padding:9px 12px}.wt-wiz .wt-grp .wt-dt{padding:10px 12px;gap:8px}.wt-wiz .wt-grp .wt-dtv b{font-size:18px}.wt-wiz .wt-grp .wt-fq[data-sec]::before{content:none}}
 .wt-grp{min-width:0}.wt-namebox.hide{display:none}.wt-namebox+.wt-pre{display:none}
 .wt-namecard{display:flex;align-items:center;gap:12px;border:1.5px solid #0b2346;border-radius:14px;padding:12px 14px;background:#f8fafc}.wt-namecard[hidden]{display:none}
 .wt-av{display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:#0b2346;color:#fff;font-weight:700;font-size:16px;flex:none}
