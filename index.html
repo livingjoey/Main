@@ -112,19 +112,21 @@ a { color: var(--accent); }
 .fl-c-ok i, .fl-st-ok i, .fl-s-ok i { background: #2f8f4a; }
 .fl-c-due i, .fl-st-due i, .fl-s-due i { background: #d98a2b; }
 .fl-c-shop i, .fl-st-shop i, .fl-s-shop i { background: #d14b4b; }
+.fl-c-out i, .fl-st-out i, .fl-s-out i { background: #4b5563; }
 .fl-chip:hover { border-color: var(--line2); }
 .fl-chip.on { background: var(--rail); border-color: var(--rail); color: #fff; }
 .fl-chip.on b { color: #fff; }
 .fl-chip.fl-c-ok.on { background: #e5f4ea; border-color: #2f8f4a; color: #1f6b35; box-shadow: inset 0 0 0 1px #2f8f4a; } .fl-chip.fl-c-ok.on b { color: #1f6b35; }
 .fl-chip.fl-c-due.on { background: #fdf1e4; border-color: #d98a2b; color: #8a3d05; box-shadow: inset 0 0 0 1px #d98a2b; } .fl-chip.fl-c-due.on b { color: #8a3d05; }
 .fl-chip.fl-c-shop.on { background: #fbe6e6; border-color: #d14b4b; color: #a11d1d; box-shadow: inset 0 0 0 1px #d14b4b; } .fl-chip.fl-c-shop.on b { color: #a11d1d; }
+.fl-chip.fl-c-out.on { background: #e5e7eb; border-color: #4b5563; color: #1f2937; box-shadow: inset 0 0 0 1px #4b5563; } .fl-chip.fl-c-out.on b { color: #1f2937; }
 .fl-search { margin-left: auto; } .fl-search .input { width: 260px; }
 .fl-grps { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; }
 .fl-gchip { padding: 4px 11px; border-radius: 999px; border: 1px solid transparent; background: none; font: inherit; font-size: 12.5px; font-weight: 600; color: var(--muted); cursor: pointer; }
 .fl-gchip span { opacity: .7; } .fl-gchip:hover { background: var(--surface2); }
 .fl-gchip.on { background: var(--surface); border-color: var(--line2); color: var(--ink); }
 .fl-st { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
-.fl-st-ok { background: #e5f4ea; color: #1f6b35; } .fl-st-due { background: #fdf1e4; color: #8a3d05; } .fl-st-shop { background: #fbe6e6; color: #a11d1d; }
+.fl-st-ok { background: #e5f4ea; color: #1f6b35; } .fl-st-due { background: #fdf1e4; color: #8a3d05; } .fl-st-shop { background: #fbe6e6; color: #a11d1d; } .fl-st-out { background: #e5e7eb; color: #1f2937; }
 .fl-grp { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; margin-bottom: 14px; overflow: hidden; }
 .fl-gh { display: flex; align-items: center; gap: 10px; padding: 10px 14px; background: #f8fafc; border-bottom: 1px solid var(--line); }
 .fl-grp-tiles { background: none; border: 0; border-radius: 0; overflow: visible; } .fl-grp-tiles .fl-gh { background: none; border: 0; padding: 4px 0 10px; }
@@ -144,7 +146,7 @@ a { color: var(--accent); }
 .fl-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; }
 .fl-tile { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left; font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-top: 4px solid #2f8f4a; border-radius: 12px; padding: 10px 12px 12px; cursor: pointer; transition: box-shadow .15s, transform .15s; }
 .fl-tile:hover { box-shadow: 0 6px 16px rgba(15, 39, 64, .12); transform: translateY(-1px); }
-.fl-t-due { border-top-color: #d98a2b; } .fl-t-shop { border-top-color: #d14b4b; }
+.fl-t-due { border-top-color: #d98a2b; } .fl-t-shop { border-top-color: #d14b4b; } .fl-t-out { border-top-color: #4b5563; background: #f8f9fa; }
 .fl-ttop { display: flex; align-items: center; gap: 8px; } .fl-ttop .fl-unit { font-size: 15px; }
 .fl-tmodel { font-size: 12.5px; color: var(--muted); }
 .fl-trow { display: flex; justify-content: space-between; gap: 8px; width: 100%; font-size: 12.5px; font-weight: 600; margin-bottom: 4px; }
@@ -152,13 +154,14 @@ a { color: var(--accent); }
 .fl-empty { padding: 12px 14px; margin: 0; }
 .fl-mh { display: flex; align-items: center; gap: 12px; } .fl-mu { margin: 0; font-family: "JetBrains Mono", monospace; }
 .fl-mst { border: 0; padding: 0; margin: 0; } .fl-mst legend { margin-bottom: 6px; }
-.fl-seg3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.fl-seg3 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
 .fl-s { position: relative; } .fl-s input { position: absolute; opacity: 0; inset: 0; }
 .fl-s span { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 9px 6px; border-radius: 9px; border: 1px solid var(--line); font-size: 13px; font-weight: 600; color: var(--muted); cursor: pointer; text-align: center; }
 .fl-s input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
 .fl-s-ok input:checked + span { background: #e5f4ea; border-color: #2f8f4a; color: #1f6b35; box-shadow: inset 0 0 0 1px #2f8f4a; }
 .fl-s-due input:checked + span { background: #fdf1e4; border-color: #d98a2b; color: #8a3d05; box-shadow: inset 0 0 0 1px #d98a2b; }
 .fl-s-shop input:checked + span { background: #fbe6e6; border-color: #d14b4b; color: #a11d1d; box-shadow: inset 0 0 0 1px #d14b4b; }
+.fl-s-out input:checked + span { background: #e5e7eb; border-color: #4b5563; color: #1f2937; box-shadow: inset 0 0 0 1px #4b5563; }
 .fl-g2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; }
 .fl-zone { background: linear-gradient(180deg, #fffaf0, #fff); border: 1.5px dashed #e3c06b; border-radius: 12px; margin-bottom: 14px; transition: border-color .15s, background .15s, box-shadow .15s; }
 .fl-zone .fl-gh { background: none; border-bottom: 0; padding-bottom: 4px; }
@@ -168,8 +171,8 @@ body.fl-dragging .fl-zone { border-color: #d9a400; box-shadow: 0 0 0 4px rgba(25
 .fl-zbody { display: flex; flex-wrap: wrap; gap: 8px; padding: 6px 14px 14px; min-height: 52px; align-items: center; }
 .fl-zempty { margin: 0; width: 100%; text-align: center; color: #a37b00; font-weight: 600; font-size: 13px; padding: 8px 0; }
 .fl-zchip { display: inline-flex; align-items: center; gap: 6px; background: var(--surface); border: 1px solid var(--line); border-left: 4px solid #2f8f4a; border-radius: 10px; padding: 5px 6px 5px 9px; cursor: grab; }
-.fl-zc-due { border-left-color: #d98a2b; } .fl-zc-shop { border-left-color: #d14b4b; }
-.fl-zchip > i { width: 8px; height: 8px; border-radius: 50%; background: #2f8f4a; } .fl-zc-due > i { background: #d98a2b; } .fl-zc-shop > i { background: #d14b4b; }
+.fl-zc-due { border-left-color: #d98a2b; } .fl-zc-shop { border-left-color: #d14b4b; } .fl-zc-out { border-left-color: #4b5563; }
+.fl-zchip > i { width: 8px; height: 8px; border-radius: 50%; background: #2f8f4a; } .fl-zc-due > i { background: #d98a2b; } .fl-zc-shop > i { background: #d14b4b; } .fl-zc-out > i { background: #4b5563; }
 .fl-zname { display: inline-flex; gap: 6px; align-items: baseline; border: 0; background: none; font: inherit; color: var(--ink); cursor: pointer; padding: 0; }
 .fl-zname span { font-size: 12px; color: var(--muted); }
 .fl-zrm { border: 0; background: none; color: #b33; border-radius: 6px; padding: 2px; cursor: pointer; display: grid; place-items: center; } .fl-zrm:hover { background: #fbe6e6; }
@@ -177,11 +180,11 @@ body.fl-dragging .fl-zone { border-color: #d9a400; box-shadow: 0 0 0 4px rgba(25
 .fl-pick { display: flex; flex-direction: column; gap: 10px; max-height: 50vh; overflow: auto; }
 .fl-pi { display: flex; align-items: center; gap: 10px; padding: 6px 4px; border-bottom: 1px solid var(--surface2); cursor: pointer; } .fl-pi .fl-st { margin-left: auto; }
 @media (max-width: 760px) { .fl-zhint { display: none; } }
-.fl-mf { align-items: center; } .btn.fl-del { color: #a11d1d; } .btn.fl-del.sure { background: #fbe6e6; }
+.fl-mf { align-items: center; } .fl-mf .btn.fl-del { color: #a11d1d; } .fl-mf .btn.fl-del.sure { background: #fbe6e6; }
 @media (max-width: 760px) {
   .fl-search { margin-left: 0; width: 100%; } .fl-search .input { width: 100%; }
   .fl-tiles { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
-  .fl-seg3 { grid-template-columns: 1fr; } .fl-g2 { grid-template-columns: 1fr 1fr; }
+  .fl-seg3 { grid-template-columns: 1fr 1fr; } .fl-g2 { grid-template-columns: 1fr 1fr; }
   .fla .topbar { flex-wrap: wrap; }
 }
 .tla-note { margin: 0 0 14px; padding: 10px 14px; border-radius: 10px; background: #fff7e0; border: 1px solid #f0d98a; color: #6b5200; font-size: 14px; }
@@ -2557,9 +2560,9 @@ var tlAdmin={render(){let C=tlA.draft??tlCfg(P.training),all=C.types,cat=tlA.cat
   D("#tla-save",e).onclick=()=>{let C=cf(),t=tlTypes({types:C.types}),doc={...(P.training??{}),types:t,required:C.required,landMin:C.landMin,aquaMin:C.aquaMin,guardRequired:{...C.guards}};pn(()=>Mt(()=>at.doc("config/training").set(Yr({...doc,updatedBy:Q(),updatedAt:new Date().toISOString()}))),"Training Log saved.");ne(Q(),"Updated Training Log",`${t.length} workouts; required ${C.required} (land ${C.landMin}, aquatic ${C.aquaMin})${Object.keys(C.guards).length?`; own: ${Object.entries(C.guards).map(([k,v])=>`${k} ${v}`).join(", ")}`:""}`);P.training=doc;tlA.draft=null;re()}}};
 /* ---------- Fleet (Joey, 2026-12-17). Admin list of vehicles and vessels, stored in config/fleet:
    {assets:[{id,unit,type,model,status,assigned,lastService,usage,desc}]}. type = truck | atv | boat | ski.
-   status = ok (In Service) | due (Maintenance Due) | shop (In the Shop). Groups: Trucks, ATVs, Vessels (boats + jet skis).
+   status = ok (In Service) | due (Maintenance Due) | shop (In the Shop) | out (Out of Service). Groups: Trucks, ATVs, Vessels (boats + jet skis).
    Status chips at the top filter the list; Ledger/Tiles view toggle (localStorage bp.fleet.view, phones default to tiles). ---------- */
-var FL_ST=[{id:"ok",name:"In Service"},{id:"due",name:"Maintenance Due"},{id:"shop",name:"In the Shop"}],FL_STIDS=FL_ST.map(s=>s.id);
+var FL_ST=[{id:"ok",name:"In Service"},{id:"due",name:"Maintenance Due"},{id:"shop",name:"In the Shop"},{id:"out",name:"Out of Service"}],FL_STIDS=FL_ST.map(s=>s.id);
 var FL_TYPES=[{id:"truck",name:"Truck",grp:"trucks"},{id:"atv",name:"ATV",grp:"atvs"},{id:"boat",name:"Boat",grp:"vessels"},{id:"ski",name:"Jet ski",grp:"vessels"}],FL_TIDS=FL_TYPES.map(t=>t.id);
 var FL_GRPS=[{id:"trucks",name:"Trucks",icon:"truck",add:"truck"},{id:"atvs",name:"ATVs",icon:"atv",add:"atv"},{id:"vessels",name:"Vessels",icon:"boat",add:"boat"}];
 var FL_IC={truck:'<path d="M2.5 16.6V12.4H11.6V7.8H16.6L19.9 12.1L21.5 12.6V16.6H20.1M15 16.6H9.6M4.6 16.6H2.5"/><circle cx="7.1" cy="16.9" r="2.3"/><circle cx="17.55" cy="16.9" r="2.3"/>',atv:'<circle cx="6" cy="17.6" r="3.1"/><circle cx="18" cy="17.6" r="3.1"/><path d="M2.4 14.6Q6 11.6 9.6 14.6H14.4Q18 11.6 21.6 14.6M7.6 12.9L8.6 11.2H12.8L14 12.9M14.6 12.6L16.3 8.4M15.2 8.4H18.2"/>',boat:'<path d="M3 12L6 17H19L22 12ZM7 12V8H15L17.5 12M10 8V4.5H12.5M1.5 20.5C3.5 20.5 3.5 19.3 5.5 19.3S7.5 20.5 9.5 20.5S11.5 19.3 13.5 19.3S15.5 20.5 17.5 20.5S19.5 19.3 21.5 19.3"/>',ski:'<path d="M3 13H18L22.5 8.5H16.5L13.5 5.5H9L7.5 8.5H3ZM11 5.5L12 3H14.5M1.5 18.5C3.5 18.5 3.5 17.2 5.5 17.2S7.5 18.5 9.5 18.5S11.5 17.2 13.5 17.2S15.5 18.5 17.5 18.5S19.5 17.2 21.5 17.2"/>'};
