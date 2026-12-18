@@ -25659,6 +25659,22 @@ function wtLast(db2, formId) {
   return out;
 }
 var wtGuardForms = (db2) => { const c = readDoc(db2, "config", "watchtower") ?? {}; return Array.isArray(c.guardForms) ? c.guardForms.filter((f) => f && typeof f.id === "string").map((f) => ({ id: wtStr(f.id, 100), name: wtStr(f.name) })) : []; };
+function wtGuardToday(db2, gid) {
+  wtTable(db2);
+  const id = String(gid ?? "").trim().toUpperCase();
+  const forms = wtGuardForms(db2);
+  const form = forms.find((f) => /squad/i.test(f.name));
+  const today = beachToday();
+  const sq = id ? wtSquadCrew(db2, today).find((s) => s.crew.some((g) => g.lg.toUpperCase() === id)) : null;
+  if (!sq) return { squad: null, due: false, formId: form?.id ?? "" };
+  let done = false;
+  if (form) {
+    const crew = new Set(sq.crew.map((g) => g.lg.toUpperCase()));
+    const rows = all(db2, "SELECT at, sent_by FROM watchtower_sends WHERE form_id = ? AND status IN ('sent', 'unknown', 'sending') AND at >= datetime('now', '-2 day')", form.id);
+    done = rows.some((r) => crew.has(String(r.sent_by ?? "").toUpperCase()) && beachToday(new Date(String(r.at).replace(" ", "T") + "Z")) === today);
+  }
+  return { squad: sq.squad || sq.code, code: sq.code, formId: form?.id ?? "", due: !!form && !done, done };
+}
 async function watchtowerPublic(res, path, url, db2, req, method) {
   wtTable(db2);
   const k = wtKeys();
@@ -25683,6 +25699,7 @@ async function watchtowerPublic(res, path, url, db2, req, method) {
   }
   if (path === "/public/watchtower/last" && method === "GET") return json(res, 200, { recent: wtLast(db2, formId) }, { "cache-control": "no-store" });
   if (path === "/public/watchtower/send" && method === "POST") {
+    if (/squad/i.test(allowed.name) && !wtGuardToday(db2, gid).squad) throw new HttpErr(403, "You're not on a squad today, so there's no Squad Check-out to send.");
     const today = get(db2, "SELECT COUNT(*) AS n FROM watchtower_sends WHERE sent_by = ? AND at >= datetime('now', '-1 day')", gid).n;
     if (today >= 30) throw new HttpErr(429, "That's a lot of forms for one day. Ask a supervisor.");
     return json(res, 200, await wtSend(db2, formId, { ...b, formName: allowed.name }, gid), { "cache-control": "no-store" });
@@ -25878,6 +25895,7 @@ function createHostedServer(db2, opts) {
       });
       result.trainingOn = (readDoc(db2, "config", "training") ?? {}).enabled === true;
       result.wtForms = wtKeys().id && wtKeys().secret ? wtGuardForms(db2) : [];
+      if (result.found && result.wtForms.length) result.wtToday = wtGuardToday(db2, normaliseId(id2));
       return json(res, result.found ? 200 : 404, result, { "cache-control": "no-store" });
     }
     if (!path.startsWith("/auth/") && !path.startsWith("/store/")) return json(res, 404, { error: "Not found." });
