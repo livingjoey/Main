@@ -25849,6 +25849,46 @@ function wtSquadCrew(db2, date) {
   }
   return out;
 }
+// Watchtower Overview (admin): each active guard's assignments for a week and which daily logs were due / sent.
+// Due rules (Joey 2026-12-18): Squad Check-out = on Squad 4/11; Stand/ATV log = on a stand or ATV; Training = every working day.
+// Only Squad Check-out exists so far; the others are reported as due but not built.
+function wtOverview(db2, weekQ) {
+  const today = beachToday();
+  const ws = weekStartOf(/^\d{4}-\d{2}-\d{2}$/.test(weekQ ?? "") ? weekQ : today);
+  const days = Array.from({ length: 7 }, (_, i) => addDays(ws, i));
+  const docs = (c) => all(db2, "SELECT data FROM app_docs WHERE collection = ? AND data IS NOT NULL", c).map((r) => JSON.parse(r.data));
+  const w = readDoc(db2, "weeks", ws);
+  const published = !!(w && w.status === "published");
+  const asgs = docs("assignments");
+  const slotAsg = new Map();
+  for (const a of asgs) for (const sl of Array.isArray(a.slots) ? a.slots : []) slotAsg.set(sl.id, a);
+  const people = docs("personnel").filter((p) => p.active !== false && p.lgNumber).sort((a, b) => String(a.lgNumber).localeCompare(String(b.lgNumber), void 0, { numeric: true }));
+  const form = wtGuardForms(db2).find((f) => /squad/i.test(f.name));
+  const sent = new Map();
+  if (form) {
+    for (const r of all(db2, "SELECT at, sent_by FROM watchtower_sends WHERE form_id = ? AND status IN ('sent', 'unknown', 'sending') AND at >= datetime(?, '-1 day') AND at < datetime(?, '+2 day') ORDER BY at", form.id, ws, days[6])) {
+      const day = beachToday(new Date(String(r.at).replace(" ", "T") + "Z"));
+      const k = `${String(r.sent_by ?? "").toUpperCase()}|${day}`;
+      if (!sent.has(k)) sent.set(k, new Date(String(r.at).replace(" ", "T") + "Z").toISOString());
+    }
+  }
+  const entries = published && w.entries ? Object.values(w.entries).filter((e) => e && days.includes(e.date)) : [];
+  const guards = people.map((p) => {
+    const lg = String(p.lgNumber).toUpperCase();
+    return {
+      lg, name: String(p.name ?? ""),
+      days: days.map((date) => {
+        const mine = entries.filter((e) => e.personnelId === p.id && e.date === date).map((e) => slotAsg.get(e.slotId)).filter(Boolean);
+        const asg = [...new Map(mine.map((a) => [a.id, { label: String(a.short || a.displayName || a.code || ""), kind: String(a.kind ?? "") }])).values()];
+        const work = asg.length > 0;
+        const squad = mine.some((a) => a.kind === "medical" && WT_CHECKOUT_SQUADS.includes(String(a.displayName || a.code).match(/\d+/)?.[0] ?? ""));
+        const stand = mine.some((a) => a.kind === "stand" || /\batv\b/i.test(`${a.displayName ?? ""} ${a.code ?? ""}`));
+        return { date, asg, due: { checkout: squad && !!form, stand: work && stand, training: work }, sent: { checkout: sent.get(`${lg}|${date}`) ?? null } };
+      })
+    };
+  });
+  return { weekStart: ws, today, days, published, built: { checkout: !!form, stand: false, training: false }, guards };
+}
 async function watchtowerRoute(res, path, ctx = {}) {
   const { db2, me, req, method = "GET" } = ctx;
   if (db2) wtTable(db2);
@@ -25857,6 +25897,7 @@ async function watchtowerRoute(res, path, ctx = {}) {
     const date = /^\d{4}-\d{2}-\d{2}$/.test(q) ? q : beachToday();
     return json(res, 200, { date, squads: wtSquadCrew(db2, date) }, { "cache-control": "no-store" });
   }
+  if (path === "/store/watchtower/overview" && method === "GET") return json(res, 200, wtOverview(db2, new URL(req.url ?? "/", "http://x").searchParams.get("week")), { "cache-control": "no-store" });
   if (path === "/store/watchtower/sends" && method === "GET") {
     const rows = all(db2, "SELECT key, form_id, form_name, sent_by, at, status, response_id, error, summary FROM watchtower_sends ORDER BY at DESC LIMIT 50");
     return json(res, 200, { sends: rows.map((r) => ({ key: r.key, formId: r.form_id, formName: r.form_name, by: r.sent_by, at: r.at, status: r.status, responseId: r.response_id, error: r.error, summary: r.summary })) }, { "cache-control": "no-store" });
