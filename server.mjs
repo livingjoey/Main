@@ -25548,6 +25548,8 @@ var HOME_ICONS = {
   "/icon-maskable-512.png": ["icon-maskable-512.png", "image/png"],
   "/manifest.webmanifest": ["manifest.webmanifest", "application/manifest+json"]
 };
+// Welcome-back logo reveal: the emblem cut into its parts (Joey, 2026-12-18).
+for (const n of ["oarA", "oarB", "ring", "center", "l0", "l1", "l2", "l3", "l4", "l5", "l6", "l7", "l8", "l9", "l10", "mask"]) HOME_ICONS[`/emblem/${n}.webp`] = [`emblem/${n}.webp`, "image/webp"];
 var PAGE_CSP = [
   "default-src 'self'",
   "script-src 'self' 'unsafe-inline'",
