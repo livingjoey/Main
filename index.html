@@ -2791,16 +2791,16 @@ function wtGroupVeh(dlg,f){let sec=f.fields.find(x=>/vehicle/i.test(x.title??"")
 var WT_BAGCATS=[["Bleeding & wounds",/trauma|gauze|band-?aid|tourniquet|triangle|abdominal|combi|petroleum|chest seal|burn|dressing|bandage/i],["Checks & vitals",/stethoscope|oximeter|pressure|glucometer|thermometer/i],["Meds",/glucose|narcan|naloxone|epi|aspirin/i],["Other gear",/./]];
 function wtQtyLabel(q){let sp=q.querySelector(":scope>span");if(!sp)return;let t=sp.childNodes[0];if(!t||t.nodeType!==3)return;let m=t.textContent.match(/^(.*?)\s*\(([^)]*)\)\s*$/);if(!m)return;
   let raw=m[2].trim(),qt=/^\d+$/.test(raw)?"×"+raw:raw.replace(/\bminimum\b/i,"min").replace(/\bea\b/i,"each").replace(/^up to date$/i,"In date").replace(/\bof each\b/i,"of each");t.textContent=m[1].replace(/-\s+/,"-")+" ";let e=document.createElement("em");e.className="wt-qty";e.textContent=qt;sp.insertBefore(e,t.nextSibling)}
-var WT_O2={max:2000,step:50,low:600};
+var WT_O2={max:2000,step:100,low:600};
 function wtPsiSlider(q,n){q.classList.add("wt-o2");let sp=q.querySelector(":scope>span");sp&&sp.childNodes[0]&&(sp.childNodes[0].textContent=sp.childNodes[0].textContent.replace(/\s*psi\b/i,""));
   let {max,step,low}=WT_O2,head=document.createElement("div");head.className="wt-o2head";sp&&head.append(sp);
   let rd=document.createElement("span");rd.className="wt-o2read";n.inputMode="numeric";n.placeholder="—";n.min="0";n.max=String(max);rd.append(n);rd.insertAdjacentHTML("beforeend",'<em>PSI</em>');
   let flag=document.createElement("b");flag.className="wt-o2flag";flag.textContent="Replace";head.append(flag,rd);q.prepend(head);
   let sl=document.createElement("div");sl.className="wt-fsl wt-o2sl";sl.tabIndex=0;sl.setAttribute("role","slider");sl.setAttribute("aria-label","Oxygen PSI");sl.setAttribute("aria-valuemin","0");sl.setAttribute("aria-valuemax",String(max));
-  let ticks=[0,500,1000,1500,2000];
+  let ticks=[0,1000,1500,2000];
   sl.innerHTML=`<div class="wt-ftrack"><i class="wt-o2low" style="width:${low/max*100}%"></i><i class="wt-ffill"></i><b class="wt-o2mark" style="left:${low/max*100}%"></b><span class="wt-fknob"></span></div><div class="wt-flabels">${ticks.map(t=>`<span style="left:${t/max*100}%">${t}</span>`).join("")}<span class="wt-o2lowlbl" style="left:${low/max*100}%">${low}</span></div>`;
   q.append(sl);
-  let paint=v=>{let ok=v!==""&&!isNaN(v);sl.classList.toggle("set",ok);if(!ok){q.classList.remove("low","good");return}v=Math.max(0,Math.min(max,+v));sl.style.setProperty("--p",v/max*100+"%");q.classList.toggle("low",v<low);q.classList.toggle("good",v>=low);sl.setAttribute("aria-valuenow",String(v));sl.setAttribute("aria-valuetext",v+" PSI"+(v<low?", replace":""))},
+  let paint=v=>{let ok=v!==""&&!isNaN(v);sl.classList.toggle("set",ok);if(!ok){q.classList.remove("low","good");return}v=Math.max(0,Math.min(max,+v));sl.style.setProperty("--p",v/max*100+"%");n.style.setProperty("font-size",(18+v/max*16).toFixed(1)+"px","important");q.classList.toggle("low",v<low);q.classList.toggle("good",v>=low);sl.setAttribute("aria-valuenow",String(v));sl.setAttribute("aria-valuetext",v+" PSI"+(v<low?", replace":""))},
     set=v=>{v=Math.max(0,Math.min(max,Math.round(v/step)*step));n.value=String(v);paint(v);n.dispatchEvent(new Event("change",{bubbles:!0}))},
     at=e=>{let r=D(".wt-ftrack",sl).getBoundingClientRect();return (e.clientX-r.left)/r.width*max},drag=!1;
   sl.addEventListener("pointerdown",e=>{drag=!0;sl.setPointerCapture(e.pointerId);sl.classList.add("drag");set(at(e))});
@@ -4241,9 +4241,17 @@ document.addEventListener("click",function(e){var t=e.target;if(!t.closest)retur
 .wt-o2sl .wt-flabels{height:32px}
 .wt-o2sl:not(.set)::after{top:-8px}
 .wt-wiz .wt-bag .wt-o2,.wt-bag .wt-o2{min-height:0!important;justify-content:flex-start!important;flex:none!important}
-.wt-o2sl .wt-flabels span:nth-child(2){display:none}
+
 .wt-bag .wt-o2 .wt-o2read input{padding:0!important;min-height:0!important;height:34px!important;border:0!important;background:none!important;font-size:26px!important;width:72px!important;box-shadow:none!important}
 .wt-bag .wt-o2{padding:10px 12px 2px!important}.wt-bag .wt-o2 .wt-o2sl{padding:10px 14px 0}
+.wt-bag .wt-o2{padding:8px 12px 0!important;gap:0!important}
+.wt-bag .wt-o2 .wt-o2head{min-height:38px}
+.wt-bag .wt-o2 .wt-o2read input{height:38px!important;transition:font-size .12s ease-out}
+.wt-bag .wt-o2 .wt-o2sl{padding:8px 12px 0}
+.wt-o2sl .wt-flabels{height:22px!important;margin-top:8px!important}
+.wt-o2sl .wt-flabels .wt-o2lowlbl{top:0!important;font-size:12px!important}
+
+.wt-bag .wt-o2 .wt-o2read input{width:4.3ch!important;font-variant-numeric:tabular-nums}
 </style>
 </body>
 </html>
