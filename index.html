@@ -2839,7 +2839,7 @@ function wtExpPicker(q,inp){q.classList.add("wt-exp");inp.dataset.dt="exp";inp.v
   let yrs=body.querySelector(".wt-expyrs"),mos=body.querySelector(".wt-expmos"),days=body.querySelector(".wt-days"),save=body.querySelector(".wt-days-save"),
     mark=(box,k,v)=>Y("button",box).forEach(b=>b.classList.toggle("on",v!=null&&+b.dataset[k]===v)),
     stat=(Y,M,D)=>{let exp=new Date(Y,M,D,23,59),t0=new Date(now.getFullYear(),now.getMonth(),now.getDate()),dd=Math.round((exp-t0)/864e5),mo=Math.max(0,Math.round(dd/30.4));
-      return [dd<0?"bad":dd<=60?"warn":"ok",dd<0?"Expired · Replace":dd<=60?`Expires in ${dd} day${dd===1?"":"s"}`:`Good · ${mo>=24?Math.floor(mo/12)+" yrs":mo+" mo"} left`]},
+      return [dd<0?"bad":dd<=60?"warn":"ok",dd<0?"Expired":dd<=60?`Expires in ${dd} day${dd===1?"":"s"}`:`Good · ${mo>=24?Math.floor(mo/12)+" yrs":mo+" mo"} left`]},
     face=f=>{q.dataset.face=f;body.classList.remove("flip");void body.offsetWidth;body.classList.add("flip")},
     buildDays=()=>{let first=new Date(y,m,1).getDay(),n=last(y,m),h="";for(let k=0;k<first;k++)h+="<i></i>";for(let k=1;k<=n;k++)h+=`<button type="button" data-d="${k}">${k}</button>`;days.innerHTML=h;
       body.querySelector(".wt-daytitle").textContent=`${WT_MON[m]} ${y}`;Y("button",days).forEach(b=>b.onclick=()=>{d=+b.dataset.d;mark(days,"d",d);save.disabled=!1;let [c,t]=stat(y,m,d);body.querySelector(".wt-daypick").className="wt-daypick "+c;body.querySelector(".wt-daypick").textContent=t});
@@ -4451,7 +4451,7 @@ document.addEventListener("click",function(e){var t=e.target;if(!t.closest)retur
 .wt-aed .wt-exp.wt-adult.expired,.wt-aed .wt-exp.wt-ped.expired{border-color:rgba(248,113,113,.45)}
 .wt-aed .wt-exp.wt-adult.expired{background:#f0f7ff}.wt-aed .wt-exp.wt-ped.expired{background:#fdf2f8}
 .wt-aed .wt-exp.expired .wt-expsum b{color:#0b2346}
-.wt-aed .wt-expst.bad{color:#b91c1c!important;background:rgba(254,202,202,.45)!important;border:1px solid rgba(248,113,113,.45)!important;text-transform:none!important;animation:none!important;box-shadow:none!important}
+.wt-aed .wt-expst.bad{color:#b91c1c!important;background:#fff!important;border:1.5px dotted rgba(220,38,38,.7)!important;text-transform:none!important;animation:none!important;box-shadow:none!important}
 </style>
 </body>
 </html>
