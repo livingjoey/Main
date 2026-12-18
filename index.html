@@ -4854,6 +4854,10 @@ html body .wt-bubbles .wt-taps button.wt-taprt{grid-column:1/-1;justify-self:cen
 .gp-btns .gp-danger{color:#b91c1c;border-color:color-mix(in srgb,#e5484d 35%,var(--surface))}
 .gp-help{color:var(--muted);font-size:13px;line-height:1.45;margin:10px 0 0}
 .gp-err{color:#b91c1c;font-size:13px;margin:8px 0 0}
+.gp-type{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.gp-type label{font-size:13px;font-weight:600;color:var(--ink);width:100%}
+.gp-type input{width:132px;height:46px;border-radius:12px;border:1.5px solid var(--line);background:var(--surface);color:var(--ink);font:700 24px/1 var(--mono);letter-spacing:.42em;text-align:center;padding:0 0 0 .42em}
+.gp-type input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 14%,transparent)}
 .gp-tag{margin-left:auto;flex:none;font-size:11px;font-weight:700;border-radius:999px;padding:3px 8px;white-space:nowrap}
 .gp-tag.set{background:color-mix(in srgb,#16a34a 14%,var(--surface));color:#15803d}
 .gp-tag.temp{background:color-mix(in srgb,#f59e0b 18%,var(--surface));color:#b45309}
@@ -4913,34 +4917,37 @@ const weakPin=p=>/^(\d)\1{3}$/.test(p)||["1234","2345","3456","4567","5678","678
 
 /* ---------- admin: Guard PIN card + list badges ---------- */
 const S={pins:null,at:0,busy:null,shown:{},err:{},confirm:null};
-async function api(path,method="GET"){let r=await fetch(path,{method,credentials:"same-origin",headers:{"x-requested-with":"bps"}}),o=await r.json().catch(()=>null);if(!r.ok||!o)throw new Error(o?.error??"Couldn't reach the server.");return o}
+async function api(path,method="GET",data){let r=await fetch(path,{method,credentials:"same-origin",headers:{"x-requested-with":"bps",...(data?{"content-type":"application/json"}:{})},...(data?{body:JSON.stringify(data)}:{})}),o=await r.json().catch(()=>null);if(!r.ok||!o)throw new Error(o?.error??"Couldn't reach the server.");return o}
 function load(force){if(S.busy)return S.busy;if(S.pins&&!force&&Date.now()-S.at<6e4)return Promise.resolve(S.pins);
   S.busy=api("/store/guard-pins").then(d=>{S.pins=d.pins||{};S.at=Date.now();return S.pins}).catch(()=>{S.pins=S.pins||{};S.at=Date.now();return S.pins}).finally(()=>{S.busy=null;paint()});return S.busy}
 const info=pid=>(S.pins&&S.pins[pid])||{state:"none"};
 const TAG={set:"PIN ✓",temp:"Temp PIN",expired:"PIN expired",none:"No PIN"};
+const typeRow=(lab,btn,cancel)=>`<div class="gp-type"><label for="gp-new">${lab}</label><input id="gp-new" inputmode="numeric" autocomplete="off" maxlength="4" pattern="[0-9]*" placeholder="····" aria-label="Temporary PIN, 4 digits"><button type="button" class="btn small primary" data-gp="set" disabled>${btn}</button>${cancel?`<button type="button" class="btn small ghost" data-gp="no">Cancel</button>`:""}</div>`;
 function card(el){let pid=el.dataset.pid,lg=esc(el.dataset.lg),i=info(pid),shown=S.shown[pid],err=S.err[pid];
   let head=`<div class="card-head"><h3 class="h3">Guard PIN</h3><span class="gp-pill">${LOCK.replace(/20/g,"12")} Admins only</span></div>`,body="";
   if(shown&&i.state==="temp"){body=`<div class="gp-st temp"><span class="gp-dot">⏳</span><div><b>Temporary PIN · waiting for ${lg}</b><small>Assigned ${day(i.assignedAt)}${i.assignedBy?" by "+esc(i.assignedBy):""} · expires ${day(i.expiresAt)}</small></div></div>
-    <div class="gp-digits" aria-label="Temporary PIN ${shown.split("").join(" ")}">${shown.split("").map(d=>`<i>${d}</i>`).join("")}</div><p class="gp-once">Shown only now. Write it down or tell the guard.</p>
-    <div class="gp-btns"><button type="button" class="btn small" data-gp="copy">Copy</button><button type="button" class="btn small" data-gp="assign">New temporary PIN</button><button type="button" class="btn small ghost" data-gp="cancel">Cancel it</button></div>`}
+    <div class="gp-digits" aria-label="Temporary PIN ${shown.split("").join(" ")}">${shown.split("").map(d=>`<i>${d}</i>`).join("")}</div><p class="gp-once">Give this PIN to the guard in person. It hides when you leave this page.</p>
+    ${S.confirm===pid?typeRow("New temporary PIN","Save",true):`<div class="gp-btns"><button type="button" class="btn small" data-gp="copy">Copy</button><button type="button" class="btn small" data-gp="change">Change it</button><button type="button" class="btn small ghost" data-gp="cancel">Cancel it</button></div>`}`}
   else if(i.state==="temp"||i.state==="expired"){let ex=i.state==="expired";body=`<div class="gp-st ${i.state}"><span class="gp-dot">${ex?"!":"⏳"}</span><div><b>${ex?"Temporary PIN expired":"Temporary PIN · waiting for "+lg}</b><small>Assigned ${day(i.assignedAt)}${i.assignedBy?" by "+esc(i.assignedBy):""}${ex?"":" · expires "+day(i.expiresAt)}</small></div></div>
-    <div class="gp-btns"><button type="button" class="btn small${ex?" primary":""}" data-gp="assign">New temporary PIN</button><button type="button" class="btn small ghost" data-gp="cancel">Cancel it</button></div>
-    <p class="gp-help">${ex?"The guard never set their PIN. Give them a new temporary one.":"The temporary PIN was shown once when you made it. Lost it? Make a new one; the old one stops working."}</p>`}
+    ${S.confirm===pid||ex?typeRow(ex?"Give them a new temporary PIN":"New temporary PIN","Save",!ex):`<div class="gp-btns"><button type="button" class="btn small" data-gp="change">Change it</button><button type="button" class="btn small ghost" data-gp="cancel">Cancel it</button></div>`}
+    <p class="gp-help">${ex?"The guard never set their PIN. Type a new temporary one.":"Forgot the temporary PIN? Change it; the old one stops working."}</p>`}
   else if(i.state==="set"){body=`<div class="gp-st set"><span class="gp-dot">✓</span><div><b>PIN set by ${lg}</b><small>Created ${day(i.setAt)}${i.lastUsed?" · last used "+when(i.lastUsed):""}</small></div></div>
-    <div class="gp-btns">${S.confirm===pid?`<span class="small">Reset ${lg}'s PIN? Their PIN stops working now.</span><button type="button" class="btn small gp-danger" data-gp="assign">Yes, reset</button><button type="button" class="btn small ghost" data-gp="no">Keep it</button>`:`<button type="button" class="btn small gp-danger" data-gp="reset">Reset PIN…</button>`}</div>
-    <p class="gp-help">Forgot their PIN? Reset gives them a new temporary PIN and they pick a new one. Admins never see the guard's own PIN.</p>`}
+    ${S.confirm===pid?typeRow(`Reset ${lg}'s PIN: type a temporary PIN. Their own PIN stops working when you save.`,"Reset PIN",true):`<div class="gp-btns"><button type="button" class="btn small gp-danger" data-gp="reset">Reset PIN…</button></div>`}
+    <p class="gp-help">Forgot their PIN? Reset with a temporary PIN you type, and they pick a new one. Admins never see the guard's own PIN.</p>`}
   else body=`<div class="gp-st none"><span class="gp-dot">–</span><div><b>No PIN yet</b><small>${lg} can't sign a Squad Check-out until they have one.</small></div></div>
-    <div class="gp-btns"><button type="button" class="btn small primary" data-gp="assign">＋ Assign temporary PIN</button></div>
-    <p class="gp-help">We make a random 4-digit temporary PIN. Give it to the guard in person; they swap it for their own 4-digit PIN the first time they use it.</p>`;
+    ${typeRow("Temporary PIN","Set temporary PIN",false)}
+    <p class="gp-help">Type any 4 digits and give them to the guard in person. They swap it for their own 4-digit PIN the first time they use it.</p>`;
   el.innerHTML=head+body+(err?`<p class="gp-err">${esc(err)}</p>`:"");el.dataset.gpFor=pid+"|"+i.state+"|"+(shown?1:0)+"|"+(S.confirm===pid?1:0)+"|"+(err||"")}
 async function act(el,what){let pid=el.dataset.pid;S.err[pid]="";
-  if(what==="reset"){S.confirm=pid;card(el);return}
+  if(what==="reset"||what==="change"){S.confirm=pid;card(el);el.querySelector("#gp-new")?.focus();return}
   if(what==="no"){S.confirm=null;card(el);return}
   if(what==="copy"){try{await navigator.clipboard.writeText(S.shown[pid]||"")}catch{}let b=el.querySelector('[data-gp="copy"]');b&&(b.textContent="Copied");return}
-  try{if(what==="assign"){let d=await api(`/store/guard-pins/${encodeURIComponent(pid)}/assign`,"POST");S.pins[pid]=d.info;S.shown[pid]=d.pin;S.confirm=null}
+  try{if(what==="set"){let v=el.querySelector("#gp-new")?.value??"";if(!/^\d{4}$/.test(v))return;let d=await api(`/store/guard-pins/${encodeURIComponent(pid)}/assign`,"POST",{pin:v});S.pins[pid]=d.info;S.shown[pid]=d.pin;S.confirm=null}
     else if(what==="cancel"){await api(`/store/guard-pins/${encodeURIComponent(pid)}`,"DELETE");delete S.pins[pid];delete S.shown[pid]}}
   catch(e){S.err[pid]=e.message}card(el);paint()}
 document.addEventListener("click",e=>{let b=e.target.closest?.("[data-gp]"),el=b&&b.closest("#p-gpin");el&&(e.preventDefault(),act(el,b.dataset.gp))});
+document.addEventListener("input",e=>{if(e.target.id!=="gp-new")return;let i=e.target;i.value=i.value.replace(/\D/g,"").slice(0,4);let b=i.closest(".gp-type")?.querySelector('[data-gp="set"]');b&&(b.disabled=i.value.length!==4)});
+document.addEventListener("keydown",e=>{if(e.target.id==="gp-new"&&e.key==="Enter"){e.preventDefault();e.target.closest(".gp-type")?.querySelector('[data-gp="set"]:not([disabled])')?.click()}});
 function paint(){let el=document.getElementById("p-gpin"),items=document.querySelectorAll(".pitem[data-pid]");
   if(!el&&!items.length)return;if(!S.pins){load();return}
   if(el){let i=info(el.dataset.pid),key=el.dataset.pid+"|"+i.state+"|"+(S.shown[el.dataset.pid]&&i.state==="temp"?1:0)+"|"+(S.confirm===el.dataset.pid?1:0)+"|"+(S.err[el.dataset.pid]||"");
