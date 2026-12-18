@@ -3238,7 +3238,7 @@ var DL_IC={logs:'<svg width="22" height="22" viewBox="0 0 24 24" fill="none" str
 var wtSqHint="";
 function dlOpen(lg,sq,squad,due){sq=squad?sq:"";Ke(y`<div class="dl-pick"><div class="dl-h"><div><div class="dl-eb">${lg}</div><h2>Daily Logs</h2></div><button type="button" class="icon-btn" data-close aria-label="Close">${L("x",18)}</button></div>
     <p class="dl-q">What are you logging?</p>
-    ${sq?y`<button type="button" class="dl-opt" data-dl="squad" ${sq?"":$("disabled")} aria-label="Squad Check-out, ${squad}${due?", due":""}"><span class="dl-oi">${$(DL_IC.squad)}</span><span class="dl-ot"><b>Squad Check-out</b></span>${wtSqNum(squad)?y`<span class="dl-sqmark" data-sq="${wtSqNum(squad)}" aria-hidden="true">${wtRoman(Number(wtSqNum(squad)))}</span>`:""}${sq?due?y`<span class="dl-due">Due</span>`:y`<span class="dl-done">Sent</span>`:""}${sq?y`<span class="dl-chev">›</span>`:""}</button>`:""}
+    ${sq?y`<button type="button" class="dl-opt${sq&&!due?" dl-opt-done":""}" data-dl="squad" ${sq?"":$("disabled")} aria-label="Squad Check-out, ${squad}${due?", due":sq?", completed":""}"><span class="dl-oi">${$(DL_IC.squad)}</span><span class="dl-ot"><b>Squad Check-out</b>${sq&&!due?y`<small class="dl-cpl">Completed</small>`:""}</span>${wtSqNum(squad)?y`<span class="dl-sqmark" data-sq="${wtSqNum(squad)}" aria-hidden="true">${wtRoman(Number(wtSqNum(squad)))}</span>`:""}${sq&&due?y`<span class="dl-due">Due</span>`:""}${sq?y`<span class="dl-chev">›</span>`:""}</button>`:""}
     <button type="button" class="dl-opt" disabled aria-disabled="true"><span class="dl-oi">${$(DL_IC.atv)}</span><span class="dl-ot"><b>Stand/ATV</b><small>Coming soon</small></span><span class="dl-soon">Soon</span></button>
     <button type="button" class="dl-opt" data-dl="training" disabled aria-disabled="true"><span class="dl-oi">${$(TL_ICON)}</span><span class="dl-ot"><b>Training Log</b><small>Coming soon</small></span><span class="dl-soon">Soon</span></button></div>`,(dlg,close)=>{
     let b=D('[data-dl="squad"]',dlg);sq&&b&&(b.onclick=async()=>{b.disabled=!0;close();wtSqHint=wtSqNum(squad)||"";await wtGuardOpen(sq,lg,null)})})}
@@ -4975,6 +4975,12 @@ html body .wt-bubbles .wt-taps button.wt-taprt{grid-column:1/-1;justify-self:cen
 .wt-sqmark.wt-rtmark b{font-size:64px;font-weight:900;line-height:1;color:#16a34a;opacity:.32}
 .wt-atthd .wt-sqmark.wt-rtmark b{font-size:52px}
 .wt-fh:has(.wt-mvtog) .wt-sqmark.wt-rtmark{right:98px}
+
+/* completed log row: green box + small green "Completed" (Joey 2026-12-18) */
+.dl-opt.dl-opt-done{background:linear-gradient(180deg,#f0fdf4,#dcfce7);border-color:#86efac;box-shadow:0 6px 16px -10px rgba(22,163,74,.35)}
+.dl-opt.dl-opt-done .dl-oi{background:#bbf7d0!important;color:#15803d!important}
+.dl-opt.dl-opt-done .dl-ot small.dl-cpl{color:#15803d;font-size:12.5px;font-weight:600}
+.dl-opt.dl-opt-done .dl-chev{color:#16a34a}
 </style>
 <style id="gp-css">
 /* ---------- Personal guard PINs (admin card, list badges, guard set-up) ---------- */
