@@ -2825,35 +2825,45 @@ function wtSwipe(btn){if(btn.dataset.sw)return;btn.dataset.sw="1";let bar=btn.pa
   new MutationObserver(sync).observe(bar,{attributes:!0,attributeFilter:["class"]});
   requestAnimationFrame(()=>pos(bar.classList.contains("done")?max():0))}
 var WT_MON=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-function wtExpPicker(q,inp,peer){q.classList.add("wt-exp");inp.dataset.dt="exp";inp.value="";inp.type="text";inp.classList.add("wt-expval");let dayIn=document.createElement("input");dayIn.type="date";dayIn.className="wt-expdayin";let now=new Date(),Y0=now.getFullYear(),y=null,m=null,day=null,pad=n=>String(n).padStart(2,"0");
-  let sp=q.querySelector(":scope>span"),head=document.createElement("div");head.className="wt-exphead";if(sp){let t=sp.childNodes[0];t&&t.nodeType===3&&(t.textContent=t.textContent.replace(/\s*expiration\b/i," ").replace(/\s+$/," "));head.append(sp)}let yT=!1,chg=document.createElement("button");chg.type="button";chg.className="wt-expchg";chg.textContent="Change";
+function wtExpPicker(q,inp){q.classList.add("wt-exp");inp.dataset.dt="exp";inp.value="";inp.type="text";inp.classList.add("wt-expval");
+  let now=new Date(),Y0=now.getFullYear(),y=null,m=null,d=null,saved=null,pad=n=>String(n).padStart(2,"0"),last=(Y,M)=>new Date(Y,M+1,0).getDate();
+  let sp=q.querySelector(":scope>span"),head=document.createElement("div");head.className="wt-exphead";if(sp){let t=sp.childNodes[0];t&&t.nodeType===3&&(t.textContent=t.textContent.replace(/\s*expiration\b/i," "));head.append(sp)}
   let st=document.createElement("b");st.className="wt-expst";head.append(st);
-  let rd=document.createElement("div");rd.className="wt-expread";rd.innerHTML="<span>Expires: tap the year, then the month</span>";
-  let yrs=document.createElement("div");yrs.className="wt-expyrs";for(let k=-1;k<=4;k++){let b=document.createElement("button");b.type="button";b.dataset.y=Y0+k;b.textContent=Y0+k;yrs.append(b)}
-  let mos=document.createElement("div");mos.className="wt-expmos";WT_MON.forEach((n,k)=>{let b=document.createElement("button");b.type="button";b.dataset.m=k;b.textContent=n;mos.append(b)});
-  let foot=document.createElement("div");foot.className="wt-expfoot";foot.innerHTML='<button type="button" class="wt-otherlink wt-expday">Exact day…</button>';
-  q.prepend(head);rd.append(chg);inp.before(rd,yrs,mos,foot);chg.onclick=()=>q.classList.remove("closed");foot.append(dayIn);
-  let last=(Y,M)=>new Date(Y,M+1,0).getDate(),
-    paint=()=>{Y$(yrs,"y",y);Y$(mos,"m",m);let ok=y!=null&&m!=null;q.classList.toggle("set",ok);if(!ok){st.className="wt-expst";st.textContent="";return}
-      let d=day??last(y,m),exp=new Date(y,m,d,23,59),t0=new Date(now.getFullYear(),now.getMonth(),now.getDate()),days=Math.round((exp-t0)/864e5),mo=Math.max(0,Math.round(days/30.4));
-      rd.querySelector("b")||rd.prepend(document.createElement("b"));rd.querySelector("b").textContent=day?WT_MON[m]+" "+day+", "+y:WT_MON[m]+" "+y;rd.querySelector("span").textContent=day?"":"end of month";
-      st.className="wt-expst "+(days<0?"bad":days<=60?"warn":"ok");st.textContent=days<0?"Expired · Replace":days<=60?`Expires in ${days} day${days===1?"":"s"}`:`Good · ${mo>=24?Math.floor(mo/12)+" yrs":mo+" mo"} left`;
-      q.classList.toggle("expired",days<0)},
-    Y$=(box,k,v)=>Y("button",box).forEach(b=>b.classList.toggle("on",v!=null&&+b.dataset[k]===v)),
-    commit=()=>{if(y==null||m==null)return;let d=day??last(y,m);inp.value=`${y}-${pad(m+1)}-${pad(d)}T12:00`;dayIn.value=`${y}-${pad(m+1)}-${pad(d)}`;inp.dataset.label=day?`${WT_MON[m]} ${d}, ${y}`:`${WT_MON[m]} ${y}`;inp.dispatchEvent(new Event("change",{bubbles:!0}));q.dispatchEvent(new CustomEvent("wtexp",{bubbles:!0}))};
-  Y("button",yrs).forEach(b=>b.onclick=()=>{y=+b.dataset.y;yT=!0;day=null;paint();commit()});
-  Y("button",mos).forEach(b=>b.onclick=()=>{m=+b.dataset.m;y==null&&(y=Y0);day=null;paint();commit();yT&&q.classList.add("closed")});
-  foot.querySelector(".wt-expday").onclick=()=>{q.classList.add("dayon");try{dayIn.showPicker?.()}catch{}dayIn.focus()};
-  dayIn.addEventListener("change",()=>{let v=dayIn.value.match(/^(\d{4})-(\d\d)-(\d\d)/);if(!v)return;y=+v[1];m=+v[2]-1;let dd=+v[3];day=dd===last(y,m)?null:dd;yT=!0;paint();commit();q.classList.remove("dayon");q.classList.add("closed")});
-  q.wtSet=(Y,M,D)=>{y=Y;m=M;day=D;yT=!0;paint();commit();q.classList.add("closed")};q.wtGet=()=>y!=null&&m!=null?[y,m,day]:null;paint()}
+  let sum=document.createElement("div");sum.className="wt-expsum";sum.innerHTML='<b></b><button type="button" class="wt-expchg">Change</button>';
+  let lock=document.createElement("div");lock.className="wt-explock";lock.textContent="Opens after the adult pads are saved";
+  let body=document.createElement("div");body.className="wt-expbody";
+  body.innerHTML=`<div class="wt-expface wt-ym"><div class="wt-exphint">Expires: tap the year, then the month</div><div class="wt-expyrs">${[-1,0,1,2,3,4].map(k=>`<button type="button" data-y="${Y0+k}">${Y0+k}</button>`).join("")}</div><div class="wt-expmos">${WT_MON.map((n,k)=>`<button type="button" data-m="${k}">${n}</button>`).join("")}</div></div>
+  <div class="wt-expface wt-dayv"><div class="wt-dayhd"><button type="button" class="wt-dayback" aria-label="Back to month">‹</button><b class="wt-daytitle"></b><span class="wt-daypick">Pick the day</span></div><div class="wt-dow">${["S","M","T","W","T","F","S"].map(x=>`<i>${x}</i>`).join("")}</div><div class="wt-days"></div>
+  <div class="wt-dayfoot"><button type="button" class="btn wt-dayb">Back</button><button type="button" class="btn primary wt-days-save" disabled>Save</button></div></div>`;
+  q.prepend(head);head.after(lock,sum,body);
+  let yrs=body.querySelector(".wt-expyrs"),mos=body.querySelector(".wt-expmos"),days=body.querySelector(".wt-days"),save=body.querySelector(".wt-days-save"),
+    mark=(box,k,v)=>Y("button",box).forEach(b=>b.classList.toggle("on",v!=null&&+b.dataset[k]===v)),
+    stat=(Y,M,D)=>{let exp=new Date(Y,M,D,23,59),t0=new Date(now.getFullYear(),now.getMonth(),now.getDate()),dd=Math.round((exp-t0)/864e5),mo=Math.max(0,Math.round(dd/30.4));
+      return [dd<0?"bad":dd<=60?"warn":"ok",dd<0?"Expired · Replace":dd<=60?`Expires in ${dd} day${dd===1?"":"s"}`:`Good · ${mo>=24?Math.floor(mo/12)+" yrs":mo+" mo"} left`]},
+    face=f=>{q.dataset.face=f;body.classList.remove("flip");void body.offsetWidth;body.classList.add("flip")},
+    buildDays=()=>{let first=new Date(y,m,1).getDay(),n=last(y,m),h="";for(let k=0;k<first;k++)h+="<i></i>";for(let k=1;k<=n;k++)h+=`<button type="button" data-d="${k}">${k}</button>`;days.innerHTML=h;
+      body.querySelector(".wt-daytitle").textContent=`${WT_MON[m]} ${y}`;Y("button",days).forEach(b=>b.onclick=()=>{d=+b.dataset.d;mark(days,"d",d);save.disabled=!1;let [c,t]=stat(y,m,d);body.querySelector(".wt-daypick").className="wt-daypick "+c;body.querySelector(".wt-daypick").textContent=t});
+      d&&d<=n?(mark(days,"d",d),save.disabled=!1):(d=null,save.disabled=!0,body.querySelector(".wt-daypick").className="wt-daypick",body.querySelector(".wt-daypick").textContent="Pick the day")},
+    toDay=()=>{buildDays();face("day")},
+    toYm=()=>{face("ym")},
+    paintSum=()=>{if(!saved){q.classList.remove("saved");st.className="wt-expst";st.textContent="";return}let [Y,M,D]=saved,[c,t]=stat(Y,M,D);q.classList.add("saved");q.classList.toggle("expired",c==="bad");st.className="wt-expst "+c;st.textContent=t;sum.querySelector("b").textContent=`${WT_MON[M]} ${D}, ${Y}`},
+    doSave=()=>{saved=[y,m,d];inp.value=`${y}-${pad(m+1)}-${pad(d)}T12:00`;inp.dataset.label=`${WT_MON[m]} ${d}, ${y}`;inp.dispatchEvent(new Event("change",{bubbles:!0}));q.classList.remove("editing");paintSum();q.dispatchEvent(new CustomEvent("wtexp",{bubbles:!0}))};
+  Y("button",yrs).forEach(b=>b.onclick=()=>{y=+b.dataset.y;mark(yrs,"y",y);m!=null&&toDay()});
+  Y("button",mos).forEach(b=>b.onclick=()=>{m=+b.dataset.m;mark(mos,"m",m);y!=null?toDay():null});
+  body.querySelector(".wt-dayback").onclick=toYm;body.querySelector(".wt-dayb").onclick=toYm;save.onclick=()=>d&&doSave();
+  sum.querySelector(".wt-expchg").onclick=()=>{q.classList.add("editing");face(saved?"day":"ym");saved&&buildDays()};
+  q.wtOpen=()=>{q.classList.remove("locked");q.classList.add("editing");face("ym")};q.wtLock=()=>{q.classList.add("locked");q.classList.remove("editing")};
+  q.wtSet=(Y,M,D)=>{y=Y;m=M;d=D;mark(yrs,"y",y);mark(mos,"m",m);doSave()};q.wtGet=()=>saved;
+  q.dataset.face="ym";paintSum()}
 function wtGroupAed(dlg,f){let sec=f.fields.find(x=>/\baed\b|defib/i.test(x.title??""));if(!sec)return;
   let parts=sec.items.filter(i=>i.submittable).map(i=>[i,D(`.wt-fq[data-it="${i.id}"]`,dlg)]).filter(([,q])=>q&&!q.closest(".wt-grp"));if(!parts.length)return;
   let grp=document.createElement("fieldset");grp.className="wt-fs wt-grp wt-fq wt-veh wt-bag wt-aed";grp.dataset.sec=sec.title;grp.innerHTML=`<legend>${sec.title}</legend>`;
   let exps=[];parts.forEach(([i,q])=>{let n=q.querySelector("input");if(i.type==="dateTime"&&n){wtExpPicker(q,n);exps.push([i,q])}
     else if(i.multiple&&i.options.length){q.classList.add("wt-chiprow");let o=q.querySelector("[data-other]");if(o){let l=document.createElement("button");l.type="button";l.className="wt-otherlink";l.textContent="+ Other…";o.before(l);o.classList.add("wt-aedother");o.placeholder="What else?";l.onclick=()=>{q.classList.add("otheron");o.focus()}}}
     grp.append(q)});
-  if(exps.length>1){let [,a]=exps[0];exps.slice(1).forEach(([,q])=>{let b=document.createElement("button");b.type="button";b.className="wt-same";b.textContent="Same as adult";b.hidden=!0;q.querySelector(".wt-exphead").append(b);b.classList.add("wt-same");
-    let sync=()=>{b.hidden=!a.wtGet()};a.addEventListener("wtexp",sync);b.onclick=()=>{let v=a.wtGet();v&&q.wtSet(...v)}})}
+  exps.forEach(([,q],k)=>{k===0?q.wtOpen():q.wtLock();let nx=exps[k+1];nx&&q.addEventListener("wtexp",()=>{nx[1].wtGet()||nx[1].wtOpen()})});
+  if(exps.length>1){let [,a]=exps[0];exps.slice(1).forEach(([,q])=>{let b=document.createElement("button");b.type="button";b.className="wt-same";b.textContent="Same as adult";q.querySelector(".wt-exphint").after(b);
+    b.onclick=()=>{let v=a.wtGet();v&&q.wtSet(...v)}})}
   let prev=Y(".wt-grp",dlg).pop();prev?prev.after(grp):D(".wt-fbody",dlg).prepend(grp);
   Y(".wt-fs",dlg).forEach(fs=>!fs.classList.contains("wt-grp")&&!fs.querySelector(".wt-fq")&&fs.remove())}
 function wtGroupBag(dlg,f){f.fields.filter(x=>/\bbag\b|kit check/i.test(x.title??"")).forEach(sec=>wtBagSec(dlg,sec))}
@@ -4370,6 +4380,27 @@ document.addEventListener("click",function(e){var t=e.target;if(!t.closest)retur
 .wt-expchg{all:unset;display:none;cursor:pointer;font-size:13px;font-weight:800;color:#1d4ed8;padding:2px 4px}
 .wt-exp.closed .wt-expyrs,.wt-exp.closed .wt-expmos,.wt-exp.closed .wt-expfoot{display:none!important}.wt-exp.closed .wt-expchg{display:inline-block}
 .wt-exp.closed .wt-same{display:none}
+
+/* AED v2: adult -> day flip -> save -> pediatric */
+.wt-exp .wt-expbody,.wt-exp .wt-expsum,.wt-exp .wt-explock{display:none}
+.wt-exp.editing .wt-expbody{display:block}.wt-exp.saved:not(.editing) .wt-expsum{display:flex}.wt-exp.locked .wt-explock{display:block}
+.wt-exp.locked{opacity:.6;background:#f8fafc}.wt-explock{font-size:12.5px;font-weight:600;color:#94a3b8}
+.wt-exp.editing{border-color:rgba(59,130,246,.55);box-shadow:0 0 0 3px rgba(59,130,246,.12)}
+.wt-expsum{align-items:baseline;gap:8px}.wt-expsum b{flex:1;font-size:19px;font-weight:850;color:#0b2346}.wt-exp.expired .wt-expsum b{color:#b91c1c}.wt-expsum .wt-expchg{display:inline-block!important}
+.wt-expface{display:none;flex-direction:column;gap:7px}.wt-exp[data-face=ym] .wt-ym,.wt-exp[data-face=day] .wt-dayv{display:flex}
+.wt-expbody{perspective:900px}.wt-expbody.flip>.wt-expface{animation:wtFlip .32s ease-out}
+@keyframes wtFlip{from{transform:rotateY(-80deg);opacity:0}to{transform:none;opacity:1}}
+.wt-exphint{font-size:13px;font-weight:600;color:#64748b}
+.wt-dayhd{display:flex;align-items:center;gap:8px}.wt-dayback{all:unset;cursor:pointer;width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font-size:22px;font-weight:700;color:#1d4ed8;background:#eff6ff}
+.wt-daytitle{font-size:17px;font-weight:850;color:#0b2346}.wt-daypick{margin-left:auto;font-size:12px;font-weight:800;padding:3px 9px;border-radius:999px;color:#64748b;background:#f1f5f9}
+.wt-daypick.ok{color:#15803d;background:rgba(134,239,172,.35)}.wt-daypick.warn{color:#b45309;background:rgba(253,230,138,.5)}.wt-daypick.bad{color:#fff;background:#dc2626}
+.wt-dow,.wt-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}.wt-dow i{font-style:normal;text-align:center;font-size:11px;font-weight:800;color:#94a3b8}
+.wt-days button{all:unset;box-sizing:border-box;cursor:pointer;text-align:center;height:34px;line-height:31px;border-radius:10px;font-size:14px;font-weight:750;color:#0b2346;border:1.5px solid #e2e8f0;background:rgba(255,255,255,.7)}
+.wt-days button:active{transform:scale(.94)}
+.wt-days button.on{background:linear-gradient(180deg,rgba(147,197,253,.5),rgba(59,130,246,.3));border-color:rgba(59,130,246,.6);color:#1d4ed8;box-shadow:inset 0 1px 0 rgba(255,255,255,.85),0 4px 12px -6px rgba(37,99,235,.5)}
+.wt-dayfoot{display:flex;gap:8px;margin-top:2px}.wt-dayfoot .btn{flex:1;min-height:40px!important}
+.wt-dayfoot .wt-days-save[disabled]{opacity:.45}
+.wt-exp .wt-same{align-self:flex-start}
 </style>
 </body>
 </html>
