@@ -25625,6 +25625,21 @@ async function wtSend(db2, formId, b, by) {
     throw e;
   }
 }
+function wtLast(db2, formId) {
+  const today = beachToday();
+  const rows = all(db2, "SELECT at, sent_by, body FROM watchtower_sends WHERE form_id = ? AND status = 'sent' ORDER BY at DESC LIMIT 40", formId);
+  const out = [];
+  for (const r of rows) {
+    const day = beachToday(new Date(String(r.at).replace(" ", "T") + "Z"));
+    if (day >= today) continue;
+    let b = null;
+    try { b = JSON.parse(r.body ?? "null"); } catch {}
+    if (!b || !Array.isArray(b.answers)) continue;
+    out.push({ day, at: r.at, by: r.sent_by, answers: b.answers });
+    if (out.length >= 5) break;
+  }
+  return out;
+}
 var wtGuardForms = (db2) => { const c = readDoc(db2, "config", "watchtower") ?? {}; return Array.isArray(c.guardForms) ? c.guardForms.filter((f) => f && typeof f.id === "string").map((f) => ({ id: wtStr(f.id, 100), name: wtStr(f.name) })) : []; };
 async function watchtowerPublic(res, path, url, db2, req, method) {
   wtTable(db2);
@@ -25648,6 +25663,7 @@ async function watchtowerPublic(res, path, url, db2, req, method) {
     const date = /^\d{4}-\d{2}-\d{2}$/.test(q) ? q : beachToday();
     return json(res, 200, { date, squads: wtSquadCrew(db2, date).filter((s) => s.crew.some((g) => g.lg.toUpperCase() === gid)) }, { "cache-control": "no-store" });
   }
+  if (path === "/public/watchtower/last" && method === "GET") return json(res, 200, { recent: wtLast(db2, formId) }, { "cache-control": "no-store" });
   if (path === "/public/watchtower/send" && method === "POST") {
     const today = get(db2, "SELECT COUNT(*) AS n FROM watchtower_sends WHERE sent_by = ? AND at >= datetime('now', '-1 day')", gid).n;
     if (today >= 30) throw new HttpErr(429, "That's a lot of forms for one day. Ask a supervisor.");
@@ -25689,6 +25705,8 @@ async function watchtowerRoute(res, path, ctx = {}) {
   }
   const om = path.match(/^\/store\/watchtower\/forms\/([A-Za-z0-9_-]{1,100})\/items\/([A-Za-z0-9_-]{1,100})\/options$/);
   if (om && method === "GET") return json(res, 200, { options: await wtOptions(om[1], om[2]) }, { "cache-control": "no-store" });
+  const lm = path.match(/^\/store\/watchtower\/forms\/([A-Za-z0-9_-]{1,100})\/last$/);
+  if (lm && method === "GET") return json(res, 200, { recent: wtLast(db2, lm[1]) }, { "cache-control": "no-store" });
   const sm = path.match(/^\/store\/watchtower\/forms\/([A-Za-z0-9_-]{1,100})\/responses$/);
   if (sm && method === "POST") return json(res, 200, await wtSend(db2, sm[1], await body(req), me?.identifier));
   if (method !== "GET") throw new HttpErr(405, "Method not allowed.");
@@ -25749,7 +25767,7 @@ function createHostedServer(db2, opts) {
       opts.api.emit("request", req, res);
       return;
     }
-    if ((path === "/public/schedule" || path === "/public/week" || path === "/public/training" || path === "/public/watchtower/form" || path === "/public/watchtower/options" || path === "/public/watchtower/crew") && method === "GET" || (path === "/public/training/log" || path === "/public/training/undo" || path === "/public/watchtower/send") && method === "POST") {
+    if ((path === "/public/schedule" || path === "/public/week" || path === "/public/training" || path === "/public/watchtower/form" || path === "/public/watchtower/options" || path === "/public/watchtower/crew" || path === "/public/watchtower/last") && method === "GET" || (path === "/public/training/log" || path === "/public/training/undo" || path === "/public/watchtower/send") && method === "POST") {
       if (method === "POST" && req.headers["x-requested-with"] !== "bps") throw new HttpErr(403, "Request refused.");
       const ip = String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "").split(",").pop().trim();
       const now = Date.now();

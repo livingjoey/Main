@@ -2809,7 +2809,7 @@ function wtPsiSlider(q,n){q.classList.add("wt-o2");let sp=q.querySelector(":scop
   sl.addEventListener("keydown",e=>{let v=+(n.value||0);if(e.key==="ArrowRight"||e.key==="ArrowUp"){e.preventDefault();set(v+step)}if(e.key==="ArrowLeft"||e.key==="ArrowDown"){e.preventDefault();set(v-step)}});
   n.addEventListener("input",()=>paint(n.value));paint(n.value)}
 function wtSwipe(btn){if(btn.dataset.sw)return;btn.dataset.sw="1";let bar=btn.parentNode,grp=btn.closest(".wt-grp"),bag=bar.classList.contains("wt-bagbar"),
-  txt=bag?"Slide if all stocked":"Everything working? Slide",done=bag?"All stocked":"All good";
+  txt=btn.dataset.swt||(bag?"Slide if all stocked":"Everything working? Slide"),done=btn.dataset.swd||(bag?"All stocked":"All good");
   let sw=document.createElement("div");sw.className="wt-swipe";sw.setAttribute("role","button");sw.tabIndex=0;sw.setAttribute("aria-label",done);
   sw.innerHTML=`<i class="wt-swfill"></i><span class="wt-swtext">${txt}</span><span class="wt-swdone">✓ ${done}</span><b class="wt-swthumb"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path class="a" d="M9 6l6 6-6 6"/><path class="c" d="M5 12.5l4.5 4.5L19 7.5"/></svg></b>`;
   btn.hidden=!0;btn.style.display="none";bar.classList.add("wt-hasswipe");bar.append(sw);
@@ -2852,20 +2852,44 @@ function wtExpPicker(q,inp){q.classList.add("wt-exp");inp.dataset.dt="exp";inp.v
   Y("button",mos).forEach(b=>b.onclick=()=>{m=+b.dataset.m;mark(mos,"m",m);y!=null?toDay():null});
   body.querySelector(".wt-dayback").onclick=toYm;body.querySelector(".wt-dayb").onclick=toYm;save.onclick=()=>d&&doSave();
   sum.querySelector(".wt-expchg").onclick=()=>{q.classList.add("editing");face(saved?"day":"ym");saved&&buildDays()};
-  q.wtOpen=()=>{q.classList.remove("locked");q.classList.add("editing");face("ym")};q.wtLock=()=>{q.classList.add("locked");q.classList.remove("editing")};
-  q.wtSet=(Y,M,D)=>{y=Y;m=M;d=D;mark(yrs,"y",y);mark(mos,"m",m);doSave()};q.wtGet=()=>saved;
+  q.wtOpen=()=>{q.classList.remove("locked");q.classList.add("editing");face("ym")};q.wtLock=t=>{t&&(lock.textContent=t);q.classList.add("locked");q.classList.remove("editing")};
+  q.wtSet=(Y,M,D)=>{q.classList.remove("locked");y=Y;m=M;d=D;mark(yrs,"y",y);mark(mos,"m",m);doSave()};q.wtGet=()=>saved;
   q.dataset.face="ym";paintSum()}
+function wtCompCard(q){q.classList.add("wt-exp","wt-comp");let box=q.querySelector(".wt-checks");if(!box)return;
+  let sp=q.querySelector(":scope>span"),head=document.createElement("div");head.className="wt-exphead";sp&&head.append(sp);let st=document.createElement("b");st.className="wt-expst";head.append(st);
+  let lock=document.createElement("div");lock.className="wt-explock";let sum=document.createElement("div");sum.className="wt-expsum";sum.innerHTML='<b></b><button type="button" class="wt-expchg">Change</button>';
+  let body=document.createElement("div");body.className="wt-expbody wt-compbody";body.innerHTML='<div class="wt-exphint">Tap what\'s in the case</div>';
+  let foot=document.createElement("div");foot.className="wt-dayfoot";foot.innerHTML='<button type="button" class="btn primary wt-days-save" disabled>Save</button>';
+  q.prepend(head);head.after(lock,sum,body);[...q.children].filter(x=>x!==head&&x!==lock&&x!==sum&&x!==body).forEach(x=>body.append(x));body.append(foot);
+  let save=foot.querySelector("button"),cbs=Y("input[type=checkbox]",box),oth=box.querySelector("[data-other]"),saved=null,
+    vals=()=>{let v=cbs.filter(c=>c.checked).map(c=>c.value),o=oth?.value.trim();o&&v.push(o);return v},
+    upd=()=>{save.disabled=!vals().length},
+    paint=()=>{if(!saved){q.classList.remove("saved");st.className="wt-expst";st.textContent="";return}q.classList.add("saved");let miss=cbs.filter(c=>!c.checked).map(c=>c.value);
+      st.className="wt-expst "+(miss.length?"warn":"ok");st.textContent=miss.length?`Missing ${miss.join(", ")}`:`All ${cbs.length} here`;sum.querySelector("b").textContent=saved.join(", ")},
+    doSave=()=>{saved=vals();if(!saved.length)return;q.classList.remove("editing");paint();q.dispatchEvent(new CustomEvent("wtexp",{bubbles:!0}))};
+  box.addEventListener("change",upd);box.addEventListener("input",upd);save.onclick=doSave;
+  sum.querySelector(".wt-expchg").onclick=()=>{q.classList.add("editing");upd()};
+  q.wtOpen=()=>{q.classList.remove("locked");q.classList.add("editing");upd()};q.wtLock=t=>{t&&(lock.textContent=t);q.classList.add("locked");q.classList.remove("editing")};
+  q.wtSet=v=>{let rest=[];(Array.isArray(v)?v:[v]).forEach(x=>{let c=cbs.find(c=>c.value===x);c?c.checked=!0:rest.push(x)});cbs.forEach(c=>c.checked=(Array.isArray(v)?v:[v]).includes(c.value));
+    if(oth&&rest.length){oth.value=rest.join(", ");q.classList.add("otheron")}box.dispatchEvent(new Event("change",{bubbles:!0}));q.classList.remove("locked");doSave()};
+  q.wtGet=()=>saved;paint()}
 function wtGroupAed(dlg,f){let sec=f.fields.find(x=>/\baed\b|defib/i.test(x.title??""));if(!sec)return;
   let parts=sec.items.filter(i=>i.submittable).map(i=>[i,D(`.wt-fq[data-it="${i.id}"]`,dlg)]).filter(([,q])=>q&&!q.closest(".wt-grp"));if(!parts.length)return;
   let grp=document.createElement("fieldset");grp.className="wt-fs wt-grp wt-fq wt-veh wt-bag wt-aed";grp.dataset.sec=sec.title;grp.innerHTML=`<legend>${sec.title}</legend>`;
-  let exps=[];parts.forEach(([i,q])=>{let n=q.querySelector("input");if(i.type==="dateTime"&&n){wtExpPicker(q,n);exps.push([i,q])}
-    else if(i.multiple&&i.options.length){q.classList.add("wt-chiprow");let o=q.querySelector("[data-other]");if(o){let l=document.createElement("button");l.type="button";l.className="wt-otherlink";l.textContent="+ Other…";o.before(l);o.classList.add("wt-aedother");o.placeholder="What else?";l.onclick=()=>{q.classList.add("otheron");o.focus()}}}
+  let bar=document.createElement("div");bar.className="wt-bagbar wt-copybar";bar.hidden=!0;bar.innerHTML='<div class="wt-bagsum"><b>Yesterday</b><span class="wt-bagmiss"></span></div><button type="button" class="wt-allyes" data-swt="Slide to copy yesterday" data-swd="Copied from yesterday">Copy yesterday</button>';grp.append(bar);
+  let cards=[];parts.forEach(([i,q])=>{let n=q.querySelector("input");if(i.type==="dateTime"&&n){wtExpPicker(q,n);cards.push([i,q,"exp"])}
+    else if(i.multiple&&i.options.length){q.classList.add("wt-chiprow");let o=q.querySelector("[data-other]");if(o){let l=document.createElement("button");l.type="button";l.className="wt-otherlink";l.textContent="+ Other…";o.before(l);o.classList.add("wt-aedother");o.placeholder="What else?";l.onclick=()=>{q.classList.add("otheron");o.focus()}}
+      wtCompCard(q);cards.push([i,q,"comp"])}
     grp.append(q)});
-  exps.forEach(([,q],k)=>{k===0?q.wtOpen():q.wtLock();let nx=exps[k+1];nx&&q.addEventListener("wtexp",()=>{nx[1].wtGet()||nx[1].wtOpen()})});
-  if(exps.length>1){let [,a]=exps[0];exps.slice(1).forEach(([,q])=>{let b=document.createElement("button");b.type="button";b.className="wt-same";b.textContent="Same as adult";q.querySelector(".wt-exphint").after(b);
-    b.onclick=()=>{let v=a.wtGet();v&&q.wtSet(...v)}})}
+  let nm=q=>(q.querySelector(".wt-exphead>span")?.childNodes[0]?.textContent??"").trim().toLowerCase();
+  cards.forEach(([,q],k)=>{k===0?q.wtOpen():q.wtLock(`Opens after the ${nm(cards[k-1][1])} ${cards[k-1][2]==="exp"?"are":"is"} saved`);let nx=cards[k+1];nx&&q.addEventListener("wtexp",()=>{nx[1].wtGet()||nx[1].wtOpen()})});
   let prev=Y(".wt-grp",dlg).pop();prev?prev.after(grp):D(".wt-fbody",dlg).prepend(grp);
-  Y(".wt-fs",dlg).forEach(fs=>!fs.classList.contains("wt-grp")&&!fs.querySelector(".wt-fq")&&fs.remove())}
+  Y(".wt-fs",dlg).forEach(fs=>!fs.classList.contains("wt-grp")&&!fs.querySelector(".wt-fq")&&fs.remove());
+  wtReq(`/store/watchtower/forms/${encodeURIComponent(f.id)}/last`,`/public/watchtower/last?${wtQ({form:f.id})}`).then(r=>{let d={last:(r?.recent??[]).find(e=>(e.answers??[]).some(x=>x.fieldId===sec.id))};if(!d.last)return;let a=d.last.answers.find(x=>x.fieldId===sec.id);
+    let got=cards.map(([i,q,k])=>{let v=a.items.find(x=>x.itemId===i.id)?.value;if(v==null||v==="")return null;if(k==="exp"){let t=new Date(v);if(isNaN(t))return null;return [q,[t.getFullYear(),t.getMonth(),t.getDate()],`${nm(q).replace(/ pads$/,"")[0].toUpperCase()+nm(q).replace(/ pads$/,"").slice(1)} ${WT_MON[t.getMonth()]} ${t.getDate()}, ${t.getFullYear()}`]}
+      let arr=Array.isArray(v)?v:[v];return [q,arr,arr.join(", ")]}).filter(Boolean);if(!got.length)return;
+    let t0=new Date();t0.setDate(t0.getDate()-1);let yd=`${t0.getFullYear()}-${String(t0.getMonth()+1).padStart(2,"0")}-${String(t0.getDate()).padStart(2,"0")}`,ld=String(d.last.day??""),lp=ld.split("-").map(Number);bar.querySelector(".wt-bagsum b").textContent=ld===yd?"Yesterday":lp.length===3?`Last entry · ${WT_MON[lp[1]-1]} ${lp[2]}`:"Last entry";bar.querySelector(".wt-bagmiss").textContent=got.map(g=>g[2]).join(" · ");
+    bar.querySelector(".wt-allyes").onclick=()=>got.forEach(([q,v])=>Array.isArray(v)&&typeof v[0]==="number"?q.wtSet(...v):q.wtSet(v));bar.hidden=!1}).catch(()=>{})}
 function wtGroupBag(dlg,f){f.fields.filter(x=>/\bbag\b|kit check/i.test(x.title??"")).forEach(sec=>wtBagSec(dlg,sec))}
 function wtBagSec(dlg,sec){
   let items=sec.items.filter(i=>i.submittable),el=i=>D(`.wt-fq[data-it="${i.id}"]`,dlg),parts=items.map(i=>[i,el(i)]).filter(([,q])=>q&&!q.closest(".wt-grp"));if(!parts.length)return;
@@ -4367,7 +4391,6 @@ document.addEventListener("click",function(e){var t=e.target;if(!t.closest)retur
 .wt-expyrs button:active,.wt-expmos button:active{transform:scale(.95)}
 .wt-expyrs button.on,.wt-expmos button.on{background:linear-gradient(180deg,rgba(147,197,253,.45),rgba(59,130,246,.25));border-color:rgba(59,130,246,.6);color:#1d4ed8;box-shadow:inset 0 1px 0 rgba(255,255,255,.85),0 4px 12px -6px rgba(37,99,235,.5)}
 .wt-expfoot{display:flex;align-items:center;gap:8px}.wt-expval{display:none!important}.wt-expfoot input{display:none!important}.wt-exp.dayon .wt-expfoot input{display:block!important;flex:1;min-height:38px!important;padding:6px 10px!important;font-size:15px!important}.wt-exp.dayon .wt-expday{display:none}
-.wt-same{all:unset;cursor:pointer;font-size:12.5px;font-weight:800;color:#1d4ed8;background:#eff6ff;border:1px solid #bfdbfe;border-radius:999px;padding:3px 10px}.wt-same[hidden]{display:none}
 .wt-aed .wt-chiprow{border:1px solid #e2e8f0;border-radius:14px;padding:10px 12px!important;background:#fff}
 .wt-aed .wt-chiprow .wt-checks{align-items:center}.wt-aedother{display:none!important}.wt-aed .otheron .wt-aedother{display:block!important;flex:1 1 100%;min-height:38px!important;padding:6px 10px!important;font-size:15px!important}.wt-aed .otheron .wt-otherlink{display:none}
 
@@ -4379,7 +4402,6 @@ document.addEventListener("click",function(e){var t=e.target;if(!t.closest)retur
 .wt-expread{display:flex;align-items:baseline;gap:6px;min-height:22px}.wt-expread b{font-size:19px!important;margin:0!important}.wt-expread>span{flex:1}
 .wt-expchg{all:unset;display:none;cursor:pointer;font-size:13px;font-weight:800;color:#1d4ed8;padding:2px 4px}
 .wt-exp.closed .wt-expyrs,.wt-exp.closed .wt-expmos,.wt-exp.closed .wt-expfoot{display:none!important}.wt-exp.closed .wt-expchg{display:inline-block}
-.wt-exp.closed .wt-same{display:none}
 
 /* AED v2: adult -> day flip -> save -> pediatric */
 .wt-exp .wt-expbody,.wt-exp .wt-expsum,.wt-exp .wt-explock{display:none}
@@ -4400,7 +4422,16 @@ document.addEventListener("click",function(e){var t=e.target;if(!t.closest)retur
 .wt-days button.on{background:linear-gradient(180deg,rgba(147,197,253,.5),rgba(59,130,246,.3));border-color:rgba(59,130,246,.6);color:#1d4ed8;box-shadow:inset 0 1px 0 rgba(255,255,255,.85),0 4px 12px -6px rgba(37,99,235,.5)}
 .wt-dayfoot{display:flex;gap:8px;margin-top:2px}.wt-dayfoot .btn{flex:1;min-height:40px!important}
 .wt-dayfoot .wt-days-save[disabled]{opacity:.45}
-.wt-exp .wt-same{align-self:flex-start}
+/* window 5 v3: components card + copy yesterday */
+.wt-aed .wt-comp.wt-chiprow{display:flex!important;flex-direction:column!important;gap:7px!important;padding:9px 12px!important}
+.wt-comp .wt-compbody{display:none}.wt-comp.editing .wt-compbody{display:flex;flex-direction:column;gap:8px}
+.wt-comp .wt-checks{display:flex!important;flex-wrap:wrap;gap:6px}
+.wt-comp .wt-expsum b{font-size:16px}
+.wt-comp .wt-dayfoot{display:flex;justify-content:flex-end}
+.wt-comp .wt-dayfoot .btn{min-width:110px}
+.wt-aed .wt-copybar{position:static!important;margin:0 0 2px!important}
+.wt-aed .wt-copybar[hidden]{display:none!important}
+.wt-copybar .wt-bagsum{flex-wrap:wrap!important;row-gap:1px!important}.wt-copybar .wt-bagmiss{color:#475569!important;font-weight:650!important;white-space:normal!important;text-align:left!important;flex:1 1 100%!important;margin:0!important;line-height:1.3}
 </style>
 </body>
 </html>
