@@ -2999,7 +2999,7 @@ function wtGroup1(dlg,f){let items=f.fields.flatMap(x=>x.items).filter(i=>i.subm
   let nb=q(nm)?.querySelector("[data-wtrec]");if(nb){nb.classList.add("wt-namebox");let card=document.createElement("div");card.className="wt-namecard";card.hidden=!0;card.innerHTML='<span class="wt-av"></span><span class="wt-nct"><b></b><small></small><small class="wt-ncw" hidden></small></span><button type="button" class="wt-nchg">Change</button>';nb.before(card);let done=document.createElement("button");done.type="button";done.className="wt-ndone";done.textContent="Done";nb.after(done);done.onclick=()=>{nb.classList.remove("open");done.classList.remove("on");sync()};
     let sync=()=>{let sel=nb.querySelector("select"),cks=Y("input[type=checkbox]:checked",nb);if(!sel&&!nb.querySelector("input[type=checkbox]"))return;let all=sel?[sel.value&&sel.selectedOptions[0]?.textContent||""].filter(Boolean):cks.sort((a,b)=>(b.value===nb.dataset.first)-(a.value===nb.dataset.first)).map(c=>c.parentNode.textContent.trim()),v=all[0]||"",op=nb.classList.contains("open");card.hidden=!v||op;nb.classList.toggle("hide",!!v&&!op);card.querySelector("b").textContent=v;let cw=card.querySelector(".wt-ncw");cw.textContent=all.length>1?`With ${all.slice(1).join(", ")}`:"";cw.hidden=all.length<2;card.querySelector(".wt-av").textContent=v.split(/\s+/).map(w=>w[0]).slice(0,2).join("").toUpperCase();let pre=nb.parentElement.querySelector(".wt-pre");card.querySelector("small").textContent=(wtG?.lg?`${wtG.lg} · `:"")+(pre?.textContent.replace(/\.$/,"")||"Your name")};
     card.querySelector(".wt-nchg").onclick=()=>{nb.classList.add("open");sync();let sel=nb.querySelector("select");sel?sel.focus():(done.classList.add("on"),nb.querySelector(".wt-recq")?.focus())};nb.addEventListener("change",e=>{if(e.target.type==="checkbox"){nb.classList.contains("open")||setTimeout(sync,0);return}nb.classList.remove("open");setTimeout(sync,0)});new MutationObserver(()=>setTimeout(sync,0)).observe(nb,{childList:!0,subtree:!0});sync()}
-  let ub=q(un)?.querySelector("[data-wtrec]")??(un?.type==="text"?q(un):null);if(ub){ub.classList.add("wt-bubbles");let mk=()=>{let sel=ub.querySelector("select");if(!sel||sel.dataset.tap)return;let keep=[...sel.options].filter(o=>o.value&&WT_SQUADS.includes(wtSqNum(o.textContent)));if(keep.length){[...sel.options].forEach(o=>o.value&&!keep.includes(o)&&o.remove());keep.forEach(o=>{o.setAttribute("value",o.value);o.textContent=`Squad ${wtSqNum(o.textContent)}`})}wtTapList(sel)};new MutationObserver(mk).observe(ub,{childList:!0});mk()}}
+  let ub=q(un)?.querySelector("[data-wtrec]")??(un?.type==="text"?q(un):null);if(ub){ub.classList.add("wt-bubbles");let mk=()=>{let sel=ub.querySelector("select");if(!sel||sel.dataset.tap)return;let keep=[...sel.options].filter(o=>o.value&&WT_SQUADS.includes(wtSqNum(o.textContent)));if(keep.length){[...sel.options].forEach(o=>o.value&&!keep.includes(o)&&o.remove());keep.forEach(o=>{o.setAttribute("value",o.value);/\b(?:sq|squad)/i.test(o.textContent)&&(o.textContent=`Squad ${wtSqNum(o.textContent)}`)})}wtTapList(sel)};new MutationObserver(mk).observe(ub,{childList:!0});mk()}}
 var wtWhenVal=dlg=>D('[name="wt__when"]',dlg)?.value||D('[data-when] input[type=datetime-local]',dlg)?.value||"";
 function wtTapList(sel){if(sel.dataset.tap||sel.options.length>30||sel.closest(".wt-namebox"))return;sel.dataset.tap="1";let box=document.createElement("div");box.className="wt-taps";
   [...sel.options].filter(o=>o.value).forEach(o=>{let b=document.createElement("button");b.type="button";b.textContent=o.textContent;b.dataset.v=o.value;b.onclick=()=>{sel.value=o.value;Y("button",box).forEach(x=>x.classList.toggle("on",x===b));sel.dispatchEvent(new Event("change",{bubbles:!0}))};sel.value===o.value&&b.classList.add("on");box.append(b)});
@@ -3026,9 +3026,9 @@ function wtAttest(dlg,send){D(".wt-att",dlg)?.remove();let ov=document.createEle
 var wtMvOn=()=>{try{return localStorage.getItem("bp.wtMobile")!=="0"}catch{return!0}};
 function wtMvCss(){if(document.getElementById("wt-mv-css"))return;let out=[],pre=sel=>sel.split(",").map(x=>{x=x.trim();return x.startsWith(".dialog.wt-wizdlg")?x.replace(".dialog.wt-wizdlg",".dialog.wt-wizdlg.wt-mv"):`.wt-mv ${x}`}).join(",");
   for(let sh of document.styleSheets){let rules;try{rules=sh.cssRules}catch{continue}for(let r of rules){if(r.type!==4||!/max-width:\s*760px/.test(r.conditionText||r.media?.mediaText||"")||!/wt-/.test(r.cssText))continue;for(let x of r.cssRules)x.selectorText&&out.push(`${pre(x.selectorText)}{${x.style.cssText}}`)}}
-  out.push(".dialog.wt-wizdlg.wt-mv{inset:auto!important;left:50%!important;top:50%!important;transform:translate(-50%,-50%)!important;width:min(440px,96vw)!important;max-width:min(440px,96vw)!important;height:min(880px,94dvh)!important;max-height:94dvh!important;border-radius:26px!important;box-shadow:0 30px 80px rgba(15,23,42,.35)}");
+  
   let st=document.createElement("style");st.id="wt-mv-css";st.textContent=out.join("\n");document.head.append(st)}
-function wtMvTog(dlg,f,fid,lg,close){if(matchMedia("(max-width: 760px)").matches)return;let on=wtMvOn(),b=document.createElement("button");b.type="button";b.className="wt-mvtog";b.setAttribute("aria-pressed",String(on));b.title=on?"Switch to the full form":"Switch to the step-by-step phone view";
+function wtMvTog(dlg,f,fid,lg,close){if(matchMedia("(max-width: 760px)").matches)return;dlg.classList.add("wt-full");let on=wtMvOn(),b=document.createElement("button");b.type="button";b.className="wt-mvtog";b.setAttribute("aria-pressed",String(on));b.title=on?"Switch to the full form":"Switch to the step-by-step phone view";
   b.innerHTML='<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.2"/><path d="M11 18.5h2"/></svg>';b.setAttribute("aria-label","Mobile view");
   b.onclick=()=>{try{localStorage.setItem("bp.wtMobile",on?"0":"1")}catch{}close();setTimeout(()=>wtFill(fid,lg),0)};let x=D(".wt-fh [data-close]",dlg);x?x.before(b):D(".wt-fh",dlg)?.append(b)}
 function wtSteps(dlg){let form=D("form",dlg);form.classList.add("wt-wiz");dlg.classList.add("wt-wizdlg");
@@ -3104,7 +3104,7 @@ async function wtPrefill(dlg,f,lg){let items=f.fields.flatMap(x=>x.items.map(i=>
     Y("input[type=checkbox]",crBox).forEach(c=>{c.checked=hit.some(o=>o.id===c.value)});crBox.dataset.first=hit[0]?.id??"";crBox.querySelector("input[type=checkbox]")&&crBox.dispatchEvent(new Event("change",{bubbles:!0}));let s=D("select",crBox);s&&hit[0]&&(s.value=hit[0].id,s.dispatchEvent(new Event("change",{bubbles:!0})));
     note.textContent=`Filled from the ${sq.squad} schedule${lg?"":" for that day"}.${miss.length?` Not found in Watchtower: ${miss.join(", ")}.`:""}`};
   let mine=lg?squads.find(q=>q.crew.some(g=>g.lg.toUpperCase()===lg.toUpperCase())):null;
-  let pickSquad=sq=>{if(!sq||!sqBox)return;let o=sqOpts.find(o=>wtSqNum(o.name)&&wtSqNum(o.name)===wtSqNum(sq.squad||sq.code));let s=D("select",sqBox);if(o&&s){s.value=o.id;Y(".wt-taps button",sqBox).forEach(b=>b.classList.toggle("on",b.dataset.v===o.id));dlg.wtSq&&dlg.wtSq()}};
+  let pickSquad=sq=>{if(!sq||!sqBox)return;let n=wtSqNum(sq.squad||sq.code),s=D("select",sqBox);if(!n||!s)return;let os=[...s.options].filter(o=>o.value&&wtSqNum(o.textContent)===n),o=os.find(o=>/\b(?:sq|squad)/i.test(o.textContent))??os[0];if(!o)return;s.value=o.value;Y(".wt-taps button",sqBox).forEach(b=>b.classList.toggle("on",b.dataset.v===o.value));dlg.wtSq&&dlg.wtSq()};
   if(mine){pickSquad(mine);apply(mine)}else if(squads.length===1&&!sqIt)apply(squads[0]);
   sqBox&&sqBox.addEventListener("change",()=>{let s=D("select",sqBox),name=s?.selectedOptions[0]?.textContent,n=wtSqNum(name);apply(n?squads.find(q=>wtSqNum(q.squad||q.code)===n):null)})}
 function wtFill(fid,lg){wtG=lg?{lg,pin:wtG?.pin}:null;let f=wtS.detail[fid]?.form;if(!f)return;let key=(crypto.randomUUID?.()??`${Date.now()}-${Math.random().toString(36).slice(2)}`).replace(/[^A-Za-z0-9-]/g,"");
@@ -4775,6 +4775,17 @@ html body .wt-hasswipe:not(.wt-copybar)>.wt-swipe.done .wt-swthumb{background:li
 .wt-mvtog svg{width:16px;height:16px}
 .wt-mvtog[aria-pressed="true"]{background:rgba(219,234,254,.85);border-color:#93c5fd;color:#1d4ed8}
 .wt-fh:has(.wt-mvtog) .wt-sqmark{right:86px}
+
+/* tablet/desktop: check-out fills the whole screen, portrait and landscape (Joey 2026-12-18) */
+html body .dialog.wt-full{position:fixed!important;inset:0!important;left:0!important;top:0!important;transform:none!important;width:100vw!important;max-width:100vw!important;height:100dvh!important;max-height:100dvh!important;border-radius:0!important;margin:0!important;box-sizing:border-box;display:flex;flex-direction:column;padding:20px 24px calc(16px + env(safe-area-inset-bottom))!important;box-shadow:none!important}
+html body .dialog.wt-full>.wt-fill{flex:1;min-height:0;height:100%;max-height:none!important;width:min(880px,100%);margin:0 auto}
+html body .dialog.wt-full:not(.wt-mv) .wt-fbody{flex:1;min-height:0;overflow:auto}
+
+/* guard/landing background: white + tower + waves stay fixed and fill the screen (Joey 2026-12-18) */
+.ld{min-height:100dvh;box-sizing:border-box;overflow:visible}
+.ld>.ld-waves{position:fixed;left:0;right:0;bottom:0}
+.ld>.ld-tower{position:fixed}
+html:has(.ld){background:#fff}
 </style>
 </body>
 </html>
