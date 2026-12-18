@@ -23304,11 +23304,11 @@ function regularDaysOff(p, date2) {
 function availability(p, date2) {
   if (!p.active) return { available: false, reason: "inactive", timeOffId: null, note: "" };
   const overrides = p.timeOff.filter((t) => t.startDate <= date2 && t.endDate >= date2);
-  const absence = overrides.find((t) => t.type !== "extra_workday");
+  const absence = overrides.find((t) => t.type !== "extra_workday" && t.type !== "swap_in");
   if (absence) {
     return { available: false, reason: absence.type, timeOffId: absence.id, note: absence.note };
   }
-  const extra = overrides.find((t) => t.type === "extra_workday");
+  const extra = overrides.find((t) => t.type === "extra_workday" || t.type === "swap_in");
   if (extra) return { available: true, reason: null, timeOffId: extra.id, note: extra.note };
   if (regularDaysOff(p, date2).has(weekdayIndex(date2))) return { available: false, reason: "regular_day_off", timeOffId: null, note: "" };
   return { available: true, reason: null, timeOffId: null, note: "" };
