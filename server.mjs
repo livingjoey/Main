@@ -25627,14 +25627,9 @@ function gpRow(db2, pid) {
 }
 var gpInfo = (r) => r ? { state: r.state, assignedBy: r.assigned_by, assignedAt: r.assigned_at, expiresAt: r.expires_at, setAt: r.set_at, setBy: r.set_by ?? null, lastUsed: r.last_used } : { state: "none" };
 var gpHashOk = (pin, r) => !!r && checkPassword(pin, r.salt, r.hash);
-function gpLock(key) {
-  const f = gpFails.get(key);
-  if (f && f.n >= 5 && f.until > Date.now()) throw new HttpErr(429, "Too many wrong PINs. Try again in 15 minutes.");
-}
-function gpMiss(key) {
-  const now = Date.now(), f = gpFails.get(key);
-  gpFails.set(key, { n: (f && f.until > now ? f.n : 0) + 1, until: now + 15 * 6e4 });
-}
+// Joey (2026-12-18): no PIN lockouts. gpLock/gpMiss are kept as no-ops.
+function gpLock(key) {}
+function gpMiss(key) {}
 function gpAssign(db2, pid, by, typed, official) {
   gpTable(db2);
   // Admins type the PIN themselves (Joey, 2026-12-18: no random PINs). Temporary = guard must swap it;
@@ -25732,17 +25727,16 @@ function wtAttestCheck(db2, b, by, guard) {
     const p = gpVerify(db2, by, a.pin);
     return JSON.stringify({ v: WT_ATTEST_V, at: new Date().toISOString(), by: String(by), name: String(p.name ?? ""), pinChecked: true, personal: true });
   }
-  const who = String(by ?? "?"), now = Date.now(), f = wtAttFails.get(who);
-  if (f && f.n >= 5 && f.until > now) throw new HttpErr(429, "Too many wrong PINs. Try again in 15 minutes.");
-  const pinSet = String((readDoc(db2, "config", "settings") ?? {}).quickPin ?? "");
-  const pin = String(a.pin ?? "").slice(0, 32);
-  if (!pin) throw new HttpErr(400, "Enter your PIN to sign.");
-  if (pinSet && !(pin.length === pinSet.length && timingSafeEqual2(Buffer.from(pin), Buffer.from(pinSet)))) {
-    wtAttFails.set(who, { n: (f && f.until > now ? f.n : 0) + 1, until: now + 15 * 6e4 });
-    throw new HttpErr(422, "That PIN is not right.");
+  // Admin-side sends: the admin signs as their own guard, with that guard's own PIN (Joey, 2026-12-18).
+  const as = normaliseId(String(a.as ?? "").slice(0, 12));
+  if (!as) throw new HttpErr(400, "Enter your guard number to sign.");
+  if (!String(a.pin ?? "")) throw new HttpErr(400, "Enter your PIN to sign.");
+  let p;
+  try { p = gpVerify(db2, as, a.pin); } catch (e) {
+    if (e && e.extra && e.extra.pinSetup) throw new HttpErr(409, "That's a temporary PIN. Set up your own PIN first: tap the logo to open your guard view.");
+    throw e;
   }
-  wtAttFails.delete(who);
-  return JSON.stringify({ v: WT_ATTEST_V, at: new Date().toISOString(), by: who, pinChecked: !!pinSet });
+  return JSON.stringify({ v: WT_ATTEST_V, at: new Date().toISOString(), by: String(by ?? ""), as: String(p.lgNumber ?? as), name: String(p.name ?? ""), pinChecked: true, personal: true });
 }
 async function wtSend(db2, formId, b, by, guard) {
   const attest = wtAttestCheck(db2, b, by, guard);
@@ -25942,8 +25936,6 @@ function createHostedServer(db2, opts) {
       const pinSet = String((readDoc(db2, "config", "settings") ?? {}).quickPin ?? "");
       if (pinSet) {
         const pin = String(req.headers["x-access-pin"] ?? "");
-        const pf = pinFails.get(ip);
-        if (pf && pf.n >= 10 && pf.until > now) throw new HttpErr(429, "Too many wrong PINs. Try again in 15 minutes.");
         if (!pin) return json(res, 401, { error: "Enter the access PIN.", pinRequired: true }, { "cache-control": "no-store" });
         let ok = pin.length === pinSet.length && timingSafeEqual2(Buffer.from(pin), Buffer.from(pinSet));
         if (!ok && /^\d{4}$/.test(pin)) {
@@ -25954,10 +25946,8 @@ function createHostedServer(db2, opts) {
           ok = !!r && (r.state === "set" || r.state === "temp") && gpHashOk(pin, r);
         }
         if (!ok) {
-          pinFails.set(ip, { n: (pf && pf.until > now ? pf.n : 0) + 1, until: now + 15 * 6e4 });
           return json(res, 401, { error: "That PIN is not right.", pinRequired: true, wrongPin: true }, { "cache-control": "no-store" });
         }
-        pinFails.delete(ip);
       }
       if (path === "/public/pin" || path === "/public/pin/setup") {
         if (method === "GET") {
