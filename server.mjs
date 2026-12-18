@@ -25765,7 +25765,7 @@ async function wtSend(db2, formId, b, by, guard) {
 }
 function wtLast(db2, formId) {
   const today = beachToday();
-  const rows = all(db2, "SELECT at, sent_by, body FROM watchtower_sends WHERE form_id = ? AND status = 'sent' ORDER BY at DESC LIMIT 40", formId);
+  const rows = all(db2, "SELECT at, sent_by, body FROM watchtower_sends WHERE form_id = ? AND status = 'sent' ORDER BY at DESC LIMIT 120", formId);
   const out = [];
   for (const r of rows) {
     const day = beachToday(new Date(String(r.at).replace(" ", "T") + "Z"));
@@ -25774,7 +25774,7 @@ function wtLast(db2, formId) {
     try { b = JSON.parse(r.body ?? "null"); } catch {}
     if (!b || !Array.isArray(b.answers)) continue;
     out.push({ day, at: r.at, by: r.sent_by, answers: b.answers });
-    if (out.length >= 5) break;
+    if (out.length >= 30) break;
   }
   return out;
 }
