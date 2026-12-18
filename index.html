@@ -2915,6 +2915,12 @@ function wtLiquid(btn,o){let box=o.box,chips=o.chips,cards=chips.map(c=>c.wtCard
       setTimeout(()=>absorb(q,t,lx),delay+dur*.74)});
       setTimeout(fin,(k-1)*95+640+520)}))};
 }
+var wtRoman=n=>{let r="",v=[[1000,"M"],[900,"CM"],[500,"D"],[400,"CD"],[100,"C"],[90,"XC"],[50,"L"],[40,"XL"],[10,"X"],[9,"IX"],[5,"V"],[4,"IV"],[1,"I"]];for(let [a,b] of v)while(n>=a){r+=b;n-=a}return r};
+function wtSquadMark(dlg,f){let fh=D(".wt-fh",dlg);if(!fh)return;let it=f.fields.flatMap(x=>x.items.map(i=>({...i,fid:x.id}))).filter(i=>i.submittable).find(i=>(i.type==="assets"||i.type==="positions")&&/squad|unit|vehicle|truck/i.test(i.label));if(!it)return;
+  let mk=document.createElement("span");mk.className="wt-sqmark";mk.setAttribute("aria-hidden","true");fh.classList.add("wt-fh-mark");fh.prepend(mk);let cur="";
+  dlg.wtSq=()=>{let s=D(`[data-wtrec="wt_${it.fid}_${it.id}"] select`,dlg),n=s&&s.value?Number(wtSqNum(s.selectedOptions[0]?.textContent)):0,t=n>0&&n<4000?wtRoman(n):"";if(t===cur)return;cur=t;
+    mk.classList.remove("in");void mk.offsetWidth;mk.textContent=t;fh.dataset.sq=n||"";t&&mk.classList.add("in")};
+  dlg.addEventListener("change",()=>dlg.wtSq());dlg.addEventListener("click",()=>setTimeout(()=>dlg.wtSq(),0));setTimeout(()=>dlg.wtSq(),0)}
 function wtOrderGrps(dlg,f){let ix=g=>f.fields.findIndex(x=>x.title===g.dataset.sec),gs=Y(".wt-grp",dlg).filter(g=>ix(g)>=0),srt=[...gs].sort((a,b)=>ix(a)-ix(b)),mk=gs.map(g=>{let m=document.createComment("");g.before(m);return m});srt.forEach((g,k)=>mk[k].replaceWith(g))}
 function wtGroupAed(dlg,f){let sec=f.fields.find(x=>/\baed\b|defib/i.test(x.title??""));if(!sec)return;
   let parts=sec.items.filter(i=>i.submittable).map(i=>[i,D(`.wt-fq[data-it="${i.id}"]`,dlg)]).filter(([,q])=>q&&!q.closest(".wt-grp"));if(!parts.length)return;
@@ -3009,7 +3015,7 @@ async function wtPrefill(dlg,f,lg){let items=f.fields.flatMap(x=>x.items.map(i=>
     Y("input[type=checkbox]",crBox).forEach(c=>{c.checked=hit.some(o=>o.id===c.value)});let s=D("select",crBox);s&&hit[0]&&(s.value=hit[0].id,s.dispatchEvent(new Event("change",{bubbles:!0})));
     note.textContent=`Filled from the ${sq.squad} schedule${lg?"":" for that day"}.${miss.length?` Not found in Watchtower: ${miss.join(", ")}.`:""}`};
   let mine=lg?squads.find(q=>q.crew.some(g=>g.lg.toUpperCase()===lg.toUpperCase())):null;
-  let pickSquad=sq=>{if(!sq||!sqBox)return;let o=sqOpts.find(o=>wtSqNum(o.name)&&wtSqNum(o.name)===wtSqNum(sq.squad||sq.code));let s=D("select",sqBox);if(o&&s){s.value=o.id;Y(".wt-taps button",sqBox).forEach(b=>b.classList.toggle("on",b.dataset.v===o.id))}};
+  let pickSquad=sq=>{if(!sq||!sqBox)return;let o=sqOpts.find(o=>wtSqNum(o.name)&&wtSqNum(o.name)===wtSqNum(sq.squad||sq.code));let s=D("select",sqBox);if(o&&s){s.value=o.id;Y(".wt-taps button",sqBox).forEach(b=>b.classList.toggle("on",b.dataset.v===o.id));dlg.wtSq&&dlg.wtSq()}};
   if(mine){pickSquad(mine);apply(mine)}else if(squads.length===1&&!sqIt)apply(squads[0]);
   sqBox&&sqBox.addEventListener("change",()=>{let s=D("select",sqBox),name=s?.selectedOptions[0]?.textContent,n=wtSqNum(name);apply(n?squads.find(q=>wtSqNum(q.squad||q.code)===n):null)})}
 function wtFill(fid,lg){wtG=lg?{lg,pin:wtG?.pin}:null;let f=wtS.detail[fid]?.form;if(!f)return;let key=(crypto.randomUUID?.()??`${Date.now()}-${Math.random().toString(36).slice(2)}`).replace(/[^A-Za-z0-9-]/g,"");
@@ -3018,7 +3024,7 @@ function wtFill(fid,lg){wtG=lg?{lg,pin:wtG?.pin}:null;let f=wtS.detail[fid]?.for
     ${f.fields.map(x=>y`<fieldset class="wt-fs"><legend>${x.title||"Details"}${x.repeatable?y` <span class="wt-tag">One entry for now</span>`:""}</legend>${x.items.map(i=>y`<div class="wt-fq" data-it="${i.id}"><span>${i.label||"(no label)"}${i.required&&i.submittable?y`<b class="wt-req">*</b>`:""}</span>${wtInput(f,x,i)}</div>`)}</fieldset>`)}</div>
     <p class="wt-ferr" role="alert" hidden></p>
     <div class="wt-ff"><span class="muted small">${lg?`Sent from ${lg}.`:"Sent as the Watchtower user who made the API key."}</span><span class="spacer"></span><button type="button" class="btn" data-close>Cancel</button><button type="submit" class="btn primary wt-go">Send to Watchtower</button></div></form>`,(dlg,close)=>{
-    let form=D("form",dlg),err=D(".wt-ferr",dlg),go=D(".wt-go",dlg);wtGroup1(dlg,f);wtGroupVeh(dlg,f);wtGroupBag(dlg,f);wtGroupAed(dlg,f);wtOrderGrps(dlg,f);Y(".wt-allyes",dlg).forEach(wtSwipe);Y("input[type=datetime-local]",dlg).forEach(wtDateUI);matchMedia("(max-width: 760px)").matches&&wtSteps(dlg);
+    let form=D("form",dlg),err=D(".wt-ferr",dlg),go=D(".wt-go",dlg);wtGroup1(dlg,f);wtGroupVeh(dlg,f);wtGroupBag(dlg,f);wtGroupAed(dlg,f);wtOrderGrps(dlg,f);wtSquadMark(dlg,f);Y(".wt-allyes",dlg).forEach(wtSwipe);Y("input[type=datetime-local]",dlg).forEach(wtDateUI);matchMedia("(max-width: 760px)").matches&&wtSteps(dlg);
     Y("[data-wtrec]",dlg).forEach(async box=>{let multi=!!box.dataset.multi,it=f.fields.flatMap(x=>x.items).find(i=>i.id===box.dataset.i),req=it?.required;try{let opts=await wtItemOpts(f.id,box.dataset.i);box.innerHTML=multi?y`<input class="wt-recq" placeholder="Search ${opts.length} names…"><div class="wt-checks wt-recl">${opts.map(o=>y`<label><input type="checkbox" value="${o.id}"> ${o.name}</label>`)}</div>`.value:y`<select ${req?$("required"):""}><option value="">Choose…</option>${opts.map(o=>y`<option value="${o.id}">${o.name}</option>`)}</select>`.value;let q=D(".wt-recq",box);q&&(q.oninput=()=>{let s=q.value.trim().toLowerCase();Y("label",box).forEach(l=>l.hidden=!!s&&!l.textContent.toLowerCase().includes(s))})}catch(e){box.innerHTML=`<span class="wt-err small">${dl(e?.message||"Couldn't load the list.")}</span>`}});
     wtPrefill(dlg,f,lg);
     form.onsubmit=async ev=>{ev.preventDefault();err.hidden=!0;let answers=[],missing=[],sum=[];
@@ -4352,6 +4358,12 @@ document.addEventListener("click",function(e){var t=e.target;if(!t.closest)retur
 .wt-bag-spinal .wt-baghd{color:#9a3412}.wt-bag-spinal .wt-qty{background:#ffedd5;color:#9a3412}
 .wt-bag-spinal .wt-bagbar.bad{background:rgba(254,242,242,.96);border-color:#fecaca}
 .wt-bag-spinal .wt-bagbar.done{background:rgba(240,253,244,.9);border-color:#bbf7d0}
+.wt-fh.wt-fh-mark{position:relative;overflow:hidden;isolation:isolate;flex:none!important;min-height:max-content}
+.wt-fh.wt-fh-mark>*:not(.wt-sqmark){position:relative;z-index:1}
+.wt-sqmark{position:absolute;right:44px;top:50%;z-index:0;pointer-events:none;user-select:none;font-family:Georgia,"Times New Roman",serif;font-weight:700;font-size:74px;line-height:.8;letter-spacing:.04em;
+  transform:translateY(-54%);background:linear-gradient(90deg,rgba(11,35,70,0) 0%,rgba(11,35,70,.10) 45%,rgba(194,65,12,.14) 100%);-webkit-background-clip:text;background-clip:text;color:transparent;opacity:0;transition:opacity .35s ease,transform .45s cubic-bezier(.2,.8,.2,1)}
+.wt-sqmark.in{opacity:1;transform:translateY(-50%)}
+@media (prefers-reduced-motion: reduce){.wt-sqmark{transition:none}}
 .wt-qgrp{display:block;white-space:nowrap}.wt-qgrp+.wt-qgrp{margin-top:2px}
 .wt-bag-rescue .wt-bagbar{background:rgba(254,252,232,.97);border-color:#fde68a}
 .wt-bag-rescue .wt-baghd{color:#854d0e}.wt-bag-rescue .wt-qty{background:#fef3c7;color:#854d0e}
