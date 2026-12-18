@@ -2750,13 +2750,15 @@ function wtStepVal(q){let rec=q.querySelector("[data-wtrec]"),chk=q.querySelecto
   if(el.type==="datetime-local")return el.value?new Date(el.value).toLocaleString([],{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}):"";return el.value.trim()}
 var wtItemsOf=s=>s.classList.contains("wt-grp")?Y(".wt-fq",s):[s];
 function wtDateUI(inp){if(inp.dataset.dt)return;inp.dataset.dt="1";let w=document.createElement("div");w.className="wt-dt";
-  w.innerHTML='<div class="wt-dtv"><b></b><span></span></div><div class="wt-dtc"><button type="button" data-d="0">Today</button><button type="button" data-d="-1">Yesterday</button><button type="button" data-now>Now</button></div><div class="wt-dtp"><label><small>Date</small><input type="date"></label><label><small>Time</small><input type="time"></label></div>';
+  w.classList.add("wt-dtmin");w.dataset.now="1";w.innerHTML='<div class="wt-dtv"><em class="wt-nowtag">Now</em><b></b><span></span><button type="button" class="wt-dtchg">Change</button></div><div class="wt-dtc"><button type="button" data-d="0">Today</button><button type="button" data-d="-1">Yesterday</button><button type="button" data-now>Now</button></div><div class="wt-dtp"><label><small>Date</small><input type="date"></label><label><small>Time</small><input type="time"></label></div>';
   inp.hidden=!0;inp.after(w);let di=w.querySelector('input[type=date]'),ti=w.querySelector('input[type=time]'),pad=n=>String(n).padStart(2,"0"),
   paint=()=>{let v=inp.value;di.value=v.slice(0,10);ti.value=v.slice(11,16);let d=v?new Date(v):null;w.querySelector("b").textContent=d?d.toLocaleDateString([],{weekday:"short",month:"short",day:"numeric"}):"Pick a date";w.querySelector(".wt-dtv span").textContent=d?d.toLocaleTimeString([],{hour:"numeric",minute:"2-digit"}):"";
-    let today=wtLocalNow().slice(0,10),y=new Date(Date.now()-864e5),yd=`${y.getFullYear()}-${pad(y.getMonth()+1)}-${pad(y.getDate())}`;w.querySelector('[data-d="0"]').classList.toggle("on",v.slice(0,10)===today);w.querySelector('[data-d="-1"]').classList.toggle("on",v.slice(0,10)===yd)},
-  set=v=>{inp.value=v;inp.dispatchEvent(new Event("change",{bubbles:!0}));paint()};
+    let today=wtLocalNow().slice(0,10),y=new Date(Date.now()-864e5),yd=`${y.getFullYear()}-${pad(y.getMonth()+1)}-${pad(y.getDate())}`;w.querySelector('[data-d="0"]').classList.toggle("on",v.slice(0,10)===today);w.querySelector('[data-d="-1"]').classList.toggle("on",v.slice(0,10)===yd&&w.dataset.now!=="1");w.querySelector('[data-d="0"]').classList.toggle("on",v.slice(0,10)===today&&w.dataset.now!=="1");w.querySelector("[data-now]").classList.toggle("on",w.dataset.now==="1");w.querySelector(".wt-nowtag").hidden=w.dataset.now!=="1"},
+  set=(v,now)=>{w.dataset.now=now?"1":"";inp.value=v;inp.dispatchEvent(new Event("change",{bubbles:!0}));paint()};
+  w.querySelector(".wt-dtchg").onclick=()=>w.classList.remove("wt-dtmin");
+  inp.closest("dialog,.wt-fill")?.parentNode?.addEventListener("submit",()=>{w.dataset.now==="1"&&(inp.value=wtLocalNow())},!0);
   di.onchange=ti.onchange=()=>{di.value&&set(`${di.value}T${ti.value||"00:00"}`)};
-  w.querySelector("[data-now]").onclick=()=>set(wtLocalNow());
+  w.querySelector("[data-now]").onclick=()=>set(wtLocalNow(),!0);
   Y("[data-d]",w).forEach(b=>b.onclick=()=>{let d=new Date(Date.now()+Number(b.dataset.d)*864e5);set(`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${ti.value||wtLocalNow().slice(11,16)}`)});
   !inp.value&&(inp.value=wtLocalNow());paint()}
 var WT_SQUADS=["4","11"];
@@ -2991,9 +2993,9 @@ function wtGroup1(dlg,f){let items=f.fields.flatMap(x=>x.items).filter(i=>i.subm
   let parts=[q(nm),q(un),dq||when].filter(Boolean);if(!parts.length)return;
   let grp=document.createElement("fieldset");grp.className="wt-fs wt-grp wt-fq";grp.dataset.sec="Check-out";grp.innerHTML='<legend>Check-out</legend>';parts.forEach(p=>grp.append(p));D(".wt-fbody",dlg).prepend(grp);
   Y(".wt-fs",dlg).forEach(fs=>fs!==grp&&!fs.querySelector(".wt-fq")&&fs.remove());
-  let nb=q(nm)?.querySelector("[data-wtrec]");if(nb){nb.classList.add("wt-namebox");let card=document.createElement("div");card.className="wt-namecard";card.hidden=!0;card.innerHTML='<span class="wt-av"></span><span class="wt-nct"><b></b><small></small></span><button type="button" class="wt-nchg">Change</button>';nb.before(card);
-    let sync=()=>{let sel=nb.querySelector("select");if(!sel)return;let v=sel.value&&sel.selectedOptions[0]?.textContent||"";card.hidden=!v||nb.classList.contains("open");nb.classList.toggle("hide",!!v&&!nb.classList.contains("open"));card.querySelector("b").textContent=v;card.querySelector(".wt-av").textContent=v.split(/\s+/).map(w=>w[0]).slice(0,2).join("").toUpperCase();let pre=nb.parentElement.querySelector(".wt-pre");card.querySelector("small").textContent=(wtG?.lg?`${wtG.lg} · `:"")+(pre?.textContent.replace(/\.$/,"")||"Your name")};
-    card.querySelector(".wt-nchg").onclick=()=>{nb.classList.add("open");sync();nb.querySelector("select")?.focus()};nb.addEventListener("change",()=>{nb.classList.remove("open");setTimeout(sync,0)});new MutationObserver(()=>setTimeout(sync,0)).observe(nb,{childList:!0,subtree:!0});sync()}
+  let nb=q(nm)?.querySelector("[data-wtrec]");if(nb){nb.classList.add("wt-namebox");let card=document.createElement("div");card.className="wt-namecard";card.hidden=!0;card.innerHTML='<span class="wt-av"></span><span class="wt-nct"><b></b><small></small><small class="wt-ncw" hidden></small></span><button type="button" class="wt-nchg">Change</button>';nb.before(card);let done=document.createElement("button");done.type="button";done.className="wt-ndone";done.textContent="Done";nb.after(done);done.onclick=()=>{nb.classList.remove("open");done.classList.remove("on");sync()};
+    let sync=()=>{let sel=nb.querySelector("select"),cks=Y("input[type=checkbox]:checked",nb);if(!sel&&!nb.querySelector("input[type=checkbox]"))return;let all=sel?[sel.value&&sel.selectedOptions[0]?.textContent||""].filter(Boolean):cks.sort((a,b)=>(b.value===nb.dataset.first)-(a.value===nb.dataset.first)).map(c=>c.parentNode.textContent.trim()),v=all[0]||"",op=nb.classList.contains("open");card.hidden=!v||op;nb.classList.toggle("hide",!!v&&!op);card.querySelector("b").textContent=v;let cw=card.querySelector(".wt-ncw");cw.textContent=all.length>1?`With ${all.slice(1).join(", ")}`:"";cw.hidden=all.length<2;card.querySelector(".wt-av").textContent=v.split(/\s+/).map(w=>w[0]).slice(0,2).join("").toUpperCase();let pre=nb.parentElement.querySelector(".wt-pre");card.querySelector("small").textContent=(wtG?.lg?`${wtG.lg} · `:"")+(pre?.textContent.replace(/\.$/,"")||"Your name")};
+    card.querySelector(".wt-nchg").onclick=()=>{nb.classList.add("open");sync();let sel=nb.querySelector("select");sel?sel.focus():(done.classList.add("on"),nb.querySelector(".wt-recq")?.focus())};nb.addEventListener("change",e=>{if(e.target.type==="checkbox"){nb.classList.contains("open")||setTimeout(sync,0);return}nb.classList.remove("open");setTimeout(sync,0)});new MutationObserver(()=>setTimeout(sync,0)).observe(nb,{childList:!0,subtree:!0});sync()}
   let ub=q(un)?.querySelector("[data-wtrec]");if(ub){ub.classList.add("wt-bubbles");let mk=()=>{let sel=ub.querySelector("select");if(!sel||sel.dataset.tap)return;let keep=[...sel.options].filter(o=>o.value&&WT_SQUADS.includes(wtSqNum(o.textContent)));if(keep.length){[...sel.options].forEach(o=>o.value&&!keep.includes(o)&&o.remove());keep.forEach(o=>o.textContent=`Squad ${wtSqNum(o.textContent)}`)}wtTapList(sel)};new MutationObserver(mk).observe(ub,{childList:!0});mk()}}
 var wtWhenVal=dlg=>D('[name="wt__when"]',dlg)?.value||D('[data-when] input[type=datetime-local]',dlg)?.value||"";
 function wtTapList(sel){if(sel.dataset.tap||sel.options.length>30||sel.closest(".wt-namebox"))return;sel.dataset.tap="1";let box=document.createElement("div");box.className="wt-taps";
@@ -3088,7 +3090,7 @@ async function wtPrefill(dlg,f,lg){let items=f.fields.flatMap(x=>x.items.map(i=>
   let note=document.createElement("small");note.className="wt-pre";crBox.after(note);
   let apply=sq=>{if(!sq){note.textContent="";return}let hit=[],miss=[];
     for(let g of [...sq.crew].sort((a,b)=>(String(b.lg).toUpperCase()===String(lg).toUpperCase())-(String(a.lg).toUpperCase()===String(lg).toUpperCase()))){let o=crOpts.find(o=>wtUserHit(o,g))??(g.wt?crOpts.find(o=>wtNameHit(o.name,g.name)):null);o?hit.push(o):miss.push(g.wt||g.name||g.lg)}
-    Y("input[type=checkbox]",crBox).forEach(c=>{c.checked=hit.some(o=>o.id===c.value)});let s=D("select",crBox);s&&hit[0]&&(s.value=hit[0].id,s.dispatchEvent(new Event("change",{bubbles:!0})));
+    Y("input[type=checkbox]",crBox).forEach(c=>{c.checked=hit.some(o=>o.id===c.value)});crBox.dataset.first=hit[0]?.id??"";crBox.querySelector("input[type=checkbox]")&&crBox.dispatchEvent(new Event("change",{bubbles:!0}));let s=D("select",crBox);s&&hit[0]&&(s.value=hit[0].id,s.dispatchEvent(new Event("change",{bubbles:!0})));
     note.textContent=`Filled from the ${sq.squad} schedule${lg?"":" for that day"}.${miss.length?` Not found in Watchtower: ${miss.join(", ")}.`:""}`};
   let mine=lg?squads.find(q=>q.crew.some(g=>g.lg.toUpperCase()===lg.toUpperCase())):null;
   let pickSquad=sq=>{if(!sq||!sqBox)return;let o=sqOpts.find(o=>wtSqNum(o.name)&&wtSqNum(o.name)===wtSqNum(sq.squad||sq.code));let s=D("select",sqBox);if(o&&s){s.value=o.id;Y(".wt-taps button",sqBox).forEach(b=>b.classList.toggle("on",b.dataset.v===o.id));dlg.wtSq&&dlg.wtSq()}};
@@ -4702,6 +4704,18 @@ document.addEventListener("click",function(e){var t=e.target;if(!t.closest)retur
 @keyframes wtLqSweep{to{transform:translateX(100%)}}
 @media (prefers-reduced-motion: reduce){.wt-exp.wt-lqhit::after{animation:none;opacity:0}}
 .wt-aed .wt-expst.bad{color:#b91c1c!important;background:#fff!important;border:1.5px dotted rgba(220,38,38,.7)!important;text-transform:none!important;animation:none!important;box-shadow:none!important}
+
+/* window 1: prefilled name + Now date (Joey 2026-12-18) */
+.wt-ncw{color:#475569!important}
+.wt-ndone{display:none}
+.wt-ndone.on{display:block;all:unset;box-sizing:border-box;display:block;margin-top:8px;width:100%;text-align:center;padding:11px;border-radius:12px;background:#0b2346;color:#fff;font-weight:700;cursor:pointer}
+.wt-namebox:not(.open)~.wt-ndone{display:none}
+.wt-dt .wt-dtv{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.wt-nowtag{font-style:normal;font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#047857;background:#d1fae5;border:1px solid #6ee7b7;border-radius:999px;padding:2px 9px;align-self:center}
+.wt-nowtag[hidden]{display:none}
+.wt-dtchg{all:unset;margin-left:auto;align-self:center;color:#1d4ed8;font-weight:600;cursor:pointer}
+.wt-dt:not(.wt-dtmin) .wt-dtchg{display:none}
+.wt-dtmin .wt-dtc,.wt-dtmin .wt-dtp{display:none}
 </style>
 </body>
 </html>
