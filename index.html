@@ -2808,6 +2808,22 @@ function wtPsiSlider(q,n){q.classList.add("wt-o2");let sp=q.querySelector(":scop
   ["pointerup","pointercancel"].forEach(t=>sl.addEventListener(t,()=>{drag=!1;sl.classList.remove("drag")}));
   sl.addEventListener("keydown",e=>{let v=+(n.value||0);if(e.key==="ArrowRight"||e.key==="ArrowUp"){e.preventDefault();set(v+step)}if(e.key==="ArrowLeft"||e.key==="ArrowDown"){e.preventDefault();set(v-step)}});
   n.addEventListener("input",()=>paint(n.value));paint(n.value)}
+function wtSwipe(btn){if(btn.dataset.sw)return;btn.dataset.sw="1";let bar=btn.parentNode,grp=btn.closest(".wt-grp"),bag=bar.classList.contains("wt-bagbar"),
+  txt=bag?"Slide if all stocked":"Everything working? Slide",done=bag?"All stocked":"All good";
+  let sw=document.createElement("div");sw.className="wt-swipe";sw.setAttribute("role","button");sw.tabIndex=0;sw.setAttribute("aria-label",done);
+  sw.innerHTML=`<i class="wt-swfill"></i><span class="wt-swtext">${txt}</span><span class="wt-swdone">✓ ${done}</span><b class="wt-swthumb"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path class="a" d="M9 6l6 6-6 6"/><path class="c" d="M5 12.5l4.5 4.5L19 7.5"/></svg></b>`;
+  btn.hidden=!0;btn.style.display="none";bar.classList.add("wt-hasswipe");bar.append(sw);
+  let th=sw.querySelector(".wt-swthumb"),fill=sw.querySelector(".wt-swfill"),max=()=>sw.clientWidth-th.offsetWidth-8,x=0,sx=0,drag=!1,busy=!1,
+    pos=(v,anim)=>{x=Math.max(0,Math.min(max(),v));th.style.transition=fill.style.transition=anim?"transform .25s ease, width .25s ease":"none";th.style.transform=`translateX(${x}px)`;fill.style.width=`${x+th.offsetWidth/2+4}px`;sw.style.setProperty("--k",(x/max()).toFixed(3))},
+    sync=()=>{let d=bar.classList.contains("done");sw.classList.toggle("done",d);d?pos(max(),!0):drag||pos(0,!0)},
+    fire=()=>{busy=!0;btn.onclick&&btn.onclick();busy=!1;bar.classList.add("done");sync()};
+  th.addEventListener("pointerdown",e=>{if(sw.classList.contains("done"))return;drag=!0;sx=e.clientX-x;th.setPointerCapture(e.pointerId);sw.classList.add("drag")});
+  th.addEventListener("pointermove",e=>{drag&&pos(e.clientX-sx)});
+  let end=()=>{if(!drag)return;drag=!1;sw.classList.remove("drag");x>=max()*.85?(pos(max(),!0),fire()):pos(0,!0)};th.addEventListener("pointerup",end);th.addEventListener("pointercancel",end);
+  sw.addEventListener("keydown",e=>{if(e.key!=="Enter"&&e.key!==" ")return;e.preventDefault();e.stopPropagation();sw.classList.contains("done")||(pos(max(),!0),fire())});
+  grp&&!bag&&grp.addEventListener("change",()=>{if(busy)return;let ok=Y(".wt-ynrow select",grp).every(x=>x.value==="true"),dm=D(".wt-dmg textarea",grp);bar.classList.toggle("done",ok&&(!dm||dm.value==="No damage"))});
+  new MutationObserver(sync).observe(bar,{attributes:!0,attributeFilter:["class"]});
+  requestAnimationFrame(()=>pos(bar.classList.contains("done")?max():0))}
 function wtGroupBag(dlg,f){f.fields.filter(x=>/\bbag\b|kit check/i.test(x.title??"")).forEach(sec=>wtBagSec(dlg,sec))}
 function wtBagSec(dlg,sec){
   let items=sec.items.filter(i=>i.submittable),el=i=>D(`.wt-fq[data-it="${i.id}"]`,dlg),parts=items.map(i=>[i,el(i)]).filter(([,q])=>q&&!q.closest(".wt-grp"));if(!parts.length)return;
@@ -2891,7 +2907,7 @@ function wtFill(fid,lg){wtG=lg?{lg,pin:wtG?.pin}:null;let f=wtS.detail[fid]?.for
     ${f.fields.map(x=>y`<fieldset class="wt-fs"><legend>${x.title||"Details"}${x.repeatable?y` <span class="wt-tag">One entry for now</span>`:""}</legend>${x.items.map(i=>y`<div class="wt-fq" data-it="${i.id}"><span>${i.label||"(no label)"}${i.required&&i.submittable?y`<b class="wt-req">*</b>`:""}</span>${wtInput(f,x,i)}</div>`)}</fieldset>`)}</div>
     <p class="wt-ferr" role="alert" hidden></p>
     <div class="wt-ff"><span class="muted small">${lg?`Sent from ${lg}.`:"Sent as the Watchtower user who made the API key."}</span><span class="spacer"></span><button type="button" class="btn" data-close>Cancel</button><button type="submit" class="btn primary wt-go">Send to Watchtower</button></div></form>`,(dlg,close)=>{
-    let form=D("form",dlg),err=D(".wt-ferr",dlg),go=D(".wt-go",dlg);wtGroup1(dlg,f);wtGroupVeh(dlg,f);wtGroupBag(dlg,f);Y("input[type=datetime-local]",dlg).forEach(wtDateUI);matchMedia("(max-width: 760px)").matches&&wtSteps(dlg);
+    let form=D("form",dlg),err=D(".wt-ferr",dlg),go=D(".wt-go",dlg);wtGroup1(dlg,f);wtGroupVeh(dlg,f);wtGroupBag(dlg,f);Y(".wt-allyes",dlg).forEach(wtSwipe);Y("input[type=datetime-local]",dlg).forEach(wtDateUI);matchMedia("(max-width: 760px)").matches&&wtSteps(dlg);
     Y("[data-wtrec]",dlg).forEach(async box=>{let multi=!!box.dataset.multi,it=f.fields.flatMap(x=>x.items).find(i=>i.id===box.dataset.i),req=it?.required;try{let opts=await wtItemOpts(f.id,box.dataset.i);box.innerHTML=multi?y`<input class="wt-recq" placeholder="Search ${opts.length} names…"><div class="wt-checks wt-recl">${opts.map(o=>y`<label><input type="checkbox" value="${o.id}"> ${o.name}</label>`)}</div>`.value:y`<select ${req?$("required"):""}><option value="">Choose…</option>${opts.map(o=>y`<option value="${o.id}">${o.name}</option>`)}</select>`.value;let q=D(".wt-recq",box);q&&(q.oninput=()=>{let s=q.value.trim().toLowerCase();Y("label",box).forEach(l=>l.hidden=!!s&&!l.textContent.toLowerCase().includes(s))})}catch(e){box.innerHTML=`<span class="wt-err small">${dl(e?.message||"Couldn't load the list.")}</span>`}});
     wtPrefill(dlg,f,lg);
     form.onsubmit=async ev=>{ev.preventDefault();err.hidden=!0;let answers=[],missing=[],sum=[];
@@ -4256,6 +4272,28 @@ document.addEventListener("click",function(e){var t=e.target;if(!t.closest)retur
 /* translucent glass checks / x's (Joey) */
 .wt-veh .wt-ynrow .wt-taps button.on[data-v="true"],.wt-dmgtaps button.on[data-v=none],.wt-bag .wt-chiprow .wt-checks label:has(input:checked){background:linear-gradient(180deg,rgba(134,239,172,.42),rgba(34,197,94,.26))!important;border-color:rgba(34,197,94,.55)!important;color:#15803d!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.85),inset 0 -6px 12px rgba(22,163,74,.10),0 4px 14px -6px rgba(22,163,74,.45)!important;backdrop-filter:blur(10px) saturate(1.4);-webkit-backdrop-filter:blur(10px) saturate(1.4)}
 .wt-veh .wt-ynrow .wt-taps button.on[data-v="false"],.wt-dmgtaps button.on[data-v=rep]{background:linear-gradient(180deg,rgba(252,165,165,.45),rgba(239,68,68,.24))!important;border-color:rgba(239,68,68,.55)!important;color:#b91c1c!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.85),inset 0 -6px 12px rgba(220,38,38,.10),0 4px 14px -6px rgba(220,38,38,.45)!important;backdrop-filter:blur(10px) saturate(1.4);-webkit-backdrop-filter:blur(10px) saturate(1.4)}
+
+/* slide-to-confirm (Joey: like a lock screen) */
+.wt-hasswipe{flex-wrap:wrap}.wt-ynbar.wt-hasswipe{flex-direction:column;align-items:stretch;gap:6px}
+.wt-ynbar.wt-hasswipe>div:first-child b{display:none}.wt-ynbar.wt-hasswipe>div:first-child{order:2;text-align:center}
+.wt-bagbar.wt-hasswipe .wt-bagsum{flex:1 1 100%}
+.wt-swipe{position:relative;flex:1 1 100%;height:52px;border-radius:999px;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;outline:none;
+  background:linear-gradient(180deg,rgba(255,255,255,.75),rgba(220,252,231,.55));border:1px solid rgba(34,197,94,.45);box-shadow:inset 0 1px 0 rgba(255,255,255,.9),inset 0 -6px 12px rgba(22,163,74,.08);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+.wt-swipe:focus-visible{box-shadow:0 0 0 3px rgba(59,130,246,.35)}
+.wt-swfill{position:absolute;left:0;top:0;bottom:0;width:0;border-radius:999px;background:linear-gradient(90deg,rgba(134,239,172,.35),rgba(34,197,94,.45))}
+.wt-swtext{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding-left:52px;font-size:15px;font-weight:800;letter-spacing:.01em;opacity:calc(1 - var(--k,0)*1.6);
+  background:linear-gradient(90deg,#166534 0%,#166534 40%,#86efac 50%,#166534 60%,#166534 100%);background-size:250% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:wtShine 2.4s linear infinite}
+@keyframes wtShine{from{background-position:100% 0}to{background-position:-150% 0}}
+.wt-swdone{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding-right:52px;font-size:15px;font-weight:850;color:#15803d;opacity:0;transition:opacity .2s}
+.wt-swthumb{position:absolute;left:4px;top:4px;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;cursor:grab;color:#fff;
+  background:linear-gradient(180deg,rgba(74,222,128,.95),rgba(22,163,74,.9));box-shadow:inset 0 1px 0 rgba(255,255,255,.6),0 4px 12px -3px rgba(22,163,74,.6)}
+.wt-swipe.drag .wt-swthumb{cursor:grabbing;transform-origin:center}
+.wt-swthumb .c{display:none}.wt-swipe.done .wt-swthumb .a{display:none}.wt-swipe.done .wt-swthumb .c{display:block}
+.wt-swipe.done .wt-swtext{opacity:0}.wt-swipe.done .wt-swdone{opacity:1}.wt-swipe.done .wt-swfill{background:linear-gradient(90deg,rgba(134,239,172,.45),rgba(34,197,94,.4))}
+.wt-bagbar.bad .wt-swipe{border-color:rgba(34,197,94,.35)}
+.wt-swipe{flex:0 0 auto!important;width:100%;height:52px!important;min-height:52px}.wt-bagbar.wt-hasswipe .wt-bagsum{flex:0 0 100%}
+.wt-swthumb{display:block!important}.wt-swthumb svg{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:block}
+.wt-ynbar.wt-hasswipe{padding:8px 10px!important;gap:4px!important}.wt-ynbar.wt-hasswipe>div:first-child span{font-size:12px}
 </style>
 </body>
 </html>
