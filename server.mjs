@@ -25722,7 +25722,7 @@ function wtSquadCrew(db2, date) {
   for (const a of docs("assignments")) {
     if (a.kind !== "medical" || !Array.isArray(a.slots)) continue;
     const ids = new Set(a.slots.map((x) => x.id));
-    const crew = Object.values(w.entries).filter((e) => e && e.date === date && ids.has(e.slotId)).map((e) => people.get(e.personnelId)).filter(Boolean).map((p) => ({ lg: String(p.lgNumber ?? ""), name: String(p.name ?? "") }));
+    const crew = Object.values(w.entries).filter((e) => e && e.date === date && ids.has(e.slotId)).map((e) => people.get(e.personnelId)).filter(Boolean).map((p) => ({ lg: String(p.lgNumber ?? ""), name: String(p.name ?? ""), wt: String(p.wtId ?? "").trim() }));
     if (crew.length) out.push({ squad: String(a.displayName ?? a.code ?? ""), code: String(a.code ?? ""), crew });
   }
   return out;
