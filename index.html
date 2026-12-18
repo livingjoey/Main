@@ -3020,6 +3020,14 @@ function wtAttest(dlg,send){D(".wt-att",dlg)?.remove();let ov=document.createEle
   btn.onclick=async()=>{if(!read||!pin.value.trim()||busy)return;busy=!0;lock();ov.classList.add("sending");
     try{await send(pin.value.trim());navigator.vibrate?.([10,40,10])}catch(e){busy=!1;ov.classList.remove("sending");er.textContent=e?.message||"Couldn't send. Try again.";er.hidden=!1;/pin/i.test(er.textContent)&&(pin.value="",pin.focus());bar.classList.remove("done");lock()}};
   lock()}
+var wtMvOn=()=>{try{return localStorage.getItem("bp.wtMobile")!=="0"}catch{return!0}};
+function wtMvCss(){if(document.getElementById("wt-mv-css"))return;let out=[],pre=sel=>sel.split(",").map(x=>{x=x.trim();return x.startsWith(".dialog.wt-wizdlg")?x.replace(".dialog.wt-wizdlg",".dialog.wt-wizdlg.wt-mv"):`.wt-mv ${x}`}).join(",");
+  for(let sh of document.styleSheets){let rules;try{rules=sh.cssRules}catch{continue}for(let r of rules){if(r.type!==4||!/max-width:\s*760px/.test(r.conditionText||r.media?.mediaText||"")||!/wt-/.test(r.cssText))continue;for(let x of r.cssRules)x.selectorText&&out.push(`${pre(x.selectorText)}{${x.style.cssText}}`)}}
+  out.push(".dialog.wt-wizdlg.wt-mv{inset:auto!important;left:50%!important;top:50%!important;transform:translate(-50%,-50%)!important;width:min(440px,96vw)!important;max-width:min(440px,96vw)!important;height:min(880px,94dvh)!important;max-height:94dvh!important;border-radius:26px!important;box-shadow:0 30px 80px rgba(15,23,42,.35)}");
+  let st=document.createElement("style");st.id="wt-mv-css";st.textContent=out.join("\n");document.head.append(st)}
+function wtMvTog(dlg,f,fid,lg,close){if(matchMedia("(max-width: 760px)").matches)return;let on=wtMvOn(),b=document.createElement("button");b.type="button";b.className="wt-mvtog";b.setAttribute("aria-pressed",String(on));b.title=on?"Switch to the full form":"Switch to the step-by-step phone view";
+  b.innerHTML='<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.2"/><path d="M11 18.5h2"/></svg><span>Mobile view</span><i></i>';
+  b.onclick=()=>{try{localStorage.setItem("bp.wtMobile",on?"0":"1")}catch{}close();setTimeout(()=>wtFill(fid,lg),0)};let x=D(".wt-fh [data-close]",dlg);x?x.before(b):D(".wt-fh",dlg)?.append(b)}
 function wtSteps(dlg){let form=D("form",dlg);form.classList.add("wt-wiz");dlg.classList.add("wt-wizdlg");
   Y(".wt-fs",dlg).forEach(fs=>{if(fs.classList.contains("wt-grp"))return;let t=fs.querySelector("legend")?.childNodes[0]?.textContent.trim()??"";Y(".wt-fq",fs).forEach(q=>q.closest(".wt-grp")||(q.dataset.sec=t))});
   Y(".wt-fq",dlg).forEach(q=>q.querySelector(".wt-note")&&q.classList.add("wt-skip"));
@@ -3102,7 +3110,7 @@ function wtFill(fid,lg){wtG=lg?{lg,pin:wtG?.pin}:null;let f=wtS.detail[fid]?.for
     ${f.fields.map(x=>y`<fieldset class="wt-fs"><legend>${x.title||"Details"}${x.repeatable?y` <span class="wt-tag">One entry for now</span>`:""}</legend>${x.items.map(i=>y`<div class="wt-fq" data-it="${i.id}"><span>${i.label||"(no label)"}${i.required&&i.submittable?y`<b class="wt-req">*</b>`:""}</span>${wtInput(f,x,i)}</div>`)}</fieldset>`)}</div>
     <p class="wt-ferr" role="alert" hidden></p>
     <div class="wt-ff"><span class="muted small">${lg?`Sent from ${lg}.`:"Sent as the Watchtower user who made the API key."}</span><span class="spacer"></span><button type="button" class="btn" data-close>Cancel</button><button type="submit" class="btn primary wt-go">Send to Watchtower</button></div></form>`,(dlg,close)=>{
-    let form=D("form",dlg),err=D(".wt-ferr",dlg),go=D(".wt-go",dlg);wtGroup1(dlg,f);wtGroupVeh(dlg,f);wtGroupBag(dlg,f);wtGroupAed(dlg,f);wtOrderGrps(dlg,f);wtSquadMark(dlg,f);Y(".wt-allyes",dlg).forEach(wtSwipe);Y("input[type=datetime-local]",dlg).forEach(wtDateUI);matchMedia("(max-width: 760px)").matches&&wtSteps(dlg);
+    let form=D("form",dlg),err=D(".wt-ferr",dlg),go=D(".wt-go",dlg);wtGroup1(dlg,f);wtGroupVeh(dlg,f);wtGroupBag(dlg,f);wtGroupAed(dlg,f);wtOrderGrps(dlg,f);wtSquadMark(dlg,f);Y(".wt-allyes",dlg).forEach(wtSwipe);Y("input[type=datetime-local]",dlg).forEach(wtDateUI);wtMvTog(dlg,f,fid,lg,close);(matchMedia("(max-width: 760px)").matches||wtMvOn())&&(matchMedia("(max-width: 760px)").matches||(dlg.classList.add("wt-mv"),wtMvCss()),wtSteps(dlg));
     Y("[data-wtrec]",dlg).forEach(async box=>{let multi=!!box.dataset.multi,it=f.fields.flatMap(x=>x.items).find(i=>i.id===box.dataset.i),req=it?.required;try{let opts=await wtItemOpts(f.id,box.dataset.i);box.innerHTML=multi?y`<input class="wt-recq" placeholder="Search ${opts.length} names…"><div class="wt-checks wt-recl">${opts.map(o=>y`<label><input type="checkbox" value="${o.id}"> ${o.name}</label>`)}</div>`.value:y`<select ${req?$("required"):""}><option value="">Choose…</option>${opts.map(o=>y`<option value="${o.id}">${o.name}</option>`)}</select>`.value;let q=D(".wt-recq",box);q&&(q.oninput=()=>{let s=q.value.trim().toLowerCase();Y("label",box).forEach(l=>l.hidden=!!s&&!l.textContent.toLowerCase().includes(s))})}catch(e){box.innerHTML=`<span class="wt-err small">${dl(e?.message||"Couldn't load the list.")}</span>`}});
     wtPrefill(dlg,f,lg);
     form.onsubmit=async ev=>{ev.preventDefault();err.hidden=!0;let answers=[],missing=[],sum=[];
@@ -4716,6 +4724,15 @@ document.addEventListener("click",function(e){var t=e.target;if(!t.closest)retur
 .wt-dtchg{all:unset;margin-left:auto;align-self:center;color:#1d4ed8;font-weight:600;cursor:pointer}
 .wt-dt:not(.wt-dtmin) .wt-dtchg{display:none}
 .wt-dtmin .wt-dtc,.wt-dtmin .wt-dtp{display:none}
+
+/* Mobile view toggle on tablet/desktop (Joey 2026-12-18) */
+.wt-mvtog{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;gap:7px;height:32px;padding:0 6px 0 11px;margin-right:6px;border-radius:999px;border:1px solid #cbd5e1;background:rgba(255,255,255,.75);color:#334155;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap;position:relative;z-index:2}
+.wt-mvtog i{width:30px;height:18px;border-radius:99px;background:#cbd5e1;position:relative;transition:background .15s}
+.wt-mvtog i::after{content:"";position:absolute;left:2px;top:2px;width:14px;height:14px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.25);transition:transform .15s}
+.wt-mvtog[aria-pressed="true"]{border-color:#93c5fd;color:#1e3a8a}
+.wt-mvtog[aria-pressed="true"] i{background:#2563eb}.wt-mvtog[aria-pressed="true"] i::after{transform:translateX(12px)}
+.wt-mvtog:focus-visible{box-shadow:0 0 0 3px rgba(59,130,246,.35)}
+
 </style>
 </body>
 </html>
