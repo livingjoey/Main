@@ -2829,7 +2829,7 @@ function wtExpPicker(q,inp){q.classList.add("wt-exp");inp.dataset.dt="exp";inp.v
   let now=new Date(),Y0=now.getFullYear(),y=null,m=null,d=null,saved=null,pad=n=>String(n).padStart(2,"0"),last=(Y,M)=>new Date(Y,M+1,0).getDate();
   let sp=q.querySelector(":scope>span"),head=document.createElement("div");head.className="wt-exphead";if(sp){let t=sp.childNodes[0];t&&t.nodeType===3&&(t.textContent=t.textContent.replace(/\s*expiration\b/i," "));head.append(sp)}
   let st=document.createElement("b");st.className="wt-expst";head.append(st);
-  let sum=document.createElement("div");sum.className="wt-expsum";sum.innerHTML='<b></b><button type="button" class="wt-expchg">Change</button>';
+  let sum=document.createElement("div");sum.className="wt-expsum";sum.innerHTML='<b></b><button type="button" class="wt-expchg">Edit</button>';
   let lock=document.createElement("div");lock.className="wt-explock";lock.textContent="Opens after the adult pads are saved";
   let body=document.createElement("div");body.className="wt-expbody";
   body.innerHTML=`<div class="wt-expface wt-ym"><div class="wt-exphint">Expires: tap the year, then the month</div><div class="wt-expyrs">${[-1,0,1,2,3,4].map(k=>`<button type="button" data-y="${Y0+k}">${Y0+k}</button>`).join("")}</div><div class="wt-expmos">${WT_MON.map((n,k)=>`<button type="button" data-m="${k}">${n}</button>`).join("")}</div></div>
@@ -2857,7 +2857,7 @@ function wtExpPicker(q,inp){q.classList.add("wt-exp");inp.dataset.dt="exp";inp.v
   q.dataset.face="ym";paintSum()}
 function wtCompCard(q){q.classList.add("wt-exp","wt-comp");let box=q.querySelector(".wt-checks");if(!box)return;
   let sp=q.querySelector(":scope>span"),head=document.createElement("div");head.className="wt-exphead";sp&&head.append(sp);let st=document.createElement("b");st.className="wt-expst";head.append(st);
-  let lock=document.createElement("div");lock.className="wt-explock";let sum=document.createElement("div");sum.className="wt-expsum";sum.innerHTML='<b></b><button type="button" class="wt-expchg">Change</button>';
+  let lock=document.createElement("div");lock.className="wt-explock";let sum=document.createElement("div");sum.className="wt-expsum";sum.innerHTML='<b></b><button type="button" class="wt-expchg">Edit</button>';
   let body=document.createElement("div");body.className="wt-expbody wt-compbody";body.innerHTML='<div class="wt-exphint">Tap what\'s in the case</div>';
   let foot=document.createElement("div");foot.className="wt-dayfoot";foot.innerHTML='<button type="button" class="btn primary wt-days-save" disabled>Save</button>';
   q.prepend(head);head.after(lock,sum,body);[...q.children].filter(x=>x!==head&&x!==lock&&x!==sum&&x!==body).forEach(x=>body.append(x));body.append(foot);
@@ -4451,6 +4451,10 @@ document.addEventListener("click",function(e){var t=e.target;if(!t.closest)retur
 .wt-aed .wt-exp.wt-adult.expired,.wt-aed .wt-exp.wt-ped.expired{border-color:rgba(248,113,113,.45)}
 .wt-aed .wt-exp.wt-adult.expired{background:#f0f7ff}.wt-aed .wt-exp.wt-ped.expired{background:#fdf2f8}
 .wt-aed .wt-exp.expired .wt-expsum b{color:#0b2346}
+.wt-expsum{align-items:center!important}
+.wt-aed .wt-expsum .wt-expchg{display:inline-flex!important;align-items:center;gap:5px;height:30px;padding:0 12px 0 10px!important;border-radius:999px;font-size:13px!important;font-weight:750!important;color:#334155!important;background:rgba(255,255,255,.7);border:1px solid rgba(148,163,184,.4);box-shadow:inset 0 1px 0 rgba(255,255,255,.9),0 2px 8px -4px rgba(15,23,42,.25);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);transition:transform .12s,background .15s}
+.wt-aed .wt-expsum .wt-expchg::before{content:"";width:14px;height:14px;background:currentColor;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 20h9'/%3E%3Cpath d='M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 20h9'/%3E%3Cpath d='M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z'/%3E%3C/svg%3E") center/contain no-repeat}
+.wt-aed .wt-expsum .wt-expchg:hover{background:#fff}.wt-aed .wt-expsum .wt-expchg:active{transform:scale(.95)}
 .wt-aed .wt-expst.bad{color:#b91c1c!important;background:#fff!important;border:1.5px dotted rgba(220,38,38,.7)!important;text-transform:none!important;animation:none!important;box-shadow:none!important}
 </style>
 </body>
