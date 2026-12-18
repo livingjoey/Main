@@ -2814,7 +2814,7 @@ function wtSwipe(btn){if(btn.dataset.sw)return;btn.dataset.sw="1";let bar=btn.pa
   sw.innerHTML=`<i class="wt-swfill"></i><span class="wt-swtext">${txt}</span><span class="wt-swdone">✓ ${done}</span><b class="wt-swthumb"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path class="a" d="M9 6l6 6-6 6"/><path class="c" d="M5 12.5l4.5 4.5L19 7.5"/></svg></b>`;
   btn.hidden=!0;btn.style.display="none";bar.classList.add("wt-hasswipe");bar.append(sw);
   let th=sw.querySelector(".wt-swthumb"),fill=sw.querySelector(".wt-swfill"),max=()=>sw.clientWidth-th.offsetWidth-6,x=0,sx=0,drag=!1,busy=!1,
-    pos=(v,anim)=>{x=Math.max(0,Math.min(max(),v));th.style.transition=fill.style.transition=anim?"transform .25s ease, width .25s ease":"none";th.style.transform=`translateX(${x}px)`;fill.style.width=`${x+th.offsetWidth/2+4}px`;sw.style.setProperty("--k",(x/max()).toFixed(3))},
+    pos=(v,anim)=>{x=Math.max(0,Math.min(max(),v));th.style.transition=fill.style.transition=anim?"transform .25s ease, width .25s ease":"none";th.style.transform=`translateX(${x}px)`;fill.style.width=`${x+th.offsetWidth/2+4}px`;sw.style.setProperty("--k",(x/max()).toFixed(3));btn.wtProg&&btn.wtProg(max()>0?x/max():0,anim)},
     sync=()=>{let d=bar.classList.contains("done");sw.classList.toggle("done",d);d?pos(max(),!0):drag||pos(0,!0)},
     fire=()=>{busy=!0;btn.onclick&&btn.onclick();busy=!1;bar.classList.add("done");sync()};
   th.addEventListener("pointerdown",e=>{if(sw.classList.contains("done"))return;drag=!0;sx=e.clientX-x;th.setPointerCapture(e.pointerId);sw.classList.add("drag")});
@@ -2873,6 +2873,48 @@ function wtCompCard(q){q.classList.add("wt-exp","wt-comp");let box=q.querySelect
   q.wtSet=v=>{let rest=[];(Array.isArray(v)?v:[v]).forEach(x=>{let c=cbs.find(c=>c.value===x);c?c.checked=!0:rest.push(x)});cbs.forEach(c=>c.checked=(Array.isArray(v)?v:[v]).includes(c.value));
     if(oth&&rest.length){oth.value=rest.join(", ");q.classList.add("otheron")}box.dispatchEvent(new Event("change",{bubbles:!0}));q.classList.remove("locked");doSave()};
   q.wtGet=()=>saved;paint()}
+/* Liquid data transfer: reusable for any "Slide to copy yesterday" bar.
+   btn = the .wt-allyes button wrapped by wtSwipe; o.box = source container; o.chips = source chips (each .wtCard = destination card);
+   o.target(card) = element the value lands in; o.commit() writes values (only into empty cards) and returns the cards it filled. */
+function wtLiquid(btn,o){let box=o.box,chips=o.chips,cards=chips.map(c=>c.wtCard),info=chips[0]?.parentNode,rm=matchMedia("(prefers-reduced-motion: reduce)").matches,
+  cl=v=>Math.max(0,Math.min(1,v)),cur=0,raf=0,geo=null,busy=!1,done=!1,NS="http://www.w3.org/2000/svg",
+  acc=q=>q.classList.contains("wt-adult")?"59,130,246":q.classList.contains("wt-ped")?"236,72,153":"100,116,139";
+  box.classList.add("wt-lqbox");let svg=document.createElementNS(NS,"svg");svg.setAttribute("class","wt-lqblob");svg.setAttribute("aria-hidden","true");let path=document.createElementNS(NS,"path");svg.append(path);box.append(svg);
+  let render=k=>{cur=k;let a=cl(k/.25),b=cl((k-.25)/.5);
+    if(!geo&&k>0){let br=box.getBoundingClientRect();geo=chips.map(c=>{let r=c.getBoundingClientRect(),t=c.wtCard.getBoundingClientRect();return{dy:Math.min(26,Math.max(8,(t.top-r.bottom)*.09))}});geo.w=br.width}
+    if(k<=0)geo=null;
+    if(rm){cards.forEach(q=>q.style.boxShadow=a?`0 0 0 3px rgba(${acc(q)},${.18*a})`:"");return}
+    box.style.transform=a?`scale(${1-.018*a+.006*b},${1-.035*a+.02*b})`:"";box.style.borderRadius=a?`${14+8*a}px`:"";
+    info&&(info.style.transform=a?`translateY(${3*a}px)`:"");
+    chips.forEach((c,i)=>{let d=geo?.[i];c.style.transform=b&&d?`translateY(${d.dy*b}px) scale(${1+.03*b},${1-.04*b})`:"";c.style.boxShadow=b?`0 ${6*b}px ${14*b}px -8px rgba(15,23,42,.35)`:"";c.style.zIndex=b?"2":""});
+    let w=box.offsetWidth,h=Math.max(0,b*58+a*5),n=w*.5,s=w*(.34-.1*b);
+    path.setAttribute("d",h>.5?`M${n-s-14},-3 C${n-s},-3 ${n-s*.5},${h*.35} ${n-s*.42},${h*.7} C${n-s*.36},${h} ${n-14},${h+4} ${n},${h+4} C${n+14},${h+4} ${n+s*.36},${h} ${n+s*.42},${h*.7} C${n+s*.5},${h*.35} ${n+s},-3 ${n+s+14},-3 Z`:"");
+    cards.forEach(q=>q.style.boxShadow=a?`0 0 0 ${3*a}px rgba(${acc(q)},${.15*a}),0 0 ${22*a}px rgba(${acc(q)},${.25*a})`:"")},
+    tween=(to,ms)=>{cancelAnimationFrame(raf);let from=cur,t0=performance.now(),step=now=>{let t=Math.min(1,(now-t0)/ms),e=t>=1?1:1-Math.exp(-5.5*t)*Math.cos(8.5*t);render(from+(to-from)*e);t<1&&(raf=requestAnimationFrame(step))};raf=requestAnimationFrame(step)};
+  btn.wtProg=(k,anim)=>{if(busy||done)return;anim?tween(k,k<.5?560:180):(cancelAnimationFrame(raf),render(k))};
+  let absorb=(q,t,x)=>{if(t){let W=Math.max(t.offsetWidth,40)*1.3;t.animate([{clipPath:`circle(2px at ${x}px 50%)`},{clipPath:`circle(${W}px at ${x}px 50%)`}],{duration:420,easing:"cubic-bezier(.2,.8,.2,1)"});t.style.clipPath="";
+      t.animate([{textShadow:"0 0 0 rgba(34,197,94,0)"},{textShadow:"0 0 14px rgba(34,197,94,.55)",offset:.35},{textShadow:"0 0 0 rgba(34,197,94,0)"}],{duration:900})}
+    q.animate([{transform:"scale(1,1)"},{transform:"scale(1.018,.982)",offset:.3},{transform:"scale(.994,1.008)",offset:.62},{transform:"scale(1,1)"}],{duration:480,easing:"ease-out"});
+    q.classList.remove("wt-lqhit");void q.offsetWidth;q.classList.add("wt-lqhit");setTimeout(()=>q.classList.remove("wt-lqhit"),950);navigator.vibrate?.(8)};
+  btn.onclick=()=>{if(busy||done)return;busy=!0;cancelAnimationFrame(raf);let rects=chips.map(c=>c.getBoundingClientRect()),filled=o.commit()||[];navigator.vibrate?.(12);
+    let fin=()=>{layer&&layer.remove();done=!0;busy=!1;render(0)},layer=null;
+    if(rm||!filled.length){render(0);filled.forEach(q=>{let t=o.target(q);t&&t.animate([{opacity:0},{opacity:1}],{duration:220})});fin();return}
+    let hide=filled.map(q=>{let t=o.target(q);t&&(t.style.clipPath="circle(0px at 0 50%)");return t});
+    layer=document.createElement("div");layer.className="wt-lqlayer";document.body.append(layer);
+    let ghosts=chips.map((c,i)=>{if(!filled.includes(c.wtCard))return null;let g=c.cloneNode(!0),r=rects[i],cs=getComputedStyle(c);g.className="wt-lqghost "+c.className;
+      Object.assign(g.style,{left:r.left+"px",top:r.top+"px",width:r.width+"px",height:r.height+"px",background:cs.backgroundColor,borderColor:cs.borderColor,transform:c.style.transform});layer.append(g);return g});
+    tween(0,700);
+    requestAnimationFrame(()=>requestAnimationFrame(()=>{let k=0;ghosts.forEach((g,i)=>{if(!g)return;let q=chips[i].wtCard,t=o.target(q),r=rects[i],tr=(t||q).getBoundingClientRect(),
+        lx=Math.min(tr.width,r.width)/2,cx=tr.left+lx,cy=tr.top+tr.height/2,dx=cx-(r.left+r.width/2),dy=cy-(r.top+r.height/2),delay=k++*95,dur=640;
+      t&&(t.style.clipPath=`circle(0px at ${lx}px 50%)`);
+      g.animate([{transform:g.style.transform||"none",borderRadius:"9px"},
+        {transform:`translate(${dx*.28}px,${dy*.26}px) scale(.86,1.2)`,borderRadius:"16px",offset:.34},
+        {transform:`translate(${dx*.93}px,${dy*.94}px) scale(.9,1.12)`,offset:.66},
+        {transform:`translate(${dx}px,${dy}px) scale(1.16,.78)`,opacity:1,borderRadius:"18px",offset:.8},
+        {transform:`translate(${dx}px,${dy+2}px) scale(1.32,.3)`,opacity:0,borderRadius:"50%"}],{duration:dur,delay,easing:"cubic-bezier(.45,0,.25,1)",fill:"forwards"});
+      setTimeout(()=>absorb(q,t,lx),delay+dur*.74)});
+      setTimeout(fin,(k-1)*95+640+520)}))};
+}
 function wtGroupAed(dlg,f){let sec=f.fields.find(x=>/\baed\b|defib/i.test(x.title??""));if(!sec)return;
   let parts=sec.items.filter(i=>i.submittable).map(i=>[i,D(`.wt-fq[data-it="${i.id}"]`,dlg)]).filter(([,q])=>q&&!q.closest(".wt-grp"));if(!parts.length)return;
   let grp=document.createElement("fieldset");grp.className="wt-fs wt-grp wt-fq wt-veh wt-bag wt-aed";grp.dataset.sec=sec.title;grp.innerHTML=`<legend>${sec.title}</legend>`;
@@ -2888,8 +2930,10 @@ function wtGroupAed(dlg,f){let sec=f.fields.find(x=>/\baed\b|defib/i.test(x.titl
   wtReq(`/store/watchtower/forms/${encodeURIComponent(f.id)}/last`,`/public/watchtower/last?${wtQ({form:f.id})}`).then(r=>{let d={last:(r?.recent??[]).find(e=>(e.answers??[]).some(x=>x.fieldId===sec.id))};if(!d.last)return;let a=d.last.answers.find(x=>x.fieldId===sec.id);
     let got=cards.map(([i,q,k])=>{let v=a.items.find(x=>x.itemId===i.id)?.value;if(v==null||v==="")return null;if(k==="exp"){let t=new Date(v);if(isNaN(t))return null;let L=nm(q).replace(/ pads$/,"");return [q,[t.getFullYear(),t.getMonth(),t.getDate()],[L[0].toUpperCase()+L.slice(1),`${WT_MON[t.getMonth()]} ${t.getDate()}, ${t.getFullYear()}`]]}
       let arr=Array.isArray(v)?v:[v],L=nm(q);return [q,arr,[L[0].toUpperCase()+L.slice(1),arr.join(", ")]]}).filter(Boolean);if(!got.length)return;
-    let t0=new Date();t0.setDate(t0.getDate()-1);let yd=`${t0.getFullYear()}-${String(t0.getMonth()+1).padStart(2,"0")}-${String(t0.getDate()).padStart(2,"0")}`,ld=String(d.last.day??""),lp=ld.split("-").map(Number);bar.querySelector(".wt-bagsum b").textContent=ld===yd?"Yesterday":lp.length===3?`Last entry · ${WT_MON[lp[1]-1]} ${lp[2]}`:"Last entry";let inf=bar.querySelector(".wt-bagmiss");inf.className="wt-copyinfo";inf.replaceChildren(...got.map(([,,[l,v]])=>{let c=document.createElement("span");c.className=/adult/i.test(l)?"ad":/pediatric|ped/i.test(l)?"pd":"cp";let i=document.createElement("i"),b=document.createElement("b");i.textContent=l;b.textContent=v;c.append(i,b);return c}));
-    bar.querySelector(".wt-allyes").onclick=()=>got.forEach(([q,v])=>Array.isArray(v)&&typeof v[0]==="number"?q.wtSet(...v):q.wtSet(v));bar.hidden=!1}).catch(()=>{})}
+    let t0=new Date();t0.setDate(t0.getDate()-1);let yd=`${t0.getFullYear()}-${String(t0.getMonth()+1).padStart(2,"0")}-${String(t0.getDate()).padStart(2,"0")}`,ld=String(d.last.day??""),lp=ld.split("-").map(Number);bar.querySelector(".wt-bagsum b").textContent=ld===yd?"Yesterday":lp.length===3?`Last entry · ${WT_MON[lp[1]-1]} ${lp[2]}`:"Last entry";let inf=bar.querySelector(".wt-bagmiss");inf.className="wt-copyinfo";inf.replaceChildren(...got.map(([q,,[l,v]])=>{let c=document.createElement("span");c.wtCard=q;c.className=/adult/i.test(l)?"ad":/pediatric|ped/i.test(l)?"pd":"cp";let i=document.createElement("i"),b=document.createElement("b");i.textContent=l;b.textContent=v;c.append(i,b);return c}));
+    bar.hidden=!1;let yb=bar.querySelector(".wt-allyes");yb.dataset.swd="Yesterday\u2019s data copied";let ys=bar.querySelector(".wt-swdone");ys&&(ys.textContent="\u2713 Yesterday\u2019s data copied");
+    wtLiquid(yb,{box:bar.querySelector(".wt-bagsum"),chips:[...inf.children],target:q=>q.querySelector(".wt-expsum b"),
+      commit:()=>got.filter(([q])=>!q.wtGet()).map(([q,v])=>(Array.isArray(v)&&typeof v[0]==="number"?q.wtSet(...v):q.wtSet(v),q))})}).catch(()=>{})}
 function wtGroupBag(dlg,f){f.fields.filter(x=>/\bbag\b|kit check/i.test(x.title??"")).forEach(sec=>wtBagSec(dlg,sec))}
 function wtBagSec(dlg,sec){
   let items=sec.items.filter(i=>i.submittable),el=i=>D(`.wt-fq[data-it="${i.id}"]`,dlg),parts=items.map(i=>[i,el(i)]).filter(([,q])=>q&&!q.closest(".wt-grp"));if(!parts.length)return;
@@ -4455,6 +4499,18 @@ document.addEventListener("click",function(e){var t=e.target;if(!t.closest)retur
 .wt-aed .wt-expsum .wt-expchg{display:inline-flex!important;align-items:center;gap:5px;height:30px;padding:0 12px 0 10px!important;border-radius:999px;font-size:13px!important;font-weight:750!important;color:#334155!important;background:rgba(255,255,255,.7);border:1px solid rgba(148,163,184,.4);box-shadow:inset 0 1px 0 rgba(255,255,255,.9),0 2px 8px -4px rgba(15,23,42,.25);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);transition:transform .12s,background .15s}
 .wt-aed .wt-expsum .wt-expchg::before{content:"";width:14px;height:14px;background:currentColor;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 20h9'/%3E%3Cpath d='M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 20h9'/%3E%3Cpath d='M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z'/%3E%3C/svg%3E") center/contain no-repeat}
 .wt-aed .wt-expsum .wt-expchg:hover{background:#fff}.wt-aed .wt-expsum .wt-expchg:active{transform:scale(.95)}
+.wt-lqbox{position:relative;transform-origin:50% 0;will-change:transform}
+.wt-lqbox .wt-copyinfo{position:relative;z-index:1}.wt-lqbox .wt-copyinfo>span{position:relative;will-change:transform}
+.wt-lqblob{position:absolute;left:0;top:100%;width:100%;height:60px;overflow:visible;pointer-events:none;z-index:0}
+.wt-lqblob path{fill:rgba(226,232,240,.82);stroke:rgba(148,163,184,.45);stroke-width:1}
+.wt-aed .wt-copybar .wt-lqbox{z-index:2}.wt-aed .wt-copybar .wt-swthumb{z-index:3}
+.wt-lqlayer{position:fixed;inset:0;pointer-events:none;z-index:9999}
+.wt-lqghost{position:fixed!important;margin:0!important;box-sizing:border-box;display:inline-flex;align-items:baseline;justify-content:center;gap:5px;padding:5px 8px;border:1px solid;border-radius:9px;font-size:13px;white-space:nowrap;overflow:hidden;transform-origin:50% 50%;will-change:transform,opacity;box-shadow:0 8px 18px -10px rgba(15,23,42,.45);font-family:inherit}
+.wt-lqghost i{font-style:normal;font-size:11.5px;font-weight:700;color:#64748b}.wt-lqghost b{font-size:13px;font-weight:800;color:#0b2346}
+.wt-exp.wt-lqhit{position:relative;overflow:hidden}
+.wt-exp.wt-lqhit::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:linear-gradient(100deg,transparent 25%,rgba(34,197,94,.2) 50%,transparent 75%);transform:translateX(-100%);animation:wtLqSweep .85s ease-out forwards}
+@keyframes wtLqSweep{to{transform:translateX(100%)}}
+@media (prefers-reduced-motion: reduce){.wt-exp.wt-lqhit::after{animation:none;opacity:0}}
 .wt-aed .wt-expst.bad{color:#b91c1c!important;background:#fff!important;border:1.5px dotted rgba(220,38,38,.7)!important;text-transform:none!important;animation:none!important;box-shadow:none!important}
 </style>
 </body>
