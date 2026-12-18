@@ -25189,7 +25189,7 @@ function buildServer(db2, cfg2, opts = {}) {
 
 // src/hosted.ts
 import { createServer as createServer2 } from "node:http";
-import { pbkdf2Sync, randomBytes as randomBytes3, timingSafeEqual as timingSafeEqual2, randomInt } from "node:crypto";
+import { pbkdf2Sync, randomBytes as randomBytes3, timingSafeEqual as timingSafeEqual2 } from "node:crypto";
 import { existsSync as existsSync2, readFileSync as readFileSync2 } from "node:fs";
 
 // src/domain/grid.ts
@@ -25634,10 +25634,11 @@ function gpMiss(key) {
   const now = Date.now(), f = gpFails.get(key);
   gpFails.set(key, { n: (f && f.until > now ? f.n : 0) + 1, until: now + 15 * 6e4 });
 }
-function gpAssign(db2, pid, by) {
+function gpAssign(db2, pid, by, typed) {
   gpTable(db2);
-  let pin;
-  do pin = String(randomInt(0, 1e4)).padStart(4, "0"); while (gpWeak(pin));
+  // Admins type the temporary PIN themselves (Joey, 2026-12-18: no random PINs).
+  const pin = String(typed ?? "");
+  if (!/^\d{4}$/.test(pin)) throw new HttpErr(400, "Type a 4-digit temporary PIN.");
   const salt = randomBytes3(16).toString("hex");
   const now = new Date();
   run(db2, "INSERT OR REPLACE INTO guard_pins (person, state, salt, hash, assigned_by, assigned_at, expires_at, set_at, last_used) VALUES (?, 'temp', ?, ?, ?, ?, ?, NULL, NULL)", pid, salt, pbkdf2(pin, salt), String(by ?? ""), now.toISOString(), new Date(now.getTime() + GP_TEMP_DAYS * 864e5).toISOString());
@@ -25694,7 +25695,7 @@ function gpVerify(db2, lg, pin) {
   run(db2, "UPDATE guard_pins SET last_used = ? WHERE person = ?", new Date().toISOString(), pid);
   return person;
 }
-function gpAdminRoute(res, path, db2, me, method) {
+async function gpAdminRoute(res, path, db2, me, method, req) {
   gpTable(db2);
   if (path === "/store/guard-pins" && method === "GET") {
     const out = {};
@@ -25706,7 +25707,8 @@ function gpAdminRoute(res, path, db2, me, method) {
   const pid = m[1];
   if (!gpPeople(db2).some((p) => gpKey(p) === pid)) throw new HttpErr(404, "That person isn't in Personnel.");
   if (m[2] && method === "POST") {
-    const pin = gpAssign(db2, pid, me?.identifier);
+    const b2 = await body(req);
+    const pin = gpAssign(db2, pid, me?.identifier, b2 && b2.pin);
     return json(res, 200, { pin, info: gpInfo(gpRow(db2, pid)) }, { "cache-control": "no-store" });
   }
   if (!m[2] && method === "DELETE") {
@@ -26093,7 +26095,7 @@ function createHostedServer(db2, opts) {
     const me = currentAdmin(req);
     if (!me) throw new HttpErr(401, "Sign in required.");
     if (path.startsWith("/store/watchtower/")) return watchtowerRoute(res, path, { db2, me, req, method });
-    if (path === "/store/guard-pins" || path.startsWith("/store/guard-pins/")) return gpAdminRoute(res, path, db2, me, method);
+    if (path === "/store/guard-pins" || path.startsWith("/store/guard-pins/")) return gpAdminRoute(res, path, db2, me, method, req);
     if (path === "/store/snapshot" && method === "GET") {
       const rows = all(db2, "SELECT collection, id, data FROM app_docs WHERE data IS NOT NULL");
       const seq2 = get(db2, "SELECT COALESCE(MAX(seq), 0) AS s FROM app_docs").s;
