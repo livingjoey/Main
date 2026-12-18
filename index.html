@@ -5135,18 +5135,45 @@ html body .wt-bubbles .wt-taps button.wt-taprt{grid-column:1/-1;justify-self:cen
 .wt-attforgot{text-align:center;font-size:12.5px;color:#4f5d6d;margin:8px 0 0}
 .wt-atterr.ok{color:#15803d;background:#ecf8f0;border-color:#bfe5cc}
 /* ---------- Welcome back (first visit of the day) ---------- */
-.gp-wb{position:fixed;inset:0;z-index:2000;display:grid;place-items:center;background:radial-gradient(120% 90% at 50% 38%,#1d6fa5 0%,#0f3d63 45%,#0a1f36 100%);color:#fff;text-align:center;animation:gpWake 2s cubic-bezier(.3,.7,.2,1) forwards;font-family:var(--sans)}
-.gp-wb::before{content:"";position:absolute;inset:-20%;background:radial-gradient(40% 30% at 50% 40%,rgba(255,214,140,.55),transparent 70%);opacity:0;animation:gpSun 2s ease-out forwards}
-.gp-wb .gp-wbin{position:relative;opacity:0;transform:translateY(14px) scale(.97);animation:gpWbText 2s cubic-bezier(.2,.8,.2,1) forwards}
-.gp-wb small{display:block;font:700 13px/1 var(--sans);letter-spacing:.24em;text-transform:uppercase;color:rgba(255,255,255,.72);margin-bottom:14px}
-.gp-wb b{display:block;font:800 clamp(30px,8vw,56px)/1.1 var(--sans);letter-spacing:-.01em;text-shadow:0 6px 30px rgba(0,0,0,.25)}
-.gp-wb b span{font-family:var(--mono);color:#ffd27a}
-.gp-wb.out{animation:gpWbOut .55s ease forwards}
-@keyframes gpWake{0%{filter:brightness(.25) saturate(.6)}60%,100%{filter:brightness(1) saturate(1)}}
-@keyframes gpSun{0%{opacity:0;transform:translateY(12%)}70%,100%{opacity:1;transform:none}}
-@keyframes gpWbText{0%,15%{opacity:0;transform:translateY(14px) scale(.97)}55%,100%{opacity:1;transform:none}}
+.gp-wb{position:fixed;inset:0;z-index:2000;display:grid;place-items:center;background:#061226;color:#0C1E55;text-align:center;font-family:var(--sans);overflow:hidden;isolation:isolate}
+.gp-wb::before{content:"";position:absolute;inset:0;z-index:-1;background:radial-gradient(90% 70% at 50% 34%,#ffffff 0%,#f4f8fc 45%,#dfeaf5 100%);opacity:0}
+.gp-wb::after{content:"";position:absolute;inset:-20%;z-index:-1;background:radial-gradient(34% 26% at 50% 40%,rgba(255,209,128,.45),transparent 70%);opacity:0}
+.gp-wb.go::before{animation:gpDawn 1s cubic-bezier(.3,.7,.2,1) .05s both}
+.gp-wb.go::after{animation:gpSun 1.6s ease-out .2s both}
+.gp-wbin{position:relative;display:grid;justify-items:center;gap:clamp(18px,4vh,34px)}
+.gp-stage{position:relative;width:min(74vw,340px)}
+.gp-em{position:relative;width:100%;aspect-ratio:594/546;transform-origin:50% 92%;isolation:isolate}
+.gp-em img{position:absolute;display:block;opacity:0;pointer-events:none;-webkit-user-drag:none}
+.gp-shine{position:absolute;inset:0;-webkit-mask:url(/emblem/mask.webp) center/100% 100% no-repeat;mask:url(/emblem/mask.webp) center/100% 100% no-repeat;overflow:hidden;pointer-events:none;mix-blend-mode:overlay}
+.gp-shine::after{content:"";position:absolute;inset:-6% -30%;background:linear-gradient(105deg,transparent 40%,rgba(255,255,255,.95) 50%,transparent 60%);transform:translateX(-80%);opacity:0}
+.gp-shadow{position:absolute;left:18%;right:18%;bottom:-5%;height:7%;border-radius:50%;background:radial-gradient(closest-side,rgba(12,30,85,.22),transparent);z-index:-1;opacity:0}
+.gp-wbt{opacity:0;font:800 clamp(28px,7.4vw,50px)/1.1 var(--sans);letter-spacing:-.01em;color:#0C1E55}
+.gp-wbt span{display:inline-block;font-family:var(--mono);color:#C01C1E}
+.gp-wb.go .gp-em .gp-p-oarA{animation:gpOarA .75s cubic-bezier(.2,.8,.2,1) .3s both;transform-origin:50% 48%}
+.gp-wb.go .gp-em .gp-p-oarB{animation:gpOarB .75s cubic-bezier(.2,.8,.2,1) .4s both;transform-origin:50% 48%}
+.gp-wb.go .gp-em .gp-p-ring{animation:gpRing .9s cubic-bezier(.25,.7,.3,1) .85s both}
+.gp-wb.go .gp-em .gp-p-center{animation:gpPop .75s cubic-bezier(.3,.6,.3,1) 1.5s both}
+.gp-wb.go .gp-em .gp-l{animation:gpDrop .55s cubic-bezier(.3,.6,.3,1) both;animation-delay:calc(1.95s + var(--i)*.05s);transform-origin:50% 100%}
+.gp-wb.go .gp-em{animation:gpHop .65s cubic-bezier(.3,.6,.3,1) 2.55s both}
+.gp-wb.go .gp-shine::after{animation:gpShine .9s ease-in-out 2.85s both}
+.gp-wb.go .gp-shadow{animation:gpShadow 3.2s ease-out .3s both}
+.gp-wb.go .gp-wbt{animation:gpWbText .6s cubic-bezier(.2,.8,.2,1) 2.75s both}
+.gp-wb.go .gp-wbt span{animation:gpName .55s cubic-bezier(.3,.6,.3,1) 3.05s both}
+.gp-wb.out{animation:gpWbOut .6s ease forwards}
+@keyframes gpDawn{from{opacity:0}to{opacity:1}}
+@keyframes gpSun{0%{opacity:0;transform:translateY(14%)}70%,100%{opacity:1;transform:none}}
+@keyframes gpOarA{0%{opacity:0;transform:translate(-78%,-70%) rotate(-30deg)}12%{opacity:1}68%{opacity:1;transform:translate(2.5%,2.5%) rotate(3deg)}84%{transform:translate(-1%,-1%) rotate(-1.5deg)}100%{opacity:1;transform:none}}
+@keyframes gpOarB{0%{opacity:0;transform:translate(78%,-70%) rotate(30deg)}12%{opacity:1}68%{opacity:1;transform:translate(-2.5%,2.5%) rotate(-3deg)}84%{transform:translate(1%,-1%) rotate(1.5deg)}100%{opacity:1;transform:none}}
+@keyframes gpRing{0%{opacity:0;transform:translate(-150%,-40%) rotate(-230deg)}10%{opacity:1}42%{transform:translate(-30%,0) rotate(-60deg) scale(1)}50%{transform:translate(-18%,1.5%) rotate(-38deg) scale(1.06,.92)}62%{transform:translate(-6%,-7%) rotate(-12deg) scale(.98,1.03)}76%{transform:translate(2%,0) rotate(5deg) scale(1.04,.96)}88%{transform:translate(-.6%,0) rotate(-1.5deg) scale(.99,1.01)}100%{opacity:1;transform:none}}
+@keyframes gpPop{0%{opacity:0;transform:scale(0) rotate(-100deg)}20%{opacity:1}52%{transform:scale(1.16) rotate(9deg)}70%{transform:scale(.93) rotate(-4deg)}85%{transform:scale(1.03) rotate(1deg)}100%{opacity:1;transform:none}}
+@keyframes gpDrop{0%{opacity:0;transform:translateY(-160%) scale(.9,1.3)}40%{opacity:1;transform:translateY(0) scale(1.2,.72)}62%{transform:translateY(-22%) scale(.94,1.08)}80%{transform:translateY(0) scale(1.05,.95)}100%{opacity:1;transform:none}}
+@keyframes gpHop{0%{transform:none}24%{transform:translateY(1.5%) scale(1.04,.94)}52%{transform:translateY(-6%) scale(.97,1.04) rotate(-1.5deg)}74%{transform:translateY(0) scale(1.03,.97) rotate(.5deg)}100%{transform:none}}
+@keyframes gpShine{0%{opacity:0;transform:translateX(-80%)}15%{opacity:1}85%{opacity:1}100%{opacity:0;transform:translateX(80%)}}
+@keyframes gpShadow{0%{opacity:0;transform:scaleX(.4)}25%{opacity:1;transform:none}72%{transform:none}78%{transform:scaleX(.78);opacity:.6}84%{transform:scaleX(1.06);opacity:1}100%{opacity:1;transform:none}}
+@keyframes gpWbText{0%{opacity:0;transform:translateY(18px);filter:blur(6px)}100%{opacity:1;transform:none;filter:none}}
+@keyframes gpName{0%{transform:scale(.6)}55%{transform:scale(1.14)}78%{transform:scale(.96)}100%{transform:none}}
 @keyframes gpWbOut{to{opacity:0;visibility:hidden}}
-@media (prefers-reduced-motion:reduce){.gp-wb,.gp-wb::before,.gp-wb .gp-wbin{animation:none;opacity:1;transform:none;filter:none}.gp-wb.out{animation:gpWbOut .3s ease forwards}}
+@media (prefers-reduced-motion:reduce){.gp-wb.go::before,.gp-wb.go::after,.gp-wb.go .gp-em,.gp-wb.go .gp-em img,.gp-wb.go .gp-wbt,.gp-wb.go .gp-wbt span,.gp-wb.go .gp-shadow{animation:gpDawn .4s ease both}.gp-wb.go .gp-shine::after{animation:none}.gp-wb.go .gp-em img{opacity:1}.gp-wb.out{animation:gpWbOut .3s ease forwards}}
 </style>
 <script>
 (()=>{
@@ -5247,9 +5274,14 @@ window.gpFlow=flow;
   let today=new Date().toLocaleDateString("en-CA",{timeZone:"America/New_York"}),first=ls.getItem("bps-welcome-day")!==today;
   ls.setItem("bps-welcome-day",today);
   if(!first){location.replace("#my/"+id);return}
-  let ov=document.createElement("div");ov.className="gp-wb";ov.setAttribute("role","status");ov.innerHTML=`<div class="gp-wbin"><small>Beach Patrol</small><b>Welcome back, <span>${esc(id)}</span></b></div>`;
+  // Logo reveal (Joey, 2026-12-18): the emblem's parts assemble, then the welcome text; the name holds, then My schedule.
+  const parts=[["oarA",1.01,1.47,97.14,97.07],["oarB",1.68,2.2,96.8,96.34],["ring",11.78,7.33,75.76,78.39],["center",22.73,18.68,53.87,55.68],["l0",16.33,91.21,6.9,7.14],["l1",23.06,91.76,5.56,6.59],["l2",28.79,91.21,5.39,7.14],["l3",34.34,91.21,9.76,7.14],["l4",43.94,91.21,3.7,7.14],["l5",48.15,91.76,3.7,6.78],["l6",53.87,91.21,4.71,7.33],["l7",58.75,91.58,5.56,6.96],["l8",64.81,91.21,4.88,7.33],["l9",70.2,91.21,5.39,7.14],["l10",75.76,91.21,9.26,7.14]];
+  let ov=document.createElement("div");ov.className="gp-wb";ov.setAttribute("role","status");ov.setAttribute("aria-label","Welcome back, "+id);
+  ov.innerHTML=`<div class="gp-wbin"><div class="gp-stage"><div class="gp-em">${parts.map(([n,x,y,w,h])=>`<img alt="" class="gp-p-${n}${n[0]==="l"?" gp-l":""}" style="left:${x}%;top:${y}%;width:${w}%;height:${h}%${n[0]==="l"?";--i:"+n.slice(1):""}" src="/emblem/${n}.webp">`).join("")}<i class="gp-shine"></i></div><div class="gp-shadow"></div></div><b class="gp-wbt">Welcome back, <span>${esc(id)}</span></b></div>`;
   document.body.append(ov);location.replace("#my/"+id);
-  setTimeout(()=>{ov.classList.add("out");setTimeout(()=>ov.remove(),600)},2000);
+  let rm=matchMedia("(prefers-reduced-motion: reduce)").matches,went=0;
+  const go=()=>{if(went++)return;ov.classList.add("go");setTimeout(()=>{ov.classList.add("out");setTimeout(()=>ov.remove(),650)},rm?2500:4100)};
+  Promise.all([...ov.querySelectorAll("img")].map(i=>i.decode().catch(()=>{}))).then(go);setTimeout(go,1500);
 }catch{}})();
 let q=0;const tick=()=>{q=0;paint();guardCheck()};
 new MutationObserver(()=>{q||(q=requestAnimationFrame(tick))}).observe(document.body,{childList:true,subtree:true});
