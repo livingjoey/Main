@@ -25601,7 +25601,25 @@ async function wtOptions(formId, itemId) {
   const d = await wtGet(`/v2/forms/${encodeURIComponent(formId)}/items/${encodeURIComponent(itemId)}/options`);
   return (Array.isArray(d.data) ? d.data : []).slice(0, 2e3).map((o) => ({ id: wtStr(o.id, 100), name: wtStr(o.name ?? o.label ?? o.id, 200) }));
 }
+var WT_ATTEST_V = "2026-12-17";
+var wtAttFails = /* @__PURE__ */ new Map();
+function wtAttestCheck(db2, b, by) {
+  const a = b && typeof b.attest === "object" && b.attest ? b.attest : null;
+  if (!a || a.agree !== true) throw new HttpErr(400, "Agree to the readiness attestation first.");
+  const who = String(by ?? "?"), now = Date.now(), f = wtAttFails.get(who);
+  if (f && f.n >= 5 && f.until > now) throw new HttpErr(429, "Too many wrong PINs. Try again in 15 minutes.");
+  const pinSet = String((readDoc(db2, "config", "settings") ?? {}).quickPin ?? "");
+  const pin = String(a.pin ?? "").slice(0, 32);
+  if (!pin) throw new HttpErr(400, "Enter your PIN to sign.");
+  if (pinSet && !(pin.length === pinSet.length && timingSafeEqual2(Buffer.from(pin), Buffer.from(pinSet)))) {
+    wtAttFails.set(who, { n: (f && f.until > now ? f.n : 0) + 1, until: now + 15 * 6e4 });
+    throw new HttpErr(422, "That PIN is not right.");
+  }
+  wtAttFails.delete(who);
+  return JSON.stringify({ v: WT_ATTEST_V, at: new Date().toISOString(), by: who, pinChecked: !!pinSet });
+}
 async function wtSend(db2, formId, b, by) {
+  const attest = wtAttestCheck(db2, b, by);
   const key = String(b.key ?? "");
   if (!/^[A-Za-z0-9-]{8,64}$/.test(key)) throw new HttpErr(400, "Missing send key.");
   if (!Array.isArray(b.answers) || !b.answers.length) throw new HttpErr(400, "Fill in the form first.");
@@ -25614,7 +25632,7 @@ async function wtSend(db2, formId, b, by) {
   const prev = get(db2, "SELECT status, response_id FROM watchtower_sends WHERE key = ?", key);
   if (prev && prev.status === "sent") return { ok: true, already: true, responseId: prev.response_id };
   if (prev && (prev.status === "sending" || prev.status === "unknown")) throw new HttpErr(409, "This form was already sent once and Watchtower's answer is unclear. Check Watchtower before sending it again.");
-  run(db2, "INSERT OR REPLACE INTO watchtower_sends (key, form_id, form_name, sent_by, status, summary, body) VALUES (?, ?, ?, ?, 'sending', ?, ?)", key, formId, wtStr(b.formName, 300), String(by ?? ""), wtStr(b.summary, 300), payload);
+  run(db2, "INSERT OR REPLACE INTO watchtower_sends (key, form_id, form_name, sent_by, status, summary, body, attest) VALUES (?, ?, ?, ?, 'sending', ?, ?, ?)", key, formId, wtStr(b.formName, 300), String(by ?? ""), wtStr(b.summary, 300), payload, attest);
   try {
     const d = await wtCall(`/v2/forms/${encodeURIComponent(formId)}/responses`, { method: "POST", body: out, timeout: 3e4 });
     const rid = wtStr(d?.data?.id ?? d?.id ?? "", 100);
@@ -25624,6 +25642,21 @@ async function wtSend(db2, formId, b, by) {
     run(db2, "UPDATE watchtower_sends SET status = ?, error = ? WHERE key = ?", e && e.unknown ? "unknown" : "failed", String(e?.message ?? e).slice(0, 500), key);
     throw e;
   }
+}
+function wtLast(db2, formId) {
+  const today = beachToday();
+  const rows = all(db2, "SELECT at, sent_by, body FROM watchtower_sends WHERE form_id = ? AND status = 'sent' ORDER BY at DESC LIMIT 40", formId);
+  const out = [];
+  for (const r of rows) {
+    const day = beachToday(new Date(String(r.at).replace(" ", "T") + "Z"));
+    if (day >= today) continue;
+    let b = null;
+    try { b = JSON.parse(r.body ?? "null"); } catch {}
+    if (!b || !Array.isArray(b.answers)) continue;
+    out.push({ day, at: r.at, by: r.sent_by, answers: b.answers });
+    if (out.length >= 5) break;
+  }
+  return out;
 }
 var wtGuardForms = (db2) => { const c = readDoc(db2, "config", "watchtower") ?? {}; return Array.isArray(c.guardForms) ? c.guardForms.filter((f) => f && typeof f.id === "string").map((f) => ({ id: wtStr(f.id, 100), name: wtStr(f.name) })) : []; };
 async function watchtowerPublic(res, path, url, db2, req, method) {
@@ -25648,6 +25681,7 @@ async function watchtowerPublic(res, path, url, db2, req, method) {
     const date = /^\d{4}-\d{2}-\d{2}$/.test(q) ? q : beachToday();
     return json(res, 200, { date, squads: wtSquadCrew(db2, date).filter((s) => s.crew.some((g) => g.lg.toUpperCase() === gid)) }, { "cache-control": "no-store" });
   }
+  if (path === "/public/watchtower/last" && method === "GET") return json(res, 200, { recent: wtLast(db2, formId) }, { "cache-control": "no-store" });
   if (path === "/public/watchtower/send" && method === "POST") {
     const today = get(db2, "SELECT COUNT(*) AS n FROM watchtower_sends WHERE sent_by = ? AND at >= datetime('now', '-1 day')", gid).n;
     if (today >= 30) throw new HttpErr(429, "That's a lot of forms for one day. Ask a supervisor.");
@@ -25659,6 +25693,7 @@ var wtReady = /* @__PURE__ */ new WeakSet();
 function wtTable(db2) {
   if (wtReady.has(db2)) return;
   db2.exec("CREATE TABLE IF NOT EXISTS watchtower_sends (key TEXT PRIMARY KEY, form_id TEXT NOT NULL, form_name TEXT, sent_by TEXT, at TEXT NOT NULL DEFAULT (datetime('now')), status TEXT NOT NULL, response_id TEXT, error TEXT, summary TEXT, body TEXT)");
+  try { db2.exec("ALTER TABLE watchtower_sends ADD COLUMN attest TEXT"); } catch {}
   wtReady.add(db2);
 }
 function wtSquadCrew(db2, date) {
@@ -25689,6 +25724,8 @@ async function watchtowerRoute(res, path, ctx = {}) {
   }
   const om = path.match(/^\/store\/watchtower\/forms\/([A-Za-z0-9_-]{1,100})\/items\/([A-Za-z0-9_-]{1,100})\/options$/);
   if (om && method === "GET") return json(res, 200, { options: await wtOptions(om[1], om[2]) }, { "cache-control": "no-store" });
+  const lm = path.match(/^\/store\/watchtower\/forms\/([A-Za-z0-9_-]{1,100})\/last$/);
+  if (lm && method === "GET") return json(res, 200, { recent: wtLast(db2, lm[1]) }, { "cache-control": "no-store" });
   const sm = path.match(/^\/store\/watchtower\/forms\/([A-Za-z0-9_-]{1,100})\/responses$/);
   if (sm && method === "POST") return json(res, 200, await wtSend(db2, sm[1], await body(req), me?.identifier));
   if (method !== "GET") throw new HttpErr(405, "Method not allowed.");
@@ -25749,7 +25786,7 @@ function createHostedServer(db2, opts) {
       opts.api.emit("request", req, res);
       return;
     }
-    if ((path === "/public/schedule" || path === "/public/week" || path === "/public/training" || path === "/public/watchtower/form" || path === "/public/watchtower/options" || path === "/public/watchtower/crew") && method === "GET" || (path === "/public/training/log" || path === "/public/training/undo" || path === "/public/watchtower/send") && method === "POST") {
+    if ((path === "/public/schedule" || path === "/public/week" || path === "/public/training" || path === "/public/watchtower/form" || path === "/public/watchtower/options" || path === "/public/watchtower/crew" || path === "/public/watchtower/last") && method === "GET" || (path === "/public/training/log" || path === "/public/training/undo" || path === "/public/watchtower/send") && method === "POST") {
       if (method === "POST" && req.headers["x-requested-with"] !== "bps") throw new HttpErr(403, "Request refused.");
       const ip = String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "").split(",").pop().trim();
       const now = Date.now();
