@@ -25601,7 +25601,25 @@ async function wtOptions(formId, itemId) {
   const d = await wtGet(`/v2/forms/${encodeURIComponent(formId)}/items/${encodeURIComponent(itemId)}/options`);
   return (Array.isArray(d.data) ? d.data : []).slice(0, 2e3).map((o) => ({ id: wtStr(o.id, 100), name: wtStr(o.name ?? o.label ?? o.id, 200) }));
 }
+var WT_ATTEST_V = "2026-12-17";
+var wtAttFails = /* @__PURE__ */ new Map();
+function wtAttestCheck(db2, b, by) {
+  const a = b && typeof b.attest === "object" && b.attest ? b.attest : null;
+  if (!a || a.agree !== true) throw new HttpErr(400, "Agree to the readiness attestation first.");
+  const who = String(by ?? "?"), now = Date.now(), f = wtAttFails.get(who);
+  if (f && f.n >= 5 && f.until > now) throw new HttpErr(429, "Too many wrong PINs. Try again in 15 minutes.");
+  const pinSet = String((readDoc(db2, "config", "settings") ?? {}).quickPin ?? "");
+  const pin = String(a.pin ?? "").slice(0, 32);
+  if (!pin) throw new HttpErr(400, "Enter your PIN to sign.");
+  if (pinSet && !(pin.length === pinSet.length && timingSafeEqual2(Buffer.from(pin), Buffer.from(pinSet)))) {
+    wtAttFails.set(who, { n: (f && f.until > now ? f.n : 0) + 1, until: now + 15 * 6e4 });
+    throw new HttpErr(422, "That PIN is not right.");
+  }
+  wtAttFails.delete(who);
+  return JSON.stringify({ v: WT_ATTEST_V, at: new Date().toISOString(), by: who, pinChecked: !!pinSet });
+}
 async function wtSend(db2, formId, b, by) {
+  const attest = wtAttestCheck(db2, b, by);
   const key = String(b.key ?? "");
   if (!/^[A-Za-z0-9-]{8,64}$/.test(key)) throw new HttpErr(400, "Missing send key.");
   if (!Array.isArray(b.answers) || !b.answers.length) throw new HttpErr(400, "Fill in the form first.");
@@ -25614,7 +25632,7 @@ async function wtSend(db2, formId, b, by) {
   const prev = get(db2, "SELECT status, response_id FROM watchtower_sends WHERE key = ?", key);
   if (prev && prev.status === "sent") return { ok: true, already: true, responseId: prev.response_id };
   if (prev && (prev.status === "sending" || prev.status === "unknown")) throw new HttpErr(409, "This form was already sent once and Watchtower's answer is unclear. Check Watchtower before sending it again.");
-  run(db2, "INSERT OR REPLACE INTO watchtower_sends (key, form_id, form_name, sent_by, status, summary, body) VALUES (?, ?, ?, ?, 'sending', ?, ?)", key, formId, wtStr(b.formName, 300), String(by ?? ""), wtStr(b.summary, 300), payload);
+  run(db2, "INSERT OR REPLACE INTO watchtower_sends (key, form_id, form_name, sent_by, status, summary, body, attest) VALUES (?, ?, ?, ?, 'sending', ?, ?, ?)", key, formId, wtStr(b.formName, 300), String(by ?? ""), wtStr(b.summary, 300), payload, attest);
   try {
     const d = await wtCall(`/v2/forms/${encodeURIComponent(formId)}/responses`, { method: "POST", body: out, timeout: 3e4 });
     const rid = wtStr(d?.data?.id ?? d?.id ?? "", 100);
@@ -25675,6 +25693,7 @@ var wtReady = /* @__PURE__ */ new WeakSet();
 function wtTable(db2) {
   if (wtReady.has(db2)) return;
   db2.exec("CREATE TABLE IF NOT EXISTS watchtower_sends (key TEXT PRIMARY KEY, form_id TEXT NOT NULL, form_name TEXT, sent_by TEXT, at TEXT NOT NULL DEFAULT (datetime('now')), status TEXT NOT NULL, response_id TEXT, error TEXT, summary TEXT, body TEXT)");
+  try { db2.exec("ALTER TABLE watchtower_sends ADD COLUMN attest TEXT"); } catch {}
   wtReady.add(db2);
 }
 function wtSquadCrew(db2, date) {

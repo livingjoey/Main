@@ -2993,6 +2993,22 @@ function wtTapList(sel){if(sel.dataset.tap||sel.options.length>30||sel.closest("
 function wtGate(body,go){go.classList.add("wt-gated");go.classList.remove("wt-ready");let ff=go.parentNode,h=ff.querySelector(".wt-scrollhint");if(!h){h=document.createElement("span");h.className="wt-scrollhint";h.innerHTML='Scroll to the end to send <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M6 13l6 6 6-6"/></svg>';let bk=ff.querySelector(".wt-back");bk?bk.after(h):go.before(h)}
   let chk=()=>{if(!go.classList.contains("wt-gated")){body.removeEventListener("scroll",chk);return}if(body.scrollTop+body.clientHeight>=body.scrollHeight-6){go.classList.add("wt-ready");body.removeEventListener("scroll",chk);navigator.vibrate?.(6)}};
   body.addEventListener("scroll",chk,{passive:!0});requestAnimationFrame(()=>requestAnimationFrame(chk))}
+var WT_ATTEST=["To the best of my knowledge and belief, the assigned vehicle and its medical and rescue equipment are adequately stocked, operational, serviceable, and safe for emergency response.","Submission of this checklist reaffirms my existing professional duty to exercise reasonable care, comply with departmental policies and applicable standards of practice, and accurately identify, document, and report any deficiencies affecting operational readiness."];
+function wtAttest(dlg,send){D(".wt-att",dlg)?.remove();let ov=document.createElement("div");ov.className="wt-att";ov.setAttribute("role","dialog");ov.setAttribute("aria-modal","true");ov.setAttribute("aria-labelledby","wt-att-h");
+  ov.innerHTML=`<div class="wt-attcard"><div class="wt-atthd"><span class="wt-attic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z"/><path d="M8.8 12.2l2.2 2.2 4.4-4.6"/></svg></span><div><b id="wt-att-h">Readiness Attestation</b><small>Read to the end, then sign with your PIN.</small></div></div>
+  <div class="wt-atttext" tabindex="0">${WT_ATTEST.map(p=>`<p>${p}</p>`).join("")}<p class="wt-attend">End of statement</p></div><div class="wt-attmore">Scroll to read all <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M6 13l6 6 6-6"/></svg></div>
+  <label class="wt-attpin"><span>Enter PIN</span><input type="password" inputmode="numeric" autocomplete="off" maxlength="12" placeholder="••••" disabled></label>
+  <div class="wt-attbar"><button type="button" class="wt-allyes" data-swt="Slide to agree & send" data-swd="Signed · sending…">Agree and send</button></div>
+  <p class="wt-atterr" hidden></p><button type="button" class="wt-attcancel">Back to review</button></div>`;
+  dlg.append(ov);let tx=D(".wt-atttext",ov),pin=D(".wt-attpin input",ov),bar=D(".wt-attbar",ov),btn=D(".wt-allyes",ov),er=D(".wt-atterr",ov),read=!1,busy=!1;
+  wtSwipe(btn);let sw=D(".wt-swipe",ov),lock=()=>{let off=!read||!pin.value.trim()||busy;bar.classList.toggle("locked",off);sw&&(sw.tabIndex=off?-1:0)};
+  let chk=()=>{if(read)return;if(tx.scrollTop+tx.clientHeight>=tx.scrollHeight-4){read=!0;ov.classList.add("read");pin.disabled=!1;setTimeout(()=>pin.focus({preventScroll:!0}),50);lock()}};
+  tx.addEventListener("scroll",chk,{passive:!0});requestAnimationFrame(chk);pin.addEventListener("input",()=>{pin.value=pin.value.replace(/\s/g,"");er.hidden=!0;lock()});
+  pin.addEventListener("keydown",e=>{e.key==="Enter"&&e.preventDefault()});
+  let close=()=>{ov.classList.add("out");setTimeout(()=>ov.remove(),200)};D(".wt-attcancel",ov).onclick=()=>{busy||close()};
+  btn.onclick=async()=>{if(!read||!pin.value.trim()||busy)return;busy=!0;lock();ov.classList.add("sending");
+    try{await send(pin.value.trim());navigator.vibrate?.([10,40,10])}catch(e){busy=!1;ov.classList.remove("sending");er.textContent=e?.message||"Couldn't send. Try again.";er.hidden=!1;/pin/i.test(er.textContent)&&(pin.value="",pin.focus());bar.classList.remove("done");lock()}};
+  lock()}
 function wtSteps(dlg){let form=D("form",dlg);form.classList.add("wt-wiz");dlg.classList.add("wt-wizdlg");
   Y(".wt-fs",dlg).forEach(fs=>{if(fs.classList.contains("wt-grp"))return;let t=fs.querySelector("legend")?.childNodes[0]?.textContent.trim()??"";Y(".wt-fq",fs).forEach(q=>q.closest(".wt-grp")||(q.dataset.sec=t))});
   Y(".wt-fq",dlg).forEach(q=>q.querySelector(".wt-note")&&q.classList.add("wt-skip"));
@@ -3085,9 +3101,8 @@ function wtFill(fid,lg){wtG=lg?{lg,pin:wtG?.pin}:null;let f=wtS.detail[fid]?.for
         items.length&&answers.push({fieldId:x.id,items})}
       if(missing.length){err.textContent=`Fill in: ${missing.slice(0,4).join(", ")}${missing.length>4?` and ${missing.length-4} more`:""}.`;err.hidden=!1;return}
       if(!answers.length){err.textContent="Fill in at least one answer.";err.hidden=!1;return}
-      let when=wtWhenVal(dlg);go.disabled=!0;go.textContent="Sending…";
-      try{await wtReq(`/store/watchtower/forms/${encodeURIComponent(f.id)}/responses`,"/public/watchtower/send",{method:"POST",body:JSON.stringify({id:wtG?.lg,form:f.id,key,formName:f.name,summary:sum.join(" · "),answers,...(when?{creationDateTime:new Date(when).toISOString()}:{})})});close();X(`Sent to Watchtower: ${f.name}`);wtG||wtLoadSends()}
-      catch(e){err.textContent=e?.message||"Couldn't send. Try again.";err.hidden=!1;go.disabled=!1;go.textContent="Send to Watchtower";wtG||wtLoadSends()}}},!0)}
+      let when=wtWhenVal(dlg),pay={id:wtG?.lg,form:f.id,key,formName:f.name,summary:sum.join(" · "),answers,...(when?{creationDateTime:new Date(when).toISOString()}:{})};
+      wtAttest(dlg,async pin=>{try{await wtReq(`/store/watchtower/forms/${encodeURIComponent(f.id)}/responses`,"/public/watchtower/send",{method:"POST",body:JSON.stringify({...pay,attest:{agree:!0,pin}})})}finally{wtG||wtLoadSends()}close();X(`Sent to Watchtower: ${f.name}`)})}},!0)}
 async function wtGuardOpen(fid,lg,btn,pin){wtG={lg,pin};btn&&(btn.disabled=!0);try{let d=await wtReq("",`/public/watchtower/form?${wtQ({form:fid})}`);wtS.detail[fid]={form:d.form};wtFill(fid,lg)}catch(e){X(e?.message||"Couldn't open the form.","error")}finally{btn&&(btn.disabled=!1)}}
 document.addEventListener("click",e=>{let b=e.target.closest?.("[data-wtguard]");b&&(e.preventDefault(),wtGuardOpen(b.dataset.wtguard,b.dataset.lg,b))});
 var DL_IC={logs:'<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="3.5" width="14" height="18" rx="2"/><path d="M9 3.5h6v3H9z"/><path d="M8.5 11.5h7M8.5 15h7M8.5 18.5h4"/></svg>',squad:'<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 16.5V8.5a1 1 0 0 1 1-1h10v9"/><path d="M13.5 10.5h4l3.5 3.5v2.5h-1.5"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/><path d="M8.8 16.5h6.4"/><path d="M7.5 10v4M5.5 12h4"/></svg>',atv:'<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5h12"/><rect x="7.5" y="5.5" width="9" height="5" rx=".8"/><path d="M6 10.5h12"/><path d="M8.2 10.5 6.4 20.5M15.8 10.5l1.8 10"/><path d="M4.5 20.5h15"/></svg>'};
@@ -4452,6 +4467,24 @@ document.addEventListener("click",function(e){var t=e.target;if(!t.closest)retur
 .wt-ff:has(.wt-go.wt-gated:not(.wt-ready)) .wt-scrollhint{display:inline-flex}
 .wt-scrollhint svg{animation:wtBob 1.2s ease-in-out infinite}@keyframes wtBob{50%{transform:translateY(3px)}}
 @media (prefers-reduced-motion: reduce){.wt-scrollhint svg,.wt-wiz .wt-go.wt-gated.wt-ready{animation:none}}
+.wt-att{position:fixed;inset:0;z-index:60;display:flex;align-items:flex-end;justify-content:center;background:rgba(11,35,70,.38);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);animation:wtAttBg .2s ease}
+.wt-att.out{opacity:0;transition:opacity .2s}
+@keyframes wtAttBg{from{opacity:0}}@keyframes wtAttUp{from{transform:translateY(30px);opacity:0}}
+.wt-attcard{width:min(560px,100%);max-height:92vh;display:flex;flex-direction:column;gap:10px;padding:18px 18px calc(14px + env(safe-area-inset-bottom));border-radius:22px 22px 0 0;background:rgba(255,255,255,.97);box-shadow:0 -10px 40px rgba(11,35,70,.25);animation:wtAttUp .3s cubic-bezier(.2,.9,.3,1)}
+@media (min-width:761px){.wt-att{align-items:center}.wt-attcard{border-radius:22px}}
+.wt-atthd{display:flex;gap:12px;align-items:center}.wt-atthd b{display:block;font-size:19px;font-weight:850;color:#0b2346}.wt-atthd small{display:block;font-size:13px;color:#64748b;font-weight:600}
+.wt-attic{width:40px;height:40px;flex:none;border-radius:12px;display:grid;place-items:center;color:#1d4ed8;background:linear-gradient(180deg,rgba(191,219,254,.7),rgba(96,165,250,.3));border:1px solid rgba(59,130,246,.35)}.wt-attic svg{width:22px;height:22px}
+.wt-atttext{max-height:min(34vh,240px);overflow:auto;padding:12px 14px;border-radius:14px;background:#f8fafc;border:1px solid #e2e8f0;font-family:Georgia,"Times New Roman",serif;font-size:15.5px;line-height:1.55;color:#1e293b;-webkit-overflow-scrolling:touch}
+.wt-atttext p{margin:0 0 12px}.wt-atttext p.wt-attend{margin:4px 0 0;font-family:system-ui;font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#94a3b8;text-align:center}
+.wt-attmore{display:flex;align-items:center;justify-content:center;gap:5px;font-size:12.5px;font-weight:700;color:#64748b;margin-top:-4px}.wt-attmore svg{animation:wtBob 1.2s ease-in-out infinite}
+.wt-att.read .wt-attmore{visibility:hidden}
+.wt-attpin{display:flex;align-items:center;gap:10px;padding:6px 6px 6px 14px;border-radius:14px;border:1px solid #cbd5e1;background:#fff;transition:opacity .2s,border-color .2s}
+.wt-attpin span{font-size:14px;font-weight:800;color:#0b2346;white-space:nowrap}.wt-attpin input{flex:1;min-width:0;border:0!important;outline:0;background:none!important;font-size:22px!important;letter-spacing:.35em;padding:6px 4px!important;min-height:0!important;box-shadow:none!important;text-align:center}
+.wt-att:not(.read) .wt-attpin{opacity:.45}.wt-attpin:focus-within{border-color:rgba(59,130,246,.6);box-shadow:0 0 0 3px rgba(59,130,246,.15)}
+.wt-attbar{display:flex}.wt-attbar .wt-swipe{flex:1}.wt-attbar.locked{opacity:.45;pointer-events:none;filter:saturate(.4)}
+.wt-att.sending .wt-attbar{opacity:.8}
+.wt-atterr{margin:0;padding:8px 12px;border-radius:10px;background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;font-size:13.5px;font-weight:600}
+.wt-attcancel{all:unset;align-self:center;cursor:pointer;font-size:13.5px;font-weight:700;color:#64748b;padding:4px 10px}
 .wt-bag-ppe .wt-bagbar{background:rgba(240,253,250,.97);border-color:#99f6e4}
 .wt-bag-ppe .wt-baghd{color:#115e59}.wt-bag-ppe .wt-qty{background:#ccfbf1;color:#115e59}
 .wt-bag-ppe .wt-bagbar.bad{background:rgba(254,242,242,.96);border-color:#fecaca}
