@@ -2985,19 +2985,55 @@ function wtSteps(dlg){let form=D("form",dlg);form.classList.add("wt-wiz");dlg.cl
   Y(".wt-fq",dlg).forEach(q=>q.querySelector(".wt-note")&&q.classList.add("wt-skip"));
   let steps=Y(".wt-fq",dlg).filter(q=>!q.classList.contains("wt-skip")&&!q.parentElement.closest(".wt-grp")),rev=document.createElement("div");rev.className="wt-fq wt-review";D(".wt-fbody",dlg).append(rev);steps.push(rev);
   let bar=document.createElement("div");bar.className="wt-prog";bar.innerHTML='<span class="wt-pn"></span><div class="wt-pbar"><i></i></div>';D(".wt-fh",dlg).after(bar);
-  let ff=D(".wt-ff",dlg),back=document.createElement("button"),next=document.createElement("button");back.type=next.type="button";back.className="btn wt-back";back.textContent="Back";next.className="btn primary wt-next";next.textContent="Next";ff.append(back,next);
+  let ff=D(".wt-ff",dlg),back=document.createElement("button"),next=document.createElement("button");back.type=next.type="button";back.className="btn wt-back";back.textContent="Back";next.className="btn primary wt-next";next.textContent="Next";ff.append(back,next);wtNavDeco(back,next);
   let err=D(".wt-ferr",dlg),go=D(".wt-go",dlg),body=D(".wt-fbody",dlg),k=0,
   show=()=>{let last=k===steps.length-1;steps.forEach((s,i)=>s.classList.toggle("on",i===k));
     if(last){rev.innerHTML=`<span>Check and send</span><small class="muted">Tap an answer to change it.</small><ul class="wt-rv">${steps.slice(0,-1).flatMap((s,i)=>wtItemsOf(s).map(q=>`<li><button type="button" data-go="${i}"><small>${dl((q.dataset.when?"Date":(q.firstElementChild?.textContent??"")).replace("*","").trim())}</small><b>${dl(wtStepVal(q)||"—")}</b></button></li>`)).join("")}</ul>`;Y("[data-go]",rev).forEach(b=>b.onclick=()=>{k=Number(b.dataset.go);show()})}
     D(".wt-pn",bar).textContent=last?"Review":`${k+1} of ${steps.length-1}`;D(".wt-pbar i",bar).style.width=`${Math.round((k+1)/steps.length*100)}%`;
-    back.style.display=k===0?"none":"";next.style.display=last?"none":"";go.style.display=last?"":"none";Y("select",steps[k]).forEach(wtTapList);err.hidden=!0;body.scrollTop=0;
+    back.style.display=k===0?"none":"";next.style.display=last?"none":"";next._wtStep=()=>!last&&!wtItemsOf(steps[k]).some(q=>q.querySelector(".wt-req")&&!wtStepVal(q));next._wtSync?.();go.style.display=last?"":"none";Y("select",steps[k]).forEach(wtTapList);err.hidden=!0;body.scrollTop=0;
     let f=!last&&steps[k].querySelector("input[type=number],input:not([type]):not(.wt-recq):not([data-other]),input[type=email],input[type=tel],textarea");f&&setTimeout(()=>f.focus({preventScroll:!0}),60)};
   back.onclick=()=>{k>0&&(k--,show())};
-  next.onclick=()=>{let miss=wtItemsOf(steps[k]).filter(q=>q.querySelector(".wt-req")&&!wtStepVal(q));if(miss.length){err.textContent=miss.length>1||steps[k].classList.contains("wt-grp")?`Fill in: ${miss.map(q=>(q.firstElementChild?.textContent??"").replace("*","").trim()).join(", ")}.`:"This one is required.";err.hidden=!1;return}k++;show()};
+  next.onclick=()=>{if(next.classList.contains("wt-wait"))return;let miss=wtItemsOf(steps[k]).filter(q=>q.querySelector(".wt-req")&&!wtStepVal(q));if(miss.length){err.textContent=miss.length>1||steps[k].classList.contains("wt-grp")?`Fill in: ${miss.map(q=>(q.firstElementChild?.textContent??"").replace("*","").trim()).join(", ")}.`:"This one is required.";err.hidden=!1;return}wtNavTap(next);k++;show()};
   form.addEventListener("keydown",e=>{e.key==="Enter"&&e.target.tagName!=="TEXTAREA"&&k<steps.length-1&&(e.preventDefault(),next.click())});
   body.addEventListener("change",e=>{let s=e.target;if(s.tagName!=="SELECT")return;let st=s.closest(".wt-fq");st===steps[k]&&s.value&&!st.querySelector("[data-wtchecks],input:not([type=checkbox])")&&setTimeout(()=>next.click(),180)});
   new MutationObserver(()=>Y("select",steps[k]).forEach(wtTapList)).observe(body,{childList:!0,subtree:!0});
   show()}
+/* Back/Next option H (Joey 2026-12-18): icon-only; Next = glass pill, live only when the window's required answers are in; tap = pulse + click sound */
+function wtNavDeco(back,next){
+  if(!document.getElementById("wt-nav-css")){let st=document.createElement("style");st.id="wt-nav-css";st.textContent=`
+.wt-wiz .wt-ff{justify-content:space-between}
+.wt-wiz .wt-ff .btn.wt-back,.wt-wiz .wt-ff .btn.wt-next{flex:0 0 auto;display:grid;place-items:center;padding:0;min-height:52px;font-size:0}
+.wt-ff .btn.wt-back{width:52px;height:52px;border:0;background:none;box-shadow:none;color:#94a3b8;border-radius:50%}
+.wt-ff .btn.wt-back:hover{color:#475569;background:rgba(148,163,184,.12)}
+.wt-ff .btn.wt-next{width:128px;height:52px;margin-left:auto;border-radius:99px;color:#0a5c8f;position:relative;overflow:hidden;
+  background:linear-gradient(180deg,rgba(125,190,235,.42),rgba(10,92,143,.2));border:1.5px solid rgba(10,92,143,.5);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.9),inset 0 -8px 14px rgba(10,92,143,.14),0 6px 18px rgba(10,92,143,.28);
+  backdrop-filter:blur(10px) saturate(1.4);-webkit-backdrop-filter:blur(10px) saturate(1.4);transition:opacity .25s,filter .25s,box-shadow .25s,border-color .25s,color .25s,transform .12s}
+.wt-ff .btn.wt-next::before{content:"";position:absolute;left:10%;right:10%;top:2px;height:42%;border-radius:99px;background:linear-gradient(180deg,rgba(255,255,255,.55),rgba(255,255,255,0));pointer-events:none}
+.wt-ff .btn.wt-next:active{transform:scale(.96)}
+.wt-ff .btn.wt-next.wt-wait{color:#94a3b8;border-color:#e2e8f0;background:rgba(241,245,249,.6);box-shadow:none;opacity:.55;filter:saturate(0);cursor:default;pointer-events:none}
+.wt-ff .btn.wt-next.wt-wait::before{opacity:0}
+.wt-ff .btn svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round;position:relative}
+.wt-ff .btn.wt-next svg{width:36px}
+.wt-ff .btn.wt-next.wt-pulse{animation:wtNavPulse .42s cubic-bezier(.3,.7,.4,1)}
+.wt-ff .btn.wt-next.wt-pulse::after{content:"";position:absolute;inset:-2px;border-radius:inherit;border:2px solid rgba(10,92,143,.6);animation:wtNavRing .5s ease-out forwards;pointer-events:none}
+@keyframes wtNavPulse{0%{transform:scale(1)}30%{transform:scale(.9)}65%{transform:scale(1.07);box-shadow:inset 0 1px 0 #fff,0 0 0 6px rgba(10,92,143,.18),0 8px 26px rgba(10,92,143,.4)}100%{transform:scale(1)}}
+@keyframes wtNavRing{from{transform:scale(1);opacity:1}to{transform:scale(1.35,1.6);opacity:0}}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .wt-ff .btn.wt-next{color:#bfe3ff;border-color:rgba(125,190,235,.55);background:linear-gradient(180deg,rgba(125,190,235,.3),rgba(56,150,214,.14));box-shadow:inset 0 1px 0 rgba(255,255,255,.25),0 6px 18px rgba(56,150,214,.3)}
+:root:not([data-theme="light"]) .wt-ff .btn.wt-next.wt-wait{color:#5b6b80;border-color:#26374c;background:rgba(255,255,255,.03);box-shadow:none;opacity:.7}}
+:root[data-theme="dark"] .wt-ff .btn.wt-next{color:#bfe3ff;border-color:rgba(125,190,235,.55);background:linear-gradient(180deg,rgba(125,190,235,.3),rgba(56,150,214,.14));box-shadow:inset 0 1px 0 rgba(255,255,255,.25),0 6px 18px rgba(56,150,214,.3)}
+:root[data-theme="dark"] .wt-ff .btn.wt-next.wt-wait{color:#5b6b80;border-color:#26374c;background:rgba(255,255,255,.03);box-shadow:none;opacity:.7}
+@media (prefers-reduced-motion:reduce){.wt-ff .btn.wt-next.wt-pulse,.wt-ff .btn.wt-next.wt-pulse::after{animation:none}}`;document.head.append(st)}
+  back.innerHTML='<svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>';back.setAttribute("aria-label","Back");back.title="Back";
+  next.innerHTML='<svg viewBox="0 0 34 24"><path d="M8 5l7 7-7 7"/><path d="M17 5l7 7-7 7"/></svg>';next.setAttribute("aria-label","Next");next.title="Next";
+  let hold=0,sync=()=>{if(hold)return;let ok=next._wtStep?.()??!0;next.classList.toggle("wt-wait",!ok);next.setAttribute("aria-disabled",ok?"false":"true")},q=0,later=()=>{q||(q=requestAnimationFrame(()=>{q=0;sync()}))};
+  next._wtSync=sync;next._wtHold=ms=>{hold=1;setTimeout(()=>{hold=0;sync()},ms)};
+  let body=next.closest("form,.wt-wiz,dialog")||document;["input","change","click"].forEach(t=>body.addEventListener(t,later,!0));
+  new MutationObserver(later).observe(body,{subtree:!0,childList:!0,attributes:!0,attributeFilter:["class","value","aria-pressed","data-v"]})}
+var wtAC;function wtClick(){try{wtAC=wtAC||new(window.AudioContext||window.webkitAudioContext);let c=wtAC;c.state==="suspended"&&c.resume();let t=c.currentTime,o=c.createOscillator(),g=c.createGain(),f=c.createBiquadFilter();
+  o.type="triangle";o.frequency.setValueAtTime(1500,t);o.frequency.exponentialRampToValueAtTime(520,t+.05);f.type="highpass";f.frequency.value=300;
+  g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.32,t+.004);g.gain.exponentialRampToValueAtTime(.0001,t+.07);o.connect(f).connect(g).connect(c.destination);o.start(t);o.stop(t+.08)}catch{}}
+function wtNavTap(b){wtClick();navigator.vibrate?.(8);b._wtHold?.(420);b.classList.remove("wt-pulse");void b.offsetWidth;b.classList.add("wt-pulse");setTimeout(()=>b.classList.remove("wt-pulse"),520)}
 var wtNorm=s=>String(s??"").toLowerCase().replace(/[^a-z0-9 ]+/g," ").replace(/\s+/g," ").trim();
 function wtNameHit(wn,hn){let a=wtNorm(wn),b=wtNorm(hn);if(!a||!b)return!1;if(a===b)return!0;let t=b.split(" ");if(t.length<2)return!1;let at=a.split(" ");return at.includes(t[0])&&at.includes(t[t.length-1])}
 var wtSqNum=s=>{let m=String(s??"").match(/(?:sq|squad|unit)\D{0,3}(\d+)/i)||String(s??"").match(/^\D*(\d+)\D*$/);return m?String(Number(m[1])):null};
