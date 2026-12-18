@@ -3691,7 +3691,7 @@ function Rk(e){let t=(r,n)=>r?y`<a class="qa-nav ${n}" href="${Zn(e.id,r)}" aria
     </div>
     ${e.isCurrent?"":y`<a class="qa-today" href="${Zn(e.id)}">Go to this week</a>`}
     ${r0("mine",e.weekStart,e.id)}
-    <div class="qa-idrow">${dlIdPill(e)}${(wt==="hosted"?e.trainingOn:P.training?.enabled===!0)?y`<a class="qa-tlog" href="#training/${e.id}">${$(TL_ICON)}<span>Training</span></a>`:y`<span class="qa-tlog off" aria-disabled="true" title="Training is coming soon">${$(TL_ICON)}<span class="qa-tl2"><span>Training</span><small>Soon</small></span></span>`}</div>
+    <div class="qa-idrow">${dlIdPill(e)}</div>
     ${e.published?Gi(e.weekNote):""}
     ${e.published?y`<ol class="qa-grid">${e.days.map(r=>Tk(r,e.today))}</ol>
         <div class="qa-foot"><button type="button" class="qa-dl" data-download>${Sr.download}<span>Download PDF</span></button><p class="qa-total">Weekly total: <strong>${Il(e.totalHours)}</strong></p></div>`:y`<div class="qa-empty"><strong>This week's schedule hasn't been posted yet.</strong><span>Check back later${e.prevWeek?", or use the arrow to see an earlier week":""}.</span></div>`}`}function Ik(e){let t=(r,n)=>r?y`<a class="qa-nav ${n}" href="${Zn("",r)}" aria-label="${n==="prev"?"Previous":"Next"} schedule (week of ${Po(r)})">${n==="prev"?Sr.left:Sr.right}</a>`:y`<span class="qa-nav ${n} empty" aria-hidden="true"></span>`;return y`
