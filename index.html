@@ -2882,13 +2882,13 @@ function wtGroupAed(dlg,f){let sec=f.fields.find(x=>/\baed\b|defib/i.test(x.titl
       wtCompCard(q);cards.push([i,q,"comp"])}
     grp.append(q)});
   let nm=q=>(q.querySelector(".wt-exphead>span")?.childNodes[0]?.textContent??"").trim().toLowerCase();
-  cards.forEach(([,q],k)=>{k===0?q.wtOpen():q.wtLock(`Opens after the ${nm(cards[k-1][1])} ${cards[k-1][2]==="exp"?"are":"is"} saved`);let nx=cards[k+1];nx&&q.addEventListener("wtexp",()=>{nx[1].wtGet()||nx[1].wtOpen()})});
+  cards.forEach(([,q])=>{let t=nm(q);/adult/.test(t)?q.classList.add("wt-adult"):/pediatric|\bped\b|child|infant/.test(t)&&q.classList.add("wt-ped")});cards.forEach(([,q],k)=>{k===0?q.wtOpen():q.wtLock(`Opens after the ${nm(cards[k-1][1])} ${cards[k-1][2]==="exp"?"are":"is"} saved`);let nx=cards[k+1];nx&&q.addEventListener("wtexp",()=>{nx[1].wtGet()||nx[1].wtOpen()})});
   let prev=Y(".wt-grp",dlg).pop();prev?prev.after(grp):D(".wt-fbody",dlg).prepend(grp);
   Y(".wt-fs",dlg).forEach(fs=>!fs.classList.contains("wt-grp")&&!fs.querySelector(".wt-fq")&&fs.remove());
   wtReq(`/store/watchtower/forms/${encodeURIComponent(f.id)}/last`,`/public/watchtower/last?${wtQ({form:f.id})}`).then(r=>{let d={last:(r?.recent??[]).find(e=>(e.answers??[]).some(x=>x.fieldId===sec.id))};if(!d.last)return;let a=d.last.answers.find(x=>x.fieldId===sec.id);
     let got=cards.map(([i,q,k])=>{let v=a.items.find(x=>x.itemId===i.id)?.value;if(v==null||v==="")return null;if(k==="exp"){let t=new Date(v);if(isNaN(t))return null;let L=nm(q).replace(/ pads$/,"");return [q,[t.getFullYear(),t.getMonth(),t.getDate()],[L[0].toUpperCase()+L.slice(1),`${WT_MON[t.getMonth()]} ${t.getDate()}, ${t.getFullYear()}`]]}
       let arr=Array.isArray(v)?v:[v],L=nm(q);return [q,arr,[L[0].toUpperCase()+L.slice(1),arr.join(", ")]]}).filter(Boolean);if(!got.length)return;
-    let t0=new Date();t0.setDate(t0.getDate()-1);let yd=`${t0.getFullYear()}-${String(t0.getMonth()+1).padStart(2,"0")}-${String(t0.getDate()).padStart(2,"0")}`,ld=String(d.last.day??""),lp=ld.split("-").map(Number);bar.querySelector(".wt-bagsum b").textContent=ld===yd?"Yesterday":lp.length===3?`Last entry · ${WT_MON[lp[1]-1]} ${lp[2]}`:"Last entry";let inf=bar.querySelector(".wt-bagmiss");inf.className="wt-copyinfo";inf.replaceChildren(...got.map(([,,[l,v]])=>{let c=document.createElement("span"),i=document.createElement("i"),b=document.createElement("b");i.textContent=l;b.textContent=v;c.append(i,b);return c}));
+    let t0=new Date();t0.setDate(t0.getDate()-1);let yd=`${t0.getFullYear()}-${String(t0.getMonth()+1).padStart(2,"0")}-${String(t0.getDate()).padStart(2,"0")}`,ld=String(d.last.day??""),lp=ld.split("-").map(Number);bar.querySelector(".wt-bagsum b").textContent=ld===yd?"Yesterday":lp.length===3?`Last entry · ${WT_MON[lp[1]-1]} ${lp[2]}`:"Last entry";let inf=bar.querySelector(".wt-bagmiss");inf.className="wt-copyinfo";inf.replaceChildren(...got.map(([,,[l,v]])=>{let c=document.createElement("span");c.className=/adult/i.test(l)?"ad":/pediatric|ped/i.test(l)?"pd":"cp";let i=document.createElement("i"),b=document.createElement("b");i.textContent=l;b.textContent=v;c.append(i,b);return c}));
     bar.querySelector(".wt-allyes").onclick=()=>got.forEach(([q,v])=>Array.isArray(v)&&typeof v[0]==="number"?q.wtSet(...v):q.wtSet(v));bar.hidden=!1}).catch(()=>{})}
 function wtGroupBag(dlg,f){f.fields.filter(x=>/\bbag\b|kit check/i.test(x.title??"")).forEach(sec=>wtBagSec(dlg,sec))}
 function wtBagSec(dlg,sec){
@@ -4433,11 +4433,17 @@ document.addEventListener("click",function(e){var t=e.target;if(!t.closest)retur
 .wt-aed .wt-copybar[hidden]{display:none!important}
 .wt-copybar .wt-bagsum{flex-direction:column!important;align-items:stretch!important;gap:6px!important}
 .wt-copybar .wt-bagsum>b{font-size:12px!important;font-weight:850!important;letter-spacing:.08em;text-transform:uppercase;color:#64748b!important}
-.wt-copybar .wt-copyinfo{display:grid!important;grid-template-columns:1fr 1fr;text-align:left!important;white-space:normal!important;overflow:hidden!important;flex:none!important;background:rgba(255,255,255,.8);border:1px solid #dbe3ec;border-radius:12px}
-.wt-copybar .wt-copyinfo>span{display:flex!important;flex-direction:column;gap:1px;padding:6px 11px!important;min-width:0;text-align:left!important;white-space:normal!important}
-.wt-copybar .wt-copyinfo>span:nth-child(2){border-left:1px solid #e2e8f0}.wt-copybar .wt-copyinfo>span:nth-child(3){grid-column:1/-1;border-top:1px solid #e2e8f0}
-.wt-copybar .wt-copyinfo i{font-style:normal;font-size:10.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#94a3b8}
-.wt-copybar .wt-copyinfo b{display:block!important;font-size:14px!important;font-weight:800!important;color:#0b2346!important;line-height:1.25;letter-spacing:0!important;text-transform:none!important}
+.wt-aed .wt-copybar,.wt-aed .wt-copybar.done{background:none!important;border:0!important;box-shadow:none!important;padding:0!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+.wt-copybar .wt-copyinfo{display:flex!important;flex-wrap:wrap;gap:5px;text-align:left!important;white-space:normal!important;overflow:visible!important;flex:none!important}
+.wt-copybar .wt-copyinfo>span{display:inline-flex!important;align-items:baseline;gap:5px;padding:3px 9px!important;border-radius:999px;border:1px solid #e2e8f0;background:#f8fafc;white-space:nowrap!important;flex:none!important;text-align:left!important;font-size:13px!important}
+.wt-copybar .wt-copyinfo>span.ad{background:#eff6ff;border-color:#bfdbfe}.wt-copybar .wt-copyinfo>span.pd{background:#fdf2f8;border-color:#fbcfe8}
+.wt-copybar .wt-copyinfo i{font-style:normal;font-size:11.5px;font-weight:700;color:#64748b}
+.wt-copybar .wt-copyinfo b{display:inline!important;font-size:13px!important;font-weight:800!important;color:#0b2346!important;letter-spacing:0!important;text-transform:none!important}
+.wt-copybar .wt-bagsum>b{font-size:11px!important;color:#94a3b8!important}
+.wt-aed .wt-exp.wt-adult{background:#f0f7ff;border-color:#bfdbfe}.wt-aed .wt-exp.wt-ped{background:#fdf2f8;border-color:#fbcfe8}
+.wt-aed .wt-exp.wt-adult.editing{border-color:rgba(59,130,246,.55)}.wt-aed .wt-exp.wt-ped.editing{border-color:rgba(236,72,153,.5);box-shadow:0 0 0 3px rgba(236,72,153,.12)}
+.wt-aed .wt-exp.wt-adult.locked,.wt-aed .wt-exp.wt-ped.locked{opacity:.7}
+.wt-aed .wt-exp.wt-adult.expired,.wt-aed .wt-exp.wt-ped.expired{border-color:#fca5a5}
 </style>
 </body>
 </html>
