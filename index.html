@@ -2932,7 +2932,7 @@ function wtLiquid(btn,o){let box=o.box,chips=o.chips,cards=chips.map(c=>c.wtCard
 var wtRoman=n=>{let r="",v=[[1000,"M"],[900,"CM"],[500,"D"],[400,"CD"],[100,"C"],[90,"XC"],[50,"L"],[40,"XL"],[10,"X"],[9,"IX"],[5,"V"],[4,"IV"],[1,"I"]];for(let [a,b] of v)while(n>=a){r+=b;n-=a}return r};
 function wtSquadMark(dlg,f){let fh=D(".wt-fh",dlg);if(!fh)return;let it=f.fields.flatMap(x=>x.items.map(i=>({...i,fid:x.id}))).filter(i=>i.submittable).find(i=>(i.type==="assets"||i.type==="positions")&&/squad|unit|vehicle|truck/i.test(i.label));if(!it)return;
   let mk=document.createElement("span");mk.className="wt-sqmark";mk.setAttribute("aria-hidden","true");fh.classList.add("wt-fh-mark");fh.prepend(mk);let cur="";
-  dlg.wtSq=()=>{Y(".wt-bubbles .wt-taps button",dlg).forEach(b=>b.dataset.sq||(b.dataset.sq=wtSqNum(b.textContent)||""));let s=D(`[data-wtrec="wt_${it.fid}_${it.id}"] select`,dlg),n=s&&s.value?Number(wtSqNum(s.selectedOptions[0]?.textContent)):0,t=n>0&&n<4000?wtRoman(n):"";if(t===cur)return;cur=t;
+  dlg.wtSq=()=>{Y(".wt-bubbles .wt-taps button",dlg).forEach(b=>b.dataset.sq||(b.dataset.sq=wtSqNum(b.textContent)||""));let s=D(`[data-wtrec="wt_${it.fid}_${it.id}"] select`,dlg),n=s&&s.value?Number(wtSqNum(s.selectedOptions[0]?.textContent)):wtG&&wtSqHint?Number(wtSqHint):0,t=n>0&&n<4000?wtRoman(n):"";if(t===cur)return;cur=t;
     mk.classList.remove("in");void mk.offsetWidth;mk.textContent=t;fh.dataset.sq=n||"";t&&mk.classList.add("in")};
   dlg.addEventListener("change",()=>dlg.wtSq());dlg.addEventListener("click",()=>setTimeout(()=>dlg.wtSq(),0));setTimeout(()=>dlg.wtSq(),0)}
 function wtOrderGrps(dlg,f){let ix=g=>f.fields.findIndex(x=>x.title===g.dataset.sec),gs=Y(".wt-grp",dlg).filter(g=>ix(g)>=0),srt=[...gs].sort((a,b)=>ix(a)-ix(b)),mk=gs.map(g=>{let m=document.createComment("");g.before(m);return m});srt.forEach((g,k)=>mk[k].replaceWith(g))}
@@ -3014,7 +3014,7 @@ function wtAttest(dlg,send){D(".wt-att",dlg)?.remove();let ov=document.createEle
   <label class="wt-attpin"><span>Enter PIN</span><input type="password" inputmode="numeric" autocomplete="off" maxlength="12" placeholder="••••" disabled></label>
   <div class="wt-attbar"><button type="button" class="wt-allyes" data-swt="Slide to agree & send" data-swd="Signed · sending…">Agree and send</button></div>
   <p class="wt-atterr" hidden></p><button type="button" class="wt-attcancel">Back to review</button></div>`;
-  dlg.append(ov);let tx=D(".wt-atttext",ov),pin=D(".wt-attpin input",ov),bar=D(".wt-attbar",ov),btn=D(".wt-allyes",ov),er=D(".wt-atterr",ov),read=!1,busy=!1;
+  dlg.append(ov);{let sq=D(".wt-fh",dlg)?.dataset.sq||"",hd=D(".wt-atthd",ov);if(sq&&hd){hd.dataset.sq=sq;let m=document.createElement("span");m.className="wt-sqmark in";m.setAttribute("aria-hidden","true");m.textContent=wtRoman(Number(sq));hd.prepend(m)}}let tx=D(".wt-atttext",ov),pin=D(".wt-attpin input",ov),bar=D(".wt-attbar",ov),btn=D(".wt-allyes",ov),er=D(".wt-atterr",ov),read=!1,busy=!1;
   wtSwipe(btn);let sw=D(".wt-swipe",ov),lock=()=>{let off=!read||!pin.value.trim()||busy;bar.classList.toggle("locked",off);sw&&(sw.tabIndex=off?-1:0)};
   let chk=()=>{if(read)return;if(tx.scrollTop+tx.clientHeight>=tx.scrollHeight-4){read=!0;ov.classList.add("read");pin.disabled=!1;setTimeout(()=>pin.focus({preventScroll:!0}),50);lock()}};
   tx.addEventListener("scroll",chk,{passive:!0});requestAnimationFrame(chk);pin.addEventListener("input",()=>{pin.value=pin.value.replace(/\s/g,"");er.hidden=!0;lock()});
@@ -3132,12 +3132,13 @@ document.addEventListener("click",e=>{let b=e.target.closest?.("[data-wtguard]")
 function dlIdPill(e){let t=e.wtToday??{},due=!!t.due,n=due?1:0;return y`<button type="button" class="qa-id qa-idlog${due?" qa-due":""}" data-dailylogs data-lg="${e.id}" data-sq="${t.formId||((e.wtForms??[]).find(x=>/squad/i.test(x.name)))?.id||""}" data-squad="${t.squad??""}" data-due="${due?"1":""}" aria-label="${e.id}. Daily Logs${due?`: ${n} due`:""}">${Sr.badge}<span class="qa-idn">${e.id}</span><i class="qa-idvr" aria-hidden="true"></i><span class="qa-idlg">${$(DL_IC.logs)}<small>${due?"Due":"Logs"}</small></span>${due?y`<b class="qa-iddot" aria-hidden="true">${n}</b>`:""}</button>`}
 function dlClearDue(){Y("[data-dailylogs].qa-due").forEach(b=>{b.classList.remove("qa-due");b.dataset.due="";b.setAttribute("aria-label",`${b.dataset.lg}. Daily Logs`);let t=b.querySelector(".qa-idlg small");t&&(t.textContent="Logs");b.querySelector(".qa-iddot")?.remove()})}
 var DL_IC={logs:'<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="3.5" width="14" height="18" rx="2"/><path d="M9 3.5h6v3H9z"/><path d="M8.5 11.5h7M8.5 15h7M8.5 18.5h4"/></svg>',squad:'<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 16.5V8.5a1 1 0 0 1 1-1h10v9"/><path d="M13.5 10.5h4l3.5 3.5v2.5h-1.5"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/><path d="M8.8 16.5h6.4"/><path d="M7.5 10v4M5.5 12h4"/></svg>',atv:'<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5h12"/><rect x="7.5" y="5.5" width="9" height="5" rx=".8"/><path d="M6 10.5h12"/><path d="M8.2 10.5 6.4 20.5M15.8 10.5l1.8 10"/><path d="M4.5 20.5h15"/></svg>'};
+var wtSqHint="";
 function dlOpen(lg,sq,squad,due){sq=squad?sq:"";Ke(y`<div class="dl-pick"><div class="dl-h"><div><div class="dl-eb">${lg}</div><h2>Daily Logs</h2></div><button type="button" class="icon-btn" data-close aria-label="Close">${L("x",18)}</button></div>
     <p class="dl-q">What are you logging?</p>
     ${sq?y`<button type="button" class="dl-opt" data-dl="squad" ${sq?"":$("disabled")} aria-label="Squad Check-out, ${squad}${due?", due":""}"><span class="dl-oi">${$(DL_IC.squad)}</span><span class="dl-ot"><b>Squad Check-out</b></span>${wtSqNum(squad)?y`<span class="dl-sqmark" data-sq="${wtSqNum(squad)}" aria-hidden="true">${wtRoman(Number(wtSqNum(squad)))}</span>`:""}${sq?due?y`<span class="dl-due">Due</span>`:y`<span class="dl-done">Sent</span>`:""}${sq?y`<span class="dl-chev">›</span>`:""}</button>`:""}
     <button type="button" class="dl-opt" disabled aria-disabled="true"><span class="dl-oi">${$(DL_IC.atv)}</span><span class="dl-ot"><b>Stand/ATV</b><small>Coming soon</small></span><span class="dl-soon">Soon</span></button>
     <button type="button" class="dl-opt" data-dl="training" disabled aria-disabled="true"><span class="dl-oi">${$(TL_ICON)}</span><span class="dl-ot"><b>Training Log</b><small>Coming soon</small></span><span class="dl-soon">Soon</span></button></div>`,(dlg,close)=>{
-    let b=D('[data-dl="squad"]',dlg);sq&&b&&(b.onclick=async()=>{b.disabled=!0;close();await wtGuardOpen(sq,lg,null)})})}
+    let b=D('[data-dl="squad"]',dlg);sq&&b&&(b.onclick=async()=>{b.disabled=!0;close();wtSqHint=wtSqNum(squad)||"";await wtGuardOpen(sq,lg,null)})})}
 document.addEventListener("click",e=>{let b=e.target.closest?.("[data-dailylogs]");b&&(e.preventDefault(),dlOpen(b.dataset.lg,b.dataset.sq,b.dataset.squad,b.dataset.due==="1"))});
 function wtSendsCard(){let l=wtS.sends;if(!l||!l.length)return"";let st={sent:["Sent","wt-ok"],failed:["Not sent","wt-bad"],unknown:["Check Watchtower","wt-inc"],sending:["Sending","wt-inc"]};
   return y`<section class="card wt-card"><h2 class="h2">Sent from the hub</h2><p class="muted small">${l.length===1?"The last form":`The last ${l.length} forms`} sent to Watchtower from here.</p><ul class="wt-list wt-sends">${l.map(s=>{let[t,c]=st[s.status]??[s.status,""];return y`<li class="wt-srow"><span class="wt-tag ${c}">${t}</span><span class="wt-name">${s.formName||s.formId}${s.summary?y` <span class="muted small">· ${s.summary}</span>`:""}</span><span class="muted small">${s.by} · ${new Date(s.at.replace(" ","T")+"Z").toLocaleString([], {month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})}</span>${s.error&&s.status!=="sent"?y`<span class="wt-serr small">${s.error}</span>`:""}</li>`})}</ul></section>`}
@@ -4759,6 +4760,15 @@ html body .wt-hasswipe:not(.wt-copybar)>.wt-swipe.done .wt-swthumb{background:li
 .dl-sqmark[data-sq="4"]{background-image:linear-gradient(90deg,rgba(185,28,28,0) 0%,rgba(185,28,28,.16) 55%,rgba(220,38,38,.24) 100%)}
 .dl-sqmark[data-sq="11"]{background-image:linear-gradient(90deg,rgba(29,78,216,0) 0%,rgba(29,78,216,.16) 55%,rgba(37,99,235,.24) 100%)}
 .dl-sqmark:not([data-sq="4"]):not([data-sq="11"]){background-image:linear-gradient(90deg,rgba(11,35,70,0),rgba(11,35,70,.14))}
+
+/* squad banner on the attestation sheet too (Joey 2026-12-18) */
+.wt-atthd[data-sq]{position:relative;overflow:hidden;margin:-4px -4px 0;padding:10px 12px;border-radius:16px}
+.wt-atthd[data-sq]>:not(.wt-sqmark){position:relative;z-index:1}
+.wt-atthd[data-sq] .wt-sqmark{right:14px;font-size:60px}
+.wt-atthd[data-sq="4"]{background:linear-gradient(100deg,rgba(254,226,226,.15) 0%,rgba(254,202,202,.55) 100%)}
+.wt-atthd[data-sq="11"]{background:linear-gradient(100deg,rgba(219,234,254,.15) 0%,rgba(191,219,254,.6) 100%)}
+.wt-atthd[data-sq="4"] .wt-sqmark{background-image:linear-gradient(90deg,rgba(185,28,28,0) 0%,rgba(185,28,28,.16) 55%,rgba(220,38,38,.24) 100%)}
+.wt-atthd[data-sq="11"] .wt-sqmark{background-image:linear-gradient(90deg,rgba(29,78,216,0) 0%,rgba(29,78,216,.16) 55%,rgba(37,99,235,.24) 100%)}
 </style>
 </body>
 </html>
