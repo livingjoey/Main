@@ -2791,13 +2791,30 @@ function wtGroupVeh(dlg,f){let sec=f.fields.find(x=>/vehicle/i.test(x.title??"")
 var WT_BAGCATS=[["Bleeding & wounds",/trauma|gauze|band-?aid|tourniquet|triangle|abdominal|combi|petroleum|chest seal|burn|dressing|bandage/i],["Checks & vitals",/stethoscope|oximeter|pressure|glucometer|thermometer/i],["Meds",/glucose|narcan|naloxone|epi|aspirin/i],["Other gear",/./]];
 function wtQtyLabel(q){let sp=q.querySelector(":scope>span");if(!sp)return;let t=sp.childNodes[0];if(!t||t.nodeType!==3)return;let m=t.textContent.match(/^(.*?)\s*\(([^)]*)\)\s*$/);if(!m)return;
   let raw=m[2].trim(),qt=/^\d+$/.test(raw)?"×"+raw:raw.replace(/\bminimum\b/i,"min").replace(/\bea\b/i,"each").replace(/^up to date$/i,"In date").replace(/\bof each\b/i,"of each");t.textContent=m[1].replace(/-\s+/,"-")+" ";let e=document.createElement("em");e.className="wt-qty";e.textContent=qt;sp.insertBefore(e,t.nextSibling)}
+var WT_O2={max:2000,step:50,low:600};
+function wtPsiSlider(q,n){q.classList.add("wt-o2");let sp=q.querySelector(":scope>span");sp&&sp.childNodes[0]&&(sp.childNodes[0].textContent=sp.childNodes[0].textContent.replace(/\s*psi\b/i,""));
+  let {max,step,low}=WT_O2,head=document.createElement("div");head.className="wt-o2head";sp&&head.append(sp);
+  let rd=document.createElement("span");rd.className="wt-o2read";n.inputMode="numeric";n.placeholder="—";n.min="0";n.max=String(max);rd.append(n);rd.insertAdjacentHTML("beforeend",'<em>PSI</em>');
+  let flag=document.createElement("b");flag.className="wt-o2flag";flag.textContent="Replace";head.append(flag,rd);q.prepend(head);
+  let sl=document.createElement("div");sl.className="wt-fsl wt-o2sl";sl.tabIndex=0;sl.setAttribute("role","slider");sl.setAttribute("aria-label","Oxygen PSI");sl.setAttribute("aria-valuemin","0");sl.setAttribute("aria-valuemax",String(max));
+  let ticks=[0,500,1000,1500,2000];
+  sl.innerHTML=`<div class="wt-ftrack"><i class="wt-o2low" style="width:${low/max*100}%"></i><i class="wt-ffill"></i><b class="wt-o2mark" style="left:${low/max*100}%"></b><span class="wt-fknob"></span></div><div class="wt-flabels">${ticks.map(t=>`<span style="left:${t/max*100}%">${t}</span>`).join("")}<span class="wt-o2lowlbl" style="left:${low/max*100}%">${low}</span></div>`;
+  q.append(sl);
+  let paint=v=>{let ok=v!==""&&!isNaN(v);sl.classList.toggle("set",ok);if(!ok){q.classList.remove("low","good");return}v=Math.max(0,Math.min(max,+v));sl.style.setProperty("--p",v/max*100+"%");q.classList.toggle("low",v<low);q.classList.toggle("good",v>=low);sl.setAttribute("aria-valuenow",String(v));sl.setAttribute("aria-valuetext",v+" PSI"+(v<low?", replace":""))},
+    set=v=>{v=Math.max(0,Math.min(max,Math.round(v/step)*step));n.value=String(v);paint(v);n.dispatchEvent(new Event("change",{bubbles:!0}))},
+    at=e=>{let r=D(".wt-ftrack",sl).getBoundingClientRect();return (e.clientX-r.left)/r.width*max},drag=!1;
+  sl.addEventListener("pointerdown",e=>{drag=!0;sl.setPointerCapture(e.pointerId);sl.classList.add("drag");set(at(e))});
+  sl.addEventListener("pointermove",e=>{drag&&set(at(e))});
+  ["pointerup","pointercancel"].forEach(t=>sl.addEventListener(t,()=>{drag=!1;sl.classList.remove("drag")}));
+  sl.addEventListener("keydown",e=>{let v=+(n.value||0);if(e.key==="ArrowRight"||e.key==="ArrowUp"){e.preventDefault();set(v+step)}if(e.key==="ArrowLeft"||e.key==="ArrowDown"){e.preventDefault();set(v-step)}});
+  n.addEventListener("input",()=>paint(n.value));paint(n.value)}
 function wtGroupBag(dlg,f){f.fields.filter(x=>/\bbag\b|kit check/i.test(x.title??"")).forEach(sec=>wtBagSec(dlg,sec))}
 function wtBagSec(dlg,sec){
   let items=sec.items.filter(i=>i.submittable),el=i=>D(`.wt-fq[data-it="${i.id}"]`,dlg),parts=items.map(i=>[i,el(i)]).filter(([,q])=>q&&!q.closest(".wt-grp"));if(!parts.length)return;
   let grp=document.createElement("fieldset");grp.className="wt-fs wt-grp wt-fq wt-veh wt-bag"+(/green/i.test(sec.title)?" wt-bag-green":"");grp.dataset.sec=sec.title;grp.innerHTML=`<legend>${sec.title}</legend>`;
   let yn=parts.filter(([i])=>i.type==="boolean"),multi=parts.filter(([i])=>i.multiple&&i.options.length);
   let bar=document.createElement("div");bar.className="wt-bagbar";bar.innerHTML=`<div class="wt-bagsum"><b><span class="wt-bagn">0/${yn.length}</span> checked</b><span class="wt-bagmiss">All ${yn.length} items are required</span></div><button type="button" class="wt-allyes">✓ All stocked</button>`;grp.append(bar);
-  let nums=parts.filter(([i])=>i.type==="number");nums.forEach(([i,q])=>{q.classList.add("wt-numrow");let n=q.querySelector("input");if(n){n.inputMode="numeric";n.placeholder="0";let u=(i.label.match(/\b(psi|%|lbs?|mph)\b/i)||[])[1];if(u){let w=document.createElement("span");w.className="wt-unitbox";n.before(w);w.append(n);let e=document.createElement("em");e.textContent=u.toUpperCase();w.append(e);let sp=q.querySelector(":scope>span");sp&&sp.childNodes[0]&&(sp.childNodes[0].textContent=sp.childNodes[0].textContent.replace(new RegExp("\\s*"+u+"\\b","i"),""))}}grp.append(q)});
+  let nums=parts.filter(([i])=>i.type==="number");nums.forEach(([i,q])=>{q.classList.add("wt-numrow");let n=q.querySelector("input");if(n&&/oxygen|\bo2\b/i.test(i.label)){wtPsiSlider(q,n);grp.append(q);return}if(n){n.inputMode="numeric";n.placeholder="0";let u=(i.label.match(/\b(psi|%|lbs?|mph)\b/i)||[])[1];if(u){let w=document.createElement("span");w.className="wt-unitbox";n.before(w);w.append(n);let e=document.createElement("em");e.textContent=u.toUpperCase();w.append(e);let sp=q.querySelector(":scope>span");sp&&sp.childNodes[0]&&(sp.childNodes[0].textContent=sp.childNodes[0].textContent.replace(new RegExp("\\s*"+u+"\\b","i"),""))}}grp.append(q)});
   let few=yn.length<8,cats=(few?[["",/./]]:WT_BAGCATS).map(([name,re])=>({name,re,rows:[]}));parts=parts.filter(([i])=>i.type!=="number");parts.forEach(p=>{(cats.find(c=>c.re.test(p[0].label))).rows.push(p)});
   cats.filter(c=>c.rows.length).forEach(c=>{let card=document.createElement("div");card.className="wt-bagcat open"+(c.name?"":" flat");card.innerHTML=`<button type="button" class="wt-baghd"${c.name?"":" hidden"}><span>${c.name}</span><em class="wt-bagcnt"></em><i class="wt-chev"></i></button><div class="wt-bagrows"></div>`;
     let rows=card.querySelector(".wt-bagrows");c.rows.forEach(([i,q])=>{wtQtyLabel(q);if(i.type==="boolean")q.classList.add("wt-ynrow");else if(i.multiple)q.classList.add("wt-chiprow");rows.append(q)});
@@ -4205,6 +4222,28 @@ document.addEventListener("click",function(e){var t=e.target;if(!t.closest)retur
 .wt-unitbox em{font-style:normal;align-self:stretch;display:flex;align-items:center;padding:0 12px;background:#f1f5f9;border-left:1px solid #e2e8f0;font-size:13px;font-weight:800;color:#475569;letter-spacing:.06em}
 .wt-bag-green .wt-bagbar.bad{background:rgba(254,242,242,.96);border-color:#fecaca}
 .wt-unitbox{width:170px!important}.wt-unitbox input{flex:1 1 auto;min-width:0;width:auto!important}.wt-unitbox em{flex:none}
+
+/* oxygen PSI slider */
+.wt-bag .wt-o2{display:flex!important;flex-direction:column!important;align-items:stretch!important;gap:4px!important;padding:10px 12px 4px!important;border:1px solid #e2e8f0;border-radius:14px;background:#fff}
+.wt-o2head{display:flex;align-items:center;gap:8px}.wt-o2head>span:first-child{flex:1;font-size:16px;font-weight:750}
+.wt-o2read{display:flex;align-items:baseline;gap:4px}.wt-o2read input{all:unset;width:72px;text-align:right;font-size:26px;font-weight:850;color:#0b2346}.wt-o2read em{font-style:normal;font-size:12px;font-weight:800;color:#64748b;letter-spacing:.06em}
+.wt-o2flag{display:none;font-size:12.5px;font-weight:850;letter-spacing:.04em;text-transform:uppercase;color:#fff;padding:4px 10px;border-radius:999px;background:linear-gradient(180deg,rgba(248,113,113,.95),rgba(220,38,38,.92));box-shadow:inset 0 1px 0 rgba(255,255,255,.55),0 4px 12px -4px rgba(220,38,38,.6);animation:wtPulse 1.6s ease-in-out infinite}
+@keyframes wtPulse{50%{box-shadow:inset 0 1px 0 rgba(255,255,255,.55),0 0 0 5px rgba(220,38,38,.15)}}
+.wt-o2.low .wt-o2flag{display:inline-block}.wt-o2.low{border-color:#fecaca;background:#fffafa}.wt-o2.low .wt-o2read input{color:#b91c1c}
+.wt-o2sl{padding:16px 14px 2px}
+.wt-o2low{position:absolute;left:0;top:0;bottom:0;border-radius:9px 0 0 9px;background:repeating-linear-gradient(135deg,#fee2e2 0 5px,#fecaca 5px 10px)}
+.wt-o2.good .wt-ffill{background:linear-gradient(90deg,#4ade80,#16a34a);box-shadow:0 0 10px rgba(22,163,74,.4)}
+.wt-o2.low .wt-ffill{background:linear-gradient(90deg,#f87171,#dc2626);box-shadow:0 0 10px rgba(220,38,38,.45)}
+.wt-o2.good .wt-fsl.set .wt-fknob{border-color:#16a34a;background:radial-gradient(circle at 35% 30%,#fff 0 35%,#dcfce7 70%);box-shadow:inset 0 1px 0 #fff,0 4px 12px -2px rgba(22,163,74,.55)}
+.wt-o2.low .wt-fsl.set .wt-fknob{border-color:#dc2626;background:radial-gradient(circle at 35% 30%,#fff 0 35%,#fee2e2 70%);box-shadow:inset 0 1px 0 #fff,0 4px 12px -2px rgba(220,38,38,.55)}
+.wt-o2mark{position:absolute;top:-5px;bottom:-5px;width:2px;margin-left:-1px;background:#dc2626;border-radius:2px}
+.wt-o2sl .wt-flabels span{font-size:12px;color:#94a3b8}.wt-o2sl .wt-flabels .wt-o2lowlbl{top:16px;color:#dc2626;font-weight:800;font-size:11px}
+.wt-o2sl .wt-flabels{height:32px}
+.wt-o2sl:not(.set)::after{top:-8px}
+.wt-wiz .wt-bag .wt-o2,.wt-bag .wt-o2{min-height:0!important;justify-content:flex-start!important;flex:none!important}
+.wt-o2sl .wt-flabels span:nth-child(2){display:none}
+.wt-bag .wt-o2 .wt-o2read input{padding:0!important;min-height:0!important;height:34px!important;border:0!important;background:none!important;font-size:26px!important;width:72px!important;box-shadow:none!important}
+.wt-bag .wt-o2{padding:10px 12px 2px!important}.wt-bag .wt-o2 .wt-o2sl{padding:10px 14px 0}
 </style>
 </body>
 </html>
