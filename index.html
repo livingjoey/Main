@@ -3134,7 +3134,7 @@ function dlClearDue(){Y("[data-dailylogs].qa-due").forEach(b=>{b.classList.remov
 var DL_IC={logs:'<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="3.5" width="14" height="18" rx="2"/><path d="M9 3.5h6v3H9z"/><path d="M8.5 11.5h7M8.5 15h7M8.5 18.5h4"/></svg>',squad:'<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 16.5V8.5a1 1 0 0 1 1-1h10v9"/><path d="M13.5 10.5h4l3.5 3.5v2.5h-1.5"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/><path d="M8.8 16.5h6.4"/><path d="M7.5 10v4M5.5 12h4"/></svg>',atv:'<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5h12"/><rect x="7.5" y="5.5" width="9" height="5" rx=".8"/><path d="M6 10.5h12"/><path d="M8.2 10.5 6.4 20.5M15.8 10.5l1.8 10"/><path d="M4.5 20.5h15"/></svg>'};
 function dlOpen(lg,sq,squad,due){sq=squad?sq:"";Ke(y`<div class="dl-pick"><div class="dl-h"><div><div class="dl-eb">${lg}</div><h2>Daily Logs</h2></div><button type="button" class="icon-btn" data-close aria-label="Close">${L("x",18)}</button></div>
     <p class="dl-q">What are you logging?</p>
-    ${sq?y`<button type="button" class="dl-opt" data-dl="squad" ${sq?"":$("disabled")}><span class="dl-oi">${$(DL_IC.squad)}</span><span class="dl-ot"><b>Squad Check-out</b><small>${sq?`You're on ${String(squad).replace(/^SQ-?\s*/i,"Squad ")} today`:"You're not on a squad today"}</small></span>${sq?due?y`<span class="dl-due">Due</span>`:y`<span class="dl-done">Sent</span>`:""}${sq?y`<span class="dl-chev">›</span>`:""}</button>`:""}
+    ${sq?y`<button type="button" class="dl-opt" data-dl="squad" ${sq?"":$("disabled")} aria-label="Squad Check-out, ${squad}${due?", due":""}"><span class="dl-oi">${$(DL_IC.squad)}</span><span class="dl-ot"><b>Squad Check-out</b></span>${wtSqNum(squad)?y`<span class="dl-sqmark" data-sq="${wtSqNum(squad)}" aria-hidden="true">${wtRoman(Number(wtSqNum(squad)))}</span>`:""}${sq?due?y`<span class="dl-due">Due</span>`:y`<span class="dl-done">Sent</span>`:""}${sq?y`<span class="dl-chev">›</span>`:""}</button>`:""}
     <button type="button" class="dl-opt" disabled aria-disabled="true"><span class="dl-oi">${$(DL_IC.atv)}</span><span class="dl-ot"><b>Stand/ATV</b><small>Coming soon</small></span><span class="dl-soon">Soon</span></button>
     <button type="button" class="dl-opt" data-dl="training" disabled aria-disabled="true"><span class="dl-oi">${$(TL_ICON)}</span><span class="dl-ot"><b>Training Log</b><small>Coming soon</small></span><span class="dl-soon">Soon</span></button></div>`,(dlg,close)=>{
     let b=D('[data-dl="squad"]',dlg);sq&&b&&(b.onclick=async()=>{b.disabled=!0;close();await wtGuardOpen(sq,lg,null)})})}
@@ -4751,6 +4751,14 @@ html body .wt-hasswipe:not(.wt-copybar)>.wt-swipe.done .wt-swthumb{background:li
 @keyframes wtPopIn{0%{transform:scale(.7);opacity:.35}55%{transform:scale(1.14)}80%{transform:scale(.96)}100%{transform:scale(1);opacity:1}}
 @keyframes wtPopRing{0%{box-shadow:0 0 0 0 rgba(34,197,94,.6)}100%{box-shadow:0 0 0 10px rgba(34,197,94,0)}}
 @media (prefers-reduced-motion: reduce){.wt-swipe.wt-pulse,.wt-popin,.wt-popin::after{animation:none}}
+
+/* Daily Logs: faded squad numeral on the Squad Check-out row (Joey 2026-12-18) */
+.dl-opt[data-dl="squad"]{position:relative;overflow:hidden}
+.dl-opt[data-dl="squad"]>:not(.dl-sqmark){position:relative;z-index:1}
+.dl-sqmark{position:absolute;right:58px;top:50%;transform:translateY(-50%);z-index:0;pointer-events:none;font-family:Georgia,"Times New Roman",serif;font-weight:700;font-size:64px;line-height:.8;letter-spacing:.04em;-webkit-background-clip:text;background-clip:text;color:transparent}
+.dl-sqmark[data-sq="4"]{background-image:linear-gradient(90deg,rgba(185,28,28,0) 0%,rgba(185,28,28,.16) 55%,rgba(220,38,38,.24) 100%)}
+.dl-sqmark[data-sq="11"]{background-image:linear-gradient(90deg,rgba(29,78,216,0) 0%,rgba(29,78,216,.16) 55%,rgba(37,99,235,.24) 100%)}
+.dl-sqmark:not([data-sq="4"]):not([data-sq="11"]){background-image:linear-gradient(90deg,rgba(11,35,70,0),rgba(11,35,70,.14))}
 </style>
 </body>
 </html>
