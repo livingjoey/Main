@@ -25189,7 +25189,7 @@ function buildServer(db2, cfg2, opts = {}) {
 
 // src/hosted.ts
 import { createServer as createServer2 } from "node:http";
-import { pbkdf2Sync, randomBytes as randomBytes3, timingSafeEqual as timingSafeEqual2 } from "node:crypto";
+import { pbkdf2Sync, randomBytes as randomBytes3, timingSafeEqual as timingSafeEqual2, randomInt } from "node:crypto";
 import { existsSync as existsSync2, readFileSync as readFileSync2 } from "node:fs";
 
 // src/domain/grid.ts
@@ -25601,11 +25601,131 @@ async function wtOptions(formId, itemId) {
   const d = await wtGet(`/v2/forms/${encodeURIComponent(formId)}/items/${encodeURIComponent(itemId)}/options`);
   return (Array.isArray(d.data) ? d.data : []).slice(0, 2e3).map((o) => ({ id: wtStr(o.id, 100), name: wtStr(o.name ?? o.label ?? o.id, 200) }));
 }
+// Personal guard PINs. An admin assigns a one-time 4-digit temporary PIN on the Personnel profile;
+// the guard swaps it for their own 4-digit PIN. Kept in its own table (never in personnel docs), hashed.
+var GP_TEMP_DAYS = 7;
+var gpReady = /* @__PURE__ */ new WeakSet();
+function gpTable(db2) {
+  if (gpReady.has(db2)) return;
+  db2.exec("CREATE TABLE IF NOT EXISTS guard_pins (person TEXT PRIMARY KEY, state TEXT NOT NULL, salt TEXT NOT NULL, hash TEXT NOT NULL, assigned_by TEXT, assigned_at TEXT, expires_at TEXT, set_at TEXT, last_used TEXT)");
+  gpReady.add(db2);
+}
+var gpFails = /* @__PURE__ */ new Map();
+var gpWeak = (p) => /^(\d)\1{3}$/.test(p) || ["1234", "2345", "3456", "4567", "5678", "6789", "0123", "4321", "9876", "1212", "6969", "1004", "2580"].includes(p);
+var gpPeople = (db2) => all(db2, "SELECT id, data FROM app_docs WHERE collection = 'personnel' AND data IS NOT NULL").map((r) => ({ ...JSON.parse(r.data), _id: r.id }));
+function gpPersonByLg(db2, lg) {
+  const id = String(lg ?? "").toUpperCase();
+  return id ? gpPeople(db2).find((p) => p.active !== false && String(p.lgNumber ?? "").toUpperCase() === id) ?? null : null;
+}
+var gpKey = (p) => String(p.id ?? p._id);
+function gpRow(db2, pid) {
+  gpTable(db2);
+  const r = get(db2, "SELECT * FROM guard_pins WHERE person = ?", pid);
+  if (r && r.state === "temp" && r.expires_at && Date.parse(r.expires_at) < Date.now()) return { ...r, state: "expired" };
+  return r ?? null;
+}
+var gpInfo = (r) => r ? { state: r.state, assignedBy: r.assigned_by, assignedAt: r.assigned_at, expiresAt: r.expires_at, setAt: r.set_at, lastUsed: r.last_used } : { state: "none" };
+var gpHashOk = (pin, r) => !!r && checkPassword(pin, r.salt, r.hash);
+function gpLock(key) {
+  const f = gpFails.get(key);
+  if (f && f.n >= 5 && f.until > Date.now()) throw new HttpErr(429, "Too many wrong PINs. Try again in 15 minutes.");
+}
+function gpMiss(key) {
+  const now = Date.now(), f = gpFails.get(key);
+  gpFails.set(key, { n: (f && f.until > now ? f.n : 0) + 1, until: now + 15 * 6e4 });
+}
+function gpAssign(db2, pid, by) {
+  gpTable(db2);
+  let pin;
+  do pin = String(randomInt(0, 1e4)).padStart(4, "0"); while (gpWeak(pin));
+  const salt = randomBytes3(16).toString("hex");
+  const now = new Date();
+  run(db2, "INSERT OR REPLACE INTO guard_pins (person, state, salt, hash, assigned_by, assigned_at, expires_at, set_at, last_used) VALUES (?, 'temp', ?, ?, ?, ?, ?, NULL, NULL)", pid, salt, pbkdf2(pin, salt), String(by ?? ""), now.toISOString(), new Date(now.getTime() + GP_TEMP_DAYS * 864e5).toISOString());
+  gpFails.delete(pid);
+  return pin;
+}
+// Guard swaps the temporary PIN for their own.
+function gpSetup(db2, lg, temp, pin) {
+  const person = gpPersonByLg(db2, lg);
+  if (!person) throw new HttpErr(404, "We couldn't find that ID.");
+  const pid = gpKey(person);
+  gpLock(pid);
+  const r = gpRow(db2, pid);
+  if (!r || r.state === "set") throw new HttpErr(409, "There's no temporary PIN waiting. Ask a supervisor for one.");
+  if (r.state === "expired") throw new HttpErr(410, "That temporary PIN expired. Ask a supervisor for a new one.");
+  temp = String(temp ?? "");
+  if (!/^\d{4}$/.test(temp) || !gpHashOk(temp, r)) {
+    gpMiss(pid);
+    throw new HttpErr(422, "That temporary PIN is not right.");
+  }
+  pin = String(pin ?? "");
+  if (!/^\d{4}$/.test(pin)) throw new HttpErr(400, "Your PIN must be 4 digits.");
+  if (pin === temp) throw new HttpErr(400, "Pick a PIN that's different from the temporary one.");
+  if (gpWeak(pin)) throw new HttpErr(400, "That PIN is too easy to guess. Pick another.");
+  const salt = randomBytes3(16).toString("hex");
+  run(db2, "UPDATE guard_pins SET state = 'set', salt = ?, hash = ?, expires_at = NULL, set_at = ? WHERE person = ?", salt, pbkdf2(pin, salt), new Date().toISOString(), pid);
+  gpFails.delete(pid);
+  return { ok: true, state: "set" };
+}
+// Checks a guard's own PIN (attestation). Returns the person, or throws.
+function gpVerify(db2, lg, pin) {
+  const person = gpPersonByLg(db2, lg);
+  if (!person) throw new HttpErr(404, "We couldn't find that ID.");
+  const pid = gpKey(person);
+  gpLock(pid);
+  const r = gpRow(db2, pid);
+  pin = String(pin ?? "").slice(0, 32);
+  if (!r) throw new HttpErr(403, "You don't have a PIN yet. Ask a supervisor to assign one.");
+  if (r.state === "expired") throw new HttpErr(403, "Your temporary PIN expired. Ask a supervisor for a new one.");
+  if (r.state === "temp") {
+    if (/^\d{4}$/.test(pin) && gpHashOk(pin, r)) {
+      const e = new HttpErr(409, "Create your own PIN first.");
+      e.extra = { pinSetup: true };
+      throw e;
+    }
+    gpMiss(pid);
+    throw new HttpErr(422, "That PIN is not right.");
+  }
+  if (!/^\d{4}$/.test(pin) || !gpHashOk(pin, r)) {
+    gpMiss(pid);
+    throw new HttpErr(422, "That PIN is not right.");
+  }
+  gpFails.delete(pid);
+  run(db2, "UPDATE guard_pins SET last_used = ? WHERE person = ?", new Date().toISOString(), pid);
+  return person;
+}
+function gpAdminRoute(res, path, db2, me, method) {
+  gpTable(db2);
+  if (path === "/store/guard-pins" && method === "GET") {
+    const out = {};
+    for (const r of all(db2, "SELECT * FROM guard_pins")) out[r.person] = gpInfo(gpRow(db2, r.person));
+    return json(res, 200, { pins: out }, { "cache-control": "no-store" });
+  }
+  const m = path.match(/^\/store\/guard-pins\/([A-Za-z0-9_-]{1,80})(\/assign)?$/);
+  if (!m) throw new HttpErr(404, "Not found.");
+  const pid = m[1];
+  if (!gpPeople(db2).some((p) => gpKey(p) === pid)) throw new HttpErr(404, "That person isn't in Personnel.");
+  if (m[2] && method === "POST") {
+    const pin = gpAssign(db2, pid, me?.identifier);
+    return json(res, 200, { pin, info: gpInfo(gpRow(db2, pid)) }, { "cache-control": "no-store" });
+  }
+  if (!m[2] && method === "DELETE") {
+    run(db2, "DELETE FROM guard_pins WHERE person = ?", pid);
+    return json(res, 200, { info: gpInfo(null) }, { "cache-control": "no-store" });
+  }
+  throw new HttpErr(405, "Method not allowed.");
+}
 var WT_ATTEST_V = "2026-12-17";
 var wtAttFails = /* @__PURE__ */ new Map();
-function wtAttestCheck(db2, b, by) {
+function wtAttestCheck(db2, b, by, guard) {
   const a = b && typeof b.attest === "object" && b.attest ? b.attest : null;
   if (!a || a.agree !== true) throw new HttpErr(400, "Agree to the readiness attestation first.");
+  if (guard) {
+    // Guards sign with their own personal PIN.
+    if (!String(a.pin ?? "")) throw new HttpErr(400, "Enter your PIN to sign.");
+    const p = gpVerify(db2, by, a.pin);
+    return JSON.stringify({ v: WT_ATTEST_V, at: new Date().toISOString(), by: String(by), name: String(p.name ?? ""), pinChecked: true, personal: true });
+  }
   const who = String(by ?? "?"), now = Date.now(), f = wtAttFails.get(who);
   if (f && f.n >= 5 && f.until > now) throw new HttpErr(429, "Too many wrong PINs. Try again in 15 minutes.");
   const pinSet = String((readDoc(db2, "config", "settings") ?? {}).quickPin ?? "");
@@ -25618,8 +25738,8 @@ function wtAttestCheck(db2, b, by) {
   wtAttFails.delete(who);
   return JSON.stringify({ v: WT_ATTEST_V, at: new Date().toISOString(), by: who, pinChecked: !!pinSet });
 }
-async function wtSend(db2, formId, b, by) {
-  const attest = wtAttestCheck(db2, b, by);
+async function wtSend(db2, formId, b, by, guard) {
+  const attest = wtAttestCheck(db2, b, by, guard);
   const key = String(b.key ?? "");
   if (!/^[A-Za-z0-9-]{8,64}$/.test(key)) throw new HttpErr(400, "Missing send key.");
   if (!Array.isArray(b.answers) || !b.answers.length) throw new HttpErr(400, "Fill in the form first.");
@@ -25702,7 +25822,7 @@ async function watchtowerPublic(res, path, url, db2, req, method) {
     if (/squad/i.test(allowed.name) && !wtGuardToday(db2, gid).squad) throw new HttpErr(403, "You're not on a squad today, so there's no Squad Check-out to send.");
     const today = get(db2, "SELECT COUNT(*) AS n FROM watchtower_sends WHERE sent_by = ? AND at >= datetime('now', '-1 day')", gid).n;
     if (today >= 30) throw new HttpErr(429, "That's a lot of forms for one day. Ask a supervisor.");
-    return json(res, 200, await wtSend(db2, formId, { ...b, formName: allowed.name }, gid), { "cache-control": "no-store" });
+    return json(res, 200, await wtSend(db2, formId, { ...b, formName: allowed.name }, gid, true), { "cache-control": "no-store" });
   }
   throw new HttpErr(404, "Not found.");
 }
@@ -25803,7 +25923,7 @@ function createHostedServer(db2, opts) {
       opts.api.emit("request", req, res);
       return;
     }
-    if ((path === "/public/schedule" || path === "/public/week" || path === "/public/training" || path === "/public/watchtower/form" || path === "/public/watchtower/options" || path === "/public/watchtower/crew" || path === "/public/watchtower/last") && method === "GET" || (path === "/public/training/log" || path === "/public/training/undo" || path === "/public/watchtower/send") && method === "POST") {
+    if ((path === "/public/schedule" || path === "/public/week" || path === "/public/training" || path === "/public/watchtower/form" || path === "/public/watchtower/options" || path === "/public/watchtower/crew" || path === "/public/watchtower/last") && method === "GET" || path === "/public/pin" && method === "GET" || (path === "/public/training/log" || path === "/public/training/undo" || path === "/public/watchtower/send" || path === "/public/pin/setup") && method === "POST") {
       if (method === "POST" && req.headers["x-requested-with"] !== "bps") throw new HttpErr(403, "Request refused.");
       const ip = String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "").split(",").pop().trim();
       const now = Date.now();
@@ -25825,6 +25945,16 @@ function createHostedServer(db2, opts) {
           return json(res, 401, { error: "That PIN is not right.", pinRequired: true, wrongPin: true }, { "cache-control": "no-store" });
         }
         pinFails.delete(ip);
+      }
+      if (path === "/public/pin" || path === "/public/pin/setup") {
+        if (method === "GET") {
+          const person = gpPersonByLg(db2, normaliseId(String(url.searchParams.get("id") ?? "").slice(0, 12)));
+          if (!person) return json(res, 404, { error: "We couldn't find that ID." }, { "cache-control": "no-store" });
+          const r = gpRow(db2, gpKey(person));
+          return json(res, 200, { state: r ? r.state : "none" }, { "cache-control": "no-store" });
+        }
+        const b2 = await body(req);
+        return json(res, 200, gpSetup(db2, normaliseId(String(b2.id ?? "").slice(0, 12)), b2.temp, b2.pin), { "cache-control": "no-store" });
       }
       if (path.startsWith("/public/watchtower/")) return watchtowerPublic(res, path, url, db2, req, method);
       if (path.startsWith("/public/training")) {
@@ -25963,6 +26093,7 @@ function createHostedServer(db2, opts) {
     const me = currentAdmin(req);
     if (!me) throw new HttpErr(401, "Sign in required.");
     if (path.startsWith("/store/watchtower/")) return watchtowerRoute(res, path, { db2, me, req, method });
+    if (path === "/store/guard-pins" || path.startsWith("/store/guard-pins/")) return gpAdminRoute(res, path, db2, me, method);
     if (path === "/store/snapshot" && method === "GET") {
       const rows = all(db2, "SELECT collection, id, data FROM app_docs WHERE data IS NOT NULL");
       const seq2 = get(db2, "SELECT COALESCE(MAX(seq), 0) AS s FROM app_docs").s;
@@ -26058,7 +26189,7 @@ function createHostedServer(db2, opts) {
   return createServer2((req, res) => {
     handle(req, res).catch((err) => {
       if (res.headersSent) return res.end();
-      if (err instanceof HttpErr) return json(res, err.status, { error: err.message });
+      if (err instanceof HttpErr) return json(res, err.status, { ...(err.extra || {}), error: err.message });
       console.error(err);
       json(res, 500, { error: "Something went wrong on the server." });
     });

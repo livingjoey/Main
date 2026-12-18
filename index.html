@@ -2727,7 +2727,7 @@ var WT_TYPES={text:"Text",number:"Number",dateTime:"Date & time",boolean:"Yes / 
 function wtDetail(id){let d=wtS.detail[id];if(!d||d.loading)return y`<div class="wt-detail muted small">Loading questions…</div>`;if(d.err)return y`<div class="wt-detail wt-err small">${d.err}</div>`;let f=d.form;if(!f.fields.length)return y`<div class="wt-detail wt-err small">Watchtower didn't send any questions for this form. Tap Refresh and try again, or send a screenshot.</div>`;
   return y`<div class="wt-detail"><div class="wt-act">${f.submittable&&!f.requiresIncident?y`<button type="button" class="btn primary" data-wtfill="${f.id}">Fill out and send</button><label class="wt-gsw"><input type="checkbox" data-wtguardon="${f.id}" ${(wtS.guard??[]).some(g=>g.id===f.id)?$("checked"):""}> Guards can send this from their schedule</label>`:f.requiresIncident?y`<span class="muted small">This form has to be attached to an incident, which the hub can't do yet.</span>`:y`<span class="muted small">Watchtower doesn't allow this form to be sent through the API.</span>`}</div>${f.fields.map(x=>y`<div class="wt-field"><div class="wt-ftitle">${x.title||"Untitled section"}${x.repeatable?y` <span class="wt-tag">Repeatable</span>`:""}</div><ul class="wt-items">${x.items.map(i=>y`<li><span class="wt-q">${i.label||"(no label)"}${i.required?y`<b class="wt-req" title="Required">*</b>`:""}</span><span class="wt-type">${WT_TYPES[i.type]??i.type}${i.multiple?" (several)":""}</span>${i.submittable?"":y`<span class="wt-tag wt-no">Not via API</span>`}${i.options.length?y`<span class="wt-opts muted small">${i.options.slice(0,12).join(" · ")}${i.options.length>12?` · +${i.options.length-12} more`:""}${i.allowOther?" · other allowed":""}</span>`:""}</li>`)}</ul></div>`)}</div>`}
 var wtOpts={},wtG=null;
-async function wtReq(store,pub,opts={}){if(!wtG)return Tr(store,opts);let pin=wtG.pin||$i(),h={"x-requested-with":"bps","content-type":"application/json",...(pin?{"x-access-pin":pin}:{})},r=await fetch(pub,{...opts,credentials:"omit",headers:h}),o=await r.json().catch(()=>null);if(!r.ok||!o)throw new Error(o?.error??"Couldn't reach Watchtower. Try again.");return o}
+async function wtReq(store,pub,opts={}){if(!wtG)return Tr(store,opts);let pin=wtG.pin||$i(),h={"x-requested-with":"bps","content-type":"application/json",...(pin?{"x-access-pin":pin}:{})},r=await fetch(pub,{...opts,credentials:"omit",headers:h}),o=await r.json().catch(()=>null);if(!r.ok||!o)throw Object.assign(new Error(o?.error??"Couldn't reach Watchtower. Try again."),{data:o});return o}
 var wtQ=o=>Object.entries({id:wtG?.lg,...o}).map(([k,v])=>`${k}=${encodeURIComponent(v??"")}`).join("&");
 async function wtItemOpts(fid,iid){let k=`${wtG?"g":"a"}/${fid}/${iid}`;if(wtOpts[k])return wtOpts[k];let p=wtReq(`/store/watchtower/forms/${encodeURIComponent(fid)}/items/${encodeURIComponent(iid)}/options`,`/public/watchtower/options?${wtQ({form:fid,item:iid})}`).then(d=>d.options??[]);wtOpts[k]=p;p.catch(()=>{delete wtOpts[k]});return p}
 async function wtLoadSends(){try{let d=await Tr("/store/watchtower/sends");wtS.sends=d.sends??[]}catch{wtS.sends=wtS.sends??[]}Yn(!0)}
@@ -3013,9 +3013,9 @@ var WT_ATTEST=["To the best of my knowledge and belief, the assigned vehicle and
 function wtAttest(dlg,send){D(".wt-att",dlg)?.remove();let ov=document.createElement("div");ov.className="wt-att";ov.setAttribute("role","dialog");ov.setAttribute("aria-modal","true");ov.setAttribute("aria-labelledby","wt-att-h");
   ov.innerHTML=`<div class="wt-attcard"><div class="wt-atthd"><span class="wt-attic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z"/><path d="M8.8 12.2l2.2 2.2 4.4-4.6"/></svg></span><div><b id="wt-att-h">Readiness Attestation</b></div></div>
   <div class="wt-atttext" tabindex="0">${WT_ATTEST.map(p=>`<p>${p}</p>`).join("")}<p class="wt-attend">End of statement</p></div><div class="wt-attmore" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M6 13l6 6 6-6"/></svg></div>
-  <label class="wt-attpin"><span>Enter PIN</span><input type="password" inputmode="numeric" autocomplete="off" maxlength="12" placeholder="••••" disabled></label>
+  ${wtG?`<div class="wt-attwho">Signing as <b>${dl(wtG.lg)}</b></div>`:""}<label class="wt-attpin"><span>${wtG?"Your PIN":"Enter PIN"}</span><input type="password" inputmode="numeric" autocomplete="off" maxlength="${wtG?4:12}" placeholder="••••" disabled></label>
   <div class="wt-attbar"><button type="button" class="wt-allyes" data-swt="Slide to agree & send" data-swd="Signed · sending…">Agree and send</button></div>
-  <p class="wt-atterr" hidden></p><button type="button" class="wt-attcancel">Back to review</button></div>`;
+  <p class="wt-atterr" hidden></p>${wtG?'<p class="wt-attforgot">Forgot your PIN? Ask a supervisor to reset it.</p>':""}<button type="button" class="wt-attcancel">Back to review</button></div>`;
   dlg.append(ov);{let sq=D(".wt-fh",dlg)?.dataset.sq||"",hd=D(".wt-atthd",ov);if(sq&&hd){hd.dataset.sq=sq;let m=document.createElement("span");m.className="wt-sqmark in";m.setAttribute("aria-hidden","true");sq==="rt"?(m.innerHTML=D(".wt-fh .wt-sqmark",dlg)?.innerHTML??"",m.classList.add("wt-rtmark")):m.textContent=wtRoman(Number(sq));hd.prepend(m)}}let tx=D(".wt-atttext",ov),pin=D(".wt-attpin input",ov),bar=D(".wt-attbar",ov),btn=D(".wt-allyes",ov),er=D(".wt-atterr",ov),read=!1,busy=!1;
   wtSwipe(btn);let sw=D(".wt-swipe",ov),lock=()=>{let off=!read||!pin.value.trim()||busy;bar.classList.toggle("locked",off);sw&&(sw.tabIndex=off?-1:0)};
   let chk=()=>{if(read)return;if(tx.scrollTop+tx.clientHeight>=tx.scrollHeight-4){read=!0;ov.classList.add("read");pin.disabled=!1;setTimeout(()=>pin.focus({preventScroll:!0}),50);lock()}};
@@ -3023,7 +3023,7 @@ function wtAttest(dlg,send){D(".wt-att",dlg)?.remove();let ov=document.createEle
   pin.addEventListener("keydown",e=>{e.key==="Enter"&&e.preventDefault()});
   let close=()=>{ov.classList.add("out");setTimeout(()=>ov.remove(),200)};D(".wt-attcancel",ov).onclick=()=>{busy||close()};
   btn.onclick=async()=>{if(!read||!pin.value.trim()||busy)return;busy=!0;lock();ov.classList.add("sending");
-    try{await send(pin.value.trim());navigator.vibrate?.([10,40,10])}catch(e){busy=!1;ov.classList.remove("sending");er.textContent=e?.message||"Couldn't send. Try again.";er.hidden=!1;/pin/i.test(er.textContent)&&(pin.value="",pin.focus());bar.classList.remove("done");lock()}};
+    try{await send(pin.value.trim());navigator.vibrate?.([10,40,10])}catch(e){busy=!1;ov.classList.remove("sending");er.classList.remove("ok");if(e?.data?.pinSetup&&wtG&&window.gpFlow){let t=pin.value.trim();pin.value="";bar.classList.remove("done");lock();window.gpFlow({lg:wtG.lg,temp:t,access:wtG.pin||$i(),done:()=>{er.textContent="Your PIN is set. Enter it to sign.";er.classList.add("ok");er.hidden=!1;pin.focus()}});return}er.textContent=e?.message||"Couldn't send. Try again.";er.hidden=!1;/pin/i.test(er.textContent)&&(pin.value="",pin.focus());bar.classList.remove("done");lock()}};
   lock()}
 var wtMvOn=()=>{try{return localStorage.getItem("bp.wtMobile")!=="0"}catch{return!0}};
 function wtMvCss(){if(document.getElementById("wt-mv-css"))return;let out=[],pre=sel=>sel.split(",").map(x=>{x=x.trim();return x.startsWith(".dialog.wt-wizdlg")?x.replace(".dialog.wt-wizdlg",".dialog.wt-wizdlg.wt-mv"):`.wt-mv ${x}`}).join(",");
@@ -3364,6 +3364,7 @@ ${pk(e)}
         <p class="muted small">${i.length?y`Upcoming: ${i.slice(0,3).map((s,d)=>y`${d?", ":""}<strong class="warntext">${s.type.replace("_"," ")} ${we(s.startDate)}${s.endDate!==s.startDate?`\u2013${we(s.endDate)}`:""}</strong>`)}`:""}</p>
       </section>
     </div>
+    <section class="card gp-card" id="p-gpin" aria-label="Guard PIN" data-pid="${e.id}" data-lg="${e.lgNumber}" data-name="${e.name}"></section>
     <section class="card sal-card" aria-label="Salary">
       <div class="card-head"><h3 class="h3">Salary</h3><span class="sal-pill">${L("lock",12)} Admins only</span></div>
       <div class="sal-row">
@@ -4802,5 +4803,158 @@ html body .wt-bubbles .wt-taps button.wt-taprt{grid-column:1/-1;justify-self:cen
 .wt-atthd .wt-sqmark.wt-rtmark b{font-size:52px}
 .wt-fh:has(.wt-mvtog) .wt-sqmark.wt-rtmark{right:98px}
 </style>
+<style id="gp-css">
+/* ---------- Personal guard PINs (admin card, list badges, guard set-up) ---------- */
+.gp-card{margin-top:16px}
+.gp-card:empty{display:none}
+.gp-card .card-head{display:flex;align-items:center;gap:10px}
+.gp-pill{display:inline-flex;align-items:center;gap:5px;border-radius:999px;padding:3px 10px;font-size:12.5px;font-weight:600;background:#eef2f6;color:var(--muted)}
+.gp-st{display:flex;align-items:center;gap:12px;border-radius:12px;padding:11px 14px;margin:12px 0;font-size:14px}
+.gp-st b{display:block;font-size:15px;color:var(--ink)}
+.gp-st small{color:var(--muted);font-size:13px}
+.gp-dot{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;flex:none;font-weight:800;font-size:16px}
+.gp-st.none{background:color-mix(in srgb,var(--bg) 70%,var(--surface));border:1px dashed var(--line)}.gp-st.none .gp-dot{background:var(--line);color:var(--muted)}
+.gp-st.temp{background:color-mix(in srgb,#f59e0b 10%,var(--surface));border:1px solid color-mix(in srgb,#f59e0b 35%,var(--surface))}.gp-st.temp .gp-dot{background:color-mix(in srgb,#f59e0b 22%,var(--surface));color:#b45309}
+.gp-st.expired{background:color-mix(in srgb,#e5484d 8%,var(--surface));border:1px solid color-mix(in srgb,#e5484d 30%,var(--surface))}.gp-st.expired .gp-dot{background:color-mix(in srgb,#e5484d 18%,var(--surface));color:#b91c1c}
+.gp-st.set{background:color-mix(in srgb,#16a34a 9%,var(--surface));border:1px solid color-mix(in srgb,#16a34a 30%,var(--surface))}.gp-st.set .gp-dot{background:color-mix(in srgb,#16a34a 20%,var(--surface));color:#15803d}
+.gp-digits{display:flex;gap:8px;margin:2px 0 6px}
+.gp-digits i{font-style:normal;width:46px;height:56px;border-radius:12px;background:var(--surface);border:1.5px solid #f0c48f;display:grid;place-items:center;font:700 28px/1 var(--mono);color:#7a3a06}
+.gp-once{font-size:13px;color:#b45309;font-weight:600;margin:0 0 10px}
+.gp-btns{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.gp-btns .gp-danger{color:#b91c1c;border-color:color-mix(in srgb,#e5484d 35%,var(--surface))}
+.gp-help{color:var(--muted);font-size:13px;line-height:1.45;margin:10px 0 0}
+.gp-err{color:#b91c1c;font-size:13px;margin:8px 0 0}
+.gp-tag{margin-left:auto;flex:none;font-size:11px;font-weight:700;border-radius:999px;padding:3px 8px;white-space:nowrap}
+.gp-tag.set{background:color-mix(in srgb,#16a34a 14%,var(--surface));color:#15803d}
+.gp-tag.temp{background:color-mix(in srgb,#f59e0b 18%,var(--surface));color:#b45309}
+.gp-tag.expired{background:color-mix(in srgb,#e5484d 14%,var(--surface));color:#b91c1c}
+.gp-tag.none{background:color-mix(in srgb,var(--line) 60%,var(--surface));color:var(--muted)}
+/* guard viewer: set-up card */
+.gp-setup{margin-top:14px;border-radius:18px;padding:14px 16px;background:linear-gradient(150deg,#fff7ec,#fdebd3);border:1px solid #f3cf9f;display:flex;gap:12px;align-items:flex-start;text-align:left;max-width:460px}
+.gp-setup .gp-ic{width:38px;height:38px;border-radius:12px;background:#fff;border:1px solid #f1c88f;display:grid;place-items:center;flex:none;color:#b45309}
+.gp-setup b{display:block;font:700 16px/1.25 var(--sans);color:#7a3a06}
+.gp-setup p{margin:3px 0 10px;font-size:13.5px;color:#8a4a12;line-height:1.4}
+.gp-setup button{border:0;background:#b45309;color:#fff;border-radius:10px;padding:9px 16px;font:700 14px/1 var(--sans);cursor:pointer}
+/* guard set-up flow (full sheet) */
+.gp-flow{position:fixed;inset:0;z-index:1000;background:rgba(15,39,64,.45);display:flex;align-items:flex-end;justify-content:center;animation:gpIn .18s ease-out}
+.gp-sheet{background:#fff;color:#0e1a2b;width:min(420px,100%);height:min(680px,100%);border-radius:26px 26px 0 0;padding:22px 22px calc(18px + env(safe-area-inset-bottom));display:flex;flex-direction:column;font-family:var(--sans);color-scheme:light}
+@media (min-width:600px){.gp-flow{align-items:center}.gp-sheet{border-radius:26px}}
+.gp-top{display:flex;align-items:center;gap:6px;margin-bottom:18px}
+.gp-top i{flex:1;height:5px;border-radius:9px;background:#e3e9ef;transition:background .2s}
+.gp-top i.on{background:#0a5c8f}
+.gp-x{border:0;background:none;color:#4f5d6d;font:600 14px/1 var(--sans);padding:6px 0 6px 10px;cursor:pointer}
+.gp-shield{width:50px;height:50px;border-radius:15px;background:linear-gradient(160deg,#e9f3fb,#d4e7f6);border:1px solid #bcd7ee;display:grid;place-items:center;color:#0a5c8f;margin-bottom:12px}
+.gp-t{font:800 22px/1.2 var(--sans);margin:0 0 4px;color:#0f2740}
+.gp-d{font-size:14.5px;color:#4f5d6d;line-height:1.45;margin:0 0 18px}
+.gp-boxes{display:flex;gap:12px;justify-content:center;margin:4px 0 8px}
+.gp-boxes i{font-style:normal;width:56px;height:64px;border-radius:16px;border:1.5px solid #cfd8e2;display:grid;place-items:center;font:700 26px/1 var(--mono);color:#0f2740;background:#fbfcfd;transition:all .12s}
+.gp-boxes i.f{border-color:#7fb2d6;background:#f1f7fc}
+.gp-boxes i.cur{border-color:#0a5c8f;box-shadow:0 0 0 4px rgba(10,92,143,.12)}
+.gp-boxes.bad i{border-color:#eba3a3;background:#fdf1f1;color:#b91c1c}
+.gp-boxes.ok i{border-color:#86cfa0;background:#effaf3;color:#15803d}
+.gp-boxes.shake{animation:gpShake .35s}
+.gp-note{text-align:center;font-size:13.5px;color:#4f5d6d;min-height:20px;margin:6px 0 0}
+.gp-note.bad{color:#b91c1c;font-weight:600}
+.gp-kp{margin-top:auto;display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.gp-kp button{height:54px;border-radius:14px;border:0;background:#f2f5f8;font:600 22px/1 var(--sans);color:#0f2740;cursor:pointer;touch-action:manipulation}
+.gp-kp button:active{background:#dfe6ee}
+.gp-kp button.e{background:none}
+.gp-okc{width:84px;height:84px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#e9fbef,#bfe9cd);border:1px solid #9edab3;display:grid;place-items:center;margin:30px auto 18px;color:#15803d}
+.gp-done{margin-top:auto;border:0;border-radius:16px;background:#0f2740;color:#fff;padding:16px;font:700 16px/1 var(--sans);cursor:pointer}
+.gp-c{text-align:center}
+@keyframes gpIn{from{opacity:0}}
+@keyframes gpShake{20%,60%{transform:translateX(-7px)}40%,80%{transform:translateX(7px)}}
+@media (prefers-reduced-motion:reduce){.gp-flow,.gp-boxes.shake{animation:none}}
+/* attestation: who signs, forgot */
+.wt-attwho{font-size:13.5px;color:#4f5d6d;margin:10px 0 6px}
+.wt-attwho b{font-family:var(--mono);color:#0f2740;background:#eef2f6;border-radius:6px;padding:2px 7px}
+.wt-attforgot{text-align:center;font-size:12.5px;color:#4f5d6d;margin:8px 0 0}
+.wt-atterr.ok{color:#15803d;background:#ecf8f0;border-color:#bfe5cc}
+</style>
+<script>
+(()=>{
+const LOCK='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
+const SHIELD='<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z"/><circle cx="12" cy="11" r="1.6" fill="currentColor"/></svg>';
+const CHECK='<svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
+const day=iso=>{if(!iso)return"";let d=new Date(iso);return d.toLocaleDateString("en-US",{month:"short",day:"numeric",timeZone:"America/New_York"})};
+const when=iso=>{if(!iso)return"";let d=new Date(iso),t=d.toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit",timeZone:"America/New_York"});let f=x=>x.toLocaleDateString("en-CA",{timeZone:"America/New_York"});return f(d)===f(new Date())?`today ${t}`:`${day(iso)} ${t}`};
+const weakPin=p=>/^(\d)\1{3}$/.test(p)||["1234","2345","3456","4567","5678","6789","0123","4321","9876","1212","6969","1004","2580"].includes(p);
+
+/* ---------- admin: Guard PIN card + list badges ---------- */
+const S={pins:null,at:0,busy:null,shown:{},err:{},confirm:null};
+async function api(path,method="GET"){let r=await fetch(path,{method,credentials:"same-origin",headers:{"x-requested-with":"bps"}}),o=await r.json().catch(()=>null);if(!r.ok||!o)throw new Error(o?.error??"Couldn't reach the server.");return o}
+function load(force){if(S.busy)return S.busy;if(S.pins&&!force&&Date.now()-S.at<6e4)return Promise.resolve(S.pins);
+  S.busy=api("/store/guard-pins").then(d=>{S.pins=d.pins||{};S.at=Date.now();return S.pins}).catch(()=>{S.pins=S.pins||{};S.at=Date.now();return S.pins}).finally(()=>{S.busy=null;paint()});return S.busy}
+const info=pid=>(S.pins&&S.pins[pid])||{state:"none"};
+const TAG={set:"PIN ✓",temp:"Temp PIN",expired:"PIN expired",none:"No PIN"};
+function card(el){let pid=el.dataset.pid,lg=esc(el.dataset.lg),i=info(pid),shown=S.shown[pid],err=S.err[pid];
+  let head=`<div class="card-head"><h3 class="h3">Guard PIN</h3><span class="gp-pill">${LOCK.replace(/20/g,"12")} Admins only</span></div>`,body="";
+  if(shown&&i.state==="temp"){body=`<div class="gp-st temp"><span class="gp-dot">⏳</span><div><b>Temporary PIN · waiting for ${lg}</b><small>Assigned ${day(i.assignedAt)}${i.assignedBy?" by "+esc(i.assignedBy):""} · expires ${day(i.expiresAt)}</small></div></div>
+    <div class="gp-digits" aria-label="Temporary PIN ${shown.split("").join(" ")}">${shown.split("").map(d=>`<i>${d}</i>`).join("")}</div><p class="gp-once">Shown only now. Write it down or tell the guard.</p>
+    <div class="gp-btns"><button type="button" class="btn small" data-gp="copy">Copy</button><button type="button" class="btn small" data-gp="assign">New temporary PIN</button><button type="button" class="btn small ghost" data-gp="cancel">Cancel it</button></div>`}
+  else if(i.state==="temp"||i.state==="expired"){let ex=i.state==="expired";body=`<div class="gp-st ${i.state}"><span class="gp-dot">${ex?"!":"⏳"}</span><div><b>${ex?"Temporary PIN expired":"Temporary PIN · waiting for "+lg}</b><small>Assigned ${day(i.assignedAt)}${i.assignedBy?" by "+esc(i.assignedBy):""}${ex?"":" · expires "+day(i.expiresAt)}</small></div></div>
+    <div class="gp-btns"><button type="button" class="btn small${ex?" primary":""}" data-gp="assign">New temporary PIN</button><button type="button" class="btn small ghost" data-gp="cancel">Cancel it</button></div>
+    <p class="gp-help">${ex?"The guard never set their PIN. Give them a new temporary one.":"The temporary PIN was shown once when you made it. Lost it? Make a new one; the old one stops working."}</p>`}
+  else if(i.state==="set"){body=`<div class="gp-st set"><span class="gp-dot">✓</span><div><b>PIN set by ${lg}</b><small>Created ${day(i.setAt)}${i.lastUsed?" · last used "+when(i.lastUsed):""}</small></div></div>
+    <div class="gp-btns">${S.confirm===pid?`<span class="small">Reset ${lg}'s PIN? Their PIN stops working now.</span><button type="button" class="btn small gp-danger" data-gp="assign">Yes, reset</button><button type="button" class="btn small ghost" data-gp="no">Keep it</button>`:`<button type="button" class="btn small gp-danger" data-gp="reset">Reset PIN…</button>`}</div>
+    <p class="gp-help">Forgot their PIN? Reset gives them a new temporary PIN and they pick a new one. Admins never see the guard's own PIN.</p>`}
+  else body=`<div class="gp-st none"><span class="gp-dot">–</span><div><b>No PIN yet</b><small>${lg} can't sign a Squad Check-out until they have one.</small></div></div>
+    <div class="gp-btns"><button type="button" class="btn small primary" data-gp="assign">＋ Assign temporary PIN</button></div>
+    <p class="gp-help">We make a random 4-digit temporary PIN. Give it to the guard in person; they swap it for their own 4-digit PIN the first time they use it.</p>`;
+  el.innerHTML=head+body+(err?`<p class="gp-err">${esc(err)}</p>`:"");el.dataset.gpFor=pid+"|"+i.state+"|"+(shown?1:0)+"|"+(S.confirm===pid?1:0)+"|"+(err||"")}
+async function act(el,what){let pid=el.dataset.pid;S.err[pid]="";
+  if(what==="reset"){S.confirm=pid;card(el);return}
+  if(what==="no"){S.confirm=null;card(el);return}
+  if(what==="copy"){try{await navigator.clipboard.writeText(S.shown[pid]||"")}catch{}let b=el.querySelector('[data-gp="copy"]');b&&(b.textContent="Copied");return}
+  try{if(what==="assign"){let d=await api(`/store/guard-pins/${encodeURIComponent(pid)}/assign`,"POST");S.pins[pid]=d.info;S.shown[pid]=d.pin;S.confirm=null}
+    else if(what==="cancel"){await api(`/store/guard-pins/${encodeURIComponent(pid)}`,"DELETE");delete S.pins[pid];delete S.shown[pid]}}
+  catch(e){S.err[pid]=e.message}card(el);paint()}
+document.addEventListener("click",e=>{let b=e.target.closest?.("[data-gp]"),el=b&&b.closest("#p-gpin");el&&(e.preventDefault(),act(el,b.dataset.gp))});
+function paint(){let el=document.getElementById("p-gpin"),items=document.querySelectorAll(".pitem[data-pid]");
+  if(!el&&!items.length)return;if(!S.pins){load();return}
+  if(el){let i=info(el.dataset.pid),key=el.dataset.pid+"|"+i.state+"|"+(S.shown[el.dataset.pid]&&i.state==="temp"?1:0)+"|"+(S.confirm===el.dataset.pid?1:0)+"|"+(S.err[el.dataset.pid]||"");
+    if(el.dataset.gpFor!==key||!el.firstChild){if(!el.dataset.gpFor||!el.dataset.gpFor.startsWith(el.dataset.pid+"|")){S.confirm=null;load(true)}card(el)}}
+  items.forEach(it=>{let st=info(it.dataset.pid).state,t=it.querySelector(":scope > .gp-tag");if(t&&t.dataset.st===st)return;t||(t=document.createElement("span"),t.className="gp-tag",it.append(t));t.dataset.st=st;t.className="gp-tag "+st;t.textContent=TAG[st];t.title=st==="set"?"Has their own PIN":st==="temp"?"Temporary PIN waiting":st==="expired"?"Temporary PIN expired":"No PIN yet"})}
+
+/* ---------- guard: set-up card + flow ---------- */
+const G={lg:null,state:null,busy:false};
+const accessPin=()=>{try{return localStorage.getItem("bps-quick-pin")??""}catch{return""}};
+async function pub(path,opts={},access){let pin=access??accessPin(),r=await fetch(path,{...opts,credentials:"omit",headers:{"x-requested-with":"bps","content-type":"application/json",...(pin?{"x-access-pin":pin}:{})}}),o=await r.json().catch(()=>null);if(!r.ok||!o)throw new Error(o?.error??"Couldn't reach the server. Try again.");return o}
+function guardLg(){let b=document.querySelector(".qa .qa-idrow [data-lg]");if(b&&b.dataset.lg)return b.dataset.lg.toUpperCase();let m=location.hash.match(/^#my\/([A-Za-z]{0,3}\d{1,4})/);return m?m[1].toUpperCase():null}
+async function guardCheck(){let row=document.querySelector(".qa .qa-idrow");if(!row){G.lg=null;return}let lg=guardLg();if(!lg)return;
+  if(G.lg!==lg){G.lg=lg;G.state=null;if(G.busy)return;G.busy=true;try{G.state=(await pub(`/public/pin?id=${encodeURIComponent(lg)}`)).state}catch{G.state=null}finally{G.busy=false}}
+  let have=row.parentNode.querySelector(".gp-setup"),want=G.state==="temp";
+  if(want&&!have){let c=document.createElement("div");c.className="gp-setup";c.innerHTML=`<span class="gp-ic">${LOCK}</span><div><b>Set up your PIN</b><p>Your supervisor gave you a temporary PIN. Swap it for your own 4-digit PIN. You'll use it to sign check-outs.</p><button type="button">Set up now</button></div>`;
+    c.querySelector("button").onclick=()=>flow({lg,done:()=>{G.state="set";c.remove()}});row.after(c)}
+  else if(!want&&have)have.remove()}
+function flow({lg,temp,access,done}){document.querySelector(".gp-flow")?.remove();
+  let ov=document.createElement("div");ov.className="gp-flow";ov.setAttribute("role","dialog");ov.setAttribute("aria-modal","true");ov.setAttribute("aria-label","Set up your PIN");
+  ov.innerHTML=`<div class="gp-sheet"><div class="gp-top"><i></i><i></i><i></i><button type="button" class="gp-x">Cancel</button></div><div class="gp-main" style="display:flex;flex-direction:column;flex:1;min-height:0"></div></div>`;
+  document.body.append(ov);let main=ov.querySelector(".gp-main"),bars=[...ov.querySelectorAll(".gp-top i")],step=temp?1:0,t=temp||"",mine="",val="",busy=false;
+  let close=()=>{ov.remove();document.removeEventListener("keydown",key,true)};ov.querySelector(".gp-x").onclick=close;
+  const STEPS=[["Enter temporary PIN","The 4 digits your supervisor gave you.",SHIELD],["Create your PIN","Pick 4 digits only you know.",LOCK.replace(/20/g,"26")],["Confirm your PIN","Type the same 4 digits again.",LOCK.replace(/20/g,"26")]];
+  function draw(note="",bad=false){bars.forEach((b,i)=>b.classList.toggle("on",i<=step));let [h,d,ic]=STEPS[step],dots=step>0;
+    main.innerHTML=`<div class="gp-shield">${ic}</div><p class="gp-t">${h}</p><p class="gp-d">${d}</p><div class="gp-boxes${bad?" bad shake":""}">${[0,1,2,3].map(i=>`<i class="${i<val.length?"f":i===val.length?"cur":""}">${i<val.length?(dots?"●":esc(val[i])):""}</i>`).join("")}</div>
+      <p class="gp-note${bad?" bad":""}" aria-live="polite">${esc(note||(step===1?"Not 1234, 0000 or the same digit 4 times.":""))}</p>
+      <div class="gp-kp">${[1,2,3,4,5,6,7,8,9].map(n=>`<button type="button" data-k="${n}">${n}</button>`).join("")}<button type="button" class="e" tabindex="-1" aria-hidden="true"></button><button type="button" data-k="0">0</button><button type="button" class="e" data-k="del" aria-label="Delete">⌫</button></div>`;
+    main.querySelectorAll("[data-k]").forEach(b=>b.onclick=()=>press(b.dataset.k))}
+  function finish(){main.innerHTML=`<div class="gp-c"><div class="gp-okc">${CHECK}</div><p class="gp-t">Your PIN is set</p><p class="gp-d">Use it to sign your Squad Check-out. If you forget it, ask a supervisor to reset it.</p><div class="gp-boxes ok"><i>●</i><i>●</i><i>●</i><i>●</i></div></div><button type="button" class="gp-done">Done</button>`;
+    bars.forEach(b=>b.classList.add("on"));ov.querySelector(".gp-x").hidden=true;navigator.vibrate?.([10,40,10]);let d=main.querySelector(".gp-done");d.onclick=()=>{close();done&&done()};d.focus()}
+  async function submit(){busy=true;draw("Saving…");try{await pub("/public/pin/setup",{method:"POST",body:JSON.stringify({id:lg,temp:t,pin:mine})},access);busy=false;finish()}
+    catch(e){busy=false;val="";mine="";if(/temporary PIN is not right|expired|no temporary/i.test(e.message)){step=0;t=""}else step=1;draw(e.message,true)}}
+  function press(k){if(busy)return;if(k==="del"){val=val.slice(0,-1);draw();return}if(val.length>=4)return;val+=k;draw();if(val.length<4)return;
+    setTimeout(()=>{if(step===0){t=val;val="";step=1;draw()}
+      else if(step===1){if(weakPin(val)){val="";draw("That PIN is too easy to guess. Pick another.",true);return}if(val===t){val="";draw("Pick a PIN that's different from the temporary one.",true);return}mine=val;val="";step=2;draw()}
+      else{if(val!==mine){val="";mine="";step=1;draw("Those don't match. Start over.",true);navigator.vibrate?.(60);return}submit()}},140)}
+  function key(e){if(!document.body.contains(ov))return;if(/^\d$/.test(e.key)){e.preventDefault();e.stopPropagation();press(e.key)}else if(e.key==="Backspace"){e.preventDefault();press("del")}else if(e.key==="Escape"){e.stopPropagation();close()}}
+  document.addEventListener("keydown",key,true);draw()}
+window.gpFlow=flow;
+
+let q=0;const tick=()=>{q=0;paint();guardCheck()};
+new MutationObserver(()=>{q||(q=requestAnimationFrame(tick))}).observe(document.body,{childList:true,subtree:true});
+addEventListener("hashchange",()=>{q||(q=requestAnimationFrame(tick))});tick();
+})();
+</script>
 </body>
 </html>
