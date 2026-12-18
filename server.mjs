@@ -25608,6 +25608,7 @@ var gpReady = /* @__PURE__ */ new WeakSet();
 function gpTable(db2) {
   if (gpReady.has(db2)) return;
   db2.exec("CREATE TABLE IF NOT EXISTS guard_pins (person TEXT PRIMARY KEY, state TEXT NOT NULL, salt TEXT NOT NULL, hash TEXT NOT NULL, assigned_by TEXT, assigned_at TEXT, expires_at TEXT, set_at TEXT, last_used TEXT)");
+  try { db2.exec("ALTER TABLE guard_pins ADD COLUMN set_by TEXT"); } catch {}
   gpReady.add(db2);
 }
 var gpFails = /* @__PURE__ */ new Map();
@@ -25624,7 +25625,7 @@ function gpRow(db2, pid) {
   if (r && r.state === "temp" && r.expires_at && Date.parse(r.expires_at) < Date.now()) return { ...r, state: "expired" };
   return r ?? null;
 }
-var gpInfo = (r) => r ? { state: r.state, assignedBy: r.assigned_by, assignedAt: r.assigned_at, expiresAt: r.expires_at, setAt: r.set_at, lastUsed: r.last_used } : { state: "none" };
+var gpInfo = (r) => r ? { state: r.state, assignedBy: r.assigned_by, assignedAt: r.assigned_at, expiresAt: r.expires_at, setAt: r.set_at, setBy: r.set_by ?? null, lastUsed: r.last_used } : { state: "none" };
 var gpHashOk = (pin, r) => !!r && checkPassword(pin, r.salt, r.hash);
 function gpLock(key) {
   const f = gpFails.get(key);
@@ -25634,14 +25635,17 @@ function gpMiss(key) {
   const now = Date.now(), f = gpFails.get(key);
   gpFails.set(key, { n: (f && f.until > now ? f.n : 0) + 1, until: now + 15 * 6e4 });
 }
-function gpAssign(db2, pid, by, typed) {
+function gpAssign(db2, pid, by, typed, official) {
   gpTable(db2);
-  // Admins type the temporary PIN themselves (Joey, 2026-12-18: no random PINs).
+  // Admins type the PIN themselves (Joey, 2026-12-18: no random PINs). Temporary = guard must swap it;
+  // official = the guard's real PIN, set by the admin (Joey, 2026-12-18).
   const pin = String(typed ?? "");
-  if (!/^\d{4}$/.test(pin)) throw new HttpErr(400, "Type a 4-digit temporary PIN.");
+  if (!/^\d{4}$/.test(pin)) throw new HttpErr(400, official ? "Type a 4-digit PIN." : "Type a 4-digit temporary PIN.");
+  if (official && gpWeak(pin)) throw new HttpErr(400, "That PIN is too easy to guess. Pick another.");
   const salt = randomBytes3(16).toString("hex");
-  const now = new Date();
-  run(db2, "INSERT OR REPLACE INTO guard_pins (person, state, salt, hash, assigned_by, assigned_at, expires_at, set_at, last_used) VALUES (?, 'temp', ?, ?, ?, ?, ?, NULL, NULL)", pid, salt, pbkdf2(pin, salt), String(by ?? ""), now.toISOString(), new Date(now.getTime() + GP_TEMP_DAYS * 864e5).toISOString());
+  const now = new Date().toISOString();
+  if (official) run(db2, "INSERT OR REPLACE INTO guard_pins (person, state, salt, hash, assigned_by, assigned_at, expires_at, set_at, set_by, last_used) VALUES (?, 'set', ?, ?, ?, ?, NULL, ?, ?, NULL)", pid, salt, pbkdf2(pin, salt), String(by ?? ""), now, now, String(by ?? ""));
+  else run(db2, "INSERT OR REPLACE INTO guard_pins (person, state, salt, hash, assigned_by, assigned_at, expires_at, set_at, set_by, last_used) VALUES (?, 'temp', ?, ?, ?, ?, ?, NULL, NULL, NULL)", pid, salt, pbkdf2(pin, salt), String(by ?? ""), now, new Date(Date.now() + GP_TEMP_DAYS * 864e5).toISOString());
   gpFails.delete(pid);
   return pin;
 }
@@ -25664,7 +25668,7 @@ function gpSetup(db2, lg, temp, pin) {
   if (pin === temp) throw new HttpErr(400, "Pick a PIN that's different from the temporary one.");
   if (gpWeak(pin)) throw new HttpErr(400, "That PIN is too easy to guess. Pick another.");
   const salt = randomBytes3(16).toString("hex");
-  run(db2, "UPDATE guard_pins SET state = 'set', salt = ?, hash = ?, expires_at = NULL, set_at = ? WHERE person = ?", salt, pbkdf2(pin, salt), new Date().toISOString(), pid);
+  run(db2, "UPDATE guard_pins SET state = 'set', salt = ?, hash = ?, expires_at = NULL, set_at = ?, set_by = NULL WHERE person = ?", salt, pbkdf2(pin, salt), new Date().toISOString(), pid);
   gpFails.delete(pid);
   return { ok: true, state: "set" };
 }
@@ -25708,7 +25712,7 @@ async function gpAdminRoute(res, path, db2, me, method, req) {
   if (!gpPeople(db2).some((p) => gpKey(p) === pid)) throw new HttpErr(404, "That person isn't in Personnel.");
   if (m[2] && method === "POST") {
     const b2 = await body(req);
-    const pin = gpAssign(db2, pid, me?.identifier, b2 && b2.pin);
+    const pin = gpAssign(db2, pid, me?.identifier, b2 && b2.pin, !!(b2 && b2.official));
     return json(res, 200, { pin, info: gpInfo(gpRow(db2, pid)) }, { "cache-control": "no-store" });
   }
   if (!m[2] && method === "DELETE") {
