@@ -2813,7 +2813,7 @@ function wtSwipe(btn){if(btn.dataset.sw)return;btn.dataset.sw="1";let bar=btn.pa
   let sw=document.createElement("div");sw.className="wt-swipe";sw.setAttribute("role","button");sw.tabIndex=0;sw.setAttribute("aria-label",done);
   sw.innerHTML=`<i class="wt-swfill"></i><span class="wt-swtext">${txt}</span><span class="wt-swdone">✓ ${done}</span><b class="wt-swthumb"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path class="a" d="M9 6l6 6-6 6"/><path class="c" d="M5 12.5l4.5 4.5L19 7.5"/></svg></b>`;
   btn.hidden=!0;btn.style.display="none";bar.classList.add("wt-hasswipe");bar.append(sw);
-  let th=sw.querySelector(".wt-swthumb"),fill=sw.querySelector(".wt-swfill"),max=()=>sw.clientWidth-th.offsetWidth-8,x=0,sx=0,drag=!1,busy=!1,
+  let th=sw.querySelector(".wt-swthumb"),fill=sw.querySelector(".wt-swfill"),max=()=>sw.clientWidth-th.offsetWidth-6,x=0,sx=0,drag=!1,busy=!1,
     pos=(v,anim)=>{x=Math.max(0,Math.min(max(),v));th.style.transition=fill.style.transition=anim?"transform .25s ease, width .25s ease":"none";th.style.transform=`translateX(${x}px)`;fill.style.width=`${x+th.offsetWidth/2+4}px`;sw.style.setProperty("--k",(x/max()).toFixed(3))},
     sync=()=>{let d=bar.classList.contains("done");sw.classList.toggle("done",d);d?pos(max(),!0):drag||pos(0,!0)},
     fire=()=>{busy=!0;btn.onclick&&btn.onclick();busy=!1;bar.classList.add("done");sync()};
@@ -4294,6 +4294,17 @@ document.addEventListener("click",function(e){var t=e.target;if(!t.closest)retur
 .wt-swipe{flex:0 0 auto!important;width:100%;height:52px!important;min-height:52px}.wt-bagbar.wt-hasswipe .wt-bagsum{flex:0 0 100%}
 .wt-swthumb{display:block!important}.wt-swthumb svg{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:block}
 .wt-ynbar.wt-hasswipe{padding:8px 10px!important;gap:4px!important}.wt-ynbar.wt-hasswipe>div:first-child span{font-size:12px}
+
+/* thinner slider bars (Joey) */
+.wt-swipe{height:30px!important;min-height:30px!important}
+.wt-swthumb{width:24px!important;height:24px!important;left:3px!important;top:3px!important}.wt-swthumb svg{width:15px;height:15px}
+.wt-swtext{font-size:13px!important;padding-left:30px!important}.wt-swdone{font-size:13px!important;padding-right:30px!important}
+.wt-bagbar.wt-hasswipe{padding:6px 10px!important;gap:5px!important}
+.wt-bagbar .wt-bagsum{display:flex;align-items:baseline;gap:8px;min-width:0}
+.wt-bagbar .wt-bagsum b{flex:none;font-size:14px!important}.wt-bagbar .wt-bagsum b span{font-size:17px!important}
+.wt-bagbar .wt-bagsum>span{margin:0!important;flex:1;min-width:0;text-align:right;font-size:12px!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wt-ynbar.wt-hasswipe{padding:6px 10px!important;gap:3px!important}
+.wt-ynbar.wt-hasswipe>div:first-child{order:0!important;text-align:left!important}.wt-ynbar.wt-hasswipe>div:first-child span{font-size:11.5px!important}
 </style>
 </body>
 </html>
