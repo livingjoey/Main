@@ -25933,21 +25933,17 @@ function createHostedServer(db2, opts) {
       if (lookups.size > 5e3) {
         for (const [k, v] of lookups) if (v.until < now) lookups.delete(k);
       }
-      const pinSet = String((readDoc(db2, "config", "settings") ?? {}).quickPin ?? "");
-      if (pinSet) {
+      {
+        // Every guard signs in with their own PIN; the shared Quick Access PIN is gone (Joey, 2026-12-18).
         const pin = String(req.headers["x-access-pin"] ?? "");
-        if (!pin) return json(res, 401, { error: "Enter the access PIN.", pinRequired: true }, { "cache-control": "no-store" });
-        let ok = pin.length === pinSet.length && timingSafeEqual2(Buffer.from(pin), Buffer.from(pinSet));
-        if (!ok && /^\d{4}$/.test(pin)) {
-          // A guard may also sign in with their own PIN (official, or a temporary one that isn't expired).
-          const gid = normaliseId(String(req.headers["x-guard-id"] ?? url.searchParams.get("id") ?? "").slice(0, 12));
-          const person = gid ? gpPersonByLg(db2, gid) : null;
-          const r = person ? gpRow(db2, gpKey(person)) : null;
-          ok = !!r && (r.state === "set" || r.state === "temp") && gpHashOk(pin, r);
-        }
-        if (!ok) {
-          return json(res, 401, { error: "That PIN is not right.", pinRequired: true, wrongPin: true }, { "cache-control": "no-store" });
-        }
+        const gid = normaliseId(String(req.headers["x-guard-id"] ?? url.searchParams.get("id") ?? "").slice(0, 12));
+        if (!pin || !gid) return json(res, 401, { error: gid ? "Enter your PIN." : "Enter your number and your PIN.", pinRequired: true }, { "cache-control": "no-store" });
+        const person = gpPersonByLg(db2, gid);
+        const r = person ? gpRow(db2, gpKey(person)) : null;
+        if (person && !r) return json(res, 401, { error: "You don't have a PIN yet. Ask a supervisor to give you one.", pinRequired: true, wrongPin: true }, { "cache-control": "no-store" });
+        if (r && r.state === "expired") return json(res, 401, { error: "Your temporary PIN expired. Ask a supervisor for a new one.", pinRequired: true, wrongPin: true }, { "cache-control": "no-store" });
+        const ok = /^\d{4}$/.test(pin) && !!r && (r.state === "set" || r.state === "temp") && gpHashOk(pin, r);
+        if (!ok) return json(res, 401, { error: "That PIN is not right.", pinRequired: true, wrongPin: true }, { "cache-control": "no-store" });
       }
       if (path === "/public/pin" || path === "/public/pin/setup") {
         if (method === "GET") {
@@ -26035,7 +26031,7 @@ function createHostedServer(db2, opts) {
     if (method !== "GET" && req.headers["x-requested-with"] !== "bps") throw new HttpErr(403, "Request refused.");
     if (path === "/auth/status" && method === "GET") {
       const a = currentAdmin(req);
-      const quickPin = !!String((readDoc(db2, "config", "settings") ?? {}).quickPin ?? "");
+      const quickPin = true; // guards always sign in with their own PIN
       return json(res, 200, { setupNeeded: setupNeeded(), setupCodeRequired: !!opts.setupCode, quickPin, admin: a ? adminInfo(a) : null });
     }
     if (path === "/auth/setup" && method === "POST") {
