@@ -3005,7 +3005,7 @@ var Og={render(){bpeSync();let E=!!P.weeks.get(Z.weekStart)?._edit,e=Ta(Z.weekSt
   </aside>`}function uk(e){let t=Rr().get(e.id),r=P.certs?.list??[],n=Ta(Z.weekStart),a=Ye(Z.weekStart),o=a.map((s,d)=>{let c=n.days[d].assignments.flatMap(f=>f.slots.filter(h=>h.entry?.personnelId===e.id).map(h=>({a:f,s:h}))),u=Gt(t,s);return{d:s,i:d,mine:c,av:u}}),i=[...P.timeOff.values()].filter(s=>s.personnelId===e.id&&s.endDate>=a[0]).sort((s,d)=>s.startDate.localeCompare(d.startDate));return y`<section class="detail" aria-label="Profile for ${e.lgNumber}">
     <div class="profile-head">
       <span class="avatar chip lc-${e.labelColor}">${e.lgNumber}</span>
-      <div class="grow1"><h2 class="h1">${e.name}</h2><p class="muted">${e.certs.length} certifications · ${(()=>{let s=Vi(e,Z.weekStart),d=un(e).length>1?` (Week ${ko(e,Z.weekStart)+1} of ${un(e).length})`:"";return s.length?`days off this week ${s.map(l=>yt[lt[l]]).join(", ")}${d}`:`no days off this week${d}`})()} · ${o.reduce((s,d)=>s+d.mine.length,0)} shifts this week</p></div>
+      <div class="grow1"><div class="ph-name"><h2 class="h1">${e.name}</h2><div class="lc-head"><div class="swatches lc-sw" role="radiogroup" aria-label="Label color on the schedule">${wv.map(s=>y`<button type="button" role="radio" aria-checked="${e.labelColor===s}" class="swatch${e.labelColor===s?" on":""}" data-color="${s}" title="${xv[s]}" aria-label="${xv[s]}"><span class="chip lc-${s}">${e.lgNumber}</span></button>`)}</div><div class="lcs"><button type="button" class="lcs-btn mono" id="lc-op-btn" aria-expanded="false" aria-controls="lc-op-pop" title="Label color strength on the schedule (this device)"><span class="lcs-ic" aria-hidden="true"></span><span id="lc-op-v">${bpgOp()}%</span></button><div class="lcs-pop" id="lc-op-pop" hidden><input type="range" id="lc-op" min="30" max="100" step="5" value="${bpgOp()}" aria-label="Label color strength"></div></div></div></div><p class="muted">${e.certs.length} certifications · ${(()=>{let s=Vi(e,Z.weekStart),d=un(e).length>1?` (Week ${ko(e,Z.weekStart)+1} of ${un(e).length})`:"";return s.length?`days off this week ${s.map(l=>yt[lt[l]]).join(", ")}${d}`:`no days off this week${d}`})()} · ${o.reduce((s,d)=>s+d.mine.length,0)} shifts this week</p></div>
       <button type="button" class="btn small bpo-rbtn" id="p-report">${L("file",15)} Personnel report</button>
       <label class="switch" title="Part-time hours never count as overtime"><input type="checkbox" id="p-pt" ${e.partTime?$("checked"):""}><span class="track" aria-hidden="true"></span>Part time</label>
       <label class="switch"><input type="checkbox" id="p-active" ${e.active?$("checked"):""}><span class="track" aria-hidden="true"></span>Active</label>
@@ -3023,13 +3023,8 @@ var Og={render(){bpeSync();let E=!!P.weeks.get(Z.weekStart)?._edit,e=Ta(Z.weekSt
           <div class="field"><span>Shift hours</span><div class="input readonly mono nowrap">${(()=>{let s=Nt(e.lgNumber);return`${s.start.replace(":","")}\u2013${s.end.replace(":","")} \xB7 ${s.hoursPerShift} h`})()}</div></div>
         </div>
         <p class="muted small">Leave shifts per week blank to use the default: 5 for lifeguards (LG), 4 for supervisors (B). Auto-Fill won't schedule anyone past this number.</p>
-        <div class="field"><span>Label color on the schedule</span>
-          <div class="swatches" role="radiogroup" aria-label="Label color">${wv.map(s=>y`<button type="button" role="radio" aria-checked="${e.labelColor===s}" class="swatch${e.labelColor===s?" on":""}" data-color="${s}"><span class="chip lc-${s}">${e.lgNumber}</span>${xv[s]}</button>`)}</div>
-        </div>
-        <div class="field lcop"><label for="lc-op">Label color strength on the schedule</label>
-          <div class="lcop-row"><input type="range" id="lc-op" min="30" max="100" step="5" value="${bpgOp()}" aria-describedby="lc-op-note"><output id="lc-op-v" for="lc-op" class="mono">${bpgOp()}%</output></div>
-          <p class="muted small" id="lc-op-note">Fades every guard's label color in the scheduler grid. Saved on this device.</p>
-        </div>
+        <div class="row2 fixed"><label class="field"><span class="rad-l"><svg class="rad-ic" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 7V2.5"/><rect x="6.5" y="7" width="11" height="14.5" rx="2"/><path d="M9.5 11h5M9.5 14h5"/><circle cx="12" cy="18" r=".6" fill="currentColor"/></svg>Assigned radio</span><input id="p-radio" class="input mono" value="${e.radio??""}" maxlength="30" placeholder="Radio asset number" autocomplete="off"></label></div>
+        
       </section>
       <section class="card">
         <div class="card-head"><h3 class="h3">Regular days off</h3><a href="#timeoff" class="small">Add one-time time off</a></div>
@@ -3060,7 +3055,7 @@ ${pk(e)}
       <div class="table-wrap"><table class="tbl"><tbody>${o.map(s=>y`<tr><th scope="row">${Ne[lt[s.i]]}</th><td>${s.mine.length?s.mine.map(({a:d,s:l})=>y`<div>${d.displayName} · ${l.name} ${l.entry?.locked?L("lock",11,"Locked"):""}</div>`):s.av.available?y`<span class="muted">Unassigned</span>`:y`<span class="muted">${s.av.reason==="regular_day_off"?"Regular day off":String(s.av.reason).replace("_"," ")}</span>`}</td><td class="muted small">${s.mine.map(({s:d})=>d.criteria).join(", ")}</td></tr>`)}</tbody></table></div>
     </section>
     <div class="danger-row"><button type="button" class="btn small ghost danger" id="p-del">${L("trash",13)} Delete ${e.lgNumber}</button><span class="muted small">To keep history, mark inactive instead.</span></div>
-  </section>`}var Lg={render(){nt.selected!=null&&P.personnel.get(nt.selected)||(nt.selected=Ra().find(r=>r.active)?.id??Ra()[0]?.id??null);let t=nt.selected!=null?P.personnel.get(nt.selected):void 0;return y`<div class="master">${ck()}${t?uk(t):y`<section class="detail"><div class="empty-state"><p>Add your first lifeguard to start building schedules.</p></div></section>`}</div>`},bind(e){D("#add-person",e).onclick=fk;let t=D("#p-q",e);t.oninput=()=>{nt.q=t.value;let a=t.value.trim().toLowerCase();Y(".pitem",e).forEach(o=>{let i=P.personnel.get(Number(o.dataset.pid));o.hidden=!!a&&!(i.lgNumber.toLowerCase().includes(a)||i.name.toLowerCase().includes(a))})},Y("[data-f]",e).forEach(a=>a.onclick=()=>(nt.filter=a.dataset.f,We(!0))),D("#p-cert",e).onchange=a=>(nt.cert=a.target.value,We(!0)),Y(".pitem",e).forEach(a=>a.onclick=()=>(nt.selected=Number(a.dataset.pid),We(!0)));let r=nt.selected!=null?P.personnel.get(nt.selected):void 0;if(!r)return;let n=(a,o)=>mu({...r,...a},o);D("#p-active",e).onchange=a=>{let o=a.target.checked;n({active:o},o?`${r.lgNumber} is active.`:`${r.lgNumber} marked inactive.`),ne(Q(),o?"Activated":"Deactivated",r.lgNumber)},D("#p-pt",e).onchange=a=>{let o=a.target.checked;Promise.resolve(n({partTime:o},o?`${r.lgNumber} is part time. Their hours won't count as overtime.`:`${r.lgNumber} is full time. Overtime counts again.`)).then(()=>We(!0)),ne(Q(),o?"Set part time":"Set full time",r.lgNumber)},D("#p-shifts",e).onchange=a=>{let o=a.target.value.trim(),i=o===""?null:Math.max(0,Math.min(7,Math.round(Number(o))));n({shiftsPerWeek:i},i===null?`${r.lgNumber} uses the default weekly shifts.`:`${r.lgNumber}: ${i} shifts per week.`)},bpsBind(e,r,n),D("#p-name",e).onchange=a=>{let o=a.target.value.trim();o&&n({name:o},"Name saved.")},D("#p-lg",e).onchange=a=>{let o=a.target.value.trim().toUpperCase(),i=D("#p-lg-err",e);if(!Mg.test(o)){i.textContent=Bg,i.hidden=!1;return}if([...P.personnel.values()].some(s=>s.id!==r.id&&s.lgNumber.toUpperCase()===o)){i.textContent=`${o} is already used by another lifeguard.`,i.hidden=!1;return}i.hidden=!0,n({lgNumber:o},`ID changed to ${o}.`),ne(Q(),"Changed ID",`${r.lgNumber} \u2192 ${o}`)},Y("[data-color]",e).forEach(a=>a.onclick=()=>n({labelColor:a.dataset.color})),hk(e,r),Y("[data-cert]",e).forEach(a=>a.onclick=()=>{let o=a.dataset.cert,i=r.certs.includes(o);n({certs:i?r.certs.filter(s=>s!==o):[...r.certs,o]},`${i?"Removed":"Added"} ${o} for ${r.lgNumber}.`),ne(Q(),i?"Removed certification":"Added certification",`${o} \xB7 ${r.lgNumber}`)}),D("#p-del",e).onclick=()=>Ke(y`<h2 class="h2">Delete ${r.lgNumber} · ${r.name}?</h2><p>This removes the profile. Their past assignments will show as empty. To keep history, mark them inactive instead.</p><div class="btn-row end"><button type="button" class="btn" data-close>Cancel</button><button type="button" class="btn danger" id="pd-go">Delete</button></div>`,(a,o)=>{D("#pd-go",a).onclick=async()=>{o();try{await Av(r.id),ne(Q(),"Deleted lifeguard",r.lgNumber),nt.selected=null,X(`${r.lgNumber} deleted.`)}catch(i){X(i instanceof xe?i.message:"Could not delete.","error")}}})}};function fk(){let e=Math.max(0,...[...P.personnel.values()].filter(t=>/^LG\d/i.test(t.lgNumber)).map(t=>Number(t.lgNumber.replace(/\D/g,""))||0))+1;Ke(y`<h2 class="h2">Add lifeguard</h2>
+  </section>`}var Lg={render(){nt.selected!=null&&P.personnel.get(nt.selected)||(nt.selected=Ra().find(r=>r.active)?.id??Ra()[0]?.id??null);let t=nt.selected!=null?P.personnel.get(nt.selected):void 0;return y`<div class="master">${ck()}${t?uk(t):y`<section class="detail"><div class="empty-state"><p>Add your first lifeguard to start building schedules.</p></div></section>`}</div>`},bind(e){D("#add-person",e).onclick=fk;let t=D("#p-q",e);t.oninput=()=>{nt.q=t.value;let a=t.value.trim().toLowerCase();Y(".pitem",e).forEach(o=>{let i=P.personnel.get(Number(o.dataset.pid));o.hidden=!!a&&!(i.lgNumber.toLowerCase().includes(a)||i.name.toLowerCase().includes(a))})},Y("[data-f]",e).forEach(a=>a.onclick=()=>(nt.filter=a.dataset.f,We(!0))),D("#p-cert",e).onchange=a=>(nt.cert=a.target.value,We(!0)),Y(".pitem",e).forEach(a=>a.onclick=()=>(nt.selected=Number(a.dataset.pid),We(!0)));let r=nt.selected!=null?P.personnel.get(nt.selected):void 0;if(!r)return;let n=(a,o)=>mu({...r,...a},o);D("#p-active",e).onchange=a=>{let o=a.target.checked;n({active:o},o?`${r.lgNumber} is active.`:`${r.lgNumber} marked inactive.`),ne(Q(),o?"Activated":"Deactivated",r.lgNumber)},D("#p-pt",e).onchange=a=>{let o=a.target.checked;Promise.resolve(n({partTime:o},o?`${r.lgNumber} is part time. Their hours won't count as overtime.`:`${r.lgNumber} is full time. Overtime counts again.`)).then(()=>We(!0)),ne(Q(),o?"Set part time":"Set full time",r.lgNumber)},D("#p-shifts",e).onchange=a=>{let o=a.target.value.trim(),i=o===""?null:Math.max(0,Math.min(7,Math.round(Number(o))));n({shiftsPerWeek:i},i===null?`${r.lgNumber} uses the default weekly shifts.`:`${r.lgNumber}: ${i} shifts per week.`)},bpsBind(e,r,n),D("#p-name",e).onchange=a=>{let o=a.target.value.trim();o&&n({name:o},"Name saved.")},D("#p-radio",e).onchange=a=>{let o=a.target.value.trim()||null;n({radio:o},o?`${r.lgNumber}: radio ${o}.`:`${r.lgNumber}: no assigned radio.`),ne(Q(),"Changed assigned radio",`${r.lgNumber} \u2192 ${o??"none"}`)},D("#p-lg",e).onchange=a=>{let o=a.target.value.trim().toUpperCase(),i=D("#p-lg-err",e);if(!Mg.test(o)){i.textContent=Bg,i.hidden=!1;return}if([...P.personnel.values()].some(s=>s.id!==r.id&&s.lgNumber.toUpperCase()===o)){i.textContent=`${o} is already used by another lifeguard.`,i.hidden=!1;return}i.hidden=!0,n({lgNumber:o},`ID changed to ${o}.`),ne(Q(),"Changed ID",`${r.lgNumber} \u2192 ${o}`)},Y("[data-color]",e).forEach(a=>a.onclick=()=>n({labelColor:a.dataset.color})),hk(e,r),Y("[data-cert]",e).forEach(a=>a.onclick=()=>{let o=a.dataset.cert,i=r.certs.includes(o);n({certs:i?r.certs.filter(s=>s!==o):[...r.certs,o]},`${i?"Removed":"Added"} ${o} for ${r.lgNumber}.`),ne(Q(),i?"Removed certification":"Added certification",`${o} \xB7 ${r.lgNumber}`)}),D("#p-del",e).onclick=()=>Ke(y`<h2 class="h2">Delete ${r.lgNumber} · ${r.name}?</h2><p>This removes the profile. Their past assignments will show as empty. To keep history, mark them inactive instead.</p><div class="btn-row end"><button type="button" class="btn" data-close>Cancel</button><button type="button" class="btn danger" id="pd-go">Delete</button></div>`,(a,o)=>{D("#pd-go",a).onclick=async()=>{o();try{await Av(r.id),ne(Q(),"Deleted lifeguard",r.lgNumber),nt.selected=null,X(`${r.lgNumber} deleted.`)}catch(i){X(i instanceof xe?i.message:"Could not delete.","error")}}})}};function fk(){let e=Math.max(0,...[...P.personnel.values()].filter(t=>/^LG\d/i.test(t.lgNumber)).map(t=>Number(t.lgNumber.replace(/\D/g,""))||0))+1;Ke(y`<h2 class="h2">Add lifeguard</h2>
       <div class="row2 fixed"><label class="field"><span>Name</span><input id="np-name" class="input" maxlength="120" autofocus></label><label class="field"><span>ID</span><input id="np-lg" class="input mono" value="LG${e}" maxlength="7"></label></div>
       <p class="muted small">Lifeguards use LG and a number (LG20). Supervisors use B and a number (B5).</p>
       <p class="muted small">You can add certifications and days off on the profile next.</p>
@@ -3896,7 +3891,6 @@ document.addEventListener("click",function(e){var t=e.target;if(!t.closest)retur
 :root.lc-outline .grid .chip.lc-dark_blue{border-color:#3c5f9c}
 :root.lc-outline .grid .chip.lc-light_blue{border-color:var(--lc-lblue-b)}
 :root.lc-outline .grid .chip.lc-white{border-color:var(--lc-yellow)}
-.lcf-pf-row{margin-top:8px;font-size:13px}
 /* Guard viewer is a light page: keep it light when the phone is in dark mode */
 .ld{--bg:#f4f6f8;--surface:#ffffff;--surface2:#eef2f6;--line:#dde3ea;--line2:#cbd5e1;--ink:#0e1a2b;--muted:#4f5d6d;--accent:#0a5c8f;--accent-soft:#e6f0f7;--accent-ink:#0a4f7a;--rail:#0f2740;--rail-ink:#c3d1df;--rail-on:#244a6e;--warn:#b45309;--warn-soft:#fdf1e4;--warn-ink:#8a3d05;--ovr:#6d4bc4;--ovr-soft:#f2eefb;--ovr-ink:#4c2e9e;--ok:#0a5c8f;--closed1:#eef1f4;--closed2:#e3e8ed;--vac:#fdf1e4;--vac-b:#e3a86c;--vac-i:#8a3d05;--lv:#f2eefb;--lv-b:#b8a6e6;--lv-i:#4c2e9e;--trn:#e3f2f1;--trn-b:#86c3bd;--trn-i:#0b5a53;--oth:#e9edf1;--oth-b:#9aa8b8;--oth-i:#2b3644;--xtra:#e6f0f7;--xtra-b:#7fb0d3;--xtra-i:#0a4f7a;--shadow:0 12px 32px rgba(15, 39, 64, .18);--pub-bg:#e7f5e9;--pub-line:#7cc48a;--pub-strong:#2e7d32;--sq-bg:#F3EEFC;--sq-line:#CDBEF0;--sq-ink:#5B3FA8;--js-bg:#E2F5F2;--js-line:#9FD8CF;--js-ink:#0F766E;--bt-bg:#FCF2E1;--bt-line:#E8C98F;--bt-ink:#93530A;--bpe-bg:#fff4e0;--bpe-line:#e8b46a;--bpe-strong:#8a4b00;--bpe-soft:#fff9ef;--sand:#f9f1de;--sand-b:#e4d3ae;--sand-h:#f1e5c9;--sand-s:#ede0bd;color-scheme:light}
 /* Guard viewer (Joey 2026-12-17): always outline only, no fill */
@@ -3918,11 +3912,40 @@ document.addEventListener("click",function(e){var t=e.target;if(!t.closest)retur
 })();
 </script>
 <script>
+/* Personnel header: strength box opens a small slider */
+(function(){
+  function pop(){return document.getElementById("lc-op-pop")}
+  function close(){var p=pop(),b=document.getElementById("lc-op-btn");if(p&&!p.hidden){p.hidden=true;b&&b.setAttribute("aria-expanded","false")}}
+  document.addEventListener("click",function(e){var b=e.target.closest&&e.target.closest("#lc-op-btn");if(b){var p=pop();if(!p)return;p.hidden=!p.hidden;b.setAttribute("aria-expanded",String(!p.hidden));if(!p.hidden){var r=document.getElementById("lc-op");r&&r.focus()}return}if(!(e.target.closest&&e.target.closest("#lc-op-pop")))close()});
+  document.addEventListener("keydown",function(e){if(e.key==="Escape")close()});
+})();
+</script>
+<style>
+.rad-l{display:inline-flex;align-items:center;gap:6px}
+.rad-ic{flex:none;color:var(--accent)}
+.ph-name{display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px}
+.lc-head{display:flex;align-items:center;gap:6px}
+.lc-sw{display:flex;gap:4px}
+.lc-sw .swatch{padding:3px;min-height:0;border-radius:8px;gap:0}
+.lc-sw .swatch .chip{min-width:34px;height:22px;font-size:11px;padding:0 4px}
+.lcs{position:relative}
+.lcs-btn{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;gap:5px;height:30px;padding:0 8px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--muted);font-size:11px;cursor:pointer}
+.lcs-btn:hover,.lcs-btn[aria-expanded="true"]{border-color:var(--accent);color:var(--accent-ink)}
+.lcs-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.lcs-ic{width:12px;height:12px;border-radius:3px;background:linear-gradient(90deg,color-mix(in srgb,var(--lc-red) 25%,var(--surface)),var(--lc-red))}
+@media (min-width:761px){.profile-head>.grow1{min-width:0;flex-basis:0}}
+.lc-head{flex-wrap:wrap}
+.lcs-pop{position:absolute;z-index:30;top:calc(100% + 6px);right:0;padding:10px 12px;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgba(15,39,64,.16)}
+.lcs-pop[hidden]{display:none}
+.lcs-pop input{display:block;width:150px;margin:0;accent-color:var(--accent)}
+@media (pointer:coarse){.lcs-btn{height:36px}.lc-sw .swatch .chip{height:26px}.lcs-pop input{width:180px;min-height:32px}}
+</style>
+<script>
 /* Scheduler: label color fill on/off toggle. Off = guard boxes keep only their personnel color as an outline. */
 (function(){
   var KEY="bp.lcFill";
   function on(){try{return localStorage.getItem(KEY)!=="0"}catch(e){return true}}
-  function apply(){var v=on();document.documentElement.classList.toggle("lc-outline",!v);var pc=document.getElementById("lcf-pf");if(pc)pc.checked=v;[].forEach.call(document.querySelectorAll(".lcf-tg"),function(b){b.classList.toggle("on",v);b.setAttribute("aria-pressed",String(v))})}
+  function apply(){var v=on();document.documentElement.classList.toggle("lc-outline",!v);[].forEach.call(document.querySelectorAll(".lcf-tg"),function(b){b.classList.toggle("on",v);b.setAttribute("aria-pressed",String(v))})}
   function inject(){
     var tg=document.querySelector(".grid .bpg-tgs");
     if(!tg||tg.querySelector(".lcf-tg"))return;
@@ -3932,17 +3955,8 @@ document.addEventListener("click",function(e){var t=e.target;if(!t.closest)retur
     b.addEventListener("click",function(e){e.preventDefault();e.stopPropagation();try{localStorage.setItem(KEY,on()?"0":"1")}catch(x){}apply()});
     tg.appendChild(b);
   }
-  function injectProfile(){
-    var note=document.getElementById("lc-op-note");
-    if(!note||document.getElementById("lcf-pf"))return;
-    var l=document.createElement("label");l.className="check lcf-pf-row";
-    l.innerHTML='<input type="checkbox" id="lcf-pf"> Fill guard boxes with their label color (off shows only the colored outline)';
-    note.insertAdjacentElement("afterend",l);
-    var c=l.querySelector("input");c.checked=on();
-    c.addEventListener("change",function(){try{localStorage.setItem(KEY,c.checked?"1":"0")}catch(x){}apply()});
-  }
   apply();
-  var q=0;new MutationObserver(function(){if(q)return;q=requestAnimationFrame(function(){q=0;inject();injectProfile()})}).observe(document.documentElement,{childList:true,subtree:true});
+  var q=0;new MutationObserver(function(){if(q)return;q=requestAnimationFrame(function(){q=0;inject()})}).observe(document.documentElement,{childList:true,subtree:true});
   if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",inject);else inject();
 })();
 </script>
