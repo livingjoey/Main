@@ -253,11 +253,35 @@ body.fl-dragging .fl-ltab[data-flzone] { border-style: dashed; border-color: #d9
 .nt-training .fl-nm.mine .fl-nav { background: #6cc4f0; color: #06324d; } .nt-training .fl-nm.mine .fl-nbub { background: #e3f4fd; }
 .nt-training .fl-nin:focus { outline-color: #6cc4f0; border-color: #3aa7de; } .nt-training .fl-nsend { color: #8fd6f7; }
 .tla-top { max-width: 1060px; } .tla-top .tla-card { max-width: none; } .tla-top .fl-tl > :last-child { margin-bottom: 14px; }
+.fl-top:has(> .fl-tl:only-child) { display: block; }
+/* Floating chat button for Fleet / Training notes (Joey 2026-12-18) */
+.nt-fabw { position: fixed; right: max(20px, env(safe-area-inset-right, 0px)); bottom: calc(20px + env(safe-area-inset-bottom, 0px)); z-index: 45; display: flex; flex-direction: column; align-items: flex-end; gap: 12px; pointer-events: none; }
+.nt-fabw > * { pointer-events: auto; }
+.nt-fab { position: relative; width: 56px; height: 56px; border-radius: 50%; border: 0; background: var(--rail, #0f2740); color: #ffcc33; display: grid; place-items: center; cursor: pointer; box-shadow: 0 6px 18px rgba(11, 35, 70, .28), 0 1px 3px rgba(11, 35, 70, .2); transition: transform .12s ease, filter .12s ease; }
+.nt-fab:hover { filter: brightness(1.2); transform: translateY(-1px); }
+.nt-fab:focus-visible { outline: 3px solid #ffcc33; outline-offset: 3px; }
+.nt-training .nt-fab { color: #8fd6f7; } .nt-training .nt-fab:focus-visible { outline-color: #6cc4f0; }
+.nt-dot { position: absolute; top: -3px; right: -3px; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 999px; background: #dc2626; color: #fff; font-size: 12px; font-weight: 800; line-height: 22px; text-align: center; border: 2px solid var(--bg, #fff); box-sizing: border-box; font-variant-numeric: tabular-nums; animation: nt-pop .25s ease-out; }
+@keyframes nt-pop { from { transform: scale(.4); } 60% { transform: scale(1.15); } to { transform: scale(1); } }
+.nt-pop { width: 360px; max-width: calc(100vw - 40px); background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 16px 40px rgba(11, 35, 70, .25); display: flex; flex-direction: column; overflow: hidden; animation: nt-rise .16s ease-out; }
+@keyframes nt-rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.nt-pop .fl-nh .icon-btn { margin: -4px -6px -4px 0; }
+.nt-pop .fl-nlist { height: min(52vh, 440px); }
+@media (prefers-reduced-motion: reduce) { .nt-dot, .nt-pop { animation: none; } }
+@media print { .nt-fabw { display: none; } }
 .fl-nmodal { display: flex; flex-direction: column; margin: -4px; }
 .fl-nmodal .fl-nh { padding: 0 0 10px; }
 .fl-nmodal .fl-nlist { height: min(60vh, 520px); padding: 10px 2px; }
 .fl-nmodal .fl-ncmp { padding: 10px 0 0; }
-@media (max-width: 1100px) { .fl-top { grid-template-columns: minmax(0, 1fr); gap: 0; } .fl-nlist { height: 150px; } }
+@media (max-width: 1100px) { .fl-top { grid-template-columns: minmax(0, 1fr); gap: 0; } .fl-notes .fl-nlist { height: 150px; } }
+@media (max-width: 760px) {
+  .nt-fabw { right: max(14px, env(safe-area-inset-right, 0px)); bottom: calc(14px + env(safe-area-inset-bottom, 0px)); }
+  .nt-fabw.open { inset: 0; padding: env(safe-area-inset-top, 0px) 0 0; background: var(--surface); gap: 0; z-index: 70; }
+  .nt-fabw.open .nt-pop { flex: 1; width: 100%; max-width: none; border: 0; border-radius: 0; box-shadow: none; min-height: 0; animation: none; }
+  .nt-fabw.open .nt-pop .fl-nlist { flex: 1; height: auto; } .nt-fabw.open .nt-pop .fl-nh { padding: 12px 14px; }
+  .nt-fabw.open .nt-pop .fl-ncmp { padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px)); }
+  .nt-fabw.open .nt-fab { display: none; }
+}
 @media (max-width: 760px) {
   .fl-ncard { display: none; } .fl-nbar { display: flex; } .fl-notes { margin-bottom: 12px; }
   .dialog.fl-ndlg { width: 100%; max-width: none; height: 100%; max-height: none; border-radius: 0; display: flex; flex-direction: column; }
@@ -2609,7 +2633,7 @@ var tlAdmin={render(){let C=tlA.draft??tlCfg(P.training),all=C.types,cat=tlA.cat
       <div class="page-body">
         <div class="fl-top tla-top"><div class="fl-tl"><section class="card tla-card tla-onoff"><div><h2 class="h2">Training Log for guards</h2><p class="muted small">${P.training?.enabled===!0?"On: guards see the Training Log button on their schedule.":"Off: guards see a grayed-out button marked \u201cComing soon\u201d."}</p></div>
           <label class="tla-switch"><input type="checkbox" id="tla-on" ${P.training?.enabled===!0?$("checked"):""}><span class="tla-track" aria-hidden="true"></span><span class="tla-swl">${P.training?.enabled===!0?"On":"Off"}</span><span class="sr">Show the Training Log to guards</span></label></section>
-        ${saved?"":y`<p class="tla-note">These are placeholder workouts. Rename them, set their points and descriptions, then press <strong>Save changes</strong>.</p>`}</div>${$(flNotesPanel("training"))}</div>
+        ${saved?"":y`<p class="tla-note">These are placeholder workouts. Rename them, set their points and descriptions, then press <strong>Save changes</strong>.</p>`}</div></div>${$(ntFab("training"))}
         <section class="card tla-card">
           <div class="tla-head"><h2 class="h2">Workouts by category</h2><p class="muted small">Guards pick a category, tap a workout and press Submit. Each submit earns that workout's points toward the weekly requirement; points past the requirement are gold bonus.</p></div>
           <div class="tla-tabs" role="tablist" aria-label="Category">${TL_CATS.map(c=>y`<button type="button" role="tab" class="tla-tab tl-c-${c.id}${c.id===cat?" on":""}" aria-selected="${c.id===cat?"true":"false"}" data-tcat="${c.id}">${$(tlCatIcon(c.id,18))}<span>${c.name}</span><span class="tla-tabn">${all.filter(x=>x.cat===c.id).length}</span></button>`)}</div>
@@ -2712,13 +2736,19 @@ function flNotesPanel(k="fleet"){let K=NT_KINDS[k],l=flNotes(k),last=l[l.length-
     <div class="fl-ncard"><div class="fl-nh">${L("message",16)}<b>${K.label}</b><span class="fl-ncount">${l.length}</span></div><div class="fl-nlist" data-flnlist>${$(flNMsgs(k))}</div>${$(flNCompose(k))}</div>
     <button type="button" class="fl-nbar" data-flnopen="${k}">${L("message",16)}<b>${K.label}</b>${nw?y`<span class="fl-nnew">${nw} new</span>`:l.length?y`<span class="fl-ncount">${l.length}</span>`:""}<span class="fl-nprev">${last?`${String(last.by)===String(Q())?"You":last.byName||last.by}: ${last.text}`:K.ph}</span><span class="fl-nchev">›</span></button>
   </aside>`.value}
+var ntOpenK="";
+function ntFab(k){let K=NT_KINDS[k],l=flNotes(k),nw=flNNew(k),open=ntOpenK===k;
+  return y`<div class="nt-fabw nt-${k}${open?" open":""}">${open?y`<section class="nt-pop" role="dialog" aria-label="${K.title}"><div class="fl-nh">${L("message",16)}<b>${K.label}</b><span class="fl-ncount">${l.length}</span><span class="spacer"></span><button type="button" class="icon-btn" data-ntclose aria-label="Close ${K.label}">${L("x",18)}</button></div><div class="fl-nlist" data-flnlist>${$(flNMsgs(k))}</div>${$(flNCompose(k))}</section>`:""}<button type="button" class="nt-fab" data-ntfab="${k}" aria-expanded="${open?"true":"false"}" aria-label="${open?`Close ${K.label}`:`${K.label}${nw?`, ${nw} new`:""}`}" title="${K.label}">${L(open?"x":"message",open?22:24)}${nw&&!open?y`<span class="nt-dot">${nw>9?"9+":nw}</span>`:""}</button></div>`.value}
+function ntToggle(k,open){ntOpenK=open?k:"";open&&flNMarkSeen(k);Yn(!0);if(open){let i=D("#fl-nin",D("#view"));i&&matchMedia("(min-width: 761px)").matches&&i.focus()}else{let b=D(`[data-ntfab="${k}"]`,D("#view"));b&&b.focus()}}
 function flNPost(k,text){let K=NT_KINDS[k];text=String(text??"").replace(/\s+/g," ").trim().slice(0,FL_NMAX);if(!text)return!1;let now=new Date().toISOString(),e={id:`${Date.now().toString(36)}${Math.random().toString(36).slice(2,7)}`,at:now,by:Q(),byName:Qe?.displayName??"",text},d=at.doc(`config/${K.prefix}${flNDay(now).slice(0,7)}`),map={[e.id]:e};
   P[K.prop]=[...(P[K.prop]??[]),e];(async()=>{try{await d.update({entries:map})}catch{try{(await d.get()).exists?await d.update({entries:map}):await d.set({entries:map})}catch(err){P[K.prop]=(P[K.prop]??[]).filter(x=>x.id!==e.id);X("Could not post the note. Check your connection and try again.","error");Yn(!0)}}})();return!0}
 function flNBind(root,k,after){let f=root.querySelector("[data-flnform]");if(!f)return;let inp=f.querySelector(".fl-nin"),cnt=f.querySelector(".fl-ncnt"),upd=()=>{let n=inp.value.length;ntDraft[k]=inp.value;cnt.textContent=`${n}/${FL_NMAX}`;cnt.classList.toggle("warn",n>=FL_NMAX-20)};upd();inp.oninput=upd;
   f.onsubmit=ev=>{ev.preventDefault();if(!inp.value.trim()){inp.focus();return}if(flNPost(k,inp.value)){ntDraft[k]="";flNMarkSeen(k);after()}};
   let list=root.querySelector("[data-flnlist]");list&&(list.scrollTop=list.scrollHeight)}
 function flNOpen(k){let K=NT_KINDS[k];flNMarkSeen(k);Ke(y`<div class="fl-nmodal nt-${k}"><div class="fl-nh">${L("message",18)}<b>${K.title}</b><span class="fl-ncount">${flNotes(k).length}</span><span class="spacer"></span><button type="button" class="icon-btn" data-close aria-label="Close">${L("x",18)}</button></div><div class="fl-nlist" data-flnlist>${$(flNMsgs(k))}</div>${$(flNCompose(k))}</div>`,(n)=>{let re=()=>{D("[data-flnlist]",n).innerHTML=flNMsgs(k);D(".fl-ncount",n).textContent=flNotes(k).length;let c=D(".fl-ncnt",n),i=D(".fl-nin",n);i.value="";c.textContent=`0/${FL_NMAX}`;let l=D("[data-flnlist]",n);l.scrollTop=l.scrollHeight;i.focus()};flNBind(n,k,re);n.classList.add("fl-ndlg");D("#modal").querySelectorAll("[data-close]").forEach(b=>b.addEventListener("click",()=>setTimeout(()=>Yn(!0))))})}
-function ntBindPage(e,k){flNBind(e,k,()=>{Yn(!0);let i=D("#fl-nin",D("#view"));i&&matchMedia("(min-width: 761px)").matches&&i.focus()});Y("[data-flnopen]",e).forEach(b=>b.onclick=()=>flNOpen(b.dataset.flnopen));matchMedia("(min-width: 761px)").matches&&flNMarkSeen(k)}
+function ntBindPage(e,k){ntOpenK&&ntOpenK!==k&&(ntOpenK="");flNBind(e,k,()=>{Yn(!0);let i=D("#fl-nin",D("#view"));i&&i.focus()});Y("[data-flnopen]",e).forEach(b=>b.onclick=()=>flNOpen(b.dataset.flnopen));
+  let fb=D("[data-ntfab]",e);fb&&(fb.onclick=()=>ntToggle(k,ntOpenK!==k));Y("[data-ntclose]",e).forEach(b=>b.onclick=()=>ntToggle(k,!1));
+  let pop=D(".nt-pop",e);pop&&(flNMarkSeen(k),pop.onkeydown=ev=>{ev.key==="Escape"&&(ev.preventDefault(),ntToggle(k,!1))})}
 b1.watchtower='<path d="M6 3.5h12"/><rect x="7.5" y="5.5" width="9" height="5" rx=".8"/><path d="M10.5 7.5v1M13.5 7.5v1"/><path d="M6 10.5h12"/><path d="M8.2 10.5 6.4 20.5M15.8 10.5l1.8 10"/><path d="M8.8 13.5 15.6 18.6M15.2 13.5 8.4 18.6"/><path d="M4.5 20.5h15"/>';
 var wtS={state:"idle",forms:null,err:"",configured:null,open:null,detail:{},q:""};
 async function wtLoad(force){if(wtS.state==="loading")return;if(wtS.forms&&!force)return;wtS.state="loading";wtS.err="";Yn(!0);try{let s=await Tr("/store/watchtower/status");wtS.configured=!!s.configured;try{let c=await Tr("/store/config/watchtower");wtS.guard=Array.isArray(c?.data?.guardForms)?c.data.guardForms:[]}catch{wtS.guard=[]}if(wtS.configured){let d=await Tr("/store/watchtower/forms");wtS.forms=Array.isArray(d.forms)?d.forms:[]}wtS.state="ready";wtS.configured&&wtLoadSends()}catch(e){wtS.state="error";wtS.err=e?.message||"Couldn't load Watchtower forms."}Yn(!0)}
@@ -3173,7 +3203,7 @@ var flAdmin={render(){let all=flAssets(),saved=!!(P.fleet&&Array.isArray(P.fleet
         <div class="fl-sort" role="group" aria-label="Sort by"><span class="muted small">Sort</span>${[["name","Name"],["asset","Asset #"],["status","Status"],["service","Last service"]].map(([k,t])=>{let cur=flSortKey(),on=cur.replace("-","")===k;return y`<button type="button" class="fl-sbtn${on?" on":""}" data-flsort="${k}" aria-pressed="${on?"true":"false"}" title="${on?"Tap again to reverse":`Sort by ${t.toLowerCase()}`}">${t}${on?y`<span class="fl-arr">${cur.startsWith("-")?"↓":"↑"}</span>`:""}</button>`})}</div>
         <label class="fl-search"><span class="sr">Search the fleet</span><input class="input" id="fl-q" placeholder="Search unit, model, assignment…" value="${flS.q}"></label>
       </div>
-      <div class="fl-grps" role="group" aria-label="Show type">${[{id:"all",name:"All types"},...FL_GRPS].map(g=>y`<button type="button" class="fl-gchip${flS.grp===g.id?" on":""}" data-flg="${g.id}" aria-pressed="${flS.grp===g.id?"true":"false"}">${g.name}${g.id==="all"?"":y` <span>${all.filter(x=>flGrpOf(x.type)===g.id).length}</span>`}</button>`)}</div></div>${$(flNotesPanel("fleet"))}</div>
+      <div class="fl-grps" role="group" aria-label="Show type">${[{id:"all",name:"All types"},...FL_GRPS].map(g=>y`<button type="button" class="fl-gchip${flS.grp===g.id?" on":""}" data-flg="${g.id}" aria-pressed="${flS.grp===g.id?"true":"false"}">${g.name}${g.id==="all"?"":y` <span>${all.filter(x=>flGrpOf(x.type)===g.id).length}</span>`}</button>`)}</div></div></div>${$(ntFab("fleet"))}
       ${saved?"":y`<p class="tla-note">This is the starting list. Tap a unit to fill in its make, assignment and description, then press <strong>Save</strong>.</p>`}
       ${grps.map(g=>flSec(g))}
       ${""}
