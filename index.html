@@ -2941,16 +2941,17 @@ function wtGroupAed(dlg,f){let sec=f.fields.find(x=>/\baed\b|defib/i.test(x.titl
     bar.hidden=!1;let yb=bar.querySelector(".wt-allyes");yb.dataset.swd="Yesterday\u2019s data copied";let ys=bar.querySelector(".wt-swdone");ys&&(ys.textContent="\u2713 Yesterday\u2019s data copied");
     wtLiquid(yb,{box:bar.querySelector(".wt-bagsum"),chips:[...inf.children],target:q=>q.querySelector(".wt-expsum b"),
       commit:()=>got.filter(([q])=>!q.wtGet()).map(([q,v])=>(Array.isArray(v)&&typeof v[0]==="number"?q.wtSet(...v):q.wtSet(v),q))})}).catch(()=>{})}
-function wtGroupBag(dlg,f){f.fields.filter(x=>/\bbag\b|kit check|spinal|rescue/i.test(x.title??"")).forEach(sec=>wtBagSec(dlg,sec))}
+function wtChipQty(q){Y(".wt-checks label",q).forEach(l=>{let t=[...l.childNodes].find(n=>n.nodeType===3&&/\(\s*\d+[^)]*\)\s*$/.test(n.textContent));if(!t)return;let m=t.textContent.match(/^(.*?)\s*\(\s*(\d+)\s*(?:ea|each)?\s*\)\s*$/i);if(!m)return;t.textContent=m[1]+" ";let e=document.createElement("em");e.className="wt-qty";e.textContent="×"+m[2];t.after(e)})}
+function wtGroupBag(dlg,f){f.fields.filter(x=>/\bbag\b|kit check|spinal|rescue|protecti|\bppe\b/i.test(x.title??"")).forEach(sec=>wtBagSec(dlg,sec))}
 function wtBagSec(dlg,sec){
   let items=sec.items.filter(i=>i.submittable),el=i=>D(`.wt-fq[data-it="${i.id}"]`,dlg),parts=items.map(i=>[i,el(i)]).filter(([,q])=>q&&!q.closest(".wt-grp"));if(!parts.length)return;
-  let grp=document.createElement("fieldset");grp.className="wt-fs wt-grp wt-fq wt-veh wt-bag"+(/green/i.test(sec.title)?" wt-bag-green":/spinal/i.test(sec.title)?" wt-bag-spinal":/rescue/i.test(sec.title)?" wt-bag-rescue":"");grp.dataset.sec=sec.title;grp.innerHTML=`<legend>${sec.title}</legend>`;
+  let grp=document.createElement("fieldset");grp.className="wt-fs wt-grp wt-fq wt-veh wt-bag"+(/green/i.test(sec.title)?" wt-bag-green":/spinal/i.test(sec.title)?" wt-bag-spinal":/rescue/i.test(sec.title)?" wt-bag-rescue":/protecti|\bppe\b/i.test(sec.title)?" wt-bag-ppe":"");grp.dataset.sec=sec.title;grp.innerHTML=`<legend>${sec.title}</legend>`;
   let yn=parts.filter(([i])=>i.type==="boolean"),multi=parts.filter(([i])=>i.multiple&&i.options.length);
   let bar=document.createElement("div");bar.className="wt-bagbar";bar.innerHTML=`<div class="wt-bagsum"><b><span class="wt-bagn">0/${yn.length}</span> checked</b><span class="wt-bagmiss">All ${yn.length} items are required</span></div><button type="button" class="wt-allyes">✓ All stocked</button>`;grp.append(bar);if(!/\bbag\b/i.test(sec.title)){let y=bar.querySelector(".wt-allyes");y.dataset.swt="Slide if all here";y.dataset.swd="All here"}
   let nums=parts.filter(([i])=>i.type==="number");nums.forEach(([i,q])=>{q.classList.add("wt-numrow");let n=q.querySelector("input");if(n&&/oxygen|\bo2\b/i.test(i.label)){wtPsiSlider(q,n);grp.append(q);return}if(n){n.inputMode="numeric";n.placeholder="0";let u=(i.label.match(/\b(psi|%|lbs?|mph)\b/i)||[])[1];if(u){let w=document.createElement("span");w.className="wt-unitbox";n.before(w);w.append(n);let e=document.createElement("em");e.textContent=u.toUpperCase();w.append(e);let sp=q.querySelector(":scope>span");sp&&sp.childNodes[0]&&(sp.childNodes[0].textContent=sp.childNodes[0].textContent.replace(new RegExp("\\s*"+u+"\\b","i"),""))}}grp.append(q)});
   let few=yn.length<8,cats=(few?[["",/./]]:WT_BAGCATS).map(([name,re])=>({name,re,rows:[]}));parts=parts.filter(([i])=>i.type!=="number");parts.forEach(p=>{(cats.find(c=>c.re.test(p[0].label))).rows.push(p)});
   cats.filter(c=>c.rows.length).forEach(c=>{let card=document.createElement("div");card.className="wt-bagcat open"+(c.name?"":" flat");card.innerHTML=`<button type="button" class="wt-baghd"${c.name?"":" hidden"}><span>${c.name}</span><em class="wt-bagcnt"></em><i class="wt-chev"></i></button><div class="wt-bagrows"></div>`;
-    let rows=card.querySelector(".wt-bagrows");c.rows.forEach(([i,q])=>{wtQtyLabel(q);if(i.type==="boolean")q.classList.add("wt-ynrow");else if(i.multiple)q.classList.add("wt-chiprow");rows.append(q)});
+    let rows=card.querySelector(".wt-bagrows");c.rows.forEach(([i,q])=>{wtQtyLabel(q);if(i.type==="boolean")q.classList.add("wt-ynrow");else if(i.multiple){q.classList.add("wt-chiprow");wtChipQty(q);i.required||q.classList.add("wt-opt")}rows.append(q)});
     card.querySelector(".wt-baghd").onclick=()=>card.classList.toggle("open");c.card=card;grp.append(card)});
   let upd=()=>{let ok=0,bad=[];yn.forEach(([i,q])=>{let v=q.querySelector("select")?.value;v==="true"&&ok++;v==="false"&&bad.push(i.label.replace(/\s*\([^)]*\)/g,"").replace(/\s*-\s*$/,""));q.classList.toggle("miss",v==="false")});
     multi.forEach(([i,q])=>{let n=Y("input[type=checkbox]",q).length,c=Y("input[type=checkbox]:checked",q).length;q.classList.toggle("part",c>0&&c<n)});
@@ -4409,6 +4410,13 @@ document.addEventListener("click",function(e){var t=e.target;if(!t.closest)retur
 .wt-fh-mark[data-sq="4"] .wt-sqmark{background-image:linear-gradient(90deg,rgba(185,28,28,0) 0%,rgba(185,28,28,.16) 55%,rgba(220,38,38,.24) 100%)}
 .wt-fh-mark[data-sq="11"] .wt-sqmark{background-image:linear-gradient(90deg,rgba(29,78,216,0) 0%,rgba(29,78,216,.16) 55%,rgba(37,99,235,.24) 100%)}
 @media (prefers-reduced-motion: reduce){.wt-sqmark{transition:none}}
+.wt-bag.wt-bag-ppe .wt-chiprow .wt-checks label{flex:1 1 auto!important;justify-content:center!important;white-space:nowrap}
+.wt-chiprow .wt-checks label .wt-qty{margin-left:4px}
+.wt-bag .wt-chiprow.wt-opt>span::after{content:"Optional";margin-left:8px;font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#94a3b8}
+.wt-bag-ppe .wt-bagbar{background:rgba(240,253,250,.97);border-color:#99f6e4}
+.wt-bag-ppe .wt-baghd{color:#115e59}.wt-bag-ppe .wt-qty{background:#ccfbf1;color:#115e59}
+.wt-bag-ppe .wt-bagbar.bad{background:rgba(254,242,242,.96);border-color:#fecaca}
+.wt-bag-ppe .wt-bagbar.done{background:rgba(240,253,244,.9);border-color:#bbf7d0}
 .wt-qgrp{display:block;white-space:nowrap}.wt-qgrp+.wt-qgrp{margin-top:2px}
 .wt-bag-rescue .wt-bagbar{background:rgba(254,252,232,.97);border-color:#fde68a}
 .wt-bag-rescue .wt-baghd{color:#854d0e}.wt-bag-rescue .wt-qty{background:#fef3c7;color:#854d0e}
