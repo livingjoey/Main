@@ -2930,9 +2930,9 @@ function wtLiquid(btn,o){let box=o.box,chips=o.chips,cards=chips.map(c=>c.wtCard
       setTimeout(fin,(k-1)*95+640+520)}))};
 }
 var wtRoman=n=>{let r="",v=[[1000,"M"],[900,"CM"],[500,"D"],[400,"CD"],[100,"C"],[90,"XC"],[50,"L"],[40,"XL"],[10,"X"],[9,"IX"],[5,"V"],[4,"IV"],[1,"I"]];for(let [a,b] of v)while(n>=a){r+=b;n-=a}return r};
-function wtSquadMark(dlg,f){let fh=D(".wt-fh",dlg);if(!fh)return;let it=f.fields.flatMap(x=>x.items.map(i=>({...i,fid:x.id}))).filter(i=>i.submittable).find(i=>(i.type==="assets"||i.type==="positions")&&/squad|unit|vehicle|truck/i.test(i.label));if(!it)return;
+function wtSquadMark(dlg,f){let fh=D(".wt-fh",dlg);if(!fh)return;let it=f.fields.flatMap(x=>x.items.map(i=>({...i,fid:x.id}))).filter(i=>i.submittable).find(i=>(i.type==="assets"||i.type==="positions"||i.options?.length)&&/squad|unit|vehicle|truck|ambulance|rig/i.test(i.label));if(!it&&!(wtG&&wtSqHint))return;
   let mk=document.createElement("span");mk.className="wt-sqmark";mk.setAttribute("aria-hidden","true");fh.classList.add("wt-fh-mark");fh.prepend(mk);let cur="";
-  dlg.wtSq=()=>{Y(".wt-bubbles .wt-taps button",dlg).forEach(b=>b.dataset.sq||(b.dataset.sq=wtSqNum(b.textContent)||""));let s=D(`[data-wtrec="wt_${it.fid}_${it.id}"] select`,dlg),n=s&&s.value?Number(wtSqNum(s.selectedOptions[0]?.textContent)):wtG&&wtSqHint?Number(wtSqHint):0,t=n>0&&n<4000?wtRoman(n):"";if(t===cur)return;cur=t;
+  dlg.wtSq=()=>{Y(".wt-bubbles .wt-taps button",dlg).forEach(b=>b.dataset.sq||(b.dataset.sq=wtSqNum(b.textContent)||""));let q=it&&D(`.wt-fq[data-it="${it.id}"]`,dlg),v=q?wtStepVal(q):"",n=Number(v&&wtSqNum(v))||(wtG&&wtSqHint?Number(wtSqHint):0),t=n>0&&n<4000?wtRoman(n):"";if(t===cur)return;cur=t;
     mk.classList.remove("in");void mk.offsetWidth;mk.textContent=t;fh.dataset.sq=n||"";t&&mk.classList.add("in")};
   dlg.addEventListener("change",()=>dlg.wtSq());dlg.addEventListener("click",()=>setTimeout(()=>dlg.wtSq(),0));setTimeout(()=>dlg.wtSq(),0)}
 function wtOrderGrps(dlg,f){let ix=g=>f.fields.findIndex(x=>x.title===g.dataset.sec),gs=Y(".wt-grp",dlg).filter(g=>ix(g)>=0),srt=[...gs].sort((a,b)=>ix(a)-ix(b)),mk=gs.map(g=>{let m=document.createComment("");g.before(m);return m});srt.forEach((g,k)=>mk[k].replaceWith(g))}
@@ -2989,7 +2989,7 @@ function wtBagSec(dlg,sec){
   Y(".wt-fs",dlg).forEach(fs=>!fs.classList.contains("wt-grp")&&!fs.querySelector(".wt-fq")&&fs.remove());upd()}
 function wtGroup1(dlg,f){let items=f.fields.flatMap(x=>x.items).filter(i=>i.submittable),
   nm=items.find(i=>i.type==="users"&&/name|crew|personnel|guard|lifeguard|member|staff/i.test(i.label))??items.find(i=>i.type==="users"),
-  un=items.find(i=>(i.type==="assets"||i.type==="positions")&&/squad|unit|vehicle|truck/i.test(i.label))??items.find(i=>i.type==="assets"),
+  un=items.find(i=>(i.type==="assets"||i.type==="positions")&&/squad|unit|vehicle|truck/i.test(i.label))??items.find(i=>i.type==="text"&&i.options?.length&&!i.allowOther&&/squad|unit|vehicle|truck/i.test(i.label))??items.find(i=>i.type==="assets"),
   dt=items.find(i=>i.type==="dateTime"&&/date|time|when/i.test(i.label))??items.find(i=>i.type==="dateTime"),
   q=i=>i&&D(`.wt-fq[data-it="${i.id}"]`,dlg),when=D('[name="wt__when"]',dlg)?.closest(".wt-fq"),dq=q(dt);
   if(dq&&when){when.remove();dq.dataset.when="1";let di=dq.querySelector("input[type=datetime-local]");di&&!di.value&&(di.value=wtLocalNow())}
@@ -2999,7 +2999,7 @@ function wtGroup1(dlg,f){let items=f.fields.flatMap(x=>x.items).filter(i=>i.subm
   let nb=q(nm)?.querySelector("[data-wtrec]");if(nb){nb.classList.add("wt-namebox");let card=document.createElement("div");card.className="wt-namecard";card.hidden=!0;card.innerHTML='<span class="wt-av"></span><span class="wt-nct"><b></b><small></small><small class="wt-ncw" hidden></small></span><button type="button" class="wt-nchg">Change</button>';nb.before(card);let done=document.createElement("button");done.type="button";done.className="wt-ndone";done.textContent="Done";nb.after(done);done.onclick=()=>{nb.classList.remove("open");done.classList.remove("on");sync()};
     let sync=()=>{let sel=nb.querySelector("select"),cks=Y("input[type=checkbox]:checked",nb);if(!sel&&!nb.querySelector("input[type=checkbox]"))return;let all=sel?[sel.value&&sel.selectedOptions[0]?.textContent||""].filter(Boolean):cks.sort((a,b)=>(b.value===nb.dataset.first)-(a.value===nb.dataset.first)).map(c=>c.parentNode.textContent.trim()),v=all[0]||"",op=nb.classList.contains("open");card.hidden=!v||op;nb.classList.toggle("hide",!!v&&!op);card.querySelector("b").textContent=v;let cw=card.querySelector(".wt-ncw");cw.textContent=all.length>1?`With ${all.slice(1).join(", ")}`:"";cw.hidden=all.length<2;card.querySelector(".wt-av").textContent=v.split(/\s+/).map(w=>w[0]).slice(0,2).join("").toUpperCase();let pre=nb.parentElement.querySelector(".wt-pre");card.querySelector("small").textContent=(wtG?.lg?`${wtG.lg} · `:"")+(pre?.textContent.replace(/\.$/,"")||"Your name")};
     card.querySelector(".wt-nchg").onclick=()=>{nb.classList.add("open");sync();let sel=nb.querySelector("select");sel?sel.focus():(done.classList.add("on"),nb.querySelector(".wt-recq")?.focus())};nb.addEventListener("change",e=>{if(e.target.type==="checkbox"){nb.classList.contains("open")||setTimeout(sync,0);return}nb.classList.remove("open");setTimeout(sync,0)});new MutationObserver(()=>setTimeout(sync,0)).observe(nb,{childList:!0,subtree:!0});sync()}
-  let ub=q(un)?.querySelector("[data-wtrec]");if(ub){ub.classList.add("wt-bubbles");let mk=()=>{let sel=ub.querySelector("select");if(!sel||sel.dataset.tap)return;let keep=[...sel.options].filter(o=>o.value&&WT_SQUADS.includes(wtSqNum(o.textContent)));if(keep.length){[...sel.options].forEach(o=>o.value&&!keep.includes(o)&&o.remove());keep.forEach(o=>o.textContent=`Squad ${wtSqNum(o.textContent)}`)}wtTapList(sel)};new MutationObserver(mk).observe(ub,{childList:!0});mk()}}
+  let ub=q(un)?.querySelector("[data-wtrec]")??(un?.type==="text"?q(un):null);if(ub){ub.classList.add("wt-bubbles");let mk=()=>{let sel=ub.querySelector("select");if(!sel||sel.dataset.tap)return;let keep=[...sel.options].filter(o=>o.value&&WT_SQUADS.includes(wtSqNum(o.textContent)));if(keep.length){[...sel.options].forEach(o=>o.value&&!keep.includes(o)&&o.remove());keep.forEach(o=>{o.setAttribute("value",o.value);o.textContent=`Squad ${wtSqNum(o.textContent)}`})}wtTapList(sel)};new MutationObserver(mk).observe(ub,{childList:!0});mk()}}
 var wtWhenVal=dlg=>D('[name="wt__when"]',dlg)?.value||D('[data-when] input[type=datetime-local]',dlg)?.value||"";
 function wtTapList(sel){if(sel.dataset.tap||sel.options.length>30||sel.closest(".wt-namebox"))return;sel.dataset.tap="1";let box=document.createElement("div");box.className="wt-taps";
   [...sel.options].filter(o=>o.value).forEach(o=>{let b=document.createElement("button");b.type="button";b.textContent=o.textContent;b.dataset.v=o.value;b.onclick=()=>{sel.value=o.value;Y("button",box).forEach(x=>x.classList.toggle("on",x===b));sel.dispatchEvent(new Event("change",{bubbles:!0}))};sel.value===o.value&&b.classList.add("on");box.append(b)});
@@ -3029,7 +3029,7 @@ function wtMvCss(){if(document.getElementById("wt-mv-css"))return;let out=[],pre
   out.push(".dialog.wt-wizdlg.wt-mv{inset:auto!important;left:50%!important;top:50%!important;transform:translate(-50%,-50%)!important;width:min(440px,96vw)!important;max-width:min(440px,96vw)!important;height:min(880px,94dvh)!important;max-height:94dvh!important;border-radius:26px!important;box-shadow:0 30px 80px rgba(15,23,42,.35)}");
   let st=document.createElement("style");st.id="wt-mv-css";st.textContent=out.join("\n");document.head.append(st)}
 function wtMvTog(dlg,f,fid,lg,close){if(matchMedia("(max-width: 760px)").matches)return;let on=wtMvOn(),b=document.createElement("button");b.type="button";b.className="wt-mvtog";b.setAttribute("aria-pressed",String(on));b.title=on?"Switch to the full form":"Switch to the step-by-step phone view";
-  b.innerHTML='<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.2"/><path d="M11 18.5h2"/></svg><span>Mobile view</span><i></i>';
+  b.innerHTML='<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.2"/><path d="M11 18.5h2"/></svg>';b.setAttribute("aria-label","Mobile view");
   b.onclick=()=>{try{localStorage.setItem("bp.wtMobile",on?"0":"1")}catch{}close();setTimeout(()=>wtFill(fid,lg),0)};let x=D(".wt-fh [data-close]",dlg);x?x.before(b):D(".wt-fh",dlg)?.append(b)}
 function wtSteps(dlg){let form=D("form",dlg);form.classList.add("wt-wiz");dlg.classList.add("wt-wizdlg");
   Y(".wt-fs",dlg).forEach(fs=>{if(fs.classList.contains("wt-grp"))return;let t=fs.querySelector("legend")?.childNodes[0]?.textContent.trim()??"";Y(".wt-fq",fs).forEach(q=>q.closest(".wt-grp")||(q.dataset.sec=t))});
@@ -3091,13 +3091,13 @@ var wtSqNum=s=>{let m=String(s??"").match(/(?:sq|squad|unit)\D{0,3}(\d+)/i)||Str
 var wtUsersP=null;async function wtUserList(dl){if(!dl||dl.dataset.ok)return;try{wtUsersP??=(async()=>{let st=await Tr("/store/watchtower/forms"),f=(st.forms??[]).find(x=>/squad/i.test(x.name))??(st.forms??[])[0];if(!f)return[];let d=await Tr(`/store/watchtower/forms/${encodeURIComponent(f.id)}`),it=d.form.fields.flatMap(x=>x.items).find(i=>i.type==="users");if(!it)return[];let o=await Tr(`/store/watchtower/forms/${encodeURIComponent(f.id)}/items/${encodeURIComponent(it.id)}/options`);return o.options??[]})();let l=await wtUsersP;dl.dataset.ok="1";dl.replaceChildren(...l.map(u=>{let o=document.createElement("option");o.value=u.name;return o}))}catch{wtUsersP=null}}
 var wtNk=v=>String(v??"").trim().toLowerCase().replace(/\s+/g," "),wtUserHit=(o,g)=>g.wt?o.id===g.wt||wtNk(o.name)===wtNk(g.wt):wtNameHit(o.name,g.name);
 async function wtPrefill(dlg,f,lg){let items=f.fields.flatMap(x=>x.items.map(i=>({...i,fid:x.id}))).filter(i=>i.submittable),
-  sqIt=items.find(i=>(i.type==="assets"||i.type==="positions")&&/squad|unit|vehicle|truck/i.test(i.label))??items.find(i=>i.type==="assets"),
+  sqIt=items.find(i=>(i.type==="assets"||i.type==="positions")&&/squad|unit|vehicle|truck/i.test(i.label))??items.find(i=>i.type==="text"&&i.options?.length&&!i.allowOther&&/squad|unit|vehicle|truck/i.test(i.label))??items.find(i=>i.type==="assets"),
   crIt=items.find(i=>i.type==="users"&&/name|crew|personnel|guard|staff|member|lifeguard/i.test(i.label))??items.find(i=>i.type==="users");
   if(!crIt)return;let when=wtWhenVal(dlg)||wtLocalNow(),date=when.slice(0,10),data;
   try{data=await wtReq(`/store/watchtower/crew?date=${date}`,`/public/watchtower/crew?${wtQ({date})}`)}catch{return}
   let squads=data.squads??[];if(!squads.length)return;
-  let [crOpts,sqOpts]=await Promise.all([wtItemOpts(f.id,crIt.id),sqIt?wtItemOpts(f.id,sqIt.id):Promise.resolve([])]);await new Promise(r=>setTimeout(r,0));
-  let crBox=D(`[data-wtrec="wt_${crIt.fid}_${crIt.id}"]`,dlg),sqBox=sqIt&&D(`[data-wtrec="wt_${sqIt.fid}_${sqIt.id}"]`,dlg);if(!crBox)return;
+  let [crOpts,sqOpts]=await Promise.all([wtItemOpts(f.id,crIt.id),sqIt?(sqIt.type==="text"?Promise.resolve(sqIt.options.map(o=>({id:o,name:o}))):wtItemOpts(f.id,sqIt.id)):Promise.resolve([])]);await new Promise(r=>setTimeout(r,0));
+  let crBox=D(`[data-wtrec="wt_${crIt.fid}_${crIt.id}"]`,dlg),sqBox=sqIt&&(D(`[data-wtrec="wt_${sqIt.fid}_${sqIt.id}"]`,dlg)??D(`.wt-fq[data-it="${sqIt.id}"]`,dlg));if(!crBox)return;
   let note=document.createElement("small");note.className="wt-pre";crBox.after(note);
   let apply=sq=>{if(!sq){note.textContent="";return}let hit=[],miss=[];
     for(let g of [...sq.crew].sort((a,b)=>(String(b.lg).toUpperCase()===String(lg).toUpperCase())-(String(a.lg).toUpperCase()===String(lg).toUpperCase()))){let o=crOpts.find(o=>wtUserHit(o,g))??(g.wt?crOpts.find(o=>wtNameHit(o.name,g.name)):null);o?hit.push(o):miss.push(g.wt||g.name||g.lg)}
@@ -4769,6 +4769,12 @@ html body .wt-hasswipe:not(.wt-copybar)>.wt-swipe.done .wt-swthumb{background:li
 .wt-atthd[data-sq="11"]{background:linear-gradient(100deg,rgba(219,234,254,.15) 0%,rgba(191,219,254,.6) 100%)}
 .wt-atthd[data-sq="4"] .wt-sqmark{background-image:linear-gradient(90deg,rgba(185,28,28,0) 0%,rgba(185,28,28,.16) 55%,rgba(220,38,38,.24) 100%)}
 .wt-atthd[data-sq="11"] .wt-sqmark{background-image:linear-gradient(90deg,rgba(29,78,216,0) 0%,rgba(29,78,216,.16) 55%,rgba(37,99,235,.24) 100%)}
+
+/* Mobile view toggle: small phone icon only (Joey 2026-12-18) */
+.wt-mvtog{width:32px;height:32px;padding:0!important;justify-content:center;border-radius:50%!important;color:#64748b}
+.wt-mvtog svg{width:16px;height:16px}
+.wt-mvtog[aria-pressed="true"]{background:rgba(219,234,254,.85);border-color:#93c5fd;color:#1d4ed8}
+.wt-fh:has(.wt-mvtog) .wt-sqmark{right:86px}
 </style>
 </body>
 </html>
