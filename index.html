@@ -2790,7 +2790,7 @@ function wtGroupVeh(dlg,f){let sec=f.fields.find(x=>/vehicle/i.test(x.title??"")
   Y(".wt-fs",dlg).forEach(fs=>!fs.classList.contains("wt-grp")&&!fs.querySelector(".wt-fq")&&fs.remove())}
 var WT_BAGCATS=[["Bleeding & wounds",/trauma|gauze|band-?aid|tourniquet|triangle|abdominal|combi|petroleum|chest seal|burn|dressing|bandage/i],["Checks & vitals",/stethoscope|oximeter|pressure|glucometer|thermometer/i],["Meds",/glucose|narcan|naloxone|epi|aspirin/i],["Other gear",/./]];
 function wtQtyLabel(q){let sp=q.querySelector(":scope>span");if(!sp)return;let t=sp.childNodes[0];if(!t||t.nodeType!==3)return;let m=t.textContent.match(/^(.*?)\s*\(([^)]*)\)\s*$/);if(!m)return;
-  let raw=m[2].trim(),qt=/^\d+$/.test(raw)?"×"+raw:raw.replace(/\bminimum\b/i,"min").replace(/\bea\b/i,"each").replace(/^up to date$/i,"In date").replace(/\bof each\b/i,"of each");t.textContent=m[1].replace(/-\s+/,"-")+" ";let e=document.createElement("em");e.className="wt-qty";e.textContent=qt;sp.insertBefore(e,t.nextSibling)}
+  let raw=m[2].trim(),qt=/^\d+$/.test(raw)?"×"+raw:raw.replace(/\bminimum\b/i,"min").replace(/\bea\b/i,"each").replace(/^up to date$/i,"In date").replace(/\bof each\b/i,"of each");t.textContent=m[1].replace(/\s*[-–:]\s*$/,"").replace(/-\s+/,"-")+" ";let e=document.createElement("em");e.className="wt-qty";e.textContent=qt;sp.insertBefore(e,t.nextSibling)}
 var WT_O2={max:2000,step:100,low:600};
 function wtPsiSlider(q,n){q.classList.add("wt-o2");let sp=q.querySelector(":scope>span");sp&&sp.childNodes[0]&&(sp.childNodes[0].textContent=sp.childNodes[0].textContent.replace(/\s*psi\b/i,""));
   let {max,step,low}=WT_O2,head=document.createElement("div");head.className="wt-o2head";sp&&head.append(sp);
@@ -2915,6 +2915,7 @@ function wtLiquid(btn,o){let box=o.box,chips=o.chips,cards=chips.map(c=>c.wtCard
       setTimeout(()=>absorb(q,t,lx),delay+dur*.74)});
       setTimeout(fin,(k-1)*95+640+520)}))};
 }
+function wtOrderGrps(dlg,f){let ix=g=>f.fields.findIndex(x=>x.title===g.dataset.sec),gs=Y(".wt-grp",dlg).filter(g=>ix(g)>=0),srt=[...gs].sort((a,b)=>ix(a)-ix(b)),mk=gs.map(g=>{let m=document.createComment("");g.before(m);return m});srt.forEach((g,k)=>mk[k].replaceWith(g))}
 function wtGroupAed(dlg,f){let sec=f.fields.find(x=>/\baed\b|defib/i.test(x.title??""));if(!sec)return;
   let parts=sec.items.filter(i=>i.submittable).map(i=>[i,D(`.wt-fq[data-it="${i.id}"]`,dlg)]).filter(([,q])=>q&&!q.closest(".wt-grp"));if(!parts.length)return;
   let grp=document.createElement("fieldset");grp.className="wt-fs wt-grp wt-fq wt-veh wt-bag wt-aed";grp.dataset.sec=sec.title;grp.innerHTML=`<legend>${sec.title}</legend>`;
@@ -2934,12 +2935,12 @@ function wtGroupAed(dlg,f){let sec=f.fields.find(x=>/\baed\b|defib/i.test(x.titl
     bar.hidden=!1;let yb=bar.querySelector(".wt-allyes");yb.dataset.swd="Yesterday\u2019s data copied";let ys=bar.querySelector(".wt-swdone");ys&&(ys.textContent="\u2713 Yesterday\u2019s data copied");
     wtLiquid(yb,{box:bar.querySelector(".wt-bagsum"),chips:[...inf.children],target:q=>q.querySelector(".wt-expsum b"),
       commit:()=>got.filter(([q])=>!q.wtGet()).map(([q,v])=>(Array.isArray(v)&&typeof v[0]==="number"?q.wtSet(...v):q.wtSet(v),q))})}).catch(()=>{})}
-function wtGroupBag(dlg,f){f.fields.filter(x=>/\bbag\b|kit check/i.test(x.title??"")).forEach(sec=>wtBagSec(dlg,sec))}
+function wtGroupBag(dlg,f){f.fields.filter(x=>/\bbag\b|kit check|spinal/i.test(x.title??"")).forEach(sec=>wtBagSec(dlg,sec))}
 function wtBagSec(dlg,sec){
   let items=sec.items.filter(i=>i.submittable),el=i=>D(`.wt-fq[data-it="${i.id}"]`,dlg),parts=items.map(i=>[i,el(i)]).filter(([,q])=>q&&!q.closest(".wt-grp"));if(!parts.length)return;
-  let grp=document.createElement("fieldset");grp.className="wt-fs wt-grp wt-fq wt-veh wt-bag"+(/green/i.test(sec.title)?" wt-bag-green":"");grp.dataset.sec=sec.title;grp.innerHTML=`<legend>${sec.title}</legend>`;
+  let grp=document.createElement("fieldset");grp.className="wt-fs wt-grp wt-fq wt-veh wt-bag"+(/green/i.test(sec.title)?" wt-bag-green":/spinal/i.test(sec.title)?" wt-bag-spinal":"");grp.dataset.sec=sec.title;grp.innerHTML=`<legend>${sec.title}</legend>`;
   let yn=parts.filter(([i])=>i.type==="boolean"),multi=parts.filter(([i])=>i.multiple&&i.options.length);
-  let bar=document.createElement("div");bar.className="wt-bagbar";bar.innerHTML=`<div class="wt-bagsum"><b><span class="wt-bagn">0/${yn.length}</span> checked</b><span class="wt-bagmiss">All ${yn.length} items are required</span></div><button type="button" class="wt-allyes">✓ All stocked</button>`;grp.append(bar);
+  let bar=document.createElement("div");bar.className="wt-bagbar";bar.innerHTML=`<div class="wt-bagsum"><b><span class="wt-bagn">0/${yn.length}</span> checked</b><span class="wt-bagmiss">All ${yn.length} items are required</span></div><button type="button" class="wt-allyes">✓ All stocked</button>`;grp.append(bar);if(/spinal/i.test(sec.title)){let y=bar.querySelector(".wt-allyes");y.dataset.swt="Slide if all here";y.dataset.swd="All here"}
   let nums=parts.filter(([i])=>i.type==="number");nums.forEach(([i,q])=>{q.classList.add("wt-numrow");let n=q.querySelector("input");if(n&&/oxygen|\bo2\b/i.test(i.label)){wtPsiSlider(q,n);grp.append(q);return}if(n){n.inputMode="numeric";n.placeholder="0";let u=(i.label.match(/\b(psi|%|lbs?|mph)\b/i)||[])[1];if(u){let w=document.createElement("span");w.className="wt-unitbox";n.before(w);w.append(n);let e=document.createElement("em");e.textContent=u.toUpperCase();w.append(e);let sp=q.querySelector(":scope>span");sp&&sp.childNodes[0]&&(sp.childNodes[0].textContent=sp.childNodes[0].textContent.replace(new RegExp("\\s*"+u+"\\b","i"),""))}}grp.append(q)});
   let few=yn.length<8,cats=(few?[["",/./]]:WT_BAGCATS).map(([name,re])=>({name,re,rows:[]}));parts=parts.filter(([i])=>i.type!=="number");parts.forEach(p=>{(cats.find(c=>c.re.test(p[0].label))).rows.push(p)});
   cats.filter(c=>c.rows.length).forEach(c=>{let card=document.createElement("div");card.className="wt-bagcat open"+(c.name?"":" flat");card.innerHTML=`<button type="button" class="wt-baghd"${c.name?"":" hidden"}><span>${c.name}</span><em class="wt-bagcnt"></em><i class="wt-chev"></i></button><div class="wt-bagrows"></div>`;
@@ -2947,7 +2948,7 @@ function wtBagSec(dlg,sec){
     card.querySelector(".wt-baghd").onclick=()=>card.classList.toggle("open");c.card=card;grp.append(card)});
   let upd=()=>{let ok=0,bad=[];yn.forEach(([i,q])=>{let v=q.querySelector("select")?.value;v==="true"&&ok++;v==="false"&&bad.push(i.label.replace(/\s*\(.*\)$/,""));q.classList.toggle("miss",v==="false")});
     multi.forEach(([i,q])=>{let n=Y("input[type=checkbox]",q).length,c=Y("input[type=checkbox]:checked",q).length;q.classList.toggle("part",c>0&&c<n)});
-    D(".wt-bagn",bar).textContent=`${ok}/${yn.length}`;D(".wt-bagmiss",bar).textContent=bad.length?`Missing: ${bad.join(", ")}`:ok===yn.length?"Bag is fully stocked":`All ${yn.length} items are required`;bar.classList.toggle("bad",bad.length>0);bar.classList.toggle("done",ok===yn.length&&!bad.length);
+    D(".wt-bagn",bar).textContent=`${ok}/${yn.length}`;D(".wt-bagmiss",bar).textContent=bad.length?`Missing: ${bad.join(", ")}`:ok===yn.length?(/spinal/i.test(sec.title)?"Everything is here":"Bag is fully stocked"):`All ${yn.length} items are required`;bar.classList.toggle("bad",bad.length>0);bar.classList.toggle("done",ok===yn.length&&!bad.length);
     cats.forEach(c=>{if(!c.card)return;let b=c.rows.filter(([i])=>i.type==="boolean"),o=b.filter(([,q])=>q.querySelector("select")?.value==="true").length,m=b.filter(([,q])=>q.querySelector("select")?.value==="false").length;
       let e=c.card.querySelector(".wt-bagcnt");e.textContent=m?`${m} missing`:b.length?`${o}/${b.length}`:"";e.className="wt-bagcnt"+(m?" bad":o===b.length&&b.length?" ok":"")})};
   grp.addEventListener("change",upd);grp.addEventListener("click",()=>setTimeout(upd));
@@ -3017,7 +3018,7 @@ function wtFill(fid,lg){wtG=lg?{lg,pin:wtG?.pin}:null;let f=wtS.detail[fid]?.for
     ${f.fields.map(x=>y`<fieldset class="wt-fs"><legend>${x.title||"Details"}${x.repeatable?y` <span class="wt-tag">One entry for now</span>`:""}</legend>${x.items.map(i=>y`<div class="wt-fq" data-it="${i.id}"><span>${i.label||"(no label)"}${i.required&&i.submittable?y`<b class="wt-req">*</b>`:""}</span>${wtInput(f,x,i)}</div>`)}</fieldset>`)}</div>
     <p class="wt-ferr" role="alert" hidden></p>
     <div class="wt-ff"><span class="muted small">${lg?`Sent from ${lg}.`:"Sent as the Watchtower user who made the API key."}</span><span class="spacer"></span><button type="button" class="btn" data-close>Cancel</button><button type="submit" class="btn primary wt-go">Send to Watchtower</button></div></form>`,(dlg,close)=>{
-    let form=D("form",dlg),err=D(".wt-ferr",dlg),go=D(".wt-go",dlg);wtGroup1(dlg,f);wtGroupVeh(dlg,f);wtGroupBag(dlg,f);wtGroupAed(dlg,f);Y(".wt-allyes",dlg).forEach(wtSwipe);Y("input[type=datetime-local]",dlg).forEach(wtDateUI);matchMedia("(max-width: 760px)").matches&&wtSteps(dlg);
+    let form=D("form",dlg),err=D(".wt-ferr",dlg),go=D(".wt-go",dlg);wtGroup1(dlg,f);wtGroupVeh(dlg,f);wtGroupBag(dlg,f);wtGroupAed(dlg,f);wtOrderGrps(dlg,f);Y(".wt-allyes",dlg).forEach(wtSwipe);Y("input[type=datetime-local]",dlg).forEach(wtDateUI);matchMedia("(max-width: 760px)").matches&&wtSteps(dlg);
     Y("[data-wtrec]",dlg).forEach(async box=>{let multi=!!box.dataset.multi,it=f.fields.flatMap(x=>x.items).find(i=>i.id===box.dataset.i),req=it?.required;try{let opts=await wtItemOpts(f.id,box.dataset.i);box.innerHTML=multi?y`<input class="wt-recq" placeholder="Search ${opts.length} names…"><div class="wt-checks wt-recl">${opts.map(o=>y`<label><input type="checkbox" value="${o.id}"> ${o.name}</label>`)}</div>`.value:y`<select ${req?$("required"):""}><option value="">Choose…</option>${opts.map(o=>y`<option value="${o.id}">${o.name}</option>`)}</select>`.value;let q=D(".wt-recq",box);q&&(q.oninput=()=>{let s=q.value.trim().toLowerCase();Y("label",box).forEach(l=>l.hidden=!!s&&!l.textContent.toLowerCase().includes(s))})}catch(e){box.innerHTML=`<span class="wt-err small">${dl(e?.message||"Couldn't load the list.")}</span>`}});
     wtPrefill(dlg,f,lg);
     form.onsubmit=async ev=>{ev.preventDefault();err.hidden=!0;let answers=[],missing=[],sum=[];
@@ -4347,6 +4348,10 @@ document.addEventListener("click",function(e){var t=e.target;if(!t.closest)retur
 .wt-unitbox input{all:unset;box-sizing:border-box;width:96px;height:46px;padding:0 10px;text-align:right;font-size:24px;font-weight:800;color:#0b2346}
 .wt-unitbox em{font-style:normal;align-self:stretch;display:flex;align-items:center;padding:0 12px;background:#f1f5f9;border-left:1px solid #e2e8f0;font-size:13px;font-weight:800;color:#475569;letter-spacing:.06em}
 .wt-bag-green .wt-bagbar.bad{background:rgba(254,242,242,.96);border-color:#fecaca}
+.wt-bag-spinal .wt-bagbar{background:rgba(255,247,237,.96);border-color:#fed7aa}
+.wt-bag-spinal .wt-baghd{color:#9a3412}.wt-bag-spinal .wt-qty{background:#ffedd5;color:#9a3412}
+.wt-bag-spinal .wt-bagbar.bad{background:rgba(254,242,242,.96);border-color:#fecaca}
+.wt-bag-spinal .wt-bagbar.done{background:rgba(240,253,244,.9);border-color:#bbf7d0}
 .wt-unitbox{width:170px!important}.wt-unitbox input{flex:1 1 auto;min-width:0;width:auto!important}.wt-unitbox em{flex:none}
 
 /* oxygen PSI slider */
