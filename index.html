@@ -3023,7 +3023,7 @@ var Og={render(){bpeSync();let E=!!P.weeks.get(Z.weekStart)?._edit,e=Ta(Z.weekSt
           <div class="field"><span>Shift hours</span><div class="input readonly mono nowrap">${(()=>{let s=Nt(e.lgNumber);return`${s.start.replace(":","")}\u2013${s.end.replace(":","")} \xB7 ${s.hoursPerShift} h`})()}</div></div>
         </div>
         <p class="muted small">Leave shifts per week blank to use the default: 5 for lifeguards (LG), 4 for supervisors (B). Auto-Fill won't schedule anyone past this number.</p>
-        <div class="row2 fixed"><label class="field"><span>Assigned radio</span><input id="p-radio" class="input mono" value="${e.radio??""}" maxlength="30" placeholder="Radio asset number" autocomplete="off"></label></div>
+        <div class="row2 fixed"><label class="field"><span class="rad-l"><svg class="rad-ic" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 7V2.5"/><rect x="6.5" y="7" width="11" height="14.5" rx="2"/><path d="M9.5 11h5M9.5 14h5"/><circle cx="12" cy="18" r=".6" fill="currentColor"/></svg>Assigned radio</span><input id="p-radio" class="input mono" value="${e.radio??""}" maxlength="30" placeholder="Radio asset number" autocomplete="off"></label></div>
         
       </section>
       <section class="card">
@@ -3921,6 +3921,8 @@ document.addEventListener("click",function(e){var t=e.target;if(!t.closest)retur
 })();
 </script>
 <style>
+.rad-l{display:inline-flex;align-items:center;gap:6px}
+.rad-ic{flex:none;color:var(--accent)}
 .ph-name{display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px}
 .lc-head{display:flex;align-items:center;gap:6px}
 .lc-sw{display:flex;gap:4px}
