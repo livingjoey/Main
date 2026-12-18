@@ -25945,7 +25945,14 @@ function createHostedServer(db2, opts) {
         const pf = pinFails.get(ip);
         if (pf && pf.n >= 10 && pf.until > now) throw new HttpErr(429, "Too many wrong PINs. Try again in 15 minutes.");
         if (!pin) return json(res, 401, { error: "Enter the access PIN.", pinRequired: true }, { "cache-control": "no-store" });
-        const ok = pin.length === pinSet.length && timingSafeEqual2(Buffer.from(pin), Buffer.from(pinSet));
+        let ok = pin.length === pinSet.length && timingSafeEqual2(Buffer.from(pin), Buffer.from(pinSet));
+        if (!ok && /^\d{4}$/.test(pin)) {
+          // A guard may also sign in with their own PIN (official, or a temporary one that isn't expired).
+          const gid = normaliseId(String(req.headers["x-guard-id"] ?? url.searchParams.get("id") ?? "").slice(0, 12));
+          const person = gid ? gpPersonByLg(db2, gid) : null;
+          const r = person ? gpRow(db2, gpKey(person)) : null;
+          ok = !!r && (r.state === "set" || r.state === "temp") && gpHashOk(pin, r);
+        }
         if (!ok) {
           pinFails.set(ip, { n: (pf && pf.until > now ? pf.n : 0) + 1, until: now + 15 * 6e4 });
           return json(res, 401, { error: "That PIN is not right.", pinRequired: true, wrongPin: true }, { "cache-control": "no-store" });

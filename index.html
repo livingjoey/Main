@@ -3059,7 +3059,7 @@ function wtAttest(dlg,send){D(".wt-att",dlg)?.remove();let ov=document.createEle
   pin.addEventListener("keydown",e=>{e.key==="Enter"&&e.preventDefault()});
   let close=()=>{ov.classList.add("out");setTimeout(()=>ov.remove(),200)};D(".wt-attcancel",ov).onclick=()=>{busy||close()};
   btn.onclick=async()=>{if(!read||!pin.value.trim()||busy)return;busy=!0;lock();ov.classList.add("sending");
-    try{await send(pin.value.trim());navigator.vibrate?.([10,40,10])}catch(e){busy=!1;ov.classList.remove("sending");er.classList.remove("ok");if(e?.data?.pinSetup&&wtG&&window.gpFlow){let t=pin.value.trim();pin.value="";bar.classList.remove("done");lock();window.gpFlow({lg:wtG.lg,temp:t,access:wtG.pin||$i(),done:()=>{er.textContent="Your PIN is set. Enter it to sign.";er.classList.add("ok");er.hidden=!1;pin.focus()}});return}er.textContent=e?.message||"Couldn't send. Try again.";er.hidden=!1;/pin/i.test(er.textContent)&&(pin.value="",pin.focus());bar.classList.remove("done");lock()}};
+    try{await send(pin.value.trim());navigator.vibrate?.([10,40,10])}catch(e){busy=!1;ov.classList.remove("sending");er.classList.remove("ok");if(e?.data?.pinSetup&&wtG&&window.gpFlow){let t=pin.value.trim();pin.value="";bar.classList.remove("done");lock();window.gpFlow({lg:wtG.lg,temp:t,access:wtG.pin||$i(),done:np=>{np&&wtG&&wtG.pin===t&&(wtG.pin=np);er.textContent="Your PIN is set. Enter it to sign.";er.classList.add("ok");er.hidden=!1;pin.focus()}});return}er.textContent=e?.message||"Couldn't send. Try again.";er.hidden=!1;/pin/i.test(er.textContent)&&(pin.value="",pin.focus());bar.classList.remove("done");lock()}};
   lock()}
 var wtMvOn=()=>{try{return localStorage.getItem("bp.wtMobile")!=="0"}catch{return!0}};
 function wtMvCss(){if(document.getElementById("wt-mv-css"))return;let out=[],pre=sel=>sel.split(",").map(x=>{x=x.trim();return x.startsWith(".dialog.wt-wizdlg")?x.replace(".dialog.wt-wizdlg",".dialog.wt-wizdlg.wt-mv"):`.wt-mv ${x}`}).join(",");
@@ -4980,6 +4980,10 @@ function paint(){let el=document.getElementById("p-gpin"),items=document.querySe
 /* ---------- guard: set-up card + flow ---------- */
 const G={lg:null,state:null,busy:false};
 const accessPin=()=>{try{return localStorage.getItem("bps-quick-pin")??""}catch{return""}};
+// A guard can sign in with their own PIN: tell the server which guard is asking.
+const guardId=()=>{let m=location.hash.match(/^#my\/([A-Za-z]{0,3}\d{1,4})/);if(m)return m[1].toUpperCase();try{return localStorage.getItem("bps-quick-last-id")??""}catch{return""}};
+const rawFetch=window.fetch.bind(window);
+window.fetch=(u,o)=>{try{let path=typeof u==="string"?u:u&&u.url||"";if(/^(\/|https?:\/\/[^/]*\/)public\//.test(path)&&o&&o.headers&&!(o.headers instanceof Headers)&&o.headers["x-access-pin"]&&!o.headers["x-guard-id"]){let g=guardId();g&&(o={...o,headers:{...o.headers,"x-guard-id":g}})}}catch{}return rawFetch(u,o)};
 async function pub(path,opts={},access){let pin=access??accessPin(),r=await fetch(path,{...opts,credentials:"omit",headers:{"x-requested-with":"bps","content-type":"application/json",...(pin?{"x-access-pin":pin}:{})}}),o=await r.json().catch(()=>null);if(!r.ok||!o)throw new Error(o?.error??"Couldn't reach the server. Try again.");return o}
 function guardLg(){let b=document.querySelector(".qa .qa-idrow [data-lg]");if(b&&b.dataset.lg)return b.dataset.lg.toUpperCase();let m=location.hash.match(/^#my\/([A-Za-z]{0,3}\d{1,4})/);return m?m[1].toUpperCase():null}
 async function guardCheck(){let row=document.querySelector(".qa .qa-idrow");if(!row){G.lg=null;return}let lg=guardLg();if(!lg)return;
@@ -4991,7 +4995,7 @@ async function guardCheck(){let row=document.querySelector(".qa .qa-idrow");if(!
 function flow({lg,temp,access,done}){document.querySelector(".gp-flow")?.remove();
   let ov=document.createElement("div");ov.className="gp-flow";ov.setAttribute("role","dialog");ov.setAttribute("aria-modal","true");ov.setAttribute("aria-label","Set up your PIN");
   ov.innerHTML=`<div class="gp-sheet"><div class="gp-top"><i></i><i></i><i></i><button type="button" class="gp-x">Cancel</button></div><div class="gp-main" style="display:flex;flex-direction:column;flex:1;min-height:0"></div></div>`;
-  document.body.append(ov);let main=ov.querySelector(".gp-main"),bars=[...ov.querySelectorAll(".gp-top i")],step=temp?1:0,t=temp||"",mine="",val="",busy=false;
+  document.body.append(ov);let main=ov.querySelector(".gp-main"),bars=[...ov.querySelectorAll(".gp-top i")],step=temp?1:0,t=temp||"",mine="",val="",busy=false,newPin="";
   let close=()=>{ov.remove();document.removeEventListener("keydown",key,true)};ov.querySelector(".gp-x").onclick=close;
   const STEPS=[["Enter temporary PIN","The 4 digits your supervisor gave you.",SHIELD],["Create your PIN","Pick 4 digits only you know.",LOCK.replace(/20/g,"26")],["Confirm your PIN","Type the same 4 digits again.",LOCK.replace(/20/g,"26")]];
   function draw(note="",bad=false){bars.forEach((b,i)=>b.classList.toggle("on",i<=step));let [h,d,ic]=STEPS[step],dots=step>0;
@@ -5000,8 +5004,8 @@ function flow({lg,temp,access,done}){document.querySelector(".gp-flow")?.remove(
       <div class="gp-kp">${[1,2,3,4,5,6,7,8,9].map(n=>`<button type="button" data-k="${n}">${n}</button>`).join("")}<button type="button" class="e" tabindex="-1" aria-hidden="true"></button><button type="button" data-k="0">0</button><button type="button" class="e" data-k="del" aria-label="Delete">⌫</button></div>`;
     main.querySelectorAll("[data-k]").forEach(b=>b.onclick=()=>press(b.dataset.k))}
   function finish(){main.innerHTML=`<div class="gp-c"><div class="gp-okc">${CHECK}</div><p class="gp-t">Your PIN is set</p><p class="gp-d">Use it to sign your Squad Check-out. If you forget it, ask a supervisor to reset it.</p><div class="gp-boxes ok"><i>●</i><i>●</i><i>●</i><i>●</i></div></div><button type="button" class="gp-done">Done</button>`;
-    bars.forEach(b=>b.classList.add("on"));ov.querySelector(".gp-x").hidden=true;navigator.vibrate?.([10,40,10]);let d=main.querySelector(".gp-done");d.onclick=()=>{close();done&&done()};d.focus()}
-  async function submit(){busy=true;draw("Saving…");try{await pub("/public/pin/setup",{method:"POST",body:JSON.stringify({id:lg,temp:t,pin:mine})},access);busy=false;finish()}
+    bars.forEach(b=>b.classList.add("on"));ov.querySelector(".gp-x").hidden=true;navigator.vibrate?.([10,40,10]);let d=main.querySelector(".gp-done");d.onclick=()=>{close();done&&done(newPin)};d.focus()}
+  async function submit(){busy=true;draw("Saving…");try{await pub("/public/pin/setup",{method:"POST",body:JSON.stringify({id:lg,temp:t,pin:mine})},access);busy=false;try{let st=localStorage.getItem("bps-quick-pin");st&&st===t&&localStorage.setItem("bps-quick-pin",mine)}catch{}newPin=mine;finish()}
     catch(e){busy=false;val="";mine="";if(/temporary PIN is not right|expired|no temporary/i.test(e.message)){step=0;t=""}else step=1;draw(e.message,true)}}
   function press(k){if(busy)return;if(k==="del"){val=val.slice(0,-1);draw();return}if(val.length>=4)return;val+=k;draw();if(val.length<4)return;
     setTimeout(()=>{if(step===0){t=val;val="";step=1;draw()}
