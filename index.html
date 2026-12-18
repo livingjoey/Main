@@ -2827,7 +2827,10 @@ function wtSwipe(btn){if(btn.dataset.sw)return;btn.dataset.sw="1";let bar=btn.pa
   let th=sw.querySelector(".wt-swthumb"),fill=sw.querySelector(".wt-swfill"),max=()=>sw.clientWidth-th.offsetWidth-6,x=0,sx=0,drag=!1,busy=!1,
     pos=(v,anim)=>{x=Math.max(0,Math.min(max(),v));th.style.transition=fill.style.transition=anim?"transform .25s ease, width .25s ease":"none";th.style.transform=`translateX(${x}px)`;fill.style.width=`${x+th.offsetWidth/2+4}px`;sw.style.setProperty("--k",(x/max()).toFixed(3));btn.wtProg&&btn.wtProg(max()>0?x/max():0,anim)},
     sync=()=>{let d=bar.classList.contains("done");sw.classList.toggle("done",d);d?pos(max(),!0):drag||pos(0,!0)},
-    fire=()=>{busy=!0;btn.onclick&&btn.onclick();busy=!1;bar.classList.add("done");sync()};
+    fire=()=>{let lq=bar.classList.contains("wt-copybar"),tg=grp||bar.parentNode,st=el=>el.classList.contains("on")||!!el.querySelector?.("input:checked"),cand=()=>tg?Y(".wt-taps button,label,.wt-tile",tg).filter(el=>!el.closest(".wt-swipe")):[],was=new Map(cand().map(el=>[el,st(el)]));
+    busy=!0;btn.onclick&&btn.onclick();busy=!1;bar.classList.add("done");sync();if(lq)return;
+    sw.classList.remove("wt-pulse");void sw.offsetWidth;sw.classList.add("wt-pulse");setTimeout(()=>sw.classList.remove("wt-pulse"),900);navigator.vibrate?.(12);
+    if(matchMedia("(prefers-reduced-motion: reduce)").matches)return;let nw=cand().filter(el=>st(el)&&!was.get(el)&&el.offsetParent),gap=Math.min(70,700/Math.max(1,nw.length));nw.forEach((el,n)=>{el.classList.remove("wt-popin");el.style.setProperty("--pd",`${Math.round(180+n*gap)}ms`);void el.offsetWidth;el.classList.add("wt-popin");setTimeout(()=>el.classList.remove("wt-popin"),1000+n*gap)})};
   th.addEventListener("pointerdown",e=>{if(sw.classList.contains("done"))return;drag=!0;sx=e.clientX-x;th.setPointerCapture(e.pointerId);sw.classList.add("drag")});
   th.addEventListener("pointermove",e=>{drag&&pos(e.clientX-sx)});
   let end=()=>{if(!drag)return;drag=!1;sw.classList.remove("drag");x>=max()*.85?(pos(max(),!0),fire()):pos(0,!0)};th.addEventListener("pointerup",end);th.addEventListener("pointercancel",end);
@@ -2980,7 +2983,7 @@ function wtBagSec(dlg,sec){
       let e=c.card.querySelector(".wt-bagcnt");e.textContent=m?`${m} missing`:b.length?`${o}/${b.length}`:"";e.className="wt-bagcnt"+(m?" bad":o===b.length&&b.length?" ok":"")})};
   grp.addEventListener("change",upd);grp.addEventListener("click",()=>setTimeout(upd));
   bar.querySelector(".wt-allyes").onclick=()=>{yn.forEach(([,q])=>{let b=q.querySelector('.wt-taps button[data-v="true"]');b&&b.click()});multi.forEach(([,q])=>Y("input[type=checkbox]",q).forEach(c=>{c.closest("label")?.classList.remove("wt-xd");c.checked||(c.checked=!0,c.dispatchEvent(new Event("change",{bubbles:!0})))}));
-    cats.forEach(c=>c.card&&c.name&&c.card.classList.remove("open"));upd()};
+    let fold=()=>cats.forEach(c=>c.card&&c.name&&c.card.classList.remove("open"));matchMedia("(prefers-reduced-motion: reduce)").matches?fold():setTimeout(fold,1500);upd()};
   let prev=Y(".wt-grp",dlg).pop();prev?prev.after(grp):D(".wt-fbody",dlg).prepend(grp);
   Y("select",grp).forEach(sel=>{sel.closest(".wt-ynrow")&&(wtTapList(sel),Y(".wt-taps button",sel.parentNode).forEach(b=>{b.setAttribute("aria-label",b.textContent);b.textContent=b.dataset.v==="true"?"✓":"✗"}))});
   Y(".wt-fs",dlg).forEach(fs=>!fs.classList.contains("wt-grp")&&!fs.querySelector(".wt-fq")&&fs.remove());upd()}
@@ -4606,9 +4609,9 @@ document.addEventListener("click",function(e){var t=e.target;if(!t.closest)retur
 .wt-ynbar.wt-hasswipe{padding:8px 10px!important;gap:4px!important}.wt-ynbar.wt-hasswipe>div:first-child span{font-size:12px}
 
 /* thinner slider bars (Joey) */
-.wt-swipe{height:30px!important;min-height:30px!important}
-.wt-swthumb{width:24px!important;height:24px!important;left:3px!important;top:3px!important}.wt-swthumb svg{width:15px;height:15px}
-.wt-swtext{font-size:13px!important;padding-left:30px!important}.wt-swdone{font-size:13px!important;padding-right:30px!important}
+.wt-swipe{height:56px!important;min-height:56px!important}
+.wt-swthumb{width:48px!important;height:48px!important;left:4px!important;top:4px!important}.wt-swthumb svg{width:24px;height:24px}
+.wt-swtext{font-size:15px!important;padding-left:56px!important}.wt-swdone{font-size:15px!important;padding-right:56px!important}
 .wt-bagbar.wt-hasswipe{padding:6px 10px!important;gap:5px!important}
 .wt-bagbar .wt-bagsum{display:flex;align-items:baseline;gap:8px;min-width:0}
 .wt-bagbar .wt-bagsum b{flex:none;font-size:14px!important}.wt-bagbar .wt-bagsum b span{font-size:17px!important}
@@ -4733,6 +4736,21 @@ document.addEventListener("click",function(e){var t=e.target;if(!t.closest)retur
 .wt-mvtog[aria-pressed="true"] i{background:#2563eb}.wt-mvtog[aria-pressed="true"] i::after{transform:translateX(12px)}
 .wt-mvtog:focus-visible{box-shadow:0 0 0 3px rgba(59,130,246,.35)}
 
+
+/* slide bars: grey until slid, turns green with the thumb, pulses once at the end; answers pop in (Joey 2026-12-18; not the AED copy bar) */
+html body .wt-hasswipe:not(.wt-copybar)>.wt-swipe{background:linear-gradient(180deg,#f8fafc,#eef2f6);border-color:color-mix(in srgb,#22c55e calc(var(--k,0)*100%),#cbd5e1);box-shadow:inset 0 1px 0 rgba(255,255,255,.9),inset 0 -6px 12px rgba(15,23,42,.04);transition:border-color .2s}
+html body .wt-hasswipe:not(.wt-copybar)>.wt-swipe .wt-swfill{background:linear-gradient(90deg,rgba(187,247,208,.55),rgba(34,197,94,.5));opacity:calc(.35 + var(--k,0)*.65)}
+html body .wt-hasswipe:not(.wt-copybar)>.wt-swipe .wt-swthumb{background:linear-gradient(180deg,color-mix(in srgb,#4ade80 calc(var(--k,0)*100%),#cbd5e1),color-mix(in srgb,#16a34a calc(var(--k,0)*100%),#94a3b8));box-shadow:inset 0 1px 0 rgba(255,255,255,.6),0 4px 12px -3px color-mix(in srgb,rgba(22,163,74,.6) calc(var(--k,0)*100%),rgba(71,85,105,.45))}
+html body .wt-hasswipe:not(.wt-copybar)>.wt-swipe .wt-swtext{background:linear-gradient(90deg,#475569 0%,#475569 40%,#cbd5e1 50%,#475569 60%,#475569 100%);background-size:250% 100%;-webkit-background-clip:text;background-clip:text}
+html body .wt-hasswipe:not(.wt-copybar)>.wt-swipe.done{border-color:#22c55e;background:linear-gradient(180deg,rgba(240,253,244,.9),rgba(220,252,231,.7))}
+html body .wt-hasswipe:not(.wt-copybar)>.wt-swipe.done .wt-swthumb{background:linear-gradient(180deg,#4ade80,#16a34a)}
+.wt-swipe.wt-pulse{animation:wtSwPulse .8s ease-out 1}
+@keyframes wtSwPulse{0%{box-shadow:0 0 0 0 rgba(34,197,94,.55)}60%{box-shadow:0 0 0 12px rgba(34,197,94,0)}100%{box-shadow:0 0 0 0 rgba(34,197,94,0)}}
+.wt-popin{animation:wtPopIn .55s cubic-bezier(.34,1.56,.64,1) var(--pd,0ms) both;position:relative}
+.wt-popin::after{content:"";position:absolute;inset:-3px;border-radius:inherit;pointer-events:none;animation:wtPopRing .7s ease-out var(--pd,0ms) both}
+@keyframes wtPopIn{0%{transform:scale(.7);opacity:.35}55%{transform:scale(1.14)}80%{transform:scale(.96)}100%{transform:scale(1);opacity:1}}
+@keyframes wtPopRing{0%{box-shadow:0 0 0 0 rgba(34,197,94,.6)}100%{box-shadow:0 0 0 10px rgba(34,197,94,0)}}
+@media (prefers-reduced-motion: reduce){.wt-swipe.wt-pulse,.wt-popin,.wt-popin::after{animation:none}}
 </style>
 </body>
 </html>
