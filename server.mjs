@@ -25563,9 +25563,15 @@ var HOME_ICONS = {
 for (const n of ["oarA", "oarB", "ring", "center", "l0", "l1", "l2", "l3", "l4", "l5", "l6", "l7", "l8", "l9", "l10", "mask"]) HOME_ICONS[`/emblem/${n}.webp`] = [`emblem/${n}.webp`, "image/webp"];
 // Beach conditions widget (guard viewer top bar): NWS + NOAA, fetched server-side, cached ~10 min.
 // Manatee Beach: NWS grid TBW 63,77; surf zone FLZ155 (Coastal Manatee); NOAA tides 8726243 (Anna Maria outside); water temp 8726384 (Port Manatee).
-var BWX = { lat: 27.4986, lon: -82.7155, grid: "TBW/63,77", srfOffice: "TBW", srfZone: "155", tideSta: "8726243", tempSta: "8726384", tz: "America/New_York" };
+var BWX = { srfOffice: "TBW", srfZone: "155", tideSta: "8726243", tempSta: "8726384", tz: "America/New_York" };
+// Weather point per beach (Joey, 2026-12-19): Stand 1 = Manatee Beach, Stands 2-11 = Coquina Beach. Tides (Gulf-side 8726243),
+// surf zone and water temp are shared; Cortez 8726217 is closer to Coquina but sits in Sarasota Bay.
+var BWX_BEACH = {
+  manatee: { place: "Manatee Beach", lat: 27.4986, lon: -82.7155, grid: "TBW/63,77" },
+  coquina: { place: "Coquina Beach", lat: 27.456, lon: -82.692, grid: "TBW/64,75" }
+};
 var BWX_TTL = 10 * 60 * 1e3;
-var bwxCache = { at: 0, data: null, pending: null, last: {} };
+var bwxCaches = /* @__PURE__ */ new Map();
 async function bwxGet(url, kind = "json") {
   const ctl = new AbortController();
   const t = setTimeout(() => ctl.abort(), 9e3);
@@ -25657,16 +25663,16 @@ function bwxSrf(text) {
     weather: field("Weather")
   };
 }
-async function bwxBuild() {
+async function bwxBuild(B, bwxCache) {
   const now = Date.now();
   const P = bwxParts(new Date(now));
   const ymd = P.date.replace(/-/g, "");
   const tmr = bwxParts(new Date(now + 864e5)).date.replace(/-/g, "");
   const co = "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?units=english&time_zone=lst_ldt&format=json&application=BeachPatrolHub";
   const jobs = {
-    grid: bwxGet(`https://api.weather.gov/gridpoints/${BWX.grid}`),
-    fc: bwxGet(`https://api.weather.gov/gridpoints/${BWX.grid}/forecast`),
-    pt: bwxGet(`https://api.weather.gov/points/${BWX.lat},${BWX.lon}`),
+    grid: bwxGet(`https://api.weather.gov/gridpoints/${B.grid}`),
+    fc: bwxGet(`https://api.weather.gov/gridpoints/${B.grid}/forecast`),
+    pt: bwxGet(`https://api.weather.gov/points/${B.lat},${B.lon}`),
     srf: bwxGet(`https://api.weather.gov/products/types/SRF/locations/${BWX.srfOffice}/latest`),
     tide: bwxGet(`${co}&product=predictions&datum=MLLW&interval=hilo&station=${BWX.tideSta}&begin_date=${ymd}&end_date=${tmr}`),
     water: bwxGet(`${co.replace("lst_ldt", "gmt")}&product=water_temperature&date=latest&station=${BWX.tempSta}`)
@@ -25681,7 +25687,7 @@ async function bwxBuild() {
       if (bwxCache.last[k] && now - bwxCache.last[k].at < 6 * 36e5) got[k] = bwxCache.last[k];
     }
   });
-  const out = { updatedAt: new Date(now).toISOString(), today: P.date, place: "Manatee Beach" };
+  const out = { updatedAt: new Date(now).toISOString(), today: P.date, place: B.place };
   try { if (got.grid) Object.assign(out, bwxGrid(got.grid.v, now)); } catch (e) { console.warn("[conditions] grid parse", e.message); }
   try {
     const per = got.fc?.v?.properties?.periods || [];
@@ -25703,10 +25709,32 @@ async function bwxBuild() {
   } catch {}
   return out;
 }
-async function bwxConditions() {
+async function bwxConditions(key = "manatee") {
+  const B = BWX_BEACH[key] || BWX_BEACH.manatee;
+  if (!bwxCaches.has(B.place)) bwxCaches.set(B.place, { at: 0, data: null, pending: null, last: {} });
+  const bwxCache = bwxCaches.get(B.place);
   if (bwxCache.data && Date.now() - bwxCache.at < BWX_TTL) return bwxCache.data;
-  if (!bwxCache.pending) bwxCache.pending = bwxBuild().then((d) => (bwxCache.data = d, bwxCache.at = Date.now(), d)).finally(() => { bwxCache.pending = null; });
+  if (!bwxCache.pending) bwxCache.pending = bwxBuild(B, bwxCache).then((d) => (bwxCache.data = d, bwxCache.at = Date.now(), d)).finally(() => { bwxCache.pending = null; });
   return bwxCache.pending;
+}
+// Which beach the signed-in guard works today: any Stand 2-11 = Coquina, else (Stand 1, units, off, unknown) Manatee.
+function bwxBeachFor(db2, req) {
+  try {
+    const pin = String(req.headers["x-access-pin"] ?? "");
+    const gid = normaliseId(String(req.headers["x-guard-id"] ?? "").slice(0, 12));
+    if (!/^\d{4}$/.test(pin) || !gid) return "manatee";
+    const person = gpPersonByLg(db2, gid);
+    const r = person ? gpRow(db2, gpKey(person)) : null;
+    if (!r || !(r.state === "set" || r.state === "temp") || !gpHashOk(pin, r)) return "manatee";
+    for (const a of wtGuardAsg(db2, gid, beachToday())) {
+      if (a.kind !== "stand") continue;
+      const n = Number(/(\d+)/.exec(`${a.code} ${a.label}`)?.[1]);
+      if (n >= 2 && n <= 11) return "coquina";
+    }
+  } catch (e) {
+    console.warn("[conditions] beach lookup", e.message);
+  }
+  return "manatee";
 }
 var PAGE_CSP = [
   "default-src 'self'",
@@ -26314,7 +26342,7 @@ function createHostedServer(db2, opts) {
     }
     if (path === "/public/conditions" && method === "GET") {
       try {
-        return json(res, 200, await bwxConditions(), { "cache-control": "no-store" });
+        return json(res, 200, await bwxConditions(bwxBeachFor(db2, req)), { "cache-control": "no-store" });
       } catch (e) {
         return json(res, 502, { error: "Conditions are unavailable right now." }, { "cache-control": "no-store" });
       }
