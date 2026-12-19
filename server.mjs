@@ -26307,7 +26307,7 @@ var PUSH_SUB = (process.env.PUSH_CONTACT || "https://beach-patrol-scheduler.onre
 var PUSH_HOSTS = [/^fcm\.googleapis\.com$/, /(^|\.)push\.apple\.com$/, /^updates\.push\.services\.mozilla\.com$/, /(^|\.)notify\.windows\.com$/, /^android\.googleapis\.com$/,
   ...String(process.env.PUSH_TEST_HOSTS ?? "").split(",").map((h) => h.trim()).filter(Boolean).map((h) => new RegExp(`^${h.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`))];
 var PUSH_DEF = { enabled: true, dueAt: "08:30", overdueAt: "12:00", types: { logs: true, overdue: true, today: true, sched: true, timeoff: true }, waitMin: 2, quietFrom: "21:00", quietTo: "06:00", cardDays: 7 };
-var PUSH_PREF = { logs: "logs", overdue: "logs", clean: "logs", today: "today", sched: "sched", timeoff: "sched" };
+var PUSH_PREF = { logs: "logs", overdue: "logs", clean: "logs", today: "today", sched: "sched", timeoff: "sched", sv_fleet: "sv_fleet", sv_daily: "sv_daily", sv_sched: "sv_sched", sv_overdue: "sv_overdue" };
 var PUSH_TOFF = { vacation: "Vacation", leave: "Personal holiday", training: "Training", other: "Time off", extra_workday: "Scheduled Overtime", swap_in: "Swap", swap_off: "Swap" };
 var pushB64 = (b) => Buffer.from(b).toString("base64url");
 var pushKeyCache = null, pushJwtCache = /* @__PURE__ */ new Map(), pushEditor = null, pushBusy = false;
@@ -26392,7 +26392,8 @@ function pushDay(iso) {
 }
 function pushRules(db2) {
   const c = readDoc(db2, "config", "push") ?? {};
-  const R = { ...PUSH_DEF, ...c, types: { ...PUSH_DEF.types, ...(c.types && typeof c.types === "object" ? c.types : {}) } };
+  const R = { ...PUSH_DEF, ...c, types: { ...PUSH_DEF.types, ...(c.types && typeof c.types === "object" ? c.types : {}) }, sv: { ...PUSH_SV_DEF, ...(c.sv && typeof c.sv === "object" ? c.sv : {}) } };
+  for (const k of Object.keys(PUSH_SV_DEF)) R.sv[k] = k === "enabled" ? R.sv[k] === true : R.sv[k] !== false;
   R.enabled = R.enabled !== false;
   for (const k of ["dueAt", "overdueAt", "quietFrom", "quietTo"]) R[k] = pushHMok(R[k], PUSH_DEF[k]);
   R.waitMin = Math.max(0, Math.min(30, Math.round(Number(R.waitMin)))) || 0;
@@ -26411,7 +26412,7 @@ var pushForget = (db2, g) => run(db2, "DELETE FROM push_state WHERE k LIKE ? OR 
 // Send one alert to some guards (every phone of theirs that wants this type). Returns the log id or null.
 async function pushSend(db2, { type, guards, title, body: text, url = "/", by = "", tag = "" }) {
   const R = pushRules(db2), always = type === "message" || type === "test";
-  if (!always && (!R.enabled || R.types[type === "clean" ? "logs" : type] === false)) return null;
+  if (!always && (!R.enabled || (type.startsWith("sv_") ? !R.sv.enabled || !R.sv[type.slice(3)] : R.types[type === "clean" ? "logs" : type] === false))) return null;
   const ids = [...new Set(guards.map((g) => String(g).toUpperCase()))];
   if (!ids.length) return null;
   const subs = all(db2, `SELECT * FROM push_subs WHERE guard IN (${ids.map(() => "?").join(",")})`, ...ids);
@@ -26434,6 +26435,7 @@ function pushCtx(db2) {
   return {
     people,
     timeoff: docs("timeoff"),
+    slotAsg: (id) => slotAsg.get(id),
     person: (g) => people.find((p) => p.active !== false && String(p.lgNumber ?? "").toUpperCase() === g),
     // null = week not published (unknown: never alert on it), else this guard's posts that day
     asg(p, date) {
@@ -26544,10 +26546,12 @@ async function pushTick(db2) {
     const R = pushRules(db2);
     if (!R.enabled) return;
     const guards = all(db2, "SELECT DISTINCT guard FROM push_subs WHERE guard NOT LIKE 'ADMIN:%'").map((r) => r.guard);
-    if (!guards.length) return;
     const now = pushHM(), quiet = pushQuiet(R, now);
-    await pushLogsTick(db2, R, guards, today, now, quiet);
-    await pushSchedTick(db2, R, guards, today, quiet);
+    if (guards.length) {
+      await pushLogsTick(db2, R, guards, today, now, quiet);
+      await pushSchedTick(db2, R, guards, today, quiet);
+    }
+    await pushSvTick(db2, R, today, now, quiet);
   } catch (e) {
     console.warn("Push alerts tick failed:", e?.message ?? e);
   } finally {
@@ -26582,7 +26586,7 @@ function pushSubIn(b) {
   if (!/^[A-Za-z0-9_-]{80,100}={0,2}$/.test(p256dh) || !/^[A-Za-z0-9_-]{16,32}={0,2}$/.test(auth)) throw new HttpErr(400, "Bad push keys.");
   return { endpoint, p256dh: p256dh.replace(/=+$/, ""), auth: auth.replace(/=+$/, "") };
 }
-var pushPrefIn = (v) => ({ logs: v?.logs !== false, today: v?.today !== false, sched: v?.sched !== false });
+var pushPrefIn = (v) => ({ logs: v?.logs !== false, today: v?.today !== false, sched: v?.sched !== false, sv_fleet: v?.sv_fleet !== false, sv_daily: v?.sv_daily !== false, sv_sched: v?.sv_sched !== false, sv_overdue: v?.sv_overdue !== false });
 function pushSave(db2, guard, sub, device, prefs) {
   const had = get(db2, "SELECT COUNT(*) AS n FROM push_subs WHERE guard = ?", guard).n;
   if (!had && !guard.startsWith("ADMIN:")) pushForget(db2, guard);
@@ -26600,7 +26604,7 @@ async function pushPublic(res, path, url, db2, req, method, gid) {
   if (path === "/public/push/status" && method === "GET") {
     const s = mine(url.searchParams.get("endpoint"));
     const g = get(db2, "SELECT state, at, remind FROM push_guard WHERE guard = ?", gid);
-    return json(res, 200, { key: pushKeys(db2).pub, enabled: R.enabled, cardDays: R.cardDays, on: !!s, prefs: s ? pushPrefIn(pushPrefs(s)) : null, remind: !!g?.remind, state: g?.state ?? null, phones: get(db2, "SELECT COUNT(*) AS n FROM push_subs WHERE guard = ?", gid).n }, nc);
+    return json(res, 200, { key: pushKeys(db2).pub, enabled: R.enabled, sup: R.sv.enabled && pushIsSv(gid), cardDays: R.cardDays, on: !!s, prefs: s ? pushPrefIn(pushPrefs(s)) : null, remind: !!g?.remind, state: g?.state ?? null, phones: get(db2, "SELECT COUNT(*) AS n FROM push_subs WHERE guard = ?", gid).n }, nc);
   }
   if (method !== "POST") throw new HttpErr(405, "Method not allowed.");
   if (path === "/public/push/subscribe") {
@@ -26650,7 +26654,8 @@ function pushOverview(db2) {
       lg: g, name: String(p.name ?? ""), state, remind: !!st?.remind, stateAt: st?.at ?? null, stateDevice: st?.device ?? "",
       duty: !!(asg && asg.length),
       phones: mine.map((s) => ({ id: s.id, device: s.device, lastOk: s.last_ok, fails: s.fails, since: s.created_at })),
-      prefs: { logs: prefs.some((x) => x.logs), today: prefs.some((x) => x.today), sched: prefs.some((x) => x.sched) },
+      sup: pushIsSv(g),
+      prefs: { logs: prefs.some((x) => x.logs), today: prefs.some((x) => x.today), sched: prefs.some((x) => x.sched), sv: prefs.some((x) => x.sv_fleet || x.sv_daily || x.sv_sched || x.sv_overdue) },
       last: last.get(g) ? { at: last.get(g).at, title: last.get(g).title, type: last.get(g).type, opened: !!last.get(g).opened, ok: !!last.get(g).ok } : null
     };
   }).sort((a, b) => a.lg.localeCompare(b.lg, void 0, { numeric: true }));
@@ -26676,6 +26681,8 @@ async function pushAdmin(res, path, url, db2, me, method, req) {
     for (const k of Object.keys(PUSH_DEF.types)) types[k] = n.types && typeof n.types === "object" && k in n.types ? n.types[k] !== false : cur.types[k] !== false;
     const next = { enabled: n.enabled ?? cur.enabled, dueAt: pushHMok(n.dueAt ?? cur.dueAt, cur.dueAt), overdueAt: pushHMok(n.overdueAt ?? cur.overdueAt, cur.overdueAt), quietFrom: pushHMok(n.quietFrom ?? cur.quietFrom, cur.quietFrom), quietTo: pushHMok(n.quietTo ?? cur.quietTo, cur.quietTo), waitMin: n.waitMin ?? cur.waitMin, cardDays: n.cardDays ?? cur.cardDays, types };
     if (next.dueAt >= next.overdueAt) throw new HttpErr(400, "The due alert has to come before the overdue alert.");
+    next.sv = {};
+    for (const k of Object.keys(PUSH_SV_DEF)) next.sv[k] = n.sv && typeof n.sv === "object" && k in n.sv ? k === "enabled" ? n.sv[k] === true : n.sv[k] !== false : cur.sv[k];
     writeDoc(db2, "config", "push", { ...next, enabled: next.enabled !== false });
     return json(res, 200, { rules: pushRules(db2) }, nc);
   }
@@ -26714,6 +26721,102 @@ async function pushAdmin(res, path, url, db2, me, method, req) {
   }
   if (path === "/store/push/key") return json(res, 200, { key: pushKeys(db2).pub }, nc);
   throw new HttpErr(404, "Not found.");
+}
+// Supervisor (B unit) alerts (Joey 2026-12-19): an option on Settings > Alerts, off until an admin turns it on.
+// Fleet change log entries, Daily changes updates, any change to a published schedule, and a noon summary of overdue logs.
+var PUSH_SV_DEF = { enabled: false, fleet: true, daily: true, sched: true, overdue: true };
+var PUSH_FL_F = { status: "Status", unit: "Unit", assetNo: "Asset number", type: "Type", model: "Make / model", assigned: "Assigned to", lastService: "Last service", usage: "Miles / hours", desc: "Description" };
+var PUSH_FL_ST = { ok: "In Service", due: "Maintenance Due", out: "Out of Service", shop: "In the Shop" };
+var pushIsSv = (g) => /^B\d/i.test(String(g));
+function pushDcText(c) {
+  const who = String(c.who || "A guard"), where = c.where ? ` (${c.where})` : "";
+  if (c.kind === "sick") return `${who} sick${where}`;
+  if (c.kind === "extra") return `${who} extra time +${c.hours ?? "?"} h${c.reason ? `, ${c.reason}` : ""}`;
+  return `${who} out: ${c.reason || "Other"}${c.time ? ` ${c.time}` : ""}${where}`;
+}
+async function pushSvTick(db2, R, today, now, quiet) {
+  const S = R.sv;
+  if (!S.enabled) return run(db2, "DELETE FROM push_state WHERE k LIKE 'sv|%'");
+  run(db2, "DELETE FROM push_state WHERE (k LIKE 'sv|w|%' OR k LIKE 'sv|dc|%') AND substr(k, -10) < ?", weekStartOf(today));
+  const wait = R.waitMin * 6e4, by = () => pushEditor && Date.now() - pushEditor.at < 30 * 6e4 ? pushEditor.name : "";
+  const sups = all(db2, "SELECT DISTINCT guard FROM push_subs").map((r) => r.guard).filter(pushIsSv);
+  const send = (type, title, text, url, who = "") => sups.length ? pushSend(db2, { type, guards: sups, title, body: text, url, by: who }) : null;
+  const more = (lines, n = 4) => lines.length > n ? `${lines.slice(0, n).join(" · ")} · and ${lines.length - n} more` : lines.join(" · ");
+  // Fleet: new entries in the Fleet change log (config/fleetlog-YYYY-MM).
+  const months = [today.slice(0, 7), addDays(`${today.slice(0, 7)}-01`, -1).slice(0, 7)];
+  const fl = months.flatMap((m) => Object.values(readDoc(db2, "config", `fleetlog-${m}`)?.entries ?? {})).filter((e) => e && e.id);
+  const seen = pst(db2, "sv|fleet");
+  if (!seen) pstSet(db2, "sv|fleet", fl.map((e) => e.id));
+  else {
+    const fresh = fl.filter((e) => !seen.includes(e.id)).sort((a, b) => String(a.at).localeCompare(String(b.at)));
+    if (fresh.length && !quiet) {
+      pstSet(db2, "sv|fleet", fl.map((e) => e.id));
+      if (S.fleet) {
+        const fv = (f, v) => v === "" || v == null ? "—" : f === "status" ? PUSH_FL_ST[v] ?? v : String(v);
+        const line = (e) => {
+          const u = String(e.unit || e.assetId || "Unit");
+          if (e.action === "added") return `${u} added`;
+          if (e.action === "deleted") return `${u} removed`;
+          const ch = (Array.isArray(e.changes) ? e.changes : []).map((c) => `${PUSH_FL_F[c.f] ?? c.f} ${fv(c.f, c.from)} → ${fv(c.f, c.to)}`);
+          return `${u}: ${ch.join(", ") || "edited"}${e.reason ? ` (${e.reason})` : ""}`;
+        };
+        const st = fresh.find((e) => (e.changes ?? []).some((c) => c.f === "status"));
+        const t = fresh.length === 1 ? st ? `Fleet: ${st.unit} ${fv("status", st.changes.find((c) => c.f === "status").to)}` : `Fleet change: ${fresh[0].unit || "unit"}` : `Fleet: ${fresh.length} changes`;
+        await send("sv_fleet", t, more(fresh.map(line)), "/#fleet", String(fresh[fresh.length - 1].byName || fresh[fresh.length - 1].by || ""));
+      }
+    }
+  }
+  const ws0 = weekStartOf(today), weeks = [ws0, addDays(ws0, 7)];
+  // Daily changes (log only): this week and next.
+  for (const ws of weeks) {
+    const w = readDoc(db2, "weeks", ws);
+    const dc = Object.values(w?.dailyChanges ?? {}).filter((c) => c && c.id).map((c) => ({ id: String(c.id), d: String(c.date ?? ""), t: pushDcText(c) })).sort((a, b) => a.id.localeCompare(b.id));
+    await pushDiff(db2, `sv|dc|${ws}`, dc, wait, quiet, async (old) => {
+      if (!S.daily) return;
+      const oldM = new Map(old.map((c) => [c.id, c])), curM = new Map(dc.map((c) => [c.id, c]));
+      const lines = [...dc.filter((c) => oldM.get(c.id)?.t !== c.t).map((c) => `${pushDay(c.d)}: ${c.t}`), ...old.filter((c) => !curM.has(c.id)).map((c) => `${pushDay(c.d)}: cleared ${c.t}`)];
+      if (lines.length) await send("sv_daily", lines.length === 1 ? "Daily changes updated" : `Daily changes: ${lines.length} updates`, more(lines), "/#schedule", by());
+    });
+  }
+  // Any change to a published schedule (this week and later published weeks).
+  const ctx = pushCtx(db2), lgOf = new Map(ctx.people.map((p) => [p.id, String(p.lgNumber ?? "?")]));
+  const pubWeeks = all(db2, "SELECT id FROM app_docs WHERE collection = 'weeks' AND data IS NOT NULL AND id >= ?", ws0).map((r) => r.id).filter((ws) => /^\d{4}-\d{2}-\d{2}$/.test(ws));
+  for (const ws of pubWeeks) {
+    const w = readDoc(db2, "weeks", ws);
+    if (!w || w.status !== "published" || !w.entries) continue;
+    const rows = Object.values(w.entries).filter((e) => e && e.date && e.personnelId != null).map((e) => {
+      const a = ctx.slotAsg(e.slotId);
+      return `${e.date}|${lgOf.get(e.personnelId) ?? "?"}|${a ? String(a.displayName || a.code || "") : "?"}`;
+    }).sort();
+    await pushDiff(db2, `sv|w|${ws}`, rows, wait, quiet, async (old) => {
+      if (!S.sched) return;
+      const key = (r) => r.split("|").slice(0, 2).join("|"), grp = (list) => list.reduce((m, r) => (m.get(key(r)) ?? m.set(key(r), []).get(key(r))).push(r.split("|")[2]) && m, /* @__PURE__ */ new Map());
+      const o = grp(old), n = grp(rows), lines = [];
+      for (const k of [.../* @__PURE__ */ new Set([...o.keys(), ...n.keys()])].sort()) {
+        const a = (o.get(k) ?? []).join(" + "), b = (n.get(k) ?? []).join(" + ");
+        if (a === b) continue;
+        const [d, g] = k.split("|");
+        lines.push(`${pushDay(d)} ${g}: ${b ? `${b}${a ? ` (was ${a})` : " (added)"}` : `off ${a}`}`);
+      }
+      if (lines.length) await send("sv_sched", `Schedule changed: week of ${pushDay(ws).replace(/^\w+ /, "")}`, more(lines), "/#schedule", by());
+    });
+  }
+  // Noon: one summary of every on-duty guard whose logs are still not sent.
+  if (S.overdue && !quiet && wtKeys().id && wtKeys().secret && now >= R.overdueAt && now < "20:00" && !pst(db2, `L|SV|overdue|${today}`)) {
+    pstSet(db2, `L|SV|overdue|${today}`, 1);
+    await wtPullKick(db2, 6e4);
+    const lines = [];
+    for (const p of ctx.people) {
+      if (p.active === false || !p.lgNumber) continue;
+      const asg = ctx.asg(p, today);
+      if (!asg || !asg.length) continue;
+      const g = String(p.lgNumber).toUpperCase(), t = wtGuardToday(db2, g);
+      const items = [t.due && t.squad && "Squad Check-out", t.stand?.due && "Stand/Vehicle", t.clean?.due && "Cleaning"].filter(Boolean);
+      if (items.length) lines.push(`${g} ${items.join(", ")}`);
+    }
+    lines.sort((a, b) => a.localeCompare(b, void 0, { numeric: true }));
+    if (lines.length) await send("sv_overdue", `Overdue logs: ${lines.length} guard${lines.length === 1 ? "" : "s"}`, more(lines, 8), "/#watchtower");
+  }
 }
 var PUSH_SW = `/* Beach Patrol Hub: push alerts */
 self.addEventListener("install", () => self.skipWaiting());

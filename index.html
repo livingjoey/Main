@@ -3785,7 +3785,7 @@ var PA={tab:"guards",ov:null,log:null,day:"",type:"",filter:"all",err:"",to:"dut
 var paEsc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 var PA_ST={on:["On","g"],failing:["Not reaching phone","r"],safari:["Safari only","a"],blocked:["Blocked","r"],later:["Said not now","n"],off:["Turned off","n"],unsupported:["Browser can't","n"],none:["Not set up","n"]};
 var PA_HELP={safari:"iPhone, not added to Home Screen yet",blocked:"Tapped Block when the phone asked",later:"Tapped Not now",off:"Turned alerts off",unsupported:"Browser without alerts"};
-var PA_TY={logs:["LOGS","#d48806"],clean:["LOGS","#d48806"],overdue:["OVERDUE","#c8102e"],today:["TODAY","#1b6fd8"],sched:["SCHEDULE","#0c1e55"],timeoff:["TIME OFF","#1f9d57"],message:["MESSAGE","#7c4dbd"],test:["TEST","#6b7a8c"]};
+var PA_TY={logs:["LOGS","#d48806"],clean:["LOGS","#d48806"],overdue:["OVERDUE","#c8102e"],today:["TODAY","#1b6fd8"],sched:["SCHEDULE","#0c1e55"],timeoff:["TIME OFF","#1f9d57"],message:["MESSAGE","#7c4dbd"],test:["TEST","#6b7a8c"],sv_fleet:["SUP · FLEET","#0f766e"],sv_daily:["SUP · DAILY","#0f766e"],sv_sched:["SUP · SCHEDULE","#0f766e"],sv_overdue:["SUP · OVERDUE","#0f766e"]};
 async function paApi(path,body,method){let r=await fetch(path,{method:method||(body?"POST":"GET"),credentials:"same-origin",headers:{"x-requested-with":"bps","content-type":"application/json"},body:body?JSON.stringify(body):void 0}),o=await r.json().catch(()=>null);if(!r.ok||!o){let e=new Error(o?.error??"Couldn't reach the server. Try again.");e.data=o;e.status=r.status;throw e}return o}
 var paTime=at=>at?new Date(String(at).replace(" ","T")+"Z").toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit",timeZone:"America/New_York"}):"";
 var paWhen=at=>{if(!at)return"";let d=new Date(String(at).replace(" ","T")+"Z"),day=d.toLocaleDateString("en-CA",{timeZone:"America/New_York"});return day===PA.ov?.today?paTime(at):`${d.toLocaleDateString("en-US",{month:"short",day:"numeric",timeZone:"America/New_York"})} ${paTime(at)}`};
@@ -3799,15 +3799,15 @@ function paTiles(o){let g=o.guards,on=g.filter(x=>x.phones.length).length,offDut
 function paGuards(o){let ok=x=>x?"✓":"–",f=PA.filter,g=o.guards.filter(x=>f==="on"?x.phones.length:f==="not"?!x.phones.length:f==="duty"?x.duty&&!x.phones.length:!0);
   let chip=(id,lb,n)=>`<button type="button" class="pa-chip${f===id?" on":""}" data-pa-filter="${id}">${lb} <b>${n}</b></button>`;
   return`${paTiles(o)}<div class="pa-chips">${chip("all","All",o.guards.length)}${chip("on","On",o.guards.filter(x=>x.phones.length).length)}${chip("not","Not on",o.guards.filter(x=>!x.phones.length).length)}${chip("duty","On duty today, off",o.guards.filter(x=>x.duty&&!x.phones.length).length)}</div>
-  <div class="pa-tw"><table class="pa-t"><thead><tr><th>Guard</th><th>Status</th><th>Phones</th><th class="c">Logs</th><th class="c">Today</th><th class="c">Schedule / Time Off</th><th>Last alert</th><th></th></tr></thead><tbody>
+  <div class="pa-tw"><table class="pa-t"><thead><tr><th>Guard</th><th>Status</th><th>Phones</th><th class="c">Logs</th><th class="c">Today</th><th class="c">Schedule / Time Off</th><th class="c" title="Supervisor alerts (B units)">Supervisor</th><th>Last alert</th><th></th></tr></thead><tbody>
   ${g.map(x=>{let st=PA_ST[x.state]??PA_ST.none,on=x.phones.length>0,ph=on?x.phones.map(p=>paEsc(p.device||"Phone")+(p.fails?` <span class="pa-mut">(${p.fails} failed)</span>`:"")).join(", "):`<span class="pa-mut">${paEsc(PA_HELP[x.state]||x.stateDevice||"–")}</span>`;
     let last=x.last?`${paEsc(paWhen(x.last.at))} · ${paEsc(x.last.title)} ${x.last.opened?paPill("opened","g"):x.last.ok?paPill("not opened","n"):paPill("failed","r")}`:"–";
     let act=on?`<button type="button" class="pa-lk" data-pa-test="${paEsc(x.lg)}">Test</button>`:x.remind?`<span class="pa-mut">Reminded</span>`:`<button type="button" class="pa-lk" data-pa-remind="${paEsc(x.lg)}">Remind</button>`;
-    return`<tr><td><b>${paEsc(x.lg)}</b> ${paEsc(x.name)}${x.duty?' <span class="pa-duty" title="On duty today">●</span>':""}</td><td>${paPill(st[0],st[1])}</td><td>${ph}</td><td class="c">${on?ok(x.prefs.logs):"–"}</td><td class="c">${on?ok(x.prefs.today):"–"}</td><td class="c">${on?ok(x.prefs.sched):"–"}</td><td>${last}</td><td class="r">${act}</td></tr>`}).join("")||`<tr><td colspan="8" class="pa-mut">No guards here.</td></tr>`}
+    return`<tr><td><b>${paEsc(x.lg)}</b> ${paEsc(x.name)}${x.duty?' <span class="pa-duty" title="On duty today">●</span>':""}</td><td>${paPill(st[0],st[1])}</td><td>${ph}</td><td class="c">${on?ok(x.prefs.logs):"–"}</td><td class="c">${on?ok(x.prefs.today):"–"}</td><td class="c">${on?ok(x.prefs.sched):"–"}</td><td class="c">${x.sup?on&&o.rules.sv.enabled?ok(x.prefs.sv):"–":""}</td><td>${last}</td><td class="r">${act}</td></tr>`}).join("")||`<tr><td colspan="9" class="pa-mut">No guards here.</td></tr>`}
   </tbody></table></div><p class="pa-note">"Remind" shows the turn-on card again on that guard's My schedule. Only the guard's own phone can allow alerts.</p>`}
-function paSent(o){let L=PA.log,rows=(L?.rows??[]).filter(r=>!PA.type||r.type===PA.type||PA.type==="logs"&&(r.type==="clean"));
+function paSent(o){let L=PA.log,rows=(L?.rows??[]).filter(r=>!PA.type||r.type===PA.type||PA.type==="logs"&&r.type==="clean"||PA.type==="sv"&&r.type.startsWith("sv_"));
   let duty=o.guards.filter(x=>x.duty&&x.phones.length).length,all=o.guards.filter(x=>x.phones.length).length;
-  let opts=[["","All types"],["logs","Logs due"],["overdue","Overdue"],["today","Today"],["sched","Schedule"],["timeoff","Time Off"],["message","Messages"],["test","Tests"]];
+  let opts=[["","All types"],["logs","Logs due"],["overdue","Overdue"],["today","Today"],["sched","Schedule"],["timeoff","Time Off"],["sv","Supervisor"],["message","Messages"],["test","Tests"]];
   return`<div class="pa-two"><div class="pa-box"><div class="pa-bh"><b>Sent</b><span class="sp"></span><input type="date" class="input pa-in" id="pa-day" value="${paEsc(PA.day||o.today)}"><select class="input pa-in" id="pa-type">${opts.map(([v,l])=>`<option value="${v}"${PA.type===v?" selected":""}>${l}</option>`).join("")}</select></div>
   <div class="pa-tw"><table class="pa-t"><thead><tr><th>Time</th><th>Type</th><th>To</th><th>Alert</th><th>Result</th></tr></thead><tbody>
   ${L?rows.map(r=>`<tr><td class="nw">${paEsc(paTime(r.at))}</td><td>${paTag(r.type)}</td><td>${r.to.length>4?`${r.to.length} guards`:paEsc(r.to.join(", "))}</td><td><b>${paEsc(r.title)}</b><div class="pa-mut">${paEsc(r.body)}${r.by&&r.type!=="message"&&r.type!=="test"?` · by ${paEsc(r.by)}`:""}</div></td><td class="nw">${r.opened?paPill(r.phones>1?`${r.opened} opened`:"opened","g"):r.sent?paPill(r.phones>1?`0 of ${r.sent} opened`:"not opened","n"):""} ${r.failed?paPill(`${r.failed} failed`,"r"):""}</td></tr>`).join("")||`<tr><td colspan="5" class="pa-mut">Nothing sent${PA.type?" of this type":""} on this day.</td></tr>`:`<tr><td colspan="5" class="pa-mut">Loading…</td></tr>`}
@@ -3832,7 +3832,13 @@ function paRules(o){let R=o.rules,T=R.types,sw=(id,on)=>`<input type="checkbox" 
    <label class="pa-fl"><div>Turn-on card for guards<small>Shows again this many days after "Not now"</small></div><span class="pa-unit"><input type="number" min="1" max="60" class="input pa-in pa-num" id="pa-cardDays" value="${R.cardDays}"> days</span></label>
    <b class="pa-mt">Master switch</b>
    <label class="pa-fl"><div>Alerts on for the whole site<small>Off pauses everything; guards keep their sign-ups</small></div><input type="checkbox" class="pa-sw" id="pa-enabled"${R.enabled?" checked":""} aria-label="Alerts on"></label>
-  </div></div><div class="pa-save"><button type="button" class="btn primary" data-pa-save>Save rules</button></div>
+  </div></div>
+  <div class="pa-box pa-svbox"><b>Supervisor alerts (B units)</b>
+   <label class="pa-fl"><div>Send supervisor alerts<small>Goes to every B unit with alerts on. Each supervisor can still switch these off from their bell.</small></div><input type="checkbox" class="pa-sw" id="pa-sv-enabled"${R.sv.enabled?" checked":""} aria-label="Supervisor alerts on"></label>
+   <div class="pa-svl${R.sv.enabled?"":" off"}">
+   ${[["fleet","sv_fleet","Fleet changes","Any entry in the Fleet change log: unit added, edited, removed, or status changed (with the reason)"],["daily","sv_daily","Daily changes updates","Sick, Out and Extra time logged, changed or cleared (this week and next)"],["sched","sv_sched","Changes to any schedule","Any guard added, moved or removed on a published week"],["overdue","sv_overdue","Overdue logs by noon","At the overdue time, one list of on-duty guards still missing logs"]].map(([k,t,lb,d])=>`<label class="pa-fl">${paTag(t)}<div>${lb}<small>${d}</small></div><input type="checkbox" class="pa-sw" data-pa-sv="${k}"${R.sv[k]?" checked":""} aria-label="On"></label>`).join("")}
+   </div></div>
+  <div class="pa-save"><button type="button" class="btn primary" data-pa-save>Save rules</button></div>
   <p class="pa-note">Switching a type off here turns it off for every guard. Guards can also switch types off for themselves from the bell on My schedule.</p>`}
 var L_BELLMSG='<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-3px"><path d="M4 5h16v11H8l-4 4z"/></svg>';
 function paHtml(){let o=PA.ov,t=PA.tab,tb=(id,lb)=>`<button type="button" class="${t===id?"on":""}" data-pa-tab="${id}">${lb}</button>`;
@@ -3864,13 +3870,14 @@ document.addEventListener("click",async ev=>{let root=ev.target.closest?.("#pa-a
     let to=PA.to==="pick"?PA.pick.split(/[\s,;]+/).filter(Boolean):PA.to;b.disabled=!0;
     try{let r=await paApi("/store/push/message",{to,text});PA.text="";X(`Message sent to ${r.guards} guard${r.guards===1?"":"s"}.`);await paLoad();paLoadLog()}catch(e){X(e.message,"error");b.disabled=!1}return}
   if(b.hasAttribute("data-pa-save")){let v=id=>document.getElementById(id)?.value,types={};root.querySelectorAll("[data-pa-type]").forEach(c=>types[c.dataset.paType]=c.checked);
-    b.disabled=!0;try{let r=await paApi("/store/push/rules",{types,dueAt:v("pa-dueAt"),overdueAt:v("pa-overdueAt"),waitMin:Number(v("pa-waitMin")),quietFrom:v("pa-quietFrom"),quietTo:v("pa-quietTo"),cardDays:Number(v("pa-cardDays")),enabled:document.getElementById("pa-enabled").checked},"PUT");PA.ov.rules=r.rules;X("Alert rules saved.");paDraw()}catch(e){X(e.message,"error");b.disabled=!1}}
+    b.disabled=!0;try{let r=await paApi("/store/push/rules",{types,dueAt:v("pa-dueAt"),overdueAt:v("pa-overdueAt"),waitMin:Number(v("pa-waitMin")),quietFrom:v("pa-quietFrom"),quietTo:v("pa-quietTo"),cardDays:Number(v("pa-cardDays")),sv:Object.fromEntries([["enabled",document.getElementById("pa-sv-enabled").checked],...[...root.querySelectorAll("[data-pa-sv]")].map(c=>[c.dataset.paSv,c.checked])]),enabled:document.getElementById("pa-enabled").checked},"PUT");PA.ov.rules=r.rules;X("Alert rules saved.");paDraw()}catch(e){X(e.message,"error");b.disabled=!1}}
 });
 document.addEventListener("input",ev=>{let t=ev.target;if(!t.closest?.("#pa-adm"))return;if(t.id==="pa-text")PA.text=t.value;if(t.id==="pa-pick")PA.pick=t.value});
 document.addEventListener("change",ev=>{let t=ev.target;if(!t.closest?.("#pa-adm"))return;
   if(t.id==="pa-to"){PA.to=t.value;let f=document.getElementById("pa-pickf");f&&(f.hidden=t.value!=="pick")}
   if(t.id==="pa-day"){PA.day=t.value;paLoadLog()}
-  if(t.id==="pa-type"){PA.type=t.value;paDraw()}});
+  if(t.id==="pa-type"){PA.type=t.value;paDraw()}
+  if(t.id==="pa-sv-enabled")document.querySelector(".pa-svl")?.classList.toggle("off",!t.checked)});
 // Settings landing: live count on the Alerts card.
 (()=>{let ob=stHome.bind;stHome.bind=function(...a){ob&&ob.apply(this,a);paApi("/store/push/overview").then(o=>{PA.ov=o;let d=document.querySelector('.st-card[href="#alerts"] .st-d');if(d){let on=o.guards.filter(x=>x.phones.length).length;d.textContent=`Push alerts to guards' phones \u00B7 ${on} of ${o.guards.length} on${o.rules.enabled?"":" \u00B7 paused"}`}}).catch(()=>{})}})();
 
@@ -6251,6 +6258,7 @@ scan();
 .pa-sw::after{content:"";position:absolute;left:3px;top:3px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25);transition:transform .15s}
 .pa-sw:checked{background:#1f9d57}.pa-sw:checked::after{transform:translateX(16px)}
 .pa-save{margin-top:14px}
+.pa-svbox{margin-top:16px;border-color:#9fd5cf}.pa-svbox>b{color:#0f766e}.pa-svl.off{opacity:.45}
 @media (max-width:900px){.pa-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.pa-two{grid-template-columns:1fr}}
 @media (max-width:760px){.pa-adm{padding:16px 12px 40px}}
 </style>
@@ -6294,6 +6302,7 @@ scan();
 .pa-step i{font-style:normal;flex:none;width:24px;height:24px;border-radius:50%;background:#0c1e55;color:#fff;font-size:12.5px;font-weight:800;display:grid;place-items:center}
 .pa-share{display:inline-block;width:17px;height:17px;vertical-align:-3px;color:#1b6fd8}
 .pa-sheet .pa-btn{display:block;width:100%;margin-top:10px;padding:12px}
+.pa-sup{margin:14px 0 2px;font-size:12px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#0f766e}
 .pa-msg{font-size:13.5px;margin-top:8px;min-height:1em;color:#1f9d57;font-weight:700}
 .pa-msg.err{color:#c8102e}
 @keyframes pa-up{from{transform:translateY(30px);opacity:.4}}
@@ -6376,6 +6385,11 @@ function sheet(mode,justOn,err){
     <label class="pa-tg"><div>Daily Logs<small>Due in the morning, overdue at noon</small></div><input type="checkbox" data-pref="logs" ${p.logs?"checked":""}></label>
     <label class="pa-tg"><div>Changes to my day<small>Stand, squad, unit or event changes today</small></div><input type="checkbox" data-pref="today" ${p.today?"checked":""}></label>
     <label class="pa-tg"><div>Schedule and Time Off<small>Tomorrow changed, Time Off added or removed</small></div><input type="checkbox" data-pref="sched" ${p.sched?"checked":""}></label>
+    ${st.sup?`<div class="pa-sup">Supervisor alerts</div>
+    <label class="pa-tg"><div>Fleet changes<small>Units added, edited or out of service</small></div><input type="checkbox" data-pref="sv_fleet" ${p.sv_fleet!==!1?"checked":""}></label>
+    <label class="pa-tg"><div>Daily changes<small>Sick, out and extra time logged or cleared</small></div><input type="checkbox" data-pref="sv_daily" ${p.sv_daily!==!1?"checked":""}></label>
+    <label class="pa-tg"><div>Any schedule change<small>Published weeks, every guard</small></div><input type="checkbox" data-pref="sv_sched" ${p.sv_sched!==!1?"checked":""}></label>
+    <label class="pa-tg"><div>Overdue logs at noon<small>One list of guards still missing logs</small></div><input type="checkbox" data-pref="sv_overdue" ${p.sv_overdue!==!1?"checked":""}></label>`:""}
     <button type="button" class="pa-btn gh" data-pa="test">Send me a test alert</button><button type="button" class="pa-btn red" data-pa="off">Turn off on this phone</button><div class="pa-msg" role="status"></div>`;
   else if(mode==="ios")h=`${x}<h3>On iPhone, add the Hub to your Home Screen first</h3><p class="pa-s">Apple only allows alerts from Home Screen apps. Takes 20 seconds.</p>
     <div class="pa-step"><i>1</i><div>Tap <b>Share</b> ${SHARE} in Safari (bottom bar, or ••• first)</div></div>
