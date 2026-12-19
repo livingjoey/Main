@@ -27127,9 +27127,465 @@ function torPendDates(db2, gid, from, to) {
   for (const r of all(db2, "SELECT start, end FROM time_off_requests WHERE guard = ? AND status = 'pending' AND start <= ? AND end >= ?", gid, to, from)) for (const d of torDates(r.start < from ? from : r.start, r.end > to ? to : r.end)) out.add(d);
   return out;
 }
+// Archive (Joey 2026-12-19): the server saves a copy of everything the hub tracks once a month by itself
+// (1st of the month, 2 AM beach time; no admin browser needed). Admins download .zip files from Settings > Archive
+// for a week, a month, a year or everything. A saved month is kept as gzip'd JSON rows in archive_months; the CSV
+// files are built when someone downloads, so the data-set ticks and the pay-rate switch apply to old months too.
+// Saved PDFs (week versions, monthly reports, training reports) stay in their own tables and are added to the zip.
+var arZlib = require("node:zlib");
+var arFs = require("node:fs");
+var arPath = require("node:path");
+var AR_SCHEMA = `CREATE TABLE IF NOT EXISTS archive_months (
+  month      TEXT PRIMARY KEY,  -- YYYY-MM
+  kind       TEXT NOT NULL,     -- auto | backfill | manual
+  size       INTEGER NOT NULL,  -- bytes stored (gzip)
+  rows       INTEGER NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  data       BLOB NOT NULL      -- gzip'd JSON snapshot
+)`;
+var AR_SAVE_HOUR = 2;
+var AR_SETS = [
+  ["schedules", "Schedules"], ["daily", "Daily changes"], ["timeoff", "Time off + requests"], ["swaps", "Shift swaps"],
+  ["overtime", "Overtime"], ["fleet", "Fleet + change log"], ["watchtower", "Watchtower sends"], ["cleaning", "Cleaning log"],
+  ["training", "Training"], ["push", "Push alerts"], ["personnel", "Personnel"]
+];
+var arReady = /* @__PURE__ */ new WeakSet();
+function arTable(db2) {
+  if (arReady.has(db2)) return;
+  db2.exec(AR_SCHEMA);
+  arReady.add(db2);
+}
+var arBeachHour = (d = /* @__PURE__ */ new Date()) => Number(new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "numeric", hourCycle: "h23" }).format(d));
+var arMonthEnd = (m) => addDays(`${arNextMonth(m)}-01`, -1);
+function arNextMonth(m) {
+  let [y, mo] = m.split("-").map(Number);
+  mo++;
+  if (mo > 12) { mo = 1; y++; }
+  return `${y}-${String(mo).padStart(2, "0")}`;
+}
+var arPrevMonth = (m) => addDays(`${m}-01`, -1).slice(0, 7);
+var arLocal = (t) => { if (!t) return ""; const s = String(t); const d = new Date(s.includes("T") ? s : s.replace(" ", "T") + "Z"); return isNaN(+d) ? s.slice(0, 10) : beachToday(d); };
+var arStr = (v) => v == null ? "" : String(v);
+var arDocs = (db2, c) => all(db2, "SELECT id, data FROM app_docs WHERE collection = ? AND data IS NOT NULL", c).map((r) => ({ _doc: r.id, ...JSON.parse(r.data) }));
+var arTry = (f, fb) => { try { return f(); } catch { return fb; } };
+var AR_DOW = ["Sat", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri"];
+var arDow = (d) => (new Date(`${d}T12:00:00Z`).getUTCDay() + 1) % 7;
+var arOt = (r) => Math.round(Math.round(r * 100) * 1.5) / 100;
+function arRateOn(p, d) {
+  const h = Array.isArray(p?.rateHistory) ? p.rateHistory.filter((x) => x && typeof x.from === "string").sort((a, b) => a.from < b.from ? -1 : a.from > b.from ? 1 : 0) : [];
+  if (!h.length) return typeof p?.hourlyRate === "number" ? p.hourlyRate : null;
+  let r = h[0].rate;
+  for (const x of h) if (x.from <= d) r = x.rate;
+  return typeof r === "number" ? r : null;
+}
+// Same shift rules as the page's overtime counter (fns Nt/$s/_s/bpoDay in index.html).
+function arShift(lg, spw) {
+  const r = /^B\d/i.test(lg) ? { shiftsPerWeek: 4, hoursPerShift: 10, start: "08:00", end: "18:00" } : { shiftsPerWeek: 5, hoursPerShift: 8, start: "09:00", end: "17:00" };
+  return typeof spw === "number" ? { ...r, shiftsPerWeek: spw } : r;
+}
+var arMin = (s) => { const [h, m] = s.split(":").map(Number); return h * 60 + (m || 0); };
+var arQ = (h) => Math.round(h * 4) / 4;
+function arHours(sh, onShift, evs) {
+  if (evs.some((c) => c?.whole)) { onShift = true; evs = evs.filter((c) => !c?.whole); }
+  const iv = evs.filter((c) => !!c && /^\d{1,2}:\d{2}$/.test(c.start) && /^\d{1,2}:\d{2}$/.test(c.end)).map((c) => { const a = arMin(c.start); let b = arMin(c.end); if (b <= a) b += 1440; return [a, b]; }).sort((a, b) => a[0] - b[0]);
+  const mg = [];
+  for (const [a, b] of iv) { const l = mg[mg.length - 1]; if (l && a <= l[1]) l[1] = Math.max(l[1], b); else mg.push([a, b]); }
+  let o = 0;
+  const s0 = onShift ? arMin(sh.start) : 0, s1 = onShift ? arMin(sh.end) : 0;
+  for (const [a, b] of mg) o += b - a - (onShift ? Math.max(0, Math.min(b, s1) - Math.max(a, s0)) : 0);
+  return { hours: arQ((onShift ? sh.hoursPerShift : 0) + o / 60), extra: arQ(o / 60) };
+}
+var arNum = (h) => Math.round((Number(h) || 0) * 100) / 100;
+function arDaysOff(p, d) {
+  const cyc = Array.isArray(p.daysOffCycle) && p.daysOffCycle.length > 1 ? p.daysOffCycle : null;
+  if (cyc && p.cycleStart) {
+    const wk = Math.round((Date.parse(`${weekStartOf(d)}T12:00:00Z`) - Date.parse(`${weekStartOf(p.cycleStart)}T12:00:00Z`)) / (7 * 864e5));
+    return new Set(cyc[(wk % cyc.length + cyc.length) % cyc.length] ?? []);
+  }
+  if (cyc) return new Set(cyc[0] ?? []);
+  return new Set(Array.isArray(p.daysOff) ? p.daysOff : []);
+}
+// Everything for one date range, as plain rows. Dated rows carry `date` (or `from`/`to`) so a week can be cut out of a month.
+function arCollect(db2, from, to) {
+  const people = arDocs(db2, "personnel");
+  const byId = new Map(people.map((p) => [String(p.id), p]));
+  const lgOf = (pid) => arStr(byId.get(String(pid))?.lgNumber);
+  const nameOf = (pid) => arStr(byId.get(String(pid))?.name);
+  const byLg = new Map(people.filter((p) => p.lgNumber).map((p) => [String(p.lgNumber).toUpperCase(), p]));
+  const lgName = (lg) => arStr(byLg.get(String(lg ?? "").toUpperCase())?.name);
+  const asgs = arDocs(db2, "assignments");
+  const slotInfo = new Map();
+  for (const a of asgs) for (const sl of Array.isArray(a.slots) ? a.slots : []) slotInfo.set(String(sl.id), { a, sl });
+  const allToff = arDocs(db2, "timeoff");
+  const toffs = allToff.filter((t) => t.startDate <= to && t.endDate >= from);
+  const weekIds = [];
+  for (let ws = weekStartOf(from); ws <= to; ws = addDays(ws, 7)) weekIds.push(ws);
+  const weeks = weekIds.map((ws) => [ws, readDoc(db2, "weeks", ws)]).filter(([, w]) => w);
+  const inR = (d) => d && d >= from && d <= to;
+  const D = {};
+  // Schedules
+  D.weeks = weeks.map(([ws, w]) => ({ week: ws, status: arStr(w.status || "draft"), publishedBy: arStr(w.publishedBy), publishedAt: arStr(w.publishedAt), version: w.version ?? "", weekNote: arStr(w.weekNote), from: ws, to: addDays(ws, 6) }));
+  D.schedule = [];
+  for (const [ws, w] of weeks) for (const e of Object.values(w.entries ?? {})) {
+    if (!e || !inR(e.date)) continue;
+    const si = slotInfo.get(String(e.slotId));
+    D.schedule.push({ date: e.date, week: ws, published: w.status === "published" ? "yes" : "no", post: arStr(si?.a.displayName || si?.a.code), kind: arStr(si?.a.kind), slot: arStr(si?.sl.name), guard: lgOf(e.personnelId), name: nameOf(e.personnelId), source: arStr(e.source), backup: e.backup ? "yes" : "", override: arStr(e.overrideReason), by: arStr(e.by) });
+  }
+  D.schedule.sort((a, b) => a.date.localeCompare(b.date) || a.post.localeCompare(b.post, void 0, { numeric: true }) || a.slot.localeCompare(b.slot, void 0, { numeric: true }));
+  D.adminChanges = [];
+  for (let d = from; d <= to; d = addDays(d, 1)) {
+    const a = readDoc(db2, "audit", d);
+    for (const ev of Object.values(a?.events ?? {})) if (ev) D.adminChanges.push({ date: d, at: arStr(ev.at), admin: arStr(ev.admin), action: arStr(ev.action), detail: arStr(ev.detail) });
+  }
+  D.adminChanges.sort((a, b) => a.at.localeCompare(b.at));
+  const monthsIn = [];
+  for (let m = from.slice(0, 7); m <= to.slice(0, 7); m = arNextMonth(m)) monthsIn.push(m);
+  const notes = (prefix) => monthsIn.flatMap((m) => Object.values(readDoc(db2, "config", `${prefix}${m}`)?.entries ?? {})).filter((e) => e && e.at).map((e) => ({ date: arLocal(e.at), at: arStr(e.at), by: arStr(e.by), name: arStr(e.byName), text: arStr(e.text) })).filter((r) => inR(r.date)).sort((a, b) => a.at.localeCompare(b.at));
+  D.scheduleNotes = notes("schedulenotes-");
+  // Daily changes + swaps (week doc fields)
+  D.daily = [];
+  D.swaps = [];
+  for (const [, w] of weeks) {
+    for (const c of Object.values(w.dailyChanges ?? {})) if (c && c.id && inR(c.date)) D.daily.push({ date: c.date, guard: lgOf(c.personnelId), name: nameOf(c.personnelId), change: c.kind === "sick" ? "Sick" : c.kind === "extra" ? "Extra time" : "Out", reason: arStr(c.reason), time: arStr(c.time), from: arStr(c.from), to: arStr(c.to), hours: c.kind === "extra" ? arNum(c.hours) : "", details: arStr(c.details), by: arStr(c.by), at: arStr(c.at) });
+    for (const s of Object.values(w.swaps ?? {})) if (s && s.id && inR(s.date)) D.swaps.push({ date: s.date, off: arStr(s.off), covers: arStr(s.in), posts: (s.posts || []).join(", "), payBack: arStr(s.payback?.date), payBackPosts: (s.payback?.posts || []).join(", "), override: arStr(s.reason), note: arStr(s.note), moved: s.moved ? "yes" : "no (published)", by: arStr(s.by), at: arStr(s.at), status: s.undone ? `Undone by ${arStr(s.undone.by)}` : "Active" });
+  }
+  D.daily.sort((a, b) => a.date.localeCompare(b.date) || a.at.localeCompare(b.at));
+  D.swaps.sort((a, b) => a.date.localeCompare(b.date) || a.at.localeCompare(b.at));
+  // Time off + requests
+  D.timeOff = toffs.map((t) => ({ from: t.startDate, to: t.endDate, guard: lgOf(t.personnelId), name: nameOf(t.personnelId), type: arStr(t.type), note: arStr(t.note), by: arStr(t.createdBy), swap: t.swapId ? "yes" : "" })).sort((a, b) => a.from.localeCompare(b.from));
+  D.requests = arTry(() => all(db2, "SELECT * FROM time_off_requests WHERE start <= ? AND end >= ? ORDER BY start", to, from), []).map((r) => ({ from: r.start, to: r.end, guard: arStr(r.guard), name: lgName(r.guard), type: arStr(r.type), note: arStr(r.note), status: arStr(r.status), reason: arStr(r.reason), answer: arStr(r.answer), answeredBy: arStr(r.by), asked: arStr(r.created_at), answered: arStr(r.answered_at) }));
+  // Overtime (same rules as the Personnel report)
+  D.overtime = [];
+  const wmap = new Map(weeks);
+  for (const p of people) {
+    if (!p.lgNumber) continue;
+    const sh = arShift(String(p.lgNumber), p.shiftsPerWeek);
+    const mine = allToff.filter((t) => String(t.personnelId) === String(p.id));
+    for (let d = from; d <= to; d = addDays(d, 1)) {
+      const w = wmap.get(weekStartOf(d));
+      const posts = w ? Object.values(w.entries ?? {}).filter((e) => e && e.date === d && String(e.personnelId) === String(p.id)).map((e) => slotInfo.get(String(e.slotId))?.a).filter(Boolean) : [];
+      const uniq = [...new Map(posts.map((a) => [String(a.id), a])).values()];
+      const chg = w ? Object.values(w.dailyChanges ?? {}).filter((c) => c && c.date === d && String(c.personnelId) === String(p.id)) : [];
+      const xt = arNum(chg.filter((c) => c.kind === "extra").reduce((s, c) => s + (Number(c.hours) || 0), 0));
+      if (!uniq.length && !xt) continue;
+      const tod = mine.filter((t) => t.startDate <= d && t.endDate >= d);
+      const off = tod.some((t) => t.type === "swap_in") ? false : tod.some((t) => t.type === "swap_off") ? true : arDaysOff(p, d).has(arDow(d));
+      const ev = uniq.filter((a) => a.kind === "extra").map((a) => w?.eventTimes?.[`${a.id}|${d}`]);
+      const onShift = uniq.some((a) => a.kind !== "extra") || ev.some((e) => e?.whole);
+      const s = uniq.length ? arHours(sh, onShift, ev) : { hours: 0, extra: 0 };
+      let ot = 0;
+      const why = [];
+      if (off && s.hours > 0) { ot += s.hours; why.push(`Worked a regular day off (${arNum(s.hours)} h)`); }
+      else if (onShift && s.extra > 0) { ot += s.extra; why.push(`Event time outside the shift (${arNum(s.extra)} h)`); }
+      if (xt > 0) { ot += xt; why.push(`Extra time (${xt} h)`); }
+      if (p.partTime && ot > 0) { ot = 0; why.length = 0; why.push("Part time: not overtime"); }
+      const rate = arRateOn(p, d);
+      D.overtime.push({ date: d, guard: arStr(p.lgNumber), name: arStr(p.name), posts: uniq.map((a) => arStr(a.displayName)).join(", "), dayOff: off ? "yes" : "", scheduledH: off || !p.active ? 0 : sh.hoursPerShift, workedH: arNum(s.hours + xt), otH: arNum(ot), why: why.join("; "), $hourly: rate ?? "", $otRate: rate == null ? "" : arOt(rate), $otPaid: rate == null || !ot ? "" : Math.round(ot * Math.round(arOt(rate) * 100)) / 100 });
+    }
+  }
+  D.overtime.sort((a, b) => a.date.localeCompare(b.date) || a.guard.localeCompare(b.guard, void 0, { numeric: true }));
+  // Fleet
+  const fc = readDoc(db2, "config", "fleet");
+  D.fleetAssets = (Array.isArray(fc?.assets) ? fc.assets : []).map((a) => ({ ...a }));
+  D.fleetLog = monthsIn.flatMap((m) => Object.values(readDoc(db2, "config", `fleetlog-${m}`)?.entries ?? {})).filter((e) => e && e.id).map((e) => ({ date: arStr(e.date) || arLocal(e.at), at: arStr(e.at), unit: arStr(e.unit || e.assetId), action: arStr(e.action), changes: (Array.isArray(e.changes) ? e.changes : []).map((c) => `${c.f}: ${arStr(c.from)} -> ${arStr(c.to)}`).join("; "), note: arStr(e.note), by: arStr(e.by || e.byName) })).filter((r) => inR(r.date)).sort((a, b) => a.at.localeCompare(b.at));
+  D.fleetNotes = notes("fleetnotes-");
+  // Watchtower
+  D.wtSends = arTry(() => all(db2, "SELECT at, form_name, sent_by, status, response_id, error, summary FROM watchtower_sends WHERE at >= datetime(?, '-1 day') AND at <= datetime(?, '+2 day') ORDER BY at", from, to), []).map((r) => ({ date: arLocal(r.at), at: arStr(r.at), form: arStr(r.form_name), guard: arStr(r.sent_by), name: lgName(r.sent_by), status: arStr(r.status), watchtowerId: arStr(r.response_id), summary: arStr(r.summary), error: arStr(r.error), via: "Hub" })).filter((r) => inR(r.date));
+  const seenIds = new Set(D.wtSends.map((r) => r.watchtowerId).filter(Boolean));
+  arTry(() => all(db2, "SELECT id, form_name, day, at, lg, wt_name FROM watchtower_responses WHERE day >= ? AND day <= ? ORDER BY at", from, to), []).forEach((r) => { if (!seenIds.has(String(r.id))) D.wtSends.push({ date: r.day, at: arStr(r.at), form: arStr(r.form_name), guard: arStr(r.lg), name: arStr(r.wt_name) || lgName(r.lg), status: "sent", watchtowerId: arStr(r.id), summary: "", error: "", via: "Watchtower" }); });
+  D.wtSends.sort((a, b) => a.at.localeCompare(b.at));
+  // Cleaning
+  const cr = arTry(() => wtCleanRange(db2, from, to), null);
+  D.cleaning = (cr?.days ?? []).map((d) => ({ date: d.date, published: d.published ? "yes" : "no", guardsWorking: d.working, sent: d.logs.length ? "yes" : "no", sentBy: d.logs.map((l) => `${l.by} ${l.name}`.trim()).join(", "), at: d.logs.map((l) => l.at).join(", ") }));
+  // Training
+  const tcfg = readDoc(db2, "config", "training");
+  const wName = new Map((Array.isArray(tcfg?.types) ? tcfg.types : []).map((t) => [String(t.id), t]));
+  const lo = addDays(from, -7);
+  D.trainingPhysical = arTry(() => all(db2, "SELECT guard, week, workout, points, created_at FROM training_logs WHERE week >= ? AND week <= ? ORDER BY created_at", lo, to), []).map((r) => ({ date: arLocal(r.created_at), at: arStr(r.created_at), week: r.week, guard: arStr(r.guard), name: lgName(r.guard), category: arStr(wName.get(String(r.workout))?.cat), workout: arStr(wName.get(String(r.workout))?.name || r.workout), points: r.points })).filter((r) => inR(r.date));
+  D.trainingSkills = arTry(() => all(db2, "SELECT guard, week, kind, options, note, instructor, created_at FROM training_skill_logs WHERE week >= ? AND week <= ? ORDER BY created_at", lo, to), []).map((r) => ({ date: arLocal(r.created_at), at: arStr(r.created_at), week: r.week, guard: arStr(r.guard), name: lgName(r.guard), skill: arStr(r.kind), options: arTry(() => JSON.parse(r.options || "[]").join(", "), ""), note: arStr(r.note), instructor: arStr(r.instructor) })).filter((r) => inR(r.date));
+  D.trainingNotes = notes("trainingnotes-");
+  // Push alerts
+  const plog = arTry(() => all(db2, "SELECT id, at, day, type, title, body, url, by FROM push_log WHERE day >= ? AND day <= ? ORDER BY id", from, to), []);
+  const deliv = plog.length ? arTry(() => all(db2, `SELECT log_id, guard, status, opened_at FROM push_deliv WHERE log_id IN (${plog.map(() => "?").join(",")})`, ...plog.map((r) => r.id)), []) : [];
+  const dBy = new Map();
+  for (const d of deliv) { if (!dBy.has(d.log_id)) dBy.set(d.log_id, []); dBy.get(d.log_id).push(d); }
+  D.pushAlerts = plog.map((r) => { const ds = dBy.get(r.id) ?? []; return { date: r.day, at: arStr(r.at), type: arStr(r.type), title: arStr(r.title), message: arStr(r.body), by: arStr(r.by), guards: new Set(ds.map((x) => x.guard)).size, delivered: ds.filter((x) => x.status === "sent").length, opened: ds.filter((x) => x.opened_at).length }; });
+  D.pushDeliveries = plog.flatMap((r) => (dBy.get(r.id) ?? []).map((x) => ({ date: r.day, alertAt: arStr(r.at), title: arStr(r.title), guard: arStr(x.guard), name: lgName(x.guard), status: arStr(x.status), opened: arStr(x.opened_at) })));
+  // Personnel (state when saved)
+  D.personnel = people.slice().sort((a, b) => arStr(a.lgNumber).localeCompare(arStr(b.lgNumber), void 0, { numeric: true })).map((p) => ({ id: arStr(p.lgNumber), name: arStr(p.name), active: p.active === false ? "no" : "yes", certs: (p.certs || []).join(" "), daysOff: [...arDaysOff(p, to)].sort().map((i) => AR_DOW[i]).join(" "), shiftsPerWeek: p.shiftsPerWeek ?? "", partTime: p.partTime ? "yes" : "", newHire: p.newHire ? "yes" : "", watchtowerId: arStr(p.wtId), $hourly: arRateOn(p, to) ?? "", $otRate: arRateOn(p, to) == null ? "" : arOt(arRateOn(p, to)), $rateHistory: Array.isArray(p.rateHistory) ? p.rateHistory.map((x) => `${x.from} ${x.rate}`).join("; ") : "" }));
+  // Raw docs for restoring (pay fields are stripped on download unless asked for)
+  const raw = {
+    weeks: Object.fromEntries(weeks),
+    timeoff: toffs,
+    personnel: people,
+    assignments: asgs,
+    presets: arDocs(db2, "presets"),
+    layouts: arDocs(db2, "layouts"),
+    config: Object.fromEntries(["certs", "settings", "fleet", "training", "push"].map((k) => [k, readDoc(db2, "config", k)]).filter(([, v]) => v))
+  };
+  return { from, to, savedAt: (/* @__PURE__ */ new Date()).toISOString(), data: D, raw };
+}
+var AR_FILES = [
+  ["schedules", "weeks", "schedules/weeks.csv"], ["schedules", "schedule", "schedules/schedule.csv"], ["schedules", "adminChanges", "schedules/admin-changes.csv"], ["schedules", "scheduleNotes", "schedules/schedule-notes.csv"],
+  ["daily", "daily", "daily-changes.csv"], ["swaps", "swaps", "shift-swaps.csv"], ["timeoff", "timeOff", "time-off.csv"], ["timeoff", "requests", "time-off-requests.csv"],
+  ["overtime", "overtime", "overtime.csv"], ["fleet", "fleetAssets", "fleet/assets.csv"], ["fleet", "fleetLog", "fleet/change-log.csv"], ["fleet", "fleetNotes", "fleet/notes.csv"],
+  ["watchtower", "wtSends", "watchtower-sends.csv"], ["cleaning", "cleaning", "cleaning-log.csv"],
+  ["training", "trainingPhysical", "training/physical.csv"], ["training", "trainingSkills", "training/skills.csv"], ["training", "trainingNotes", "training/notes.csv"],
+  ["push", "pushAlerts", "push-alerts.csv"], ["push", "pushDeliveries", "push-deliveries.csv"], ["personnel", "personnel", "personnel.csv"]
+];
+var AR_STATE = /* @__PURE__ */ new Set(["fleetAssets", "personnel"]);
+// Columns that start with $ are pay: left out unless the admin ticks "Include pay rates".
+function arCsv(rows, pay) {
+  const cols = [];
+  for (const r of rows) for (const k of Object.keys(r)) if (!cols.includes(k) && (pay || !k.startsWith("$"))) cols.push(k);
+  const cell = (v) => {
+    if (v == null) return "";
+    if (typeof v === "number" || typeof v === "boolean") return String(v);
+    let s = typeof v === "object" ? JSON.stringify(v) : String(v);
+    if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; // keep Excel from running typed text as a formula
+    return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const head = cols.map((c) => c.replace(/^\$/, "")).map(cell).join(",");
+  return "\uFEFF" + [head, ...rows.map((r) => cols.map((c) => cell(r[c])).join(","))].join("\r\n") + "\r\n";
+}
+function arStripPay(raw) {
+  const clean = (p) => { const { hourlyRate: _a, rateHistory: _b, ...rest } = p; return rest; };
+  return { ...raw, personnel: (raw.personnel ?? []).map(clean) };
+}
+// Cut a snapshot down to from..to (dated rows) and to the chosen data sets.
+function arSlice(snap, from, to, sets) {
+  const D = {};
+  const keep = (r) => r.from != null && r.to != null && !r.date ? r.from <= to && r.to >= from : !r.date || (r.date >= from && r.date <= to);
+  for (const [set, key] of AR_FILES) if (sets.has(set)) D[key] = AR_STATE.has(key) ? snap.data[key] ?? [] : (snap.data[key] ?? []).filter(keep);
+  return D;
+}
+function arReadme(title, from, to, sets, pay, parts) {
+  const lines = [
+    `Beach Patrol Hub archive: ${title}`,
+    `Dates: ${from} to ${to}`,
+    `Made: ${(/* @__PURE__ */ new Date()).toISOString()}`,
+    `Pay rates included: ${pay ? "yes" : "no"}`,
+    "",
+    "Where each part came from:",
+    ...parts.map((p) => `  ${p.month}: ${p.saved ? `saved copy from ${p.savedAt}` : "live data (month not saved yet)"}`),
+    "",
+    "Files (CSV files open in Excel):",
+    ...AR_FILES.filter(([s]) => sets.has(s)).map(([, , f]) => `  ${f}`),
+    "  data.json: every row above plus the raw records, for restoring",
+    "",
+    "Personnel and fleet/assets show the roster and units as they were when that month was saved."
+  ];
+  return lines.join("\r\n") + "\r\n";
+}
+// Minimal zip writer (deflate). zlib.crc32 is in Node 22.2+.
+function arCrc(buf) {
+  if (typeof arZlib.crc32 === "function") return arZlib.crc32(buf) >>> 0;
+  let c, crc = 4294967295;
+  for (let i = 0; i < buf.length; i++) { c = (crc ^ buf[i]) & 255; for (let k = 0; k < 8; k++) c = c & 1 ? c >>> 1 ^ 3988292384 : c >>> 1; crc = crc >>> 8 ^ c; }
+  return (crc ^ 4294967295) >>> 0;
+}
+function arZip(files) {
+  const now = /* @__PURE__ */ new Date();
+  const dt = (now.getFullYear() - 1980 << 25 | now.getMonth() + 1 << 21 | now.getDate() << 16 | now.getHours() << 11 | now.getMinutes() << 5 | now.getSeconds() >> 1) >>> 0;
+  const locals = [], centrals = [];
+  let off = 0;
+  for (const f of files) {
+    const name = Buffer.from(f.name, "utf8");
+    const raw = Buffer.isBuffer(f.data) ? f.data : Buffer.from(f.data, "utf8");
+    const comp = arZlib.deflateRawSync(raw, { level: 6 });
+    const useStore = comp.length >= raw.length;
+    const body = useStore ? raw : comp, crc = arCrc(raw);
+    const lh = Buffer.alloc(30);
+    lh.writeUInt32LE(67324752, 0); lh.writeUInt16LE(20, 4); lh.writeUInt16LE(2048, 6); lh.writeUInt16LE(useStore ? 0 : 8, 8);
+    lh.writeUInt32LE(dt, 10); lh.writeUInt32LE(crc, 14); lh.writeUInt32LE(body.length, 18); lh.writeUInt32LE(raw.length, 22);
+    lh.writeUInt16LE(name.length, 26); lh.writeUInt16LE(0, 28);
+    const ch = Buffer.alloc(46);
+    ch.writeUInt32LE(33639248, 0); ch.writeUInt16LE(20, 4); ch.writeUInt16LE(20, 6); ch.writeUInt16LE(2048, 8); ch.writeUInt16LE(useStore ? 0 : 8, 10);
+    ch.writeUInt32LE(dt, 12); ch.writeUInt32LE(crc, 16); ch.writeUInt32LE(body.length, 20); ch.writeUInt32LE(raw.length, 24);
+    ch.writeUInt16LE(name.length, 28); ch.writeUInt32LE(off, 42);
+    locals.push(lh, name, body);
+    centrals.push(ch, name);
+    off += 30 + name.length + body.length;
+  }
+  const cd = Buffer.concat(centrals);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(101010256, 0); end.writeUInt16LE(files.length, 8); end.writeUInt16LE(files.length, 10);
+  end.writeUInt32LE(cd.length, 12); end.writeUInt32LE(off, 16);
+  return Buffer.concat([...locals, cd, end]);
+}
+var arCount = (snap) => Object.values(snap.data).reduce((s, r) => s + (Array.isArray(r) ? r.length : 0), 0);
+function arSave(db2, month, kind) {
+  arTable(db2);
+  const snap = arCollect(db2, `${month}-01`, arMonthEnd(month));
+  snap.month = month;
+  const buf = arZlib.gzipSync(Buffer.from(JSON.stringify(snap), "utf8"));
+  run(db2, "INSERT OR REPLACE INTO archive_months (month, kind, size, rows, created_at, data) VALUES (?, ?, ?, ?, datetime('now'), ?)", month, kind, buf.length, arCount(snap), buf);
+  return { month, kind, size: buf.length };
+}
+function arLoad(db2, month) {
+  arTable(db2);
+  const r = get(db2, "SELECT data, created_at FROM archive_months WHERE month = ?", month);
+  if (!r) return null;
+  const snap = JSON.parse(arZlib.gunzipSync(Buffer.from(r.data)).toString("utf8"));
+  snap.savedAt = r.created_at;
+  return snap;
+}
+// First month that has anything in it: earliest week, time off, training, Watchtower send or alert.
+function arFirstMonth(db2) {
+  const c = [];
+  const add = (v) => { if (v && /^\d{4}-\d{2}/.test(String(v))) c.push(String(v).slice(0, 7)); };
+  add(get(db2, "SELECT MIN(id) AS v FROM app_docs WHERE collection = 'weeks' AND data IS NOT NULL")?.v);
+  for (const t of arDocs(db2, "timeoff")) add(t.startDate);
+  add(arTry(() => get(db2, "SELECT MIN(week) AS v FROM training_logs")?.v, null));
+  add(arTry(() => get(db2, "SELECT MIN(at) AS v FROM watchtower_sends")?.v, null));
+  add(arTry(() => get(db2, "SELECT MIN(day) AS v FROM push_log")?.v, null));
+  return c.sort()[0] ?? null;
+}
+var arBusy = false;
+// Runs every 10 minutes: once it is 2 AM or later on the 1st (beach time), save last month. On the first run,
+// also back-fill every earlier month that has data (up to 3 years), so the archive starts complete.
+function arTick(db2) {
+  if (arBusy) return;
+  arBusy = true;
+  try {
+    arTable(db2);
+    const today = beachToday(), cur = today.slice(0, 7);
+    const have = new Set(all(db2, "SELECT month FROM archive_months").map((r) => r.month));
+    const last = arPrevMonth(cur);
+    const ready = today > `${cur}-01` || arBeachHour() >= AR_SAVE_HOUR;
+    if (ready && !have.has(last)) { arSave(db2, last, "auto"); have.add(last); }
+    const first = arFirstMonth(db2);
+    if (first) {
+      let m = first, n = 0;
+      const floor = addDays(`${cur}-01`, -1100).slice(0, 7);
+      if (m < floor) m = floor;
+      for (; m < last && n < 40; m = arNextMonth(m), n++) if (!have.has(m)) arSave(db2, m, "backfill");
+    }
+  } catch (e) {
+    console.error("archive:", e?.message ?? e);
+  } finally {
+    arBusy = false;
+  }
+}
+function arStart(db2) {
+  arTable(db2);
+  const t0 = setTimeout(() => arTick(db2), 15e3);
+  t0.unref?.();
+  const t = setInterval(() => arTick(db2), Number(process.env.ARCHIVE_TICK_MS) || 6e5);
+  t.unref?.();
+}
+function arDisk() {
+  const p = process.env.DB_PATH ?? "./data/beach-patrol.db";
+  let total = null, free = null, db = 0;
+  try { const s = arFs.statfsSync(arPath.dirname(arPath.resolve(p))); total = s.blocks * s.bsize; free = s.bavail * s.bsize; } catch {}
+  for (const x of ["", "-wal", "-shm"]) { try { db += arFs.statSync(p + x).size; } catch {} }
+  return { total, free, used: total != null && free != null ? total - free : null, db };
+}
+// The parts (months) a range needs: a month that was saved comes from its saved copy, anything else from live data.
+function arParts(db2, from, to) {
+  const cur = beachToday().slice(0, 7), out = [];
+  for (let m = from.slice(0, 7); m <= to.slice(0, 7); m = arNextMonth(m)) {
+    const saved = m < cur ? arLoad(db2, m) : null;
+    const lo = `${m}-01` < from ? from : `${m}-01`, hi = arMonthEnd(m) > to ? to : arMonthEnd(m);
+    const snap = saved ?? arCollect(db2, lo, hi);
+    out.push({ month: m, saved: !!saved, savedAt: saved?.savedAt ?? "", snap, from: lo, to: hi });
+  }
+  return out;
+}
+function arPdfs(db2, from, to, sets, prefix = "") {
+  const f = [];
+  if (sets.has("schedules")) {
+    for (const r of arTry(() => all(db2, "SELECT week, version, data FROM week_pdfs WHERE week >= ? AND week <= ? ORDER BY week, version, created_at", weekStartOf(from), to), [])) f.push({ name: `${prefix}schedules/published-versions/schedule-${r.week}-v${r.version}.pdf`, data: Buffer.from(r.data) });
+  }
+  const months = [];
+  for (let m = from.slice(0, 7); m <= to.slice(0, 7); m = arNextMonth(m)) if (`${m}-01` >= from && arMonthEnd(m) <= to) months.push(m);
+  if (months.length && sets.has("schedules")) for (const r of arTry(() => all(db2, `SELECT month, data FROM month_reports WHERE month IN (${months.map(() => "?").join(",")})`, ...months), [])) f.push({ name: `${prefix}schedules/monthly-report-${r.month}.pdf`, data: Buffer.from(r.data) });
+  if (months.length && sets.has("training")) for (const r of arTry(() => all(db2, `SELECT month, kind, fmt, data FROM training_reports WHERE month IN (${months.map(() => "?").join(",")})`, ...months), [])) f.push({ name: `${prefix}training/${r.kind}-training-${r.month}.${r.fmt}`, data: Buffer.from(r.data) });
+  return f;
+}
+// Build the zip for a range. One flat set of files for a week or a month; one folder per month for a year or all.
+function arBuild(db2, from, to, sets, pay, title, perMonth) {
+  const parts = arParts(db2, from, to);
+  const files = [];
+  const filesFor = (part, lo, hi, prefix) => {
+    const D = arSlice(part.snap, lo, hi, sets);
+    for (const [set, key, name] of AR_FILES) if (sets.has(set)) files.push({ name: prefix + name, data: arCsv(D[key] ?? [], pay) });
+    files.push({ name: prefix + "data.json", data: JSON.stringify({ app: "beach-patrol-hub", from: lo, to: hi, savedAt: part.savedAt || null, live: !part.saved, sets: [...sets], data: pay ? D : Object.fromEntries(Object.entries(D).map(([k, rows]) => [k, rows.map((r) => Object.fromEntries(Object.entries(r).filter(([c]) => !c.startsWith("$"))))])), raw: pay ? part.snap.raw : arStripPay(part.snap.raw ?? {}) }, null, 1) });
+    files.push(...arPdfs(db2, lo, hi, sets, prefix));
+  };
+  if (perMonth) {
+    for (const p of parts) filesFor(p, p.from, p.to, `${p.month}/`);
+  } else if (parts.length === 1) {
+    filesFor(parts[0], from, to, "");
+  } else {
+    // A week that crosses two months: merge both parts into one set of files.
+    const merged = { data: {}, raw: { weeks: {}, timeoff: [] } };
+    for (const p of parts) {
+      const D = arSlice(p.snap, p.from, p.to, sets);
+      for (const [k, rows] of Object.entries(D)) merged.data[k] = AR_STATE.has(k) ? rows : [...new Map([...merged.data[k] ?? [], ...rows].map((r) => [JSON.stringify(r), r])).values()];
+      merged.raw = { ...p.snap.raw, weeks: { ...merged.raw.weeks, ...p.snap.raw?.weeks ?? {} }, timeoff: [...new Map([...merged.raw.timeoff, ...p.snap.raw?.timeoff ?? []].map((t) => [String(t.id), t])).values()] };
+    }
+    filesFor({ snap: merged, saved: parts.every((p) => p.saved), savedAt: parts.map((p) => p.savedAt).filter(Boolean).join(", ") }, from, to, "");
+  }
+  files.unshift({ name: "README.txt", data: arReadme(title, from, to, sets, pay, parts) });
+  return arZip(files);
+}
+async function arRoute(res, path, url, db2, me, method) {
+  arTable(db2);
+  if (path === "/store/archive" && method === "GET") {
+    const today = beachToday(), cur = today.slice(0, 7);
+    const months = all(db2, "SELECT month, kind, size, rows, created_at FROM archive_months ORDER BY month DESC");
+    const total = months.reduce((s, r) => s + r.size, 0);
+    const pdfBytes = arTry(() => (get(db2, "SELECT COALESCE(SUM(size),0) AS s FROM week_pdfs").s || 0) + (get(db2, "SELECT COALESCE(SUM(size),0) AS s FROM month_reports").s || 0) + (get(db2, "SELECT COALESCE(SUM(size),0) AS s FROM training_reports").s || 0), 0);
+    return json(res, 200, {
+      today, current: cur, first: arFirstMonth(db2), saveHour: AR_SAVE_HOUR,
+      next: { month: cur, on: `${arNextMonth(cur)}-01` },
+      months: months.map((r) => ({ month: r.month, kind: r.kind, size: r.size, rows: r.rows, at: r.created_at })),
+      archiveBytes: total, pdfBytes, disk: arDisk(), sets: AR_SETS
+    }, { "cache-control": "no-store" });
+  }
+  if (path === "/store/archive/zip" && method === "GET") {
+    const range = url.searchParams.get("range") ?? "", key = url.searchParams.get("key") ?? "";
+    const pay = url.searchParams.get("pay") === "1";
+    const want = (url.searchParams.get("sets") ?? "").split(",").filter(Boolean);
+    const sets = new Set(want.length ? want.filter((s) => AR_SETS.some(([k]) => k === s)) : AR_SETS.map(([k]) => k));
+    if (!sets.size) throw new HttpErr(400, "Pick at least one kind of data.");
+    const today = beachToday();
+    let from, to, title, name, perMonth = false;
+    if (range === "week") {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) throw new HttpErr(400, "Bad week.");
+      from = weekStartOf(key); to = addDays(from, 6); title = `Week of ${from}`; name = `beach-patrol-week-${from}`;
+    } else if (range === "month") {
+      if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(key)) throw new HttpErr(400, "Bad month.");
+      from = `${key}-01`; to = arMonthEnd(key); title = key; name = `beach-patrol-${key}`;
+    } else if (range === "year") {
+      if (!/^\d{4}$/.test(key)) throw new HttpErr(400, "Bad year.");
+      from = `${key}-01-01`; to = `${key}-12-31`; title = `Year ${key}`; name = `beach-patrol-${key}`; perMonth = true;
+    } else if (range === "all") {
+      from = `${arFirstMonth(db2) ?? today.slice(0, 7)}-01`; to = today; title = "Everything"; name = `beach-patrol-all-${today}`; perMonth = true;
+    } else throw new HttpErr(400, "Pick week, month, year or all.");
+    if (to > today) to = today;
+    if (from > to) throw new HttpErr(400, "Nothing to download for dates in the future.");
+    const fm = arFirstMonth(db2);
+    if (perMonth && fm && from < `${fm}-01`) from = `${fm}-01`;
+    const zip = arBuild(db2, from, to, sets, pay, title, perMonth);
+    res.writeHead(200, { "content-type": "application/zip", "content-length": zip.length, "content-disposition": `attachment; filename="${name}.zip"`, "cache-control": "no-store" });
+    res.end(zip);
+    return;
+  }
+  if (path === "/store/archive/save" && method === "POST") {
+    const month = url.searchParams.get("month") ?? "";
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new HttpErr(400, "Bad month.");
+    if (month >= beachToday().slice(0, 7)) throw new HttpErr(409, "A month is saved after it ends.");
+    return json(res, 200, arSave(db2, month, "manual"));
+  }
+  throw new HttpErr(404, "Not found.");
+}
+
 function createHostedServer(db2, opts) {
   db2.exec(HOSTED_SCHEMA);
   pushStart(db2);
+  arStart(db2);
   const attempts = /* @__PURE__ */ new Map();
   const lookups = /* @__PURE__ */ new Map();
   const pinFails = /* @__PURE__ */ new Map();
@@ -27393,6 +27849,7 @@ function createHostedServer(db2, opts) {
     if (path === "/store/guard-pins" || path.startsWith("/store/guard-pins/")) return gpAdminRoute(res, path, db2, me, method, req);
     if (path === "/store/tor" || path.startsWith("/store/tor/")) return torAdmin(res, path, url, db2, me, method, req);
     if (path.startsWith("/store/push/")) return pushAdmin(res, path, url, db2, me, method, req);
+    if (path === "/store/archive" || path.startsWith("/store/archive/")) return arRoute(res, path, url, db2, me, method);
     if (path === "/store/snapshot" && method === "GET") {
       const rows = all(db2, "SELECT collection, id, data FROM app_docs WHERE data IS NOT NULL");
       const seq2 = get(db2, "SELECT COALESCE(MAX(seq), 0) AS s FROM app_docs").s;
