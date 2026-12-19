@@ -3881,6 +3881,14 @@ document.addEventListener("change",ev=>{let t=ev.target;if(!t.closest?.("#pa-adm
 // Settings landing: live count on the Alerts card.
 (()=>{let ob=stHome.bind;stHome.bind=function(...a){ob&&ob.apply(this,a);paApi("/store/push/overview").then(o=>{PA.ov=o;let d=document.querySelector('.st-card[href="#alerts"] .st-d');if(d){let on=o.guards.filter(x=>x.phones.length).length;d.textContent=`Push alerts to guards' phones \u00B7 ${on} of ${o.guards.length} on${o.rules.enabled?"":" \u00B7 paused"}`}}).catch(()=>{})}})();
 
+/* Supervisor alert taps (Joey 2026-12-19): ?pa=week&ws= opens that week, ?pa=dc&ws= that week's Daily changes, ?pa=wt the Watchtower Overview. */
+(function(){let q=new URLSearchParams(location.search),a=q.get("pa"),ws=q.get("ws");if(!/^(week|dc|wt)$/.test(a||""))return;history.replaceState(null,"",location.pathname+location.hash);
+  if(a==="wt"){try{localStorage.setItem("bp.wt.tab","overview")}catch{}setTimeout(()=>{wtS.tab="overview"},0);return}
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(ws||""))return;
+  setTimeout(()=>{let w=et(ws),n=0;Z.weekStart=w;let t=setInterval(()=>{let b=document.querySelector("#daily-changes"),ph=document.querySelector("#wdc-dc");if(!b&&!ph){++n>2400&&clearInterval(t);return}clearInterval(t);
+    // Phones show this week's day view only: Daily changes still open on the alert's week; another week's changes need a tablet or computer.
+    if(ph){a==="dc"?setTimeout(()=>dcOpen(w),200):w!==et(Et())&&X(`The week of ${new Date(w+"T12:00").toLocaleDateString("en-US",{month:"short",day:"numeric"})} changed. Open the Schedule on a tablet or computer to see that week.`);return}
+    if(Z.weekStart!==w){Z.weekStart=w;_.selected=null;_.attnIndex=-1;We(!0)}a==="dc"&&setTimeout(()=>dcOpen(Z.weekStart),200)},250)},0)})();
 var Og={render(){bpeSync();let E=!!P.weeks.get(Z.weekStart)?._edit,e=Ta(Z.weekStart),t=e.totals,r=t.openSlots?Math.round(t.filled/t.openSlots*100):0,n=e.status==="published";return n&&(_.selected=null),y`
       <header class="topbar${Z.weekStart===et(ll())?" is-current":""}">
         <div class="weeknav">
@@ -6440,9 +6448,9 @@ function sheet(mode,justOn,err){
   document.addEventListener("keydown",function k(e){if(e.key==="Escape"){close();document.removeEventListener("keydown",k)}});
   document.body.append(ov);ov.querySelector("button:not(.pa-x)")?.focus();
 }
-// A tapped log alert opens Daily Logs (?pa=logs).
-(function(){let q=new URLSearchParams(location.search);if(q.get("pa")!=="logs")return;history.replaceState(null,"",location.pathname+location.hash);let n=0,t=setInterval(()=>{let b=document.querySelector("[data-dailylogs]");if(b){clearInterval(t);b.click()}else if(++n>40)clearInterval(t)},250)})();
-SUP&&navigator.serviceWorker.addEventListener("message",e=>{let u=e.data&&e.data.pushGo;if(typeof u==="string"&&u.startsWith(location.origin)){location.href=u;/pa=logs/.test(u)&&location.reload()}});
+// A tapped log alert opens Daily Logs (?pa=logs), and that log's form when it names one (&log=squad|stand|clean).
+(function(){let q=new URLSearchParams(location.search);if(q.get("pa")!=="logs")return;let lg=q.get("log");lg=/^(squad|stand|clean)$/.test(lg||"")?lg:"";history.replaceState(null,"",location.pathname+location.hash);let n=0,t=setInterval(()=>{let b=document.querySelector("[data-dailylogs]");if(b){clearInterval(t);b.click();if(!lg)return;let m=0,u=setInterval(()=>{let o=document.querySelector(`.dl-pick [data-dl="${lg}"]:not([disabled])`);if(o){clearInterval(u);o.click()}else if(++m>20)clearInterval(u)},100)}else if(++n>40)clearInterval(t)},250)})();
+SUP&&navigator.serviceWorker.addEventListener("message",e=>{let u=e.data&&e.data.pushGo;if(typeof u==="string"&&u.startsWith(location.origin)){location.href=u}});
 let q=0;const kick=()=>{if(q)return;q=requestAnimationFrame(()=>{q=0;refresh()})};
 new MutationObserver(kick).observe(document.body,{childList:!0,subtree:!0});
 addEventListener("hashchange",kick);addEventListener("focus",()=>{S.at=0;kick()});

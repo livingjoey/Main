@@ -26502,18 +26502,20 @@ async function pushLogsTick(db2, R, guards, today, now, quiet) {
   for (const g of guards) {
     const kk = kind && `L|${g}|${kind}|${today}`, kc = cleanWin && `L|${g}|clean|${today}`;
     if ((!kk || pst(db2, kk)) && (!kc || pst(db2, kc))) continue;
-    const t = wtGuardToday(db2, g), url = `/?pa=logs#my/${g}`;
+    const t = wtGuardToday(db2, g), lk = (k) => `/?pa=logs${k ? `&log=${k}` : ""}#my/${g}`;
     const sq = t.due && t.squad ? String(t.squad) : "";
-    const items = [sq && `Squad Check-out (${sq})`, t.stand?.due && "Stand/Vehicle"].filter(Boolean);
+    const items = [sq && `Squad Check-out (${sq})`, t.stand?.due && "Stand/Vehicle"].filter(Boolean), kinds = [sq && "squad", t.stand?.due && "stand"].filter(Boolean);
     if (kk && !pst(db2, kk)) {
       pstSet(db2, kk, 1);
-      if (t.clean?.due) items.push("Cleaning Log");
+      if (t.clean?.due) items.push("Cleaning Log"), kinds.push("clean");
+      // One log: the tap opens that form. Several: the tap opens the Daily Logs list.
+      const url = lk(kinds.length === 1 ? kinds[0] : "");
       if (items.length && kind === "due") await pushSend(db2, { type: "logs", guards: [g], tag: "logs", url, title: items.length === 1 ? `${items[0].replace(/ \(.*/, "")} due today` : `${items.length} Daily Logs due today`, body: items.length === 1 ? `Your ${items[0]} log is due by ${by}.` : `${pushJoin(items)}. Due by ${by}.` });
       if (items.length && kind === "overdue") await pushSend(db2, { type: "overdue", guards: [g], tag: "logs", url, title: items.length === 1 ? `Overdue: ${items[0].replace(/ \(.*/, "")}` : `Overdue: ${items.length} Daily Logs`, body: items.length === 1 ? `${sq && items[0].startsWith("Squad") ? `${sq} check-out` : items[0]} was due by ${by}. Tap to send it.` : `${pushJoin(items)} were due by ${by}. Tap to send them.` });
       if (kc) pstSet(db2, kc, 1);
     } else if (kc && !pst(db2, kc)) {
       pstSet(db2, kc, 1);
-      if (t.clean?.due) await pushSend(db2, { type: "clean", guards: [g], tag: "logs", url, title: "Cleaning Log due", body: "Today's Cleaning Log hasn't been sent yet. Tap to fill it in." });
+      if (t.clean?.due) await pushSend(db2, { type: "clean", guards: [g], tag: "logs", url: lk("clean"), title: "Cleaning Log due", body: "Today's Cleaning Log hasn't been sent yet. Tap to fill it in." });
     }
   }
 }
@@ -26815,7 +26817,7 @@ async function pushSvTick(db2, R, today, now, quiet) {
       if (!S.daily) return;
       const oldM = new Map(old.map((c) => [c.id, c])), curM = new Map(dc.map((c) => [c.id, c]));
       const lines = [...dc.filter((c) => oldM.get(c.id)?.t !== c.t).map((c) => `${pushDay(c.d)}: ${c.t}`), ...old.filter((c) => !curM.has(c.id)).map((c) => `${pushDay(c.d)}: cleared ${c.t}`)];
-      if (lines.length) await send("sv_daily", lines.length === 1 ? "Daily changes updated" : `Daily changes: ${lines.length} updates`, more(lines), "/#schedule", by());
+      if (lines.length) await send("sv_daily", lines.length === 1 ? "Daily changes updated" : `Daily changes: ${lines.length} updates`, more(lines), `/?pa=dc&ws=${ws}#schedule`, by());
     });
   }
   // Any change to a published schedule (this week and later published weeks).
@@ -26838,7 +26840,7 @@ async function pushSvTick(db2, R, today, now, quiet) {
         const [d, g] = k.split("|");
         lines.push(`${pushDay(d)} ${g}: ${b ? `${b}${a ? ` (was ${a})` : " (added)"}` : `off ${a}`}`);
       }
-      if (lines.length) await send("sv_sched", `Schedule changed: week of ${pushDay(ws).replace(/^\w+ /, "")}`, more(lines), "/#schedule", by());
+      if (lines.length) await send("sv_sched", `Schedule changed: week of ${pushDay(ws).replace(/^\w+ /, "")}`, more(lines), `/?pa=week&ws=${ws}#schedule`, by());
     });
   }
   // Noon: one summary of every on-duty guard whose logs are still not sent.
@@ -26855,7 +26857,7 @@ async function pushSvTick(db2, R, today, now, quiet) {
       if (items.length) lines.push(`${g} ${items.join(", ")}`);
     }
     lines.sort((a, b) => a.localeCompare(b, void 0, { numeric: true }));
-    if (lines.length) await send("sv_overdue", `Overdue logs: ${lines.length} guard${lines.length === 1 ? "" : "s"}`, more(lines, 8), "/#watchtower");
+    if (lines.length) await send("sv_overdue", `Overdue logs: ${lines.length} guard${lines.length === 1 ? "" : "s"}`, more(lines, 8), "/?pa=wt#watchtower");
   }
 }
 var PUSH_SW = `/* Beach Patrol Hub: push alerts */
