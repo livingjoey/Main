@@ -3264,7 +3264,7 @@ function wtGroupClean(dlg,f){
     allV=items.find(i=>i.type==="boolean"&&/\ball\b/i.test(i.label)&&/vessel|vehicle|asset|unit/i.test(i.label)),
     asIt=items.find(i=>(WT_REC[i.type]||i.options?.length)&&/asset|vessel|vehicle|unit/i.test(i.label))??items.find(i=>i.type==="assets"),
     other=asIt&&items.find(i=>i!==asIt&&i.fid===asIt.fid&&i.type==="text"&&!i.options?.length),
-    types=items.filter(i=>i.type==="boolean"&&i!==allV),
+    types=items.filter(i=>i.type==="boolean"&&i!==allV),flIt=types.find(i=>/flush/i.test(i.label)),
     when=D('[name="wt__when"]',dlg)?.closest(".wt-fq"),dq=q(dt),hide=el=>{if(!el)return;el.classList.remove("wt-fq");el.classList.add("wt-clhid")};
   D("form",dlg).classList.add("wt-clean");
   if(dq&&when){when.remove();dq.dataset.when="1";let di=dq.querySelector("input[type=datetime-local]");di&&!di.value&&(di.value=wtLocalNow())}
@@ -3276,13 +3276,13 @@ function wtGroupClean(dlg,f){
   vq&&(D("select",vq).value="false",D("select",vq).dataset.tap="1");
   /* window 2: type of cleaning */
   let g2=document.createElement("fieldset");g2.className="wt-fs wt-grp wt-fq wt-cltypes";g2.dataset.sec="Type of cleaning";g2.innerHTML="<legend>Type of cleaning</legend>";
-  let tq=types.map(i=>[i,q(i)]).filter(([,el])=>el),bar2=tq.length>1?wtClSlider(`Slide if all ${tq.length} done`,"All done"):null,grid=document.createElement("div");grid.className="wt-clgrid";
+  let fq=q(flIt),tq=types.filter(i=>i!==flIt).map(i=>[i,q(i)]).filter(([,el])=>el),bar2=tq.length>1?wtClSlider(`Slide if all ${tq.length} done`,"All done"):null,grid=document.createElement("div");grid.className="wt-clgrid";
   bar2&&g2.append(bar2);g2.append(grid);
   let syncAll=()=>{bar2&&bar2.classList.toggle("done",tq.every(([,el])=>D("select",el).value==="true"))};
-  tq.forEach(([i,el])=>{let sel=D("select",el);if(!sel)return;[...sel.options].forEach(o=>{o.value==="true"&&(o.textContent="Done");o.value==="false"&&(o.textContent="Not done")});sel.value="false";sel.dataset.tap="1";
+  let mkTile=(el,box)=>{let sel=D("select",el);if(!sel)return;el.querySelector(".wt-req")?.remove();[...sel.options].forEach(o=>{o.value==="true"&&(o.textContent="Done");o.value==="false"&&(o.textContent="Not done")});sel.value="false";sel.dataset.tap="1";
     el.classList.add("wt-cltile");el.tabIndex=0;el.setAttribute("role","checkbox");let st=document.createElement("small");st.className="wt-clst";let m=document.createElement("i");m.className="wt-clm";m.setAttribute("aria-hidden","true");el.append(m,st);
     let paint=()=>{let on=sel.value==="true";el.classList.toggle("on",on);el.setAttribute("aria-checked",String(on));st.textContent=on?"Done":"Not done"};el._clPaint=paint;paint();
-    let tog=()=>{sel.value=sel.value==="true"?"false":"true";paint();syncAll();navigator.vibrate?.(8)};el.addEventListener("click",tog);el.addEventListener("keydown",e=>{(e.key===" "||e.key==="Enter")&&(e.preventDefault(),e.stopPropagation(),tog())});grid.append(el)});
+    let tog=()=>{sel.value=sel.value==="true"?"false":"true";paint();syncAll();navigator.vibrate?.(8)};el.addEventListener("click",tog);el.addEventListener("keydown",e=>{(e.key===" "||e.key==="Enter")&&(e.preventDefault(),e.stopPropagation(),tog())});box&&box.append(el)};tq.forEach(([,el])=>mkTile(el,grid));fq&&(mkTile(fq,null),fq.classList.add("wide","wt-clflush"),g1.append(fq));
   tq.length%2&&tq.length>1&&tq[tq.length-1][1].classList.add("wide");
   bar2&&(D(".wt-allyes",bar2).onclick=()=>{let nw=tq.filter(([,el])=>D("select",el).value!=="true");tq.forEach(([,el])=>{D("select",el).value="true";el._clPaint()});
     matchMedia("(prefers-reduced-motion: reduce)").matches||nw.forEach(([,el],n)=>{el.classList.remove("wt-popin");el.style.setProperty("--pd",`${180+n*90}ms`);void el.offsetWidth;el.classList.add("wt-popin");setTimeout(()=>el.classList.remove("wt-popin"),1100+n*90)})});
@@ -3294,7 +3294,7 @@ function wtGroupClean(dlg,f){
   let rows=()=>{let ord=FL_GRPS.map(g=>g.id),gp=x=>(FL_TYPES.find(t=>t.id===x.type)||FL_TYPES[1]).grp,bad=x=>x.status==="out"||x.status==="shop",srt=(a,b)=>a.unit.localeCompare(b.unit,void 0,{numeric:!0}),
       tile=x=>`<button type="button" class="wt-clt${sel.has(x.id)?" on":""}${bad(x)?" bad":""}" data-cl="${dl(x.id)}" aria-pressed="${sel.has(x.id)}"><span class="wt-clti">${flIco(x.type,18)}</span><b>${dl(x.unit.toUpperCase())}</b>${x.status==="out"?'<em class="wt-clb out">Out of service</em>':x.status==="shop"?'<em class="wt-clb shop">In the shop</em>':""}</button>`,
       vis=fleet.filter(x=>!used.includes(x.id)),good=vis.filter(x=>!bad(x)),grps=ord.map(g=>[FL_GRPS.find(z=>z.id===g),good.filter(x=>gp(x)===g).sort(srt)]).filter(([,a])=>a.length),low=vis.filter(bad).sort((a,b)=>(a.status===b.status?0:a.status==="out"?-1:1)||srt(a,b));
-    list.innerHTML=(used.length?'<p class="wt-clmore">Also cleaned?</p>':"")+grps.map(([g,a])=>`<div class="wt-clsec"><h4>${flIco(g.icon,15)} ${dl(g.name)}</h4><div class="wt-cltiles">${a.map(tile).join("")}</div></div>`).join("")+(low.length?`<div class="wt-clsec wt-cllow"><h4>Out of service · In the shop</h4><div class="wt-cltiles">${low.map(tile).join("")}</div></div>`:"")+(fleet.length?"":'<span class="muted small">No vehicles in the Fleet tab yet.</span>');
+    list.innerHTML=(used.length?'<p class="wt-clmore">Also cleaned?</p>':"")+grps.map(([g,a])=>`<div class="wt-clsec" data-g="${g.id}"><h4>${flIco(g.icon,15)} ${dl(g.name)}</h4><div class="wt-cltiles">${a.map(tile).join("")}</div></div>`).join("")+(low.length?`<div class="wt-clsec wt-cllow"><h4>Out of service · In the shop</h4><div class="wt-cltiles">${low.map(tile).join("")}</div></div>`:"")+(fleet.length?"":'<span class="muted small">No vehicles in the Fleet tab yet.</span>');if(fq){let vs=Y(".wt-clsec",list).find(x=>x.dataset.g==="vessels");vs?vs.append(fq):(g1.append(fq))}
     Y("[data-cl]",list).forEach(b=>b.onclick=()=>{let id=b.dataset.cl;sel.has(id)?sel.delete(id):sel.add(id);b.classList.toggle("on",sel.has(id));b.setAttribute("aria-pressed",String(sel.has(id)));push()})},
     usedPill=()=>{let u=fleet.filter(x=>used.includes(x.id));ubar.hidden=!!u.length;wrap.innerHTML=u.length?`<div class="wt-clused"><span class="wt-clusedck">✓</span><span><b>Assets used today</b><small>${u.map(x=>dl(x.unit.toUpperCase())).join(" · ")}</small></span><button type="button" class="wt-clundo">Undo</button></div>`:"";
       let un=D(".wt-clundo",wrap);un&&(un.onclick=()=>{used.forEach(id=>sel.delete(id));used=[];ubar.classList.remove("done");usedPill();rows();push()})},
@@ -5315,6 +5315,7 @@ html body .wt-bubbles .wt-taps button.wt-taprt{grid-column:1/-1;justify-self:cen
 .dl-mopt.dl-mdone .dl-mi{background:#dcfce7;color:#15803d}
 .dl-mopt.dl-mdone small{color:#15803d}
 @media (prefers-reduced-motion:reduce){.dl-mopt.dl-mdue{animation:none;box-shadow:0 0 12px rgba(220,38,38,.45)}}
+.wt-clsec .wt-fq.wt-clflush{margin-top:8px!important;min-height:58px}
 </style>
 <style id="gp-css">
 /* ---------- Personal guard PINs (admin card, list badges, guard set-up) ---------- */
