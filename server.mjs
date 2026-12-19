@@ -25812,9 +25812,13 @@ async function wtPull(db2) {
   const forms = wtGuardForms(db2).filter((f) => /squad|clean/i.test(f.name) || WT_STAND_RE.test(f.name));
   const people = all(db2, "SELECT data FROM app_docs WHERE collection = 'personnel' AND data IS NOT NULL").map((r) => JSON.parse(r.data)).filter((p) => p.lgNumber);
   const since = new Date(Date.now() - 9 * 864e5).toISOString().replace(/\.\d+Z$/, "Z");
+  db2.exec("CREATE TABLE IF NOT EXISTS watchtower_pull_state (form_id TEXT PRIMARY KEY, full_at TEXT)");
   for (const f of forms) {
-    for (let page = 1; page <= 5; page++) {
-      const d = await wtCall(`/v2/forms/${encodeURIComponent(f.id)}/responses?startDate=${encodeURIComponent(since)}&limit=100&page=${page}`);
+    // Joey (2026-12-18): the first pull of each form fetches its whole history; later pulls only the last 9 days.
+    const full = !get(db2, "SELECT full_at FROM watchtower_pull_state WHERE form_id = ?", f.id);
+    for (let page = 1; page <= (full ? 2000 : 5); page++) {
+      if (full && page > 1) await new Promise((r) => setTimeout(r, 150));
+      const d = await wtCall(`/v2/forms/${encodeURIComponent(f.id)}/responses?${full ? "" : `startDate=${encodeURIComponent(since)}&`}limit=100&page=${page}`);
       for (const r of Array.isArray(d?.data) ? d.data : []) {
         if (!r || !r.id || r.draft) continue;
         const items = (Array.isArray(r.answers) ? r.answers : []).flatMap((a) => Array.isArray(a?.items) ? a.items : []);
@@ -25828,6 +25832,7 @@ async function wtPull(db2) {
       }
       if (!d?.pagination?.hasNextPage) break;
     }
+    if (full) run(db2, "INSERT OR REPLACE INTO watchtower_pull_state (form_id, full_at) VALUES (?, datetime('now'))", f.id);
   }
 }
 function wtPullKick(db2, maxAgeMs = 18e4) {
