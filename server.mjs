@@ -25557,6 +25557,7 @@ var HOME_ICONS = {
   "/icon-192.png": ["icon-192.png", "image/png"],
   "/icon-512.png": ["icon-512.png", "image/png"],
   "/icon-maskable-512.png": ["icon-maskable-512.png", "image/png"],
+  "/badge-96.png": ["badge-96.png", "image/png"],
   "/manifest.webmanifest": ["manifest.webmanifest", "application/manifest+json"]
 };
 // Welcome-back logo reveal: the emblem cut into its parts (Joey, 2026-12-18).
@@ -26470,7 +26471,13 @@ function pstSet(db2, k, v) {
 }
 var pushForget = (db2, g) => run(db2, "DELETE FROM push_state WHERE k LIKE ? OR k = ?", `d|${g}|%`, `t|${g}`);
 // Send one alert to some guards (every phone of theirs that wants this type). Returns the log id or null.
-async function pushSend(db2, { type, guards, title, body: text, url = "/", by = "", tag = "" }) {
+// Watch-friendly extras (Joey picked style B, 2026-12-19): today/tomorrow alerts replace their older card, one action chip
+// on Android/Wear OS (iPhone ignores it), high urgency for overdue and same-day changes.
+var PUSH_TAG = { today: "today", sched: "tmrw", sv_overdue: "sv_overdue" };
+var PUSH_ACT = { logs: "Open log", overdue: "Open log", clean: "Open log", today: "My schedule", sched: "My schedule", timeoff: "My schedule", sv_fleet: "Open Fleet", sv_daily: "Open schedule", sv_sched: "Open schedule", sv_overdue: "Open Watchtower" };
+var PUSH_HIGH = /* @__PURE__ */ new Set(["overdue", "message", "today", "sv_overdue"]);
+async function pushSend(db2, { type, guards, title, body: text, url = "/", by = "", tag = "", act = "" }) {
+  tag = tag || PUSH_TAG[type] || "", act = act || PUSH_ACT[type] || "";
   const R = pushRules(db2), always = type === "message" || type === "test";
   if (!always && (!R.enabled || !type.startsWith("sv_") && R.types[type === "clean" ? "logs" : type] === false)) return null;
   let ids = [...new Set(guards.map((g) => String(g).toUpperCase()))];
@@ -26483,7 +26490,7 @@ async function pushSend(db2, { type, guards, title, body: text, url = "/", by = 
   const logId = run(db2, "INSERT INTO push_log (day, type, title, body, url, by) VALUES (?, ?, ?, ?, ?, ?)", beachToday(), type, title.slice(0, 120), text.slice(0, 400), url, String(by ?? "").slice(0, 80)).lastId;
   await Promise.all(use.map(async (s) => {
     const tok = pushCr.randomBytes(12).toString("base64url");
-    const st = await pushOne(db2, s, { title, body: text, url, tok, tag }, type === "overdue" || type === "message" ? "high" : "normal");
+    const st = await pushOne(db2, s, { title, body: text, url, tok, tag, act }, PUSH_HIGH.has(type) ? "high" : "normal");
     run(db2, "INSERT INTO push_deliv (log_id, guard, sub_id, status, tok) VALUES (?, ?, ?, ?, ?)", logId, s.guard, s.id, st, tok);
   }));
   return logId;
@@ -26522,6 +26529,8 @@ async function pushDiff(db2, key, cur, wait, quiet, fire) {
   pstSet(db2, key, { sig });
   await fire(JSON.parse(snap.sig));
 }
+var pushClip = (t, n) => { t = String(t).replace(/\s+/g, " ").trim(); return t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t; };
+var pushSqName = (sq) => /squad/i.test(String(sq)) ? String(sq) : `Squad ${sq}`;
 var pushJoin = (a) => a.length < 2 ? a.join("") : `${a.slice(0, -1).join(", ")} and ${a[a.length - 1]}`;
 async function pushLogsTick(db2, R, guards, today, now, quiet) {
   if (quiet || !(wtKeys().id && wtKeys().secret)) return;
@@ -26542,12 +26551,15 @@ async function pushLogsTick(db2, R, guards, today, now, quiet) {
       if (t.clean?.due) items.push("Cleaning Log"), kinds.push("clean");
       // One log: the tap opens that form. Several: the tap opens the Daily Logs list.
       const url = lk(kinds.length === 1 ? kinds[0] : "");
-      if (items.length && kind === "due") await pushSend(db2, { type: "logs", guards: [g], tag: "logs", url, title: items.length === 1 ? `${items[0].replace(/ \(.*/, "")} due today` : `${items.length} Daily Logs due today`, body: items.length === 1 ? `Your ${items[0]} log is due by ${by}.` : `${pushJoin(items)}. Due by ${by}.` });
-      if (items.length && kind === "overdue") await pushSend(db2, { type: "overdue", guards: [g], tag: "logs", url, title: items.length === 1 ? `Overdue: ${items[0].replace(/ \(.*/, "")}` : `Overdue: ${items.length} Daily Logs`, body: items.length === 1 ? `${sq && items[0].startsWith("Squad") ? `${sq} check-out` : items[0]} was due by ${by}. Tap to send it.` : `${pushJoin(items)} were due by ${by}. Tap to send them.` });
+      // Style B: the title names the log, the body adds the time (short enough for a watch).
+      const nm = items.map((x) => x.startsWith("Squad") ? `${pushSqName(sq)} check-out` : x === "Stand/Vehicle" ? "Stand/Vehicle log" : x), act = items.length === 1 ? "Open log" : "Open logs";
+      const cap = (x) => x.charAt(0).toUpperCase() + x.slice(1);
+      if (items.length && kind === "due") await pushSend(db2, { type: "logs", guards: [g], tag: "logs", url, act, title: items.length === 1 ? `${cap(nm[0])} due` : `${items.length} logs due by ${by}`, body: items.length === 1 ? `Send by ${by} today.` : nm.join(", ") });
+      if (items.length && kind === "overdue") await pushSend(db2, { type: "overdue", guards: [g], tag: "logs", url, act, title: items.length === 1 ? `${cap(nm[0])} overdue` : `${items.length} logs overdue`, body: items.length === 1 ? `Was due by ${by}. Open the hub to send it.` : `${nm.join(", ")}\nWere due by ${by}.` });
       if (kc) pstSet(db2, kc, 1);
     } else if (kc && !pst(db2, kc)) {
       pstSet(db2, kc, 1);
-      if (t.clean?.due) await pushSend(db2, { type: "clean", guards: [g], tag: "logs", url: lk("clean"), title: "Cleaning Log due", body: "Today's Cleaning Log hasn't been sent yet. Tap to fill it in." });
+      if (t.clean?.due) await pushSend(db2, { type: "clean", guards: [g], tag: "logs", url: lk("clean"), title: "Cleaning Log not sent", body: "Fill it in before you leave today." });
     }
   }
 }
@@ -26571,22 +26583,23 @@ async function pushSchedTick(db2, R, guards, today, quiet) {
         if (isToday && wtOn && cur.length) {
           try {
             const t = wtGuardToday(db2, g);
-            if (t.due && t.squad) due.push(`Squad Check-out for ${t.squad}`);
-            if (t.stand?.due && (t.stand.moved || added.some((x) => x.k === "stand" || /\batv\b/i.test(`${x.l} ${x.c}`)))) due.push(`Stand/Vehicle log for ${pushJoin(cur.filter((x) => x.k === "stand" || /\batv\b/i.test(`${x.l} ${x.c}`)).map((x) => x.l))}`);
+            if (t.due && t.squad) due.push(`${pushSqName(t.squad)} check-out`);
+            if (t.stand?.due && (t.stand.moved || added.some((x) => x.k === "stand" || /\batv\b/i.test(`${x.l} ${x.c}`)))) due.push(`Stand/Vehicle log (${pushJoin(cur.filter((x) => x.k === "stand" || /\batv\b/i.test(`${x.l} ${x.c}`)).map((x) => x.l))})`);
           } catch {}
         }
-        const dueTxt = due.length ? ` ${pushJoin(due)} ${due.length > 1 ? "are" : "is"} ${pushHM() >= R.overdueAt ? "due now" : `due by ${pushTime12(R.overdueAt)}`}.` : "";
+        const dueTxt = due.length ? ` ${pushJoin(due)} due ${pushHM() >= R.overdueAt ? "now" : `by ${pushTime12(R.overdueAt)}`}.` : "";
         let title, text;
         if (isToday) {
-          if (sq && old.length === 0 && cur.length === 1) title = `Added to ${sq.l} today`, text = dueTxt.trim() || `You're on ${sq.l} today.`;
-          else if (!old.length) title = "Added to today's schedule", text = `You're on ${L(cur)} today.${dueTxt}`;
-          else if (!cur.length) title = "Taken off today's schedule", text = `You're no longer on ${L(old)} today. Check My schedule.`;
-          else if (old.every((o) => cur.some((x) => x.l === o.l))) title = `Added to ${L(added)} today`, text = `You're on ${L(cur)} today.${dueTxt}`;
-          else if (cur.every((x) => old.some((o) => o.l === x.l))) title = `Taken off ${L(old.filter((o) => !cur.some((x) => x.l === o.l)))} today`, text = `You're still on ${L(cur)} today.`;
-          else title = "Your post changed today", text = `You're now on ${L(cur)} (was ${L(old)}).${dueTxt}`;
+          // Style B (Joey, 2026-12-19): title = what changed and where; body = the old post and any logs now due.
+          if (sq && old.length === 0 && cur.length === 1) title = `Today: you're on ${sq.l}`, text = dueTxt.trim() || "Added to today's schedule.";
+          else if (!old.length) title = `Today: you're on ${L(cur)}`, text = `Added to today's schedule.${dueTxt}`;
+          else if (!cur.length) title = `Off ${L(old)} today`, text = "You've been taken off today's schedule.";
+          else if (old.every((o) => cur.some((x) => x.l === o.l))) title = `Today: added to ${L(added)}`, text = `You're on ${L(cur)}.${dueTxt}`;
+          else if (cur.every((x) => old.some((o) => o.l === x.l))) title = `Off ${L(old.filter((o) => !cur.some((x) => x.l === o.l)))} today`, text = `Still on ${L(cur)}.`;
+          else title = `Move to ${L(cur)}`, text = `Today. Was ${L(old)}.${dueTxt}`;
         } else {
-          if (!cur.length) title = "You're off tomorrow", text = `${pushDay(d)}: removed from ${L(old)}. Check My schedule.`;
-          else title = "Tomorrow's schedule changed", text = `${pushDay(d)}: ${L(cur)}${old.length ? ` (was ${L(old)})` : ""}.`;
+          if (!cur.length) title = "Off tomorrow", text = `${pushDay(d)}. Taken off ${L(old)}.`;
+          else title = `Tomorrow: ${L(cur)}`, text = `${pushDay(d)}.${old.length ? ` Was ${L(old)}.` : ""}`;
         }
         await pushSend(db2, { type: isToday ? "today" : "sched", guards: [g], url, title, body: text, by: by() });
       });
@@ -26597,16 +26610,17 @@ async function pushSchedTick(db2, R, guards, today, quiet) {
       const add = toff.filter((x) => !oldK.has(k(x))), del = old.filter((x) => !curK.has(k(x)) && x.e >= today);
       if (!add.length && !del.length) return;
       const when = (x) => x.s === x.e ? pushDay(x.s) : `${pushDay(x.s)} to ${pushDay(x.e)}`;
+      // Style B: [title, body]; the title carries the day so it shows on a watch.
       const line = (x, on) => {
         const lb = PUSH_TOFF[x.t] ?? "Time off";
-        if (x.t === "swap_in") return on ? `Swap added: you cover ${when(x)}.` : `Swap removed: you no longer cover ${when(x)}.`;
-        if (x.t === "swap_off") return on ? `Swap added: you're off ${when(x)} (someone covers you).` : `Swap removed: you work ${when(x)} again.`;
-        if (x.t === "extra_workday") return on ? `Scheduled Overtime added: ${when(x)}.` : `Scheduled Overtime removed: ${when(x)} is back to a day off.`;
-        return `${lb} ${on ? "added" : "removed"}: ${when(x)}.`;
+        if (x.t === "swap_in") return on ? [`Swap: you work ${when(x)}`, "Added to your schedule."] : [`Swap removed: ${when(x)}`, "You no longer cover it."];
+        if (x.t === "swap_off") return on ? [`Swap: you're off ${when(x)}`, "Someone covers you."] : [`Swap removed: ${when(x)}`, "You work it again."];
+        if (x.t === "extra_workday") return on ? [`Overtime: ${when(x)}`, "Scheduled Overtime added."] : [`Overtime removed: ${when(x)}`, "Back to a day off."];
+        return [`${lb}: ${when(x)}`, on ? "Added to your schedule." : "Removed from your schedule."];
       };
       const lines = [...add.map((x) => line(x, true)), ...del.map((x) => line(x, false))];
-      const one = lines.length === 1 ? lines[0].match(/^([^:]+): (.*)$/) : null;
-      await pushSend(db2, { type: "timeoff", guards: [g], url, title: one ? one[1] : "Time Off updated", body: one ? one[2].charAt(0).toUpperCase() + one[2].slice(1) : lines.join(" "), by: by() });
+      const one = lines.length === 1 ? lines[0] : null;
+      await pushSend(db2, { type: "timeoff", guards: [g], url, title: one ? one[0] : `Time Off: ${lines.length} changes`, body: one ? one[1] : lines.map((l) => l[0]).join("\n"), by: by() });
     });
   }
 }
@@ -26766,7 +26780,7 @@ async function pushAdmin(res, path, url, db2, me, method, req) {
     let to = b.to === "all" ? ov.guards : b.to === "duty" ? ov.guards.filter((g) => g.duty) : Array.isArray(b.to) ? ov.guards.filter((g) => b.to.map((x) => String(x).toUpperCase()).includes(g.lg)) : [];
     to = to.filter((g) => g.phones.length);
     if (!to.length) throw new HttpErr(400, "None of those guards have alerts on.");
-    const id = await pushSend(db2, { type: "message", guards: to.map((g) => g.lg), title: `Message from ${who}`, body: text, url: "/", by: who });
+    const id = await pushSend(db2, { type: "message", guards: to.map((g) => g.lg), title: pushClip(`${who}: ${text}`, 40), body: text, url: "/", by: who });
     return json(res, 200, { ok: true, id, guards: to.length }, nc);
   }
   if (path === "/store/push/test") {
@@ -26825,7 +26839,8 @@ async function pushSvTick(db2, R, today, now, quiet) {
   const wait = R.waitMin * 6e4, by = () => pushEditor && Date.now() - pushEditor.at < 30 * 6e4 ? pushEditor.name : "";
   const sups = all(db2, "SELECT DISTINCT guard FROM push_subs").map((r) => r.guard).filter(pushIsSv);
   const send = (type, title, text, url, who = "") => sups.length ? pushSend(db2, { type, guards: sups, title, body: text, url, by: who }) : null;
-  const more = (lines, n = 4) => lines.length > n ? `${lines.slice(0, n).join(" · ")} · and ${lines.length - n} more` : lines.join(" · ");
+  // One item per line, so a watch shows a short list instead of one run-on sentence.
+  const more = (lines, n = 4) => lines.length > n ? `${lines.slice(0, n).join("\n")}\nand ${lines.length - n} more` : lines.join("\n");
   // Fleet: new entries in the Fleet change log (config/fleetlog-YYYY-MM).
   const months = [today.slice(0, 7), addDays(`${today.slice(0, 7)}-01`, -1).slice(0, 7)];
   const fl = months.flatMap((m) => Object.values(readDoc(db2, "config", `fleetlog-${m}`)?.entries ?? {})).filter((e) => e && e.id);
@@ -26845,8 +26860,10 @@ async function pushSvTick(db2, R, today, now, quiet) {
           return `${u}: ${ch.join(", ") || "edited"}${e.reason ? ` (${e.reason})` : ""}`;
         };
         const st = fresh.find((e) => (e.changes ?? []).some((c) => c.f === "status"));
-        const t = fresh.length === 1 ? st ? `Fleet: ${st.unit} ${fv("status", st.changes.find((c) => c.f === "status").to)}` : `Fleet change: ${fresh[0].unit || "unit"}` : `Fleet: ${fresh.length} changes`;
-        await send("sv_fleet", t, more(fresh.map(line)), "/#fleet", String(fresh[fresh.length - 1].byName || fresh[fresh.length - 1].by || ""));
+        const t = fresh.length === 1 ? st ? `${st.unit} ${fv("status", st.changes.find((c) => c.f === "status").to).toLowerCase()}` : `${fresh[0].unit || "Unit"} ${fresh[0].action === "added" ? "added" : fresh[0].action === "deleted" ? "removed" : "changed"}` : `Fleet: ${fresh.length} changes`;
+        const who1 = String(fresh[0].byName || fresh[0].by || "");
+        const b1 = fresh.length === 1 && st ? [st.reason, who1 && `Logged by ${who1}.`].filter(Boolean).join(". ").replace(/\.\./g, ".") || line(st) : more(fresh.map(line));
+        await send("sv_fleet", t, b1, "/#fleet", String(fresh[fresh.length - 1].byName || fresh[fresh.length - 1].by || ""));
       }
     }
   }
@@ -26859,7 +26876,7 @@ async function pushSvTick(db2, R, today, now, quiet) {
       if (!S.daily) return;
       const oldM = new Map(old.map((c) => [c.id, c])), curM = new Map(dc.map((c) => [c.id, c]));
       const lines = [...dc.filter((c) => oldM.get(c.id)?.t !== c.t).map((c) => `${pushDay(c.d)}: ${c.t}`), ...old.filter((c) => !curM.has(c.id)).map((c) => `${pushDay(c.d)}: cleared ${c.t}`)];
-      if (lines.length) await send("sv_daily", lines.length === 1 ? "Daily changes updated" : `Daily changes: ${lines.length} updates`, more(lines), `/?pa=dc&ws=${ws}#schedule`, by());
+      if (lines.length) await send("sv_daily", lines.length === 1 ? "Daily Changes updated" : `Daily Changes: ${lines.length} new`, more(lines), `/?pa=dc&ws=${ws}#schedule`, by());
     });
   }
   // Any change to a published schedule (this week and later published weeks).
@@ -26880,9 +26897,9 @@ async function pushSvTick(db2, R, today, now, quiet) {
         const a = (o.get(k) ?? []).join(" + "), b = (n.get(k) ?? []).join(" + ");
         if (a === b) continue;
         const [d, g] = k.split("|");
-        lines.push(`${pushDay(d)} ${g}: ${b ? `${b}${a ? ` (was ${a})` : " (added)"}` : `off ${a}`}`);
+        lines.push(`${pushDay(d).replace(/ .*/, "")} ${g}: ${b ? `${b}${a ? ` (was ${a})` : " (added)"}` : `off ${a}`}`);
       }
-      if (lines.length) await send("sv_sched", `Schedule changed: week of ${pushDay(ws).replace(/^\w+ /, "")}`, more(lines), `/?pa=week&ws=${ws}#schedule`, by());
+      if (lines.length) await send("sv_sched", `Week of ${pushDay(ws).replace(/^\w+ /, "")} edited`, more(lines), `/?pa=week&ws=${ws}#schedule`, by());
     });
   }
   // Noon: one summary of every on-duty guard whose logs are still not sent.
@@ -26896,10 +26913,10 @@ async function pushSvTick(db2, R, today, now, quiet) {
       if (!asg || !asg.length) continue;
       const g = String(p.lgNumber).toUpperCase(), t = wtGuardToday(db2, g);
       const items = [t.due && t.squad && "Squad Check-out", t.stand?.due && "Stand/Vehicle", t.clean?.due && "Cleaning"].filter(Boolean);
-      if (items.length) lines.push(`${g} ${items.join(", ")}`);
+      if (items.length) lines.push(`${g} · ${items.join(", ")}`);
     }
     lines.sort((a, b) => a.localeCompare(b, void 0, { numeric: true }));
-    if (lines.length) await send("sv_overdue", `Overdue logs: ${lines.length} guard${lines.length === 1 ? "" : "s"}`, more(lines, 8), "/?pa=wt#watchtower");
+    if (lines.length) await send("sv_overdue", `${lines.length} guard${lines.length === 1 ? "" : "s"} overdue`, more(lines, 8), "/?pa=wt#watchtower");
   }
 }
 var PUSH_SW = `/* Beach Patrol Hub: push alerts */
@@ -26908,7 +26925,8 @@ self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener("push", (e) => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch (_) { d = { body: e.data ? e.data.text() : "" }; }
-  const o = { body: d.body || "", icon: "/icon-192.png", data: { url: d.url || "/", tok: d.tok || "" } };
+  const o = { body: d.body || "", icon: "/icon-192.png", badge: "/badge-96.png", data: { url: d.url || "/", tok: d.tok || "" } };
+  if (d.act) o.actions = [{ action: "open", title: d.act }];
   if (d.tag) { o.tag = d.tag; o.renotify = true; }
   e.waitUntil(self.registration.showNotification(d.title || "Beach Patrol", o));
 });
