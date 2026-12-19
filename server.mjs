@@ -26255,7 +26255,7 @@ function wtCleanRange(db2, from, to) {
 }
 // Watchtower Overview (admin): each active guard's assignments for a week and which daily logs were due / sent.
 // Due rules (Joey 2026-12-18): Squad Check-out = on Squad 4/11; Stand/ATV log = on a stand or ATV; Training = every working day.
-// Only Squad Check-out exists so far; the others are reported as due but not built.
+// Training comes from the hub's own Training Log tables.
 function wtOverview(db2, weekQ) {
   const today = beachToday();
   const ws = weekStartOf(/^\d{4}-\d{2}-\d{2}$/.test(weekQ ?? "") ? weekQ : today);
@@ -26273,6 +26273,18 @@ function wtOverview(db2, weekQ) {
   const fill = (f, m, key) => { if (!f) return; for (const r of wtLogRows(db2, f.id, ws)) { if (!r.by || r.day > days[6]) continue; const k = `${r.by}|${r.day}`; if (!m.has(k)) { m.set(k, r.at); r.src === "wt" && via.set(`${key}|${k}`, 1); } } };
   fill(sForm, sSent, "stand");
   fill(form, sent, "checkout");
+  // Training Log (Joey 2026-12-19): a day counts as done once the guard logs any workout or skill that beach day.
+  const tSent = new Map();
+  for (const tb of ["training_logs", "training_skill_logs"]) {
+    let rows = [];
+    try { rows = all(db2, `SELECT guard, created_at FROM ${tb} WHERE week IN (?, ?) ORDER BY created_at`, ws, addDays(ws, -7)); } catch {}
+    for (const r of rows) {
+      const w = wtDayOf(String(r.created_at).replace(" ", "T") + "Z");
+      if (!w || !days.includes(w.day)) continue;
+      const k = `${String(r.guard).toUpperCase()}|${w.day}`;
+      if (!tSent.has(k) || tSent.get(k) > w.at) tSent.set(k, w.at);
+    }
+  }
   const entries = published && w.entries ? Object.values(w.entries).filter((e) => e && days.includes(e.date)) : [];
   const guards = people.map((p) => {
     const lg = String(p.lgNumber).toUpperCase();
@@ -26284,7 +26296,7 @@ function wtOverview(db2, weekQ) {
         const work = asg.length > 0;
         const squad = mine.some((a) => a.kind === "medical" && WT_CHECKOUT_SQUADS.includes(String(a.displayName || a.code).match(/\d+/)?.[0] ?? ""));
         const stand = mine.some((a) => a.kind === "stand" || /\batv\b/i.test(`${a.displayName ?? ""} ${a.code ?? ""}`));
-        return { date, asg, due: { checkout: squad && !!form, stand: work && stand, training: work }, sent: { checkout: sent.get(`${lg}|${date}`) ?? null, stand: sSent.get(`${lg}|${date}`) ?? null }, inWt: { checkout: via.has(`checkout|${lg}|${date}`), stand: via.has(`stand|${lg}|${date}`) } };
+        return { date, asg, due: { checkout: squad && !!form, stand: work && stand, training: work }, sent: { checkout: sent.get(`${lg}|${date}`) ?? null, stand: sSent.get(`${lg}|${date}`) ?? null, training: tSent.get(`${lg}|${date}`) ?? null }, inWt: { checkout: via.has(`checkout|${lg}|${date}`), stand: via.has(`stand|${lg}|${date}`) } };
       })
     };
   });
@@ -26297,7 +26309,7 @@ function wtOverview(db2, weekQ) {
     working: entries.filter((e) => e.date === date).reduce((s, e) => s.add(e.personnelId), new Set()).size,
     logs: cRows.filter((r) => r.day === date).map((r) => ({ by: r.by, name: wtStr(nameOf.get(r.by) || r.wtName || "", 80), at: r.at, src: r.src }))
   }));
-  return { weekStart: ws, today, days, published, built: { checkout: !!form, stand: !!sForm, training: false, clean: !!cForm }, cleanHour: WT_CLEAN_HOUR, guards, clean };
+  return { weekStart: ws, today, days, published, built: { checkout: !!form, stand: !!sForm, training: true, clean: !!cForm }, cleanHour: WT_CLEAN_HOUR, guards, clean };
 }
 async function watchtowerRoute(res, path, ctx = {}) {
   const { db2, me, req, method = "GET" } = ctx;
