@@ -25687,7 +25687,7 @@ async function bwxBuild(B, bwxCache) {
       if (bwxCache.last[k] && now - bwxCache.last[k].at < 6 * 36e5) got[k] = bwxCache.last[k];
     }
   });
-  const out = { updatedAt: new Date(now).toISOString(), today: P.date, place: B.place };
+  const out = { updatedAt: new Date(now).toISOString(), today: P.date, place: B.place, beach: Object.keys(BWX_BEACH).find((k) => BWX_BEACH[k] === B) };
   try { if (got.grid) Object.assign(out, bwxGrid(got.grid.v, now)); } catch (e) { console.warn("[conditions] grid parse", e.message); }
   try {
     const per = got.fc?.v?.properties?.periods || [];
@@ -26938,7 +26938,7 @@ function createHostedServer(db2, opts) {
     }
     if (path === "/public/conditions" && method === "GET") {
       try {
-        return json(res, 200, await bwxConditions(bwxBeachFor(db2, req)), { "cache-control": "no-store" });
+        return json(res, 200, await bwxConditions(BWX_BEACH[url.searchParams.get("beach")] ? url.searchParams.get("beach") : bwxBeachFor(db2, req)), { "cache-control": "no-store" });
       } catch (e) {
         return json(res, 502, { error: "Conditions are unavailable right now." }, { "cache-control": "no-store" });
       }
