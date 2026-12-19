@@ -26392,8 +26392,8 @@ function pushDay(iso) {
 }
 function pushRules(db2) {
   const c = readDoc(db2, "config", "push") ?? {};
-  const R = { ...PUSH_DEF, ...c, types: { ...PUSH_DEF.types, ...(c.types && typeof c.types === "object" ? c.types : {}) }, sv: { ...PUSH_SV_DEF, ...(c.sv && typeof c.sv === "object" ? c.sv : {}) } };
-  for (const k of Object.keys(PUSH_SV_DEF)) R.sv[k] = k === "enabled" ? R.sv[k] === true : R.sv[k] !== false;
+  const R = { ...PUSH_DEF, ...c, types: { ...PUSH_DEF.types, ...(c.types && typeof c.types === "object" ? c.types : {}) }, svg: pushSvgIn(c.svg) };
+  delete R.sv;
   R.enabled = R.enabled !== false;
   for (const k of ["dueAt", "overdueAt", "quietFrom", "quietTo"]) R[k] = pushHMok(R[k], PUSH_DEF[k]);
   R.waitMin = Math.max(0, Math.min(30, Math.round(Number(R.waitMin)))) || 0;
@@ -26412,8 +26412,9 @@ var pushForget = (db2, g) => run(db2, "DELETE FROM push_state WHERE k LIKE ? OR 
 // Send one alert to some guards (every phone of theirs that wants this type). Returns the log id or null.
 async function pushSend(db2, { type, guards, title, body: text, url = "/", by = "", tag = "" }) {
   const R = pushRules(db2), always = type === "message" || type === "test";
-  if (!always && (!R.enabled || (type.startsWith("sv_") ? !R.sv.enabled || !R.sv[type.slice(3)] : R.types[type === "clean" ? "logs" : type] === false))) return null;
-  const ids = [...new Set(guards.map((g) => String(g).toUpperCase()))];
+  if (!always && (!R.enabled || !type.startsWith("sv_") && R.types[type === "clean" ? "logs" : type] === false)) return null;
+  let ids = [...new Set(guards.map((g) => String(g).toUpperCase()))];
+  if (type.startsWith("sv_")) ids = ids.filter((g) => R.svg[g]?.[type.slice(3)] === true);
   if (!ids.length) return null;
   const subs = all(db2, `SELECT * FROM push_subs WHERE guard IN (${ids.map(() => "?").join(",")})`, ...ids);
   const pref = PUSH_PREF[type];
@@ -26604,7 +26605,7 @@ async function pushPublic(res, path, url, db2, req, method, gid) {
   if (path === "/public/push/status" && method === "GET") {
     const s = mine(url.searchParams.get("endpoint"));
     const g = get(db2, "SELECT state, at, remind FROM push_guard WHERE guard = ?", gid);
-    return json(res, 200, { key: pushKeys(db2).pub, enabled: R.enabled, sup: R.sv.enabled && pushIsSv(gid), cardDays: R.cardDays, on: !!s, prefs: s ? pushPrefIn(pushPrefs(s)) : null, remind: !!g?.remind, state: g?.state ?? null, phones: get(db2, "SELECT COUNT(*) AS n FROM push_subs WHERE guard = ?", gid).n }, nc);
+    return json(res, 200, { key: pushKeys(db2).pub, enabled: R.enabled, sup: R.svg[gid] ?? null, cardDays: R.cardDays, on: !!s, prefs: s ? pushPrefIn(pushPrefs(s)) : null, remind: !!g?.remind, state: g?.state ?? null, phones: get(db2, "SELECT COUNT(*) AS n FROM push_subs WHERE guard = ?", gid).n }, nc);
   }
   if (method !== "POST") throw new HttpErr(405, "Method not allowed.");
   if (path === "/public/push/subscribe") {
@@ -26655,6 +26656,7 @@ function pushOverview(db2) {
       duty: !!(asg && asg.length),
       phones: mine.map((s) => ({ id: s.id, device: s.device, lastOk: s.last_ok, fails: s.fails, since: s.created_at })),
       sup: pushIsSv(g),
+      svRule: R.svg[g] ?? null,
       prefs: { logs: prefs.some((x) => x.logs), today: prefs.some((x) => x.today), sched: prefs.some((x) => x.sched), sv: prefs.some((x) => x.sv_fleet || x.sv_daily || x.sv_sched || x.sv_overdue) },
       last: last.get(g) ? { at: last.get(g).at, title: last.get(g).title, type: last.get(g).type, opened: !!last.get(g).opened, ok: !!last.get(g).ok } : null
     };
@@ -26681,8 +26683,7 @@ async function pushAdmin(res, path, url, db2, me, method, req) {
     for (const k of Object.keys(PUSH_DEF.types)) types[k] = n.types && typeof n.types === "object" && k in n.types ? n.types[k] !== false : cur.types[k] !== false;
     const next = { enabled: n.enabled ?? cur.enabled, dueAt: pushHMok(n.dueAt ?? cur.dueAt, cur.dueAt), overdueAt: pushHMok(n.overdueAt ?? cur.overdueAt, cur.overdueAt), quietFrom: pushHMok(n.quietFrom ?? cur.quietFrom, cur.quietFrom), quietTo: pushHMok(n.quietTo ?? cur.quietTo, cur.quietTo), waitMin: n.waitMin ?? cur.waitMin, cardDays: n.cardDays ?? cur.cardDays, types };
     if (next.dueAt >= next.overdueAt) throw new HttpErr(400, "The due alert has to come before the overdue alert.");
-    next.sv = {};
-    for (const k of Object.keys(PUSH_SV_DEF)) next.sv[k] = n.sv && typeof n.sv === "object" && k in n.sv ? k === "enabled" ? n.sv[k] === true : n.sv[k] !== false : cur.sv[k];
+    next.svg = "svg" in n ? pushSvgIn(n.svg) : cur.svg;
     writeDoc(db2, "config", "push", { ...next, enabled: next.enabled !== false });
     return json(res, 200, { rules: pushRules(db2) }, nc);
   }
@@ -26724,7 +26725,18 @@ async function pushAdmin(res, path, url, db2, me, method, req) {
 }
 // Supervisor (B unit) alerts (Joey 2026-12-19): an option on Settings > Alerts, off until an admin turns it on.
 // Fleet change log entries, Daily changes updates, any change to a published schedule, and a noon summary of overdue logs.
-var PUSH_SV_DEF = { enabled: false, fleet: true, daily: true, sched: true, overdue: true };
+// Set per supervisor by an admin (Joey 2026-12-19): rules.svg = { B1: { fleet, daily, sched, overdue } }, all off by default.
+var PUSH_SV_KEYS = ["fleet", "daily", "sched", "overdue"];
+function pushSvgIn(v) {
+  const out = {};
+  for (const [g, r] of Object.entries(v && typeof v === "object" ? v : {})) {
+    const id = String(g).toUpperCase();
+    if (!/^B\d{1,4}$/.test(id) || !r || typeof r !== "object") continue;
+    const x = Object.fromEntries(PUSH_SV_KEYS.map((k) => [k, r[k] === true]));
+    if (PUSH_SV_KEYS.some((k) => x[k])) out[id] = x;
+  }
+  return out;
+}
 var PUSH_FL_F = { status: "Status", unit: "Unit", assetNo: "Asset number", type: "Type", model: "Make / model", assigned: "Assigned to", lastService: "Last service", usage: "Miles / hours", desc: "Description" };
 var PUSH_FL_ST = { ok: "In Service", due: "Maintenance Due", out: "Out of Service", shop: "In the Shop" };
 var pushIsSv = (g) => /^B\d/i.test(String(g));
@@ -26735,8 +26747,8 @@ function pushDcText(c) {
   return `${who} out: ${c.reason || "Other"}${c.time ? ` ${c.time}` : ""}${where}`;
 }
 async function pushSvTick(db2, R, today, now, quiet) {
-  const S = R.sv;
-  if (!S.enabled) return run(db2, "DELETE FROM push_state WHERE k LIKE 'sv|%'");
+  const S = Object.fromEntries(PUSH_SV_KEYS.map((k) => [k, Object.values(R.svg).some((x) => x[k])]));
+  if (!PUSH_SV_KEYS.some((k) => S[k])) return run(db2, "DELETE FROM push_state WHERE k LIKE 'sv|%'");
   run(db2, "DELETE FROM push_state WHERE (k LIKE 'sv|w|%' OR k LIKE 'sv|dc|%') AND substr(k, -10) < ?", weekStartOf(today));
   const wait = R.waitMin * 6e4, by = () => pushEditor && Date.now() - pushEditor.at < 30 * 6e4 ? pushEditor.name : "";
   const sups = all(db2, "SELECT DISTINCT guard FROM push_subs").map((r) => r.guard).filter(pushIsSv);
