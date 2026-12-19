@@ -6046,9 +6046,11 @@ const tLocal=(t,short)=>hm12(t.slice(11,13),t.slice(14,16),short);
 const tIso=(iso,short)=>{const p=Object.fromEntries(new Intl.DateTimeFormat("en-US",{timeZone:TZ,hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date(iso)).map(x=>[x.type,x.value]));return hm12(p.hour,p.minute,short)};
 const hLabel=h=>`${h%12||12} ${h<12?"AM":"PM"}`;
 const surfShort=s=>{if(!s)return"";let m;if(/foot or less/i.test(s))return"≤ 1 ft";if(m=/(\d+)\s*to\s*(\d+)\s*feet/i.exec(s))return`${m[1]}–${m[2]} ft`;if(m=/(\d+)\s*(?:foot|feet)/i.exec(s))return`${m[1]} ft`;return s};
-let data=null,at=0,busy=null,open=false;
-function load(force){if(busy)return busy;if(!force&&data&&Date.now()-at<12e4)return Promise.resolve(data);
-  busy=fetch("/public/conditions",{cache:"no-store"}).then(r=>r.ok?r.json():null).then(d=>{if(d){data=d;at=Date.now()}return data}).catch(()=>data).finally(()=>{busy=null});return busy}
+let data=null,at=0,busy=null,open=false,who="",tried="";
+const ls=k=>{try{return localStorage.getItem(k)||""}catch{return""}};
+function load(force){if(busy)return busy;const id=ls("bps-quick-last-id"),pin=ls("bps-quick-pin");if(!force&&data&&who===id&&Date.now()-at<12e4)return Promise.resolve(data);
+  tried=id;const h=id&&pin?{"x-guard-id":id,"x-access-pin":pin}:{};
+  busy=fetch("/public/conditions",{cache:"no-store",credentials:"omit",headers:h}).then(r=>r.ok?r.json():null).then(d=>{if(d){data=d;at=Date.now();who=id}return data}).catch(()=>data).finally(()=>{busy=null});return busy}
 function nextTide(d,n){const now=`${n.date}T${n.hm}`;return(d.tides||[]).find(t=>t.t>now)}
 function pill(d,n){const rip=d.surfZone?.rip,flag=rip==="high"||rip==="moderate",nt=nextTide(d,n);
   const air=d.airNow!=null?`<span class="bwx-seg">${flag?"":ic("cloud")}${d.airNow}°</span>`:"";
@@ -6084,7 +6086,7 @@ function panel(d,n){const sz=d.surfZone||{},rip=sz.rip,flag=rip==="high"||rip===
 function paint(box){const d=data;if(!d||(d.airNow==null&&!d.surfZone&&!d.tides&&!d.water)){box.hidden=true;return}
   box.hidden=false;const n=nowLocal(),rip=d.surfZone?.rip,cls=rip==="high"||rip==="moderate"?"r-"+rip:"plain";
   box.innerHTML=pill(d,n)+`<div class="bwx-panel ${cls}" id="bwx-panel" role="dialog" aria-label="Beach conditions" ${open?"":"hidden"}>${panel(d,n)}</div>`;
-  box.querySelector(".bwx-pill").addEventListener("click",e=>{e.stopPropagation();open=!open;paint(box);if(open)load().then(()=>{})})}
+  box.querySelector(".bwx-pill").addEventListener("click",e=>{e.stopPropagation();open=!open;paint(box);if(open){const d0=data;load().then(d=>{if(d!==d0&&box.isConnected)paint(box)})}})}
 function guardInner(){for(const inner of document.querySelectorAll(".ld.qa .ld-inner")){const back=inner.querySelector(':scope > a.qa-back[aria-label="Back to sign-in"]');if(back&&inner.querySelector(":scope > .qa-adm")&&!inner.querySelector("#qa-pin-in"))return inner}return null}
 let raf=0;
 function scan(){raf=0;const inner=guardInner();
@@ -6093,7 +6095,7 @@ function scan(){raf=0;const inner=guardInner();
   let box=inner.querySelector(":scope > .bwx");
   if(!box){box=document.createElement("div");box.className="bwx";box.hidden=true;inner.prepend(box);inner.classList.add("bwx-on");
     if(data)paint(box);load().then(()=>{if(box.isConnected)paint(box)})}
-  else if(!inner.classList.contains("bwx-on"))inner.classList.add("bwx-on")}
+  else{if(!inner.classList.contains("bwx-on"))inner.classList.add("bwx-on");if(data&&who!==ls("bps-quick-last-id")&&tried!==ls("bps-quick-last-id"))load().then(()=>{if(box.isConnected)paint(box)})}}
 new MutationObserver(()=>{if(!raf)raf=requestAnimationFrame(scan)}).observe(document.body,{childList:true,subtree:true});
 document.addEventListener("click",e=>{if(!open)return;const box=document.querySelector(".bwx");if(box&&!box.contains(e.target)){open=false;paint(box)}});
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&open){const box=document.querySelector(".bwx");open=false;if(box){paint(box);box.querySelector(".bwx-pill")?.focus()}}});
