@@ -3881,6 +3881,20 @@ document.addEventListener("change",ev=>{let t=ev.target;if(!t.closest?.("#pa-adm
 // Settings landing: live count on the Alerts card.
 (()=>{let ob=stHome.bind;stHome.bind=function(...a){ob&&ob.apply(this,a);paApi("/store/push/overview").then(o=>{PA.ov=o;let d=document.querySelector('.st-card[href="#alerts"] .st-d');if(d){let on=o.guards.filter(x=>x.phones.length).length;d.textContent=`Push alerts to guards' phones \u00B7 ${on} of ${o.guards.length} on${o.rules.enabled?"":" \u00B7 paused"}`}}).catch(()=>{})}})();
 
+/* ---------- Guard viewer live refresh (Joey 2026-12-19) ----------
+   When an admin makes a Stand change (or any schedule edit) the guard's open My schedule page picks it up
+   by itself: every 60s while the page is visible, and right away when the guard comes back to the tab,
+   it quietly reloads their schedule (posts, partners, required Daily Logs). It repaints only when
+   something changed, and waits while a window (Daily Logs, a form, Settings) is open. */
+var gvr={busy:!1,pend:!1,at:0};
+function gvrKey(){let m=location.hash.match(/^#my\/([^/]+)(?:\/(\d{4}-\d{2}-\d{2}))?$/);return m?{id:decodeURIComponent(m[1]),week:m[2]??null,k:`${decodeURIComponent(m[1])}|${m[2]??""}`}:null}
+function gvrBusyUI(){let md=document.getElementById("modal");return!!(md&&!md.hidden)||!!document.querySelector(".pa-ov:not([hidden]),.bwx-panel:not([hidden])")}
+function gvrPaint(){if(!gvr.pend)return;if(gvrBusyUI()||document.visibilityState!=="visible")return;gvr.pend=!1;Yn()}
+async function gvrCheck(force){if(gvr.busy||wt!=="hosted"||Qe&&!location.hash.startsWith("#my/"))return;let q=gvrKey();if(!q)return;let c=hn.get(q.k);if(!c||c.state!=="done"||!c.result?.found)return;if(Date.now()-gvr.at<(force?1e4:55e3))return;gvr.busy=!0,gvr.at=Date.now();try{let r=await fg(q.id,q.week,$i()),cur=hn.get(q.k);if(!cur||cur.state!=="done")return;let strip=x=>JSON.stringify(x,(k,v)=>k==="today"&&typeof v==="string"?void 0:v);if(strip(r)!==strip(cur.result)){hn.set(q.k,{state:"done",result:r,at:Date.now()});gvr.pend=!0;gvrPaint()}else cur.at=Date.now()}catch{}finally{gvr.busy=!1}}
+setInterval(()=>{document.visibilityState==="visible"&&(gvrCheck(!1),gvrPaint())},5e3);
+document.addEventListener("visibilitychange",()=>{document.visibilityState==="visible"&&gvrCheck(!0)});
+addEventListener("focus",()=>gvrCheck(!0));
+addEventListener("hashchange",()=>{gvr.at=Date.now(),gvr.pend=!1});
 /* Supervisor alert taps (Joey 2026-12-19): ?pa=week&ws= opens that week, ?pa=dc&ws= that week's Daily changes, ?pa=wt the Watchtower Overview. */
 (function(){let q=new URLSearchParams(location.search),a=q.get("pa"),ws=q.get("ws");if(!/^(week|dc|wt)$/.test(a||""))return;history.replaceState(null,"",location.pathname+location.hash);
   if(a==="wt"){try{localStorage.setItem("bp.wt.tab","overview")}catch{}setTimeout(()=>{wtS.tab="overview"},0);return}
