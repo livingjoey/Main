@@ -26034,7 +26034,16 @@ function wtOverview(db2, weekQ) {
       })
     };
   });
-  return { weekStart: ws, today, days, published, built: { checkout: !!form, stand: !!sForm, training: false }, guards };
+  // Cleaning Log history (Joey 2026-12-19): per day, who sent the Cleaning log and when (one send by anyone = done for the day).
+  const cForm = wtGuardForms(db2).find((f) => /clean/i.test(f.name));
+  const nameOf = new Map(docs("personnel").filter((p) => p.lgNumber).map((p) => [String(p.lgNumber).toUpperCase(), String(p.name ?? "")]));
+  const cRows = cForm ? wtLogRows(db2, cForm.id, ws).filter((r) => days.includes(r.day)) : [];
+  const clean = days.map((date) => ({
+    date,
+    working: entries.filter((e) => e.date === date).reduce((s, e) => s.add(e.personnelId), new Set()).size,
+    logs: cRows.filter((r) => r.day === date).map((r) => ({ by: r.by, name: wtStr(nameOf.get(r.by) || r.wtName || "", 80), at: r.at, src: r.src }))
+  }));
+  return { weekStart: ws, today, days, published, built: { checkout: !!form, stand: !!sForm, training: false, clean: !!cForm }, cleanHour: WT_CLEAN_HOUR, guards, clean };
 }
 async function watchtowerRoute(res, path, ctx = {}) {
   const { db2, me, req, method = "GET" } = ctx;
