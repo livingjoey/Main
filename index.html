@@ -3436,7 +3436,7 @@ function wtOvAct(a,d,gl){let D0=wtOv.data;if(!D0)return;if(a==="slot")return woS
   if(a==="prevw")return wtOvLoad(woAdd(D0.weekStart,-7));if(a==="nextw")return wtOvLoad(woAdd(D0.weekStart,7));
   if(a==="today"){wtOv.mode="day";wtOv.day=D0.today;return D0.days.includes(D0.today)?Yn(!0):wtOvLoad(D0.today)}
   if(a==="week"){wtOv.mode="week";return Yn(!0)}
-  if(a==="clean"){wtOv.mode=wtOv.mode==="clean"?"week":"clean";return Yn(!0)}
+  if(a==="clean"){wtOv.mode=wtOv.mode==="clean"?"week":"clean";wtOv.flip=!0;return Yn(!0)}
   if(a==="day"){wtOv.mode="day";wtOv.day=d;return Yn(!0)}
   if(a==="prevd"||a==="nextd"){let n=woAdd(wtOv.day,a==="prevd"?-1:1);wtOv.day=n;return D0.days.includes(n)?Yn(!0):wtOvLoad(n)}}
 /* built logs due that day and how many were sent */
@@ -3458,13 +3458,14 @@ function woSlot(lg,date){let D0=wtOv.data,g=D0?.guards.find(x=>x.lg===lg),d=g?.d
     <button type="button" class="btn wo-pday" data-wo-day>See the whole day</button></div>`,(dlg,close)=>{let b=D("[data-wo-day]",dlg);b&&(b.onclick=()=>{close();wtOvAct("day",date)})})}
 var woLate=(k,iso)=>(k==="checkout"||k==="stand")&&!!iso&&Number(new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",hour:"numeric",hourCycle:"h23"}).format(new Date(iso)))>=12,WO_LATE='<em class="wo-late" title="Sent after 12 PM">Late</em>',WO_INWT='<em class="wo-inwt" title="Sent in Watchtower, not from the hub" aria-label="Sent in Watchtower"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4h10l-1 4H8zM8 8l-2 13M16 8l2 13M7.2 15h9.6M12 4V2"/></svg></em>';
 function woTime(iso){return new Date(iso).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"})}
+var WO_GLOG='<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1"/><path d="M8.5 10h7M8.5 13.5h7M8.5 17h4"/></svg>';
 /* Cleaning Log history (Joey 2026-12-19): which days of the week the Cleaning log was sent, and by who */
 function woClean(D0,wkNav,pub){let today=D0.today,hr=D0.cleanHour??16,nyH=Number(new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",hour:"numeric",hourCycle:"h23"}).format(new Date())),hh=hr>12?`${hr-12} PM`:hr===12?"12 PM":`${hr} AM`;
   let rows=(D0.clean??D0.days.map(date=>({date,working:0,logs:[]}))).map(c=>{let st=c.logs.length?"ok":c.date>today?"fut":!c.working?"off":c.date===today?nyH>=hr?"due":"wait":"miss";return Object.assign({st},c)}),
     n={ok:0,miss:0};rows.forEach(r=>r.st==="ok"?n.ok++:r.st==="miss"&&n.miss++);
   let who=r=>r.logs.map(l=>y`<div class="wo-clp"><span class="wo-cllg">${l.by||"—"}</span><span class="wo-clnm">${l.name||(l.by?"":"Unknown guard")}</span><span class="wo-cltm">${woTime(l.at)}</span>${l.src==="wt"?$(WO_INWT):""}</div>`);
   let stc=r=>({ok:y`<div class="wo-f wo-ok">${$(WO_CHK)} Completed</div>`,miss:y`<div class="wo-f wo-due wo-miss">${$(WO_X)} Not done</div>`,due:y`<div class="wo-f wo-due">${$(WO_X)} Due now</div>`,wait:y`<div class="wo-f wo-na">Due at ${hh}</div>`,fut:y`<div class="wo-f wo-na">Upcoming</div>`,off:y`<div class="wo-f wo-na">Nobody working</div>`})[r.st];
-  return y`<div class="wo-bar">${wkNav}<button type="button" class="wo-back" data-ov="week">← Back to week</button>${wtOv.loading?y`<span class="muted small">Loading…</span>`:""}
+  return y`<div class="wo-bar">${wkNav}${wtOv.loading?y`<span class="muted small">Loading…</span>`:""}
     <div class="wo-sum"><span class="wo-chip wo-c-done">${$(WO_CHK)} ${n.ok} ${n.ok===1?"day":"days"} cleaned</span><span class="wo-chip wo-c-due">${$(WO_X)} ${n.miss} not done</span></div></div>${pub}
     ${D0.built?.clean===!1?y`<section class="card wt-card wo-note">No Cleaning form is turned on for guards yet. Tick "Guards can send this" on the Cleaning form in the Forms tab.</section>`:""}
     <section class="card wo-card"><table class="wo-t wo-tv wo-cl"><thead><tr><th class="wo-gh">Day</th><th>Cleaning Log</th><th class="wo-gh">Completed by</th></tr></thead><tbody>
@@ -3484,7 +3485,8 @@ function wtOvw(){if(!wtOv.data&&!wtOv.loading&&!wtOv.err)setTimeout(()=>wtOvLoad
       <div class="wo-sum"><span class="wo-chip wo-c-done">${$(WO_CHK)} ${cnt.done} done</span><span class="wo-chip wo-c-part">${cnt.part} partly done</span><span class="wo-chip wo-c-due">${$(WO_X)} ${cnt.none} nothing sent</span><span class="wo-chip wo-c-off">${rows.length} on · ${off} off (hidden)</span></div></div>${pub}
       <section class="card wo-card"><table class="wo-t wo-tv"><thead><tr><th class="wo-gh">Lifeguard</th><th>Assignment</th>${WO_K.map(([,l])=>y`<th>${l}</th>`)}<th>Today</th></tr></thead><tbody>
       ${rows.length?rows.map(r=>{let{due,done}=woCount(r.d);return y`<tr><td class="wo-g"><b>${r.g.name}</b><small>${r.g.lg}</small></td><td class="wo-asgs">${woAsg(r.d.asg)}</td>${WO_K.map(([k])=>y`<td>${fc(r,k)}</td>`)}<td>${due?y`<span class="wo-chip ${done===due?"wo-c-done":done?"wo-c-part":"wo-c-due"}">${done} of ${due} done</span>`:y`<span class="muted small">—</span>`}</td></tr>`}):y`<tr><td colspan="6" class="muted wo-empty">Nobody is working this day.</td></tr>`}</tbody></table></section>`}
-  let wkNav=y`<div class="wo-wkcol"><div class="wo-wk"><button type="button" class="wo-nav" data-ov="prevw" aria-label="Previous week">‹</button><div class="wo-lbl${wk?" wo-now":""}"><b>${f(D0.days[0])} – ${f(D0.days[6])}, ${yr}</b><small>${wk?"THIS WEEK":D0.days[6]<today?"PAST WEEK":"UPCOMING"}</small></div><button type="button" class="wo-nav" data-ov="nextw" aria-label="Next week">›</button></div><button type="button" class="wo-cln${wtOv.mode==="clean"?" on":""}" data-ov="clean" aria-pressed="${wtOv.mode==="clean"?"true":"false"}"><i>${$(DL_MINI.clean)}</i>Cleaning</button></div>`;
+  let cm=wtOv.mode==="clean",fl=wtOv.flip?" wo-flip":"";wtOv.flip&&setTimeout(()=>wtOv.flip=!1,0);
+  let wkNav=y`<div class="wo-wk"><button type="button" class="wo-nav" data-ov="prevw" aria-label="Previous week">‹</button><div class="wo-lblcol"><div class="wo-lbl${wk?" wo-now":""}"><b>${f(D0.days[0])} – ${f(D0.days[6])}, ${yr}</b><small>${wk?"THIS WEEK":D0.days[6]<today?"PAST WEEK":"UPCOMING"}</small></div><button type="button" class="wo-cln${cm?" on":""}${fl}" data-ov="clean" aria-label="${cm?"Guard Logs: back to the week view":"Cleaning Log"}"><i>${$(cm?WO_GLOG:DL_MINI.clean)}</i>${cm?"Guard Logs":"Cleaning Log"}</button></div><button type="button" class="wo-nav" data-ov="nextw" aria-label="Next week">›</button></div>`;
   if(wtOv.mode==="clean")return woClean(D0,wkNav,pub);
   let cnt={done:0,part:0,miss:0};D0.guards.forEach(g=>g.days.forEach(d=>{if(d.date>today||!d.asg.length)return;let{due,done}=woCount(d);due&&(done===due?cnt.done++:done?cnt.part++:cnt.miss++)}));
   return y`<div class="wo-bar">${wkNav}
@@ -5342,11 +5344,14 @@ html body .wt-bubbles .wt-taps button.wt-taprt{grid-column:1/-1;justify-self:cen
 .wo-lbl b{display:block;font-size:15px;letter-spacing:.06em;color:#0f1d3a}.wo-lbl small{font-size:10px;font-weight:800;letter-spacing:.14em;color:#64748b}.wo-lbl.wo-now small{color:#15803d}
 .wo-today{all:unset;cursor:pointer;font-size:13px;font-weight:700;padding:8px 14px;border-radius:10px;border:1.5px solid #0f2445;color:#0f2445;background:#fff}
 .wo-today.on{background:#0f2445;color:#fff}
-.wo-wkcol{display:flex;flex-direction:column;align-items:center;gap:6px}
-.wo-cln{all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:800;letter-spacing:.04em;padding:5px 14px;border-radius:999px;border:1.5px solid #7dd3fc;color:#075985;background:#f0f9ff}
+.wo-wk{align-items:flex-start}.wo-wk>.wo-nav{margin-top:6px}
+.wo-lblcol{display:flex;flex-direction:column;align-items:stretch;gap:6px}
+.wo-cln{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;font-size:11px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;padding:6px 14px;border-radius:10px;border:1px solid #b7e1bf;color:#15803d;background:rgba(34,160,70,.12);transform-origin:50% 50%}
 .wo-cln i{display:inline-flex}.wo-cln svg{width:15px;height:15px}
-.wo-cln:hover{background:#e0f2fe}
-.wo-cln.on{background:#0369a1;border-color:#0369a1;color:#fff}
+.wo-cln:hover{background:rgba(34,160,70,.2)}
+.wo-cln.wo-flip{animation:wo-flip .45s cubic-bezier(.3,.7,.3,1)}
+@keyframes wo-flip{0%{transform:perspective(500px) rotateX(-180deg);opacity:.3}50%{opacity:.6}100%{transform:perspective(500px) rotateX(0);opacity:1}}
+@media (prefers-reduced-motion:reduce){.wo-cln.wo-flip{animation:none}}
 .wo-cln:focus-visible,.wo-today:focus-visible,.wo-back:focus-visible{outline:2px solid #2563eb;outline-offset:2px}
 .wo-cl{min-width:560px}.wo-cl tr.wo-tod td{background:#f6fdf8}.wo-cl td:nth-child(2){width:200px}
 .wo-clby{padding-left:14px!important}
