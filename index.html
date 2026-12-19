@@ -5965,7 +5965,7 @@ addEventListener("hashchange",()=>{q||(q=requestAnimationFrame(tick))});tick();
 </style>
 <style id="bwx-css">
 .ld-inner.bwx-on{padding-top:58px}
-.bwx{position:absolute;top:0;left:50%;transform:translateX(-50%);z-index:30;font-family:'Public Sans',system-ui,sans-serif;color:#0b2346}
+.bwx{position:absolute;top:0;left:50%;transform:translateX(-50%);z-index:35;font-family:'Public Sans',system-ui,sans-serif;color:#0b2346}
 .bwx svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;flex:none;display:block}
 .bwx-pill{display:flex;align-items:center;gap:10px;height:40px;border-radius:999px;padding:0 10px 0 5px;background:linear-gradient(180deg,#fff,#f3f6fa);border:1.5px solid #cfd8e3;font:inherit;font-weight:700;font-size:14px;white-space:nowrap;color:#0b2346;cursor:pointer;-webkit-tap-highlight-color:transparent;box-shadow:0 2px 8px rgba(11,35,70,.06);transition:transform .1s}
 .bwx-pill:active{transform:scale(.97)}
@@ -5999,6 +5999,7 @@ addEventListener("hashchange",()=>{q||(q=requestAnimationFrame(tick))});tick();
 .bwx-t.w .bwx-th{color:#0e6ba8}.bwx-t.sun .bwx-th{color:#c2620a}.bwx-t.td .bwx-th{color:#0f766e}.bwx-t.fc .bwx-th{color:#1e6fb3}
 .bwx-t.rip{background:var(--rbg);border-color:var(--rbd);grid-column:span 2}
 .bwx-t.rip .bwx-th,.bwx-t.rip .bwx-big{color:var(--rc)}
+.bwx-wind{white-space:nowrap;font-size:clamp(18px,5.2vw,24px)}
 .bwx-t.fc{grid-column:1/-1;min-height:0}
 .bwx-panel.plain .bwx-t.fc{grid-column:span 2}
 .bwx-tt{display:grid;grid-template-columns:14px auto 1fr;column-gap:6px;row-gap:3px;margin-top:8px;font-size:13px;align-items:center}
@@ -6075,7 +6076,7 @@ function panel(d,n){const sz=d.surfZone||{},rip=sz.rip,flag=rip==="high"||rip===
   if(d.water)T.push(`<div class="bwx-t w"><div class="bwx-th">${ic("water")}Water</div><div class="bwx-big">${d.water.f}°</div><div class="bwx-sm">${esc(String(d.water.station).replace(/\b\w+/g,w=>w.charAt(0).toUpperCase()+w.slice(1).toLowerCase()))} sensor</div></div>`);
   else if(sz.water)T.push(`<div class="bwx-t w"><div class="bwx-th">${ic("water")}Water</div><div class="bwx-big" style="font-size:17px">${esc(sz.water)}</div><div class="bwx-sm">NWS surf forecast</div></div>`);
   T.push(tides(d,n));
-  if(w.mph!=null)T.push(`<div class="bwx-t"><div class="bwx-th">${ic("wind")}Wind</div><div class="bwx-big">${esc(w.dir)} ${w.mph}<span style="font-size:13px;font-weight:600;margin-left:3px">mph</span></div><div class="bwx-sm">${w.gust!=null&&w.gust>w.mph?`Gusts ${w.gust}`:""}${w.min!=null&&w.max!=null?`${w.gust!=null&&w.gust>w.mph?"<br>":""}${w.min===w.max?w.min:w.min+"–"+w.max} mph today`:""}</div></div>`);
+  if(w.mph!=null)T.push(`<div class="bwx-t"><div class="bwx-th">${ic("wind")}Wind</div><div class="bwx-big bwx-wind">${esc(w.dir)} ${w.mph}<span style="font-size:13px;font-weight:600;margin-left:3px">mph</span></div><div class="bwx-sm">${w.gust!=null&&w.gust>w.mph?`Gusts ${w.gust}`:""}${w.min!=null&&w.max!=null?`${w.gust!=null&&w.gust>w.mph?"<br>":""}${w.min===w.max?w.min:w.min+"–"+w.max} mph today`:""}</div></div>`);
   if(d.sun)T.push(`<div class="bwx-t sun"><div class="bwx-th">${ic("rise")}Sun</div><div class="bwx-big" style="font-size:19px">${tIso(d.sun.rise,1)}</div><div class="bwx-sm">Sunset ${tIso(d.sun.set)}</div></div>`);
   if(sz.surf)T.push(`<div class="bwx-t"><div class="bwx-th">${ic("surf")}Surf</div><div class="bwx-big">${esc(surfShort(sz.surf))}</div><div class="bwx-sm">${sz.uv?"UV "+esc(sz.uv.toLowerCase()):""}${sz.thunder&&!/none/i.test(sz.thunder)?`<br>Storms: ${esc(sz.thunder.toLowerCase())}`:""}</div></div>`);
   T.push(rain(d,n));
