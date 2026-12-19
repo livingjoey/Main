@@ -1231,6 +1231,65 @@ ul.plain { margin: 0; padding: 0; list-style: none; display: flex; flex-directio
 .tla-nh-list li { padding: 6px 12px; border-radius: 10px; border: 1px solid #d5dde6; background: #fff; font-size: 14px; }
 .tla-nh-list .mono { font-weight: 700; margin-right: 4px; }
 .tla-nh-none { margin: 0; font-size: 14px; color: #7b8796; }
+.tla-ledger { gap: 12px; }
+.tla-tabs { display: flex; gap: 4px; border-bottom: 1px solid #e3eaf2; margin: -4px 0 2px; flex-wrap: wrap; }
+.tla-tabs button { border: 0; background: none; font: inherit; font-weight: 800; font-size: 14px; color: #7b8796; padding: 9px 12px; border-bottom: 3px solid transparent; cursor: pointer; }
+.tla-tabs button.on { color: var(--ink, #0b2340); border-bottom-color: var(--ink, #0b2340); }
+.tla-lh { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.tla-lh .h2 { margin: 0; }
+.tla-seg { display: inline-flex; border: 1px solid #cfd9e4; border-radius: 10px; overflow: hidden; }
+.tla-seg button { border: 0; background: #fff; font: inherit; font-weight: 700; font-size: 13px; padding: 7px 14px; color: #33475b; cursor: pointer; }
+.tla-seg button.on { background: #0b2340; color: #fff; }
+.tla-nav { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; }
+.tla-nav button { width: 30px; height: 30px; border: 1px solid #cfd9e4; border-radius: 8px; background: #fff; font-size: 16px; cursor: pointer; color: #33475b; }
+.tla-sp { flex: 1; }
+.tla-chip { border: 1px solid #cfd9e4; border-radius: 99px; padding: 6px 12px; font: inherit; font-size: 12.5px; font-weight: 700; color: #33475b; background: #fff; cursor: pointer; }
+.tla-chip.on { background: #fff4e0; border-color: #f0c879; color: #8a5d00; }
+.tla-srch { width: 180px; min-height: 34px; }
+.tla-exw { position: relative; }
+.tla-menu { position: absolute; right: 0; top: calc(100% + 6px); width: 320px; background: #fff; border: 1px solid #dfe6ee; border-radius: 14px; box-shadow: 0 16px 40px rgba(11,35,70,.18); padding: 8px; z-index: 30; }
+.tla-menu .tla-mh { font-size: 11px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: #8a97a6; padding: 6px 8px; }
+.tla-menu button { display: flex; flex-direction: column; align-items: flex-start; width: 100%; border: 0; background: none; text-align: left; padding: 8px 10px; border-radius: 9px; font: inherit; cursor: pointer; }
+.tla-menu button:hover, .tla-menu button:focus-visible { background: #f1f6fb; }
+.tla-menu button b { font-size: 14px; } .tla-menu button span { font-size: 12px; color: #5b6b7d; }
+.tla-menu hr { border: 0; border-top: 1px solid #eef2f6; margin: 6px 0; }
+.tla-tw { overflow-x: auto; }
+.tla-lt { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 14px; }
+.tla-lt th { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: #5b6b7d; text-align: left; padding: 8px 10px; border-bottom: 1px solid #e3eaf2; white-space: nowrap; }
+.tla-lt th.c-land { color: #c2491d; } .tla-lt th.c-swim { color: #1f6fb8; } .tla-lt th.c-paddle { color: #0e7c6b; }
+.tla-thi { display: inline-flex; align-items: center; gap: 6px; } .tla-thi > span { width: 22px; height: 22px; border-radius: 7px; display: grid; place-items: center; }
+.tla-lt td { padding: 8px 10px; border-bottom: 1px solid #eef2f6; vertical-align: middle; }
+.tla-lt tbody tr[data-tla-g] { cursor: pointer; }
+.tla-lt tbody tr[data-tla-g]:hover td, .tla-lt tbody tr[data-tla-g]:focus-visible td { background: #f7fafc; }
+.tla-id { font-family: ui-monospace, Menlo, monospace; font-weight: 800; }
+.tla-nm { color: #5b6b7d; font-size: 13px; margin-left: 6px; }
+.tla-ptc { display: inline-flex; align-items: center; gap: 10px; }
+.tla-pn { font-weight: 800; min-width: 50px; } .tla-pn small { font-weight: 500; color: #8a97a6; }
+.tla-pn.ok { color: #2e7d32; } .tla-pn.short { color: #b26a00; } .tla-pn.zero { color: #c62828; }
+.tla-pb { display: inline-flex; gap: 3px; height: 8px; }
+.tla-pb > span { border-radius: 99px; background: #e3eaf2; position: relative; overflow: hidden; }
+.tla-pb i { position: absolute; inset: 0 auto 0 0; border-radius: 99px; }
+.tla-wk { display: inline-flex; gap: 4px; } .tla-wk b { width: 18px; height: 18px; border-radius: 5px; display: grid; place-items: center; font-size: 10px; color: #fff; background: #e0a33a; }
+.tla-wk b.on { background: #2e7d32; }
+.tla-cnt { display: inline-flex; align-items: center; justify-content: center; min-width: 28px; height: 26px; padding: 0 8px; border-radius: 8px; font-weight: 800; font-size: 13px; }
+.tla-sub { display: block; font-size: 11px; color: #5b6b7d; margin-top: 2px; font-weight: 600; }
+.tla-z { color: #b8c3cf; }
+.tla-bon { display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 99px; background: #fff4d6; color: #8a5d00; font-weight: 700; font-size: 12.5px; }
+.tla-chev { color: #8a97a6; width: 20px; }
+.tla-tot td { font-weight: 800; background: #f7fafc; border-top: 2px solid #dfe6ee; }
+.tla-empty { display: flex; align-items: center; gap: 10px; color: #5b6b7d; font-size: 14px; padding: 18px 4px; margin: 0; }
+.tla-leg { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 0; }
+.tla-leg i { width: 12px; height: 8px; border-radius: 9px; display: inline-block; }
+.tla-dtop { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 6px 0 4px; }
+.tla-dl { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; max-height: 60vh; overflow: auto; }
+.tla-dl li { display: flex; gap: 10px; padding: 10px; border: 1px solid #eef2f6; border-radius: 12px; }
+.tla-dl b { font-size: 14px; } .tla-dl p { margin: 2px 0 0; font-size: 12.5px; color: #5b6b7d; }
+.tla-dic { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; flex: none; }
+.tla-day { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: #8a97a6; font-weight: 800; margin-top: 6px; }
+.tla-sv { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.tla-sv li { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 10px 12px; border: 1px solid #eef2f6; border-radius: 12px; }
+.tla-svl { display: flex; gap: 16px; flex: 1; flex-wrap: wrap; } .tla-svl em { font-style: normal; color: #5b6b7d; margin-right: 6px; font-size: 13px; }
+.tla-svl a { font-weight: 700; margin-right: 6px; }
 .tl-crumb { align-self: flex-start; font-weight: 600; font-size: 15px; color: #1f6fb8; text-decoration: none; padding: 6px 0; }
 .tl-crumb:hover { text-decoration: underline; }
 .tl-chead { display: flex; align-items: center; gap: 14px; padding: 14px; border-radius: 18px; border: 1px solid var(--tbd); background: linear-gradient(180deg, #fff, var(--tbg)); }
@@ -2800,6 +2859,74 @@ function tlTypes(t){let a=t&&Array.isArray(t.types)?t.types:null;return(a&&a.len
 var TL_REQ=40;function tlReqOf(t){let r=Math.round(Number(t?.required));return r>=1&&r<=1000?r:TL_REQ}
 var TL_LANDMIN=12,TL_AQUAMIN=18;function tlMin(v,d){let n=Math.round(Number(v));return Number.isFinite(n)&&v!==""&&v!=null&&n>=0&&n<=1000?n:d}
 function tlCfg(t){let g={};for(let[k,v]of Object.entries(t?.guardRequired??{})){let n=Math.round(Number(v));n>=1&&n<=1000&&(g[String(k).toUpperCase()]=n)}return{types:tlTypes(t),required:tlReqOf(t),landMin:tlMin(t?.landMin,TL_LANDMIN),aquaMin:tlMin(t?.aquaMin,TL_AQUAMIN),guards:g}}
+/* Admin Guard training ledger (Joey 2026-12-19): Physical (Land/Swim/Paddle) and Skills tabs, week/month, LG guards only; exports + automatic monthly save */
+var tlaS={tab:"phys",mode:"week",ws:null,m:null,q:"",short:!1,cache:{},err:""};
+var TLA_SK=[["rescue","Rescues","#c62828","#fdecec"],["dive","Dive","#283593","#eceffa"],["medical","Medical","#ad1457","#fcebf2"],["vehicle","Vehicle / Vessel","#37474f","#eef1f3"],["swift","Swiftwater","#00838f","#e3f5f7"]];
+var TLA_CC={land:"#c2491d",swim:"#1f6fb8",paddle:"#0e7c6b"};
+function tlaToday(){return tvLocalToday()}
+function tlaMonthEnd(m){let d=new Date(Date.UTC(Number(m.slice(0,4)),Number(m.slice(5,7)),0));return d.toISOString().slice(0,10)}
+function tlaMonthWeeks(m){let a=`${m}-01`,b=tlaMonthEnd(m),w=wdWeekOf(a),out=[];w<a&&(w=ze(w,7));for(;w<=b;w=ze(w,7))out.push(w);return out}
+function tlaPeriod(mode,ws,m){if(mode==="week")return{from:ws,to:ze(ws,6),label:ol(ws,ze(ws,6)),key:`w${ws}`};let wk=tlaMonthWeeks(m),to=tlaMonthEnd(m),last=wk.length?ze(wk[wk.length-1],6):to;return{from:`${m}-01`,to,fetchTo:last>to?last:to,label:mLabel(m),weeks:wk,key:`m${m}`}}
+async function tlaFetch(from,to){let r=await fetch(`/store/training/logs?from=${from}&to=${to}`,{credentials:"same-origin",headers:{"x-requested-with":"bps"}}),j=await r.json().catch(()=>null);if(!r.ok||!j)throw new Error(j?.error??"Could not load the training logs.");return j}
+function tlaGuards(){return[...P.personnel.values()].filter(p=>p.active&&p.lgNumber&&!/^B/i.test(String(p.lgNumber))).sort((a,b)=>String(a.lgNumber).localeCompare(String(b.lgNumber),void 0,{numeric:!0}))}
+function tlaWeekSum(earned,lg){let c=tlCfg(P.training),keep={types:tlG.types,earned:tlG.earned,required:tlG.required,landMin:tlG.landMin,aquaMin:tlG.aquaMin};Object.assign(tlG,{types:c.types,earned,required:c.guards[String(lg).toUpperCase()]??c.required,landMin:c.landMin,aquaMin:c.aquaMin});try{return tlSum()}finally{Object.assign(tlG,keep)}}
+function tlaCompute(data,per){let c=tlCfg(P.training),tmap=new Map(c.types.map(t=>[t.id,t])),inP=r=>r.date>=per.from&&r.date<=per.to,out=[];
+  for(let p of tlaGuards()){let lg=String(p.lgNumber).toUpperCase(),ph=data.physical.filter(r=>r.guard===lg),sk=data.skills.filter(r=>r.guard===lg&&inP(r)),phIn=ph.filter(inP),cats={land:0,swim:0,paddle:0};for(let r of phIn){let t=tmap.get(r.workout);cats[t?.cat??"land"]+=r.points}
+    let byWeek=w=>{let e={};for(let r of ph)r.week===w&&(e[r.workout]=(e[r.workout]||0)+r.points);return tlaWeekSum(e,lg)},row={p,lg,name:p.name??"",ph:phIn,sk,cats,pts:phIn.reduce((a,r)=>a+r.points,0),n:phIn.length,kinds:{},opts:{}};
+    for(let[k]of TLA_SK){let l=sk.filter(r=>r.kind===k);row.kinds[k]=l.length;row.opts[k]=[...new Set(l.flatMap(r=>r.options||[]))]}
+    if(per.weeks){row.weeks=per.weeks.map(w=>({w,s:byWeek(w)}));row.met=row.weeks.filter(x=>x.s.met).length;row.ok=row.met===row.weeks.length;row.bon=row.weeks.reduce((a,x)=>a+x.s.bon,0)}else{row.s=byWeek(per.from);row.ok=row.s.met;row.bon=row.s.bon}
+    out.push(row)}return out}
+function tlaBar(s,w=140){return`<span class="tla-pb" style="width:${w}px">${s.seg.map(g=>`<span style="flex:${g.need}"><i style="width:${Math.min(100,g.got/g.need*100)}%;background:${g.k==="land"?"#c2491d":g.k==="aqua"?"#1f6fb8":"#2e7d32"}"></i></span>`).join("")}</span>`}
+function tlaPts(r,month){if(month){let n=r.weeks.length,cl=r.met===n&&n?"ok":r.met?"short":"zero";return`<span class="tla-pn ${cl}">${r.met}<small>/${n}</small></span><span class="tla-wk">${r.weeks.map((x,i)=>`<b class="${x.s.met?"on":""}" title="Week of ${dl(we(x.w))}: ${Math.min(x.s.got,x.s.need)}/${x.s.need}">${i+1}</b>`).join("")}</span>`}let s=r.s,cl=s.met?"ok":s.got?"short":"zero";return`<span class="tla-pn ${cl}">${Math.min(s.got,s.need)}<small>/${s.need}</small></span>${tlaBar(s)}`}
+function tlaTable(rows,per){let month=!!per.weeks,phys=tlaS.tab==="phys",q=tlaS.q.trim().toUpperCase(),shown=rows.filter(r=>(!q||r.lg.includes(q)||r.name.toUpperCase().includes(q))&&(!tlaS.short||(phys?!r.ok:!TLA_SK.some(([k])=>r.kinds[k]))));
+  if(!rows.length)return'<p class="tla-empty">No active LG guards in Personnel.</p>';
+  let head=`<tr><th>Guard</th>${phys?`<th>${month?"Weeks at requirement":"Points this week"}</th>`:""}${phys?`<th class="c-land">Land</th><th class="c-swim">Swim</th><th class="c-paddle">Paddle</th><th>Bonus</th><th>Workouts</th>`:TLA_SK.map(([k,n,c,bg])=>`<th><span class="tla-thi"><span style="background:${bg};color:${c}">${tlSkIcon(k,13)}</span>${n}</span></th>`).join("")}<th></th></tr>`;
+  let body=shown.map(r=>`<tr data-tla-g="${dl(r.lg)}" tabindex="0"><td><span class="tla-id">${dl(r.lg)}</span><span class="tla-nm">${dl(r.name)}</span></td>${phys?`<td><span class="tla-ptc">${tlaPts(r,month)}</span></td>`:""}${phys?`<td><b>${r.cats.land}</b> <span class="muted">pts</span></td><td><b>${r.cats.swim}</b> <span class="muted">pts</span></td><td><b>${r.cats.paddle}</b> <span class="muted">pts</span></td><td>${r.bon?`<span class="tla-bon">★ +${r.bon}</span>`:'<span class="tla-z">–</span>'}</td><td>${r.n||'<span class="tla-z">–</span>'}</td>`:TLA_SK.map(([k,n,c,bg])=>`<td>${r.kinds[k]?`<span class="tla-cnt" style="background:${bg};color:${c}">${r.kinds[k]}</span>${r.opts[k].length&&!month?`<span class="tla-sub">${r.opts[k].map(dl).join(", ")}</span>`:""}`:'<span class="tla-z">–</span>'}</td>`).join("")}<td class="tla-chev">›</td></tr>`).join("");
+  let met=rows.filter(r=>r.ok).length,act=rows.filter(r=>TLA_SK.some(([k])=>r.kinds[k])).length,tot=phys?`<td>${rows.reduce((a,r)=>a+r.cats.land,0)}</td><td>${rows.reduce((a,r)=>a+r.cats.swim,0)}</td><td>${rows.reduce((a,r)=>a+r.cats.paddle,0)}</td><td>${rows.reduce((a,r)=>a+r.bon,0)||""}</td><td>${rows.reduce((a,r)=>a+r.n,0)}</td>`:TLA_SK.map(([k])=>`<td>${rows.reduce((a,r)=>a+r.kinds[k],0)}</td>`).join("");
+  return`<div class="tla-tw"><table class="tla-lt"><thead>${head}</thead><tbody>${body||`<tr><td colspan="9" class="tla-empty">No guards match.</td></tr>`}<tr class="tla-tot"><td>${rows.length} guards${phys?"":` · ${act} logged skills`}</td>${phys?`<td>${met} of ${rows.length} ${month?"met every week":"met the requirement"}</td>`:""}${tot}<td></td></tr></tbody></table></div>`}
+function tlaCardHtml(){let s=tlaS;s.ws??=wdWeekOf(tlaToday());s.m??=tlaToday().slice(0,7);let per=tlaPeriod(s.mode,s.ws,s.m),d=s.cache[per.key],phys=s.tab==="phys";
+  let body=wt!=="hosted"?'<p class="tla-empty">Guard training logs are kept on the hosted site.</p>':s.err?`<p class="tla-empty">${dl(s.err)} <button type="button" class="btn small" data-tla-retry>Try again</button></p>`:d?tlaTable(tlaCompute(d,per),per):'<div class="tla-empty"><div class="spinner" aria-hidden="true"></div> Loading training logs…</div>';
+  return`<section class="card tla-card tla-ledger" id="tla-ledger"><div class="tla-tabs" role="tablist">${[["phys","Physical · Land / Swim / Paddle"],["skills","Skills · Rescues, Dive, Medical, Vehicle, Swiftwater"]].map(([k,t])=>`<button type="button" role="tab" aria-selected="${s.tab===k}" class="${s.tab===k?"on":""}" data-tla-tab="${k}">${t}</button>`).join("")}</div>
+  <div class="tla-lh"><h2 class="h2">${phys?"Physical training":"Skills training"}</h2><span class="tla-seg">${[["week","Week"],["month","Month"]].map(([k,t])=>`<button type="button" class="${s.mode===k?"on":""}" data-tla-mode="${k}">${t}</button>`).join("")}</span><span class="tla-nav"><button type="button" data-tla-step="-1" aria-label="Previous">‹</button><b>${dl(per.label)}</b><button type="button" data-tla-step="1" aria-label="Next">›</button></span><span class="tla-sp"></span><button type="button" class="tla-chip${s.short?" on":""}" data-tla-short>${!phys?"Nothing logged":s.mode==="month"?"Missed a week":"Short of requirement"}</button><input class="input tla-srch" type="search" placeholder="Search guard…" value="${dl(s.q)}" data-tla-q><span class="tla-exw"><button type="button" class="btn" data-tla-export aria-haspopup="menu">Export ▾</button></span></div>
+  ${body}<p class="muted small tla-leg">${phys?'<i style="background:#c2491d"></i>Land <i style="background:#1f6fb8"></i>Aquatic <i style="background:#2e7d32"></i>Any · ':""}LG guards only (B units are left out). ${phys?"Points count toward each guard's weekly requirement.":"Numbers are times logged."} Tap a guard for every log.</p></section>`}
+async function tlaLoad(force){let s=tlaS,per=tlaPeriod(s.mode,s.ws,s.m);if(wt!=="hosted"||(!force&&s.cache[per.key]))return;s.err="";try{s.cache[per.key]=await tlaFetch(per.from,per.fetchTo??per.to)}catch(e){s.err=e.message}tlaPaint()}
+function tlaPaint(){let c=D("#tla-ledger");if(!c)return;let f=document.activeElement?.matches?.("[data-tla-q]"),pos=f?document.activeElement.selectionStart:0;c.outerHTML=tlaCardHtml();tlaBind(D("#tla-ledger"));if(f){let i=D("[data-tla-q]");i.focus();i.setSelectionRange(pos,pos)}}
+function tlaBind(c){if(!c)return;let s=tlaS,go=()=>{tlaPaint();tlaLoad()};
+  Y("[data-tla-tab]",c).forEach(b=>b.onclick=()=>{s.tab=b.dataset.tlaTab;go()});Y("[data-tla-mode]",c).forEach(b=>b.onclick=()=>{s.mode=b.dataset.tlaMode;go()});
+  Y("[data-tla-step]",c).forEach(b=>b.onclick=()=>{let n=Number(b.dataset.tlaStep);s.mode==="week"?s.ws=ze(s.ws,7*n):s.m=mPrev(s.m,-n);go()});
+  D("[data-tla-short]",c).onclick=()=>{s.short=!s.short;tlaPaint()};D("[data-tla-q]",c).oninput=ev=>{s.q=ev.target.value;tlaPaint()};D("[data-tla-retry]",c)?.addEventListener("click",()=>tlaLoad(!0));
+  D("[data-tla-export]",c).onclick=ev=>{ev.stopPropagation();tlaExportMenu(D(".tla-exw",c))};
+  Y("[data-tla-g]",c).forEach(tr=>{let o=()=>tlaDetail(tr.dataset.tlaG);tr.onclick=o;tr.onkeydown=ev=>{(ev.key==="Enter"||ev.key===" ")&&(ev.preventDefault(),o())}})}
+function tlaInit(){tlaPaint();tlaLoad()}
+function tlaFmtDate(d){return`${yt[qt(d)]} ${we(d)}`}
+function tlaPhysLine(r){let t=tlCfg(P.training).types.find(x=>x.id===r.workout),cat=t?.cat??"land";return{date:r.date,cat,label:TL_CATS.find(c=>c.id===cat)?.name??"",name:t?.name??"(removed workout)",pts:r.points}}
+function tlaSkLine(r){let k=TLA_SK.find(x=>x[0]===r.kind)||TLA_SK[0],ins=r.instructor?(P.personnel&&[...P.personnel.values()].find(p=>String(p.lgNumber).toUpperCase()===String(r.instructor).toUpperCase())):null;return{date:r.date,k:k[0],name:k[1],c:k[2],bg:k[3],opts:(r.options||[]).join(", "),note:r.note||"",ins:r.instructor?(ins?`${ins.lgNumber} · ${ins.name??""}`:r.instructor):""}}
+function tlaDetail(lg){let s=tlaS,per=tlaPeriod(s.mode,s.ws,s.m),d=s.cache[per.key];if(!d)return;let r=tlaCompute(d,per).find(x=>x.lg===lg);if(!r)return;let phys=s.tab==="phys",items=phys?r.ph.map(tlaPhysLine):r.sk.map(tlaSkLine),byDay=new Map;for(let it of items.slice().reverse())byDay.has(it.date)?byDay.get(it.date).push(it):byDay.set(it.date,[it]);
+  let list=[...byDay].map(([day,l])=>`<div class="tla-day">${dl(tlaFmtDate(day))}</div>${l.map(it=>phys?`<li><span class="tla-dic" style="background:${TLA_CC[it.cat]}1a;color:${TLA_CC[it.cat]}">${tlCatIcon(it.cat,18)}</span><div><b>${dl(it.name)}</b><p>${dl(it.label)} · +${it.pts} pts</p></div></li>`:`<li><span class="tla-dic" style="background:${it.bg};color:${it.c}">${tlSkIcon(it.k,18)}</span><div><b>${dl(it.name)}</b>${it.opts?`<p>${dl(it.opts)}</p>`:""}${it.note?`<p>${it.k==="medical"?"":"Notes: "}${dl(it.note)}</p>`:""}${it.ins?`<p>Instructor: ${dl(it.ins)}</p>`:""}</div></li>`).join("")}`).join("");
+  let top=phys?(r.s?`<div class="tla-dtop">${tlaPts(r,!1)}${r.bon?`<span class="tla-bon">★ +${r.bon}</span>`:""}</div>`:`<div class="tla-dtop">${tlaPts(r,!0)}</div>`):`<div class="tla-dtop">${TLA_SK.filter(([k])=>r.kinds[k]).map(([k,n,c,bg])=>`<span class="tla-bon" style="background:${bg};color:${c}">${n} ×${r.kinds[k]}</span>`).join("")||'<span class="muted">Nothing logged.</span>'}</div>`;
+  Ke(y`${$(`<div class="dlg-head"><div><div class="eyebrow">${phys?"Physical":"Skills"} training · ${dl(per.label)}</div><h2 class="h2"><span class="tla-id">${dl(r.lg)}</span> ${dl(r.name)}</h2></div><button type="button" class="icon-btn" data-close aria-label="Close">×</button></div>${top}${items.length?`<ul class="tla-dl">${list}</ul>`:`<p class="tla-empty">No ${phys?"workouts":"skills"} logged ${s.mode==="week"?"this week":"this month"}.</p>`}`)}`,null,!0)}
+function tlaSecs(kind,d,per){let rows=tlaCompute(d,per),month=!!per.weeks,secs=[];
+  if(kind==="physical"){let need=r=>month?`${r.met}/${r.weeks.length} weeks`:`${Math.min(r.s.got,r.s.need)}/${r.s.need}`;secs.push({key:"summary",name:"Summary",title:`Physical training · ${per.label}`,cols:[{t:"ID",w:.6},{t:"Name",w:1.5},{t:month?"Weeks at requirement":"Requirement",w:1},{t:"Land pts",w:.6},{t:"Swim pts",w:.6},{t:"Paddle pts",w:.6},{t:"Total pts",w:.6},{t:"Bonus",w:.5},{t:"Workouts",w:.6}],rows:rows.map(r=>[r.lg,r.name,need(r),r.cats.land,r.cats.swim,r.cats.paddle,r.pts,r.bon||"",r.n]),total:["Total",`${rows.length} guards`,`${rows.filter(r=>r.ok).length} met`,rows.reduce((a,r)=>a+r.cats.land,0),rows.reduce((a,r)=>a+r.cats.swim,0),rows.reduce((a,r)=>a+r.cats.paddle,0),rows.reduce((a,r)=>a+r.pts,0),rows.reduce((a,r)=>a+r.bon,0)||"",rows.reduce((a,r)=>a+r.n,0)]});
+    let l=rows.flatMap(r=>r.ph.map(x=>({r,x:tlaPhysLine(x)}))).sort((a,b)=>a.x.date.localeCompare(b.x.date)||a.r.lg.localeCompare(b.r.lg,void 0,{numeric:!0}));secs.push({key:"logs",name:"Workouts",title:"Every workout logged",cols:[{t:"Date",w:.8},{t:"ID",w:.6},{t:"Name",w:1.4},{t:"Category",w:.8},{t:"Workout",w:1.8},{t:"Points",w:.5}],rows:l.map(({r,x})=>[tlaFmtDate(x.date),r.lg,r.name,x.label,x.name,x.pts]),empty:"No workouts were logged."})}
+  else{secs.push({key:"summary",name:"Summary",title:`Skills training · ${per.label}`,cols:[{t:"ID",w:.6},{t:"Name",w:1.4},...TLA_SK.map(([k,n])=>({t:n,w:.7})),{t:"Total",w:.5},{t:"Options trained",w:1.8}],rows:rows.map(r=>[r.lg,r.name,...TLA_SK.map(([k])=>r.kinds[k]||""),TLA_SK.reduce((a,[k])=>a+r.kinds[k],0),[...new Set(Object.values(r.opts).flat())].join(", ")]),total:["Total",`${rows.length} guards`,...TLA_SK.map(([k])=>rows.reduce((a,r)=>a+r.kinds[k],0)),rows.reduce((a,r)=>a+TLA_SK.reduce((b,[k])=>b+r.kinds[k],0),0),""]});
+    let l=rows.flatMap(r=>r.sk.map(x=>({r,x:tlaSkLine(x)}))).sort((a,b)=>a.x.date.localeCompare(b.x.date)||a.r.lg.localeCompare(b.r.lg,void 0,{numeric:!0}));
+    secs.push({key:"logs",name:"Skills",title:"Every skill logged",cols:[{t:"Date",w:.8},{t:"ID",w:.6},{t:"Name",w:1.3},{t:"Type",w:1},{t:"Options",w:1.1},{t:"Notes",w:2},{t:"Instructor",w:1.2}],rows:l.map(({r,x})=>[tlaFmtDate(x.date),r.lg,r.name,x.name,x.opts,x.note,x.ins]),empty:"No skills were logged."});
+    let md=l.filter(({x})=>x.k==="medical");secs.push({key:"medical",name:"Medical",title:"Medical training detail",cols:[{t:"Date",w:.8},{t:"ID",w:.6},{t:"Name",w:1.3},{t:"What was trained",w:2.6},{t:"Instructor",w:1.4}],rows:md.map(({r,x})=>[tlaFmtDate(x.date),r.lg,r.name,x.note,x.ins]),empty:"No medical training was logged."})}
+  return secs}
+async function tlaBuild(kind,fmt,d,per){let secs=tlaSecs(kind,d,per),title=`${kind==="physical"?"Physical":"Skills"} training · ${per.label}`;if(fmt==="pdf")return dcBuildPdf(per.from,title,secs,null,{week:{weekStart:per.from,weekEnd:per.to,status:"published",badge:kind==="physical"?"PHYSICAL":"SKILLS"}});if(fmt==="xlsx")return dcXlsx(secs);let lg=secs.find(x=>x.key==="logs");return new TextEncoder().encode(dcCsv([lg.cols.map(c=>c.t),...lg.rows]))}
+function tlaExportMenu(host){let old=D(".tla-menu",host);if(old){old.remove();return}let s=tlaS,kind=s.tab==="phys"?"physical":"skills",per=tlaPeriod(s.mode,s.ws,s.m),m=document.createElement("div");m.className="tla-menu";m.setAttribute("role","menu");
+  m.innerHTML=`<div class="tla-mh">Export ${kind==="physical"?"Physical":"Skills"} · ${dl(per.label)}</div>${[["pdf","PDF","Summary table + every log, ready to print"],["xlsx","Excel (.xlsx)","Summary sheet + one row per log"],["csv","CSV","One row per log"]].map(([k,t,d])=>`<button type="button" role="menuitem" data-fmt="${k}"><b>${t}</b><span>${d}</span></button>`).join("")}<hr><button type="button" role="menuitem" data-saved><b>Saved monthly logs ›</b><span>Saved on the site automatically after each month ends</span></button>`;
+  host.appendChild(m);let close=ev=>{if(ev&&m.contains(ev.target))return;m.remove();document.removeEventListener("click",close)};setTimeout(()=>document.addEventListener("click",close),0);
+  m.querySelectorAll("[data-fmt]").forEach(b=>b.onclick=async()=>{close();let d=s.cache[per.key];if(!d){X("Still loading. Try again in a moment.","error");return}let f=b.dataset.fmt;try{let bytes=await tlaBuild(kind,f,d,per);await dcDownload(`${kind}-training-${per.key.slice(1)}.${f}`,bytes,f==="pdf"?"application/pdf":f==="xlsx"?"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":"text/csv");X(`${f==="xlsx"?"Excel":f.toUpperCase()} downloaded.`)}catch(e){console.warn(e);e?.code!=="declined"&&X("Could not export. Try again.","error")}});
+  m.querySelector("[data-saved]").onclick=()=>{close();tlaSavedDlg()}}
+async function tlaSavedDlg(){if(wt!=="hosted"){X("Saved monthly logs are kept on the hosted site only.","error");return}let l=[];try{let r=await fetch("/store/training-reports",{credentials:"same-origin"}),j=await r.json();l=j.reports??[]}catch{}let by=new Map;for(let r of l)by.has(r.month)?by.get(r.month).push(r):by.set(r.month,[r]);let when=s=>{let d=new Date(String(s).replace(" ","T")+"Z");return isNaN(d)?s:d.toLocaleString(void 0,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})};
+  Ke(y`${$(`<div class="dlg-head"><div><h2 class="h2">Saved monthly training logs</h2><p class="muted small">When a month ends, Physical and Skills training are each saved here automatically as PDF and Excel.</p></div><button type="button" class="icon-btn" data-close aria-label="Close">×</button></div>${by.size?`<ul class="tla-sv">${[...by].map(([m,rs])=>`<li><b>${dl(mLabel(m))}</b><span class="tla-svl">${["physical","skills"].map(k=>`<span><em>${k==="physical"?"Physical":"Skills"}</em>${["pdf","xlsx"].map(f=>{let x=rs.find(r=>r.kind===k&&r.fmt===f);return x?`<a href="/store/training-report/${m}/${k}.${f}" download>${f==="pdf"?"PDF":"Excel"}</a>`:""}).join(" ")}</span>`).join("")}</span><span class="muted small">${dl(when(rs[0].at))}${rs[0].auto?" · automatic":""}</span></li>`).join("")}</ul>`:'<p class="tla-empty">Nothing saved yet. The first file appears after this month ends.</p>'}`)}`,null,!0)}
+var tlaAutoBusy=!1,tlaAutoLast=0;
+async function tlaAutoSave(){if(tlaAutoBusy||wt!=="hosted"||!Qe||!P.loaded.has("personnel"))return;tlaAutoBusy=!0;try{let r=await fetch("/store/training-reports",{credentials:"same-origin"});if(!r.ok)return;let have=new Set(((await r.json()).reports??[]).map(x=>`${x.month}/${x.kind}/${x.fmt}`)),cur=tlaToday().slice(0,7);
+  for(let i=1;i<=3;i++){let m=mPrev(cur,i),need=[];for(let k of["physical","skills"])for(let f of["pdf","xlsx"])have.has(`${m}/${k}/${f}`)||need.push([k,f]);if(!need.length)continue;let per=tlaPeriod("month",null,m),d=await tlaFetch(per.from,per.fetchTo);
+    for(let[k,f]of need){if(!(k==="physical"?d.physical:d.skills).some(x=>x.date>=per.from&&x.date<=per.to))continue;let bytes=await tlaBuild(k,f,d,per),u=bytes instanceof Uint8Array?bytes:new Uint8Array(bytes),up=await fetch(`/store/training-report?month=${m}&kind=${k}&fmt=${f}&auto=1`,{method:"POST",credentials:"same-origin",headers:{"x-requested-with":"bps","content-type":"application/octet-stream"},body:u});up.ok&&f==="pdf"&&X(`${mLabel(m)} ${k} training log saved (Training › Export › Saved monthly logs).`)}}
+  tlaAutoLast=Date.now()}catch(e){console.warn("Training auto-save",e)}finally{tlaAutoBusy=!1}}
+setInterval(()=>{Date.now()-tlaAutoLast>6*36e5&&tlaAutoSave()},3e4);
 var tlA={draft:null,q:"",cat:"land",open:null};
 function tlDirty(){return!!tlA.draft&&JSON.stringify(tlA.draft)!==JSON.stringify(tlCfg(P.training))}
 var tlAdmin={render(){let C=tlA.draft??tlCfg(P.training),all=C.types,cat=tlA.cat,d=all.map((x,i)=>[x,i]).filter(([x])=>x.cat===cat),saved=!!(P.training&&P.training.types),dirty=tlDirty(),q=tlA.q.trim().toUpperCase(),ppl=[...P.personnel.values()].filter(p=>p.active&&p.lgNumber).sort((a,b)=>String(a.lgNumber).localeCompare(String(b.lgNumber),void 0,{numeric:!0})),shown=ppl.filter(p=>!q||String(p.lgNumber).toUpperCase().includes(q)||String(p.name??"").toUpperCase().includes(q)),nOver=Object.keys(C.guards).length;return y`<div class="page tla">
@@ -2811,6 +2938,7 @@ var tlAdmin={render(){let C=tlA.draft??tlCfg(P.training),all=C.types,cat=tlA.cat
         <div class="fl-top tla-top"><div class="fl-tl"><section class="card tla-card tla-onoff"><div><h2 class="h2">Training Log for guards</h2><p class="muted small">${P.training?.enabled===!0?"On: guards open the Training Log from Daily Logs on their schedule.":"Off: in Daily Logs, guards see Training Log grayed out and marked \u201cComing soon\u201d."}</p></div>
           <label class="tla-switch"><input type="checkbox" id="tla-on" ${P.training?.enabled===!0?$("checked"):""}><span class="tla-track" aria-hidden="true"></span><span class="tla-swl">${P.training?.enabled===!0?"On":"Off"}</span><span class="sr">Show the Training Log to guards</span></label></section>
         ${saved?"":y`<p class="tla-note">These are placeholder workouts. Rename them, set their points and descriptions, then press <strong>Save changes</strong>.</p>`}</div></div>${$(ntFab("training"))}
+        ${$(tlaCardHtml())}
         ${$(tlaNewHires())}
         <section class="card tla-card">
           <div class="tla-head"><h2 class="h2">Workouts by category</h2><p class="muted small">Guards pick a category, tap a workout and press Submit. Each submit earns that workout's points toward the weekly requirement; points past the requirement are gold bonus.</p></div>
@@ -2842,7 +2970,7 @@ var tlAdmin={render(){let C=tlA.draft??tlCfg(P.training),all=C.types,cat=tlA.cat
           ${shown.length?"":y`<p class="muted small">No active guard matches.</p>`}
         </section>
       </div>
-    </div>`},bind(e){let cf=()=>tlA.draft??=tlCfg(P.training),d=()=>cf().types,re=()=>Yn(!0),upd=()=>{D("#tla-save",e).disabled=!tlDirty();D("#tla-reset",e).disabled=!tlDirty()},sib=(i,dir)=>{let l=d(),c=l[i].cat;for(let j=i+dir;j>=0&&j<l.length;j+=dir)if(l[j].cat===c)return j;return-1};
+    </div>`},bind(e){setTimeout(tlaInit,0);let cf=()=>tlA.draft??=tlCfg(P.training),d=()=>cf().types,re=()=>Yn(!0),upd=()=>{D("#tla-save",e).disabled=!tlDirty();D("#tla-reset",e).disabled=!tlDirty()},sib=(i,dir)=>{let l=d(),c=l[i].cat;for(let j=i+dir;j>=0&&j<l.length;j+=dir)if(l[j].cat===c)return j;return-1};
   Y("[data-tcat]",e).forEach(a=>a.onclick=()=>{tlA.cat=a.dataset.tcat;tlA.open=null;re()});
   Y("[data-name]",e).forEach(a=>a.oninput=()=>{d()[a.dataset.name].name=a.value;upd()});
   Y("[data-dtext]",e).forEach(a=>a.oninput=()=>{d()[a.dataset.dtext].desc=a.value;upd()});
