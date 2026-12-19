@@ -3269,7 +3269,7 @@ function wtFill(fid,lg){wtG=lg?{lg,pin:wtG?.pin}:null;let f=wtS.detail[fid]?.for
       wtAttest(dlg,async(pin,as)=>{try{await wtReq(`/store/watchtower/forms/${encodeURIComponent(f.id)}/responses`,"/public/watchtower/send",{method:"POST",body:JSON.stringify({...pay,attest:{agree:!0,pin,...(as?{as}:{})}})})}finally{wtG||wtLoadSends()}wtG&&(/squad/i.test(f.name)?dlClearDue():WT_CLEAN.test(f.name)?dlClearDue("clean"):wtIsStand(f)&&dlClearDue("stand"));close();X(`Sent to Watchtower: ${f.name}`)})}},!0)}
 async function wtGuardOpen(fid,lg,btn,pin){wtG={lg,pin};btn&&(btn.disabled=!0);try{let d=await wtReq("",`/public/watchtower/form?${wtQ({form:fid})}`);wtS.detail[fid]={form:d.form};wtFill(fid,lg)}catch(e){X(e?.message||"Couldn't open the form.","error")}finally{btn&&(btn.disabled=!1)}}
 document.addEventListener("click",e=>{let b=e.target.closest?.("[data-wtguard]");b&&(e.preventDefault(),wtGuardOpen(b.dataset.wtguard,b.dataset.lg,b))});
-function dlIdPill(e){let t=e.wtToday??{},c=t.clean??{},sd=t.stand??{},sqDue=!!t.due,clDue=!!c.due,stDue=!!sd.due,n=sqDue+clDue+stDue,due=n>0,done=!due&&(!!t.done&&!!t.squad||!!c.done&&!!c.works&&!!c.after||!!sd.need&&!!sd.done),clId=c.formId||((e.wtForms??[]).find(x=>WT_CLEAN.test(x.name)))?.id||"";return y`<button type="button" class="qa-id qa-idlog${due?" qa-due":done?" qa-done":""}" data-dailylogs data-lg="${e.id}" data-sq="${t.formId||((e.wtForms??[]).find(x=>/squad/i.test(x.name)))?.id||""}" data-squad="${t.squad??""}" data-due="${sqDue?"1":""}" data-cl="${clId}" data-st="${sd.formId||""}" data-stdue="${stDue?"1":""}" data-stdone="${sd.done?"1":""}" data-cldue="${clDue?"1":""}" data-cldone="${c.done?"1":""}" data-clby="${c.done?[c.by,c.at?"· "+new Date(c.at).toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit",timeZone:"America/New_York"}):""].filter(Boolean).join(" "):""}" aria-label="${e.id}. Daily Logs${due?`: ${n} due`:done?": all complete":""}">${Sr.badge}<span class="qa-idn">${e.id}</span><i class="qa-idvr" aria-hidden="true"></i><span class="qa-idlg">${$(DL_IC.logs)}<small>${due?"Due":done?"Logs Complete":"Logs"}</small></span>${due?y`<b class="qa-iddot" aria-hidden="true">${n}</b>`:""}</button>`}
+function dlIdPill(e){let t=e.wtToday??{},c=t.clean??{},sd=t.stand??{},sqDue=!!t.due,clDue=!!c.due,stDue=!!sd.due,n=sqDue+clDue+stDue,due=n>0,done=!due&&(!!t.done&&!!t.squad||!!c.done&&!!c.works&&!!c.after||!!sd.need&&!!sd.done),clId=c.formId||((e.wtForms??[]).find(x=>WT_CLEAN.test(x.name)))?.id||"";return y`<button type="button" class="qa-id qa-idlog${due?" qa-due":done?" qa-done":""}" data-dailylogs data-lg="${e.id}" data-sq="${t.formId||((e.wtForms??[]).find(x=>/squad/i.test(x.name)))?.id||""}" data-squad="${t.squad??""}" data-due="${sqDue?"1":""}" data-cl="${clId}" data-st="${sd.formId||""}" data-stdue="${stDue?"1":""}" data-stdone="${sd.done?"1":""}" data-cldue="${clDue?"1":""}" data-cldone="${c.done?"1":""}" data-clwt="${c.src==="wt"?"1":""}" data-clby="${c.done?[c.by,c.at?"· "+new Date(c.at).toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit",timeZone:"America/New_York"}):""].filter(Boolean).join(" "):""}" aria-label="${e.id}. Daily Logs${due?`: ${n} due`:done?": all complete":""}">${Sr.badge}<span class="qa-idn">${e.id}</span><i class="qa-idvr" aria-hidden="true"></i><span class="qa-idlg">${$(DL_IC.logs)}<small>${due?"Due":done?"Logs Complete":"Logs"}</small></span>${due?y`<b class="qa-iddot" aria-hidden="true">${n}</b>`:""}</button>`}
 function dlClearDue(kind="squad"){Y("[data-dailylogs]").forEach(b=>{kind==="stand"?(b.dataset.stdue="",b.dataset.stdone="1"):kind==="clean"?(b.dataset.cldue="",b.dataset.cldone="1",b.dataset.clby||(b.dataset.clby=`you · ${new Date().toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit",timeZone:"America/New_York"})}`)):b.dataset.due="";if(!b.classList.contains("qa-due"))return;let n=(b.dataset.due==="1")+(b.dataset.cldue==="1")+(b.dataset.stdue==="1"),dot=b.querySelector(".qa-iddot");if(n){dot&&(dot.textContent=String(n));b.setAttribute("aria-label",`${b.dataset.lg}. Daily Logs: ${n} due`);return}b.classList.remove("qa-due");b.classList.add("qa-done");b.setAttribute("aria-label",`${b.dataset.lg}. Daily Logs: all complete`);let t=b.querySelector(".qa-idlg small");t&&(t.textContent="Logs Complete");dot?.remove()})}
 var DL_IC={logs:'<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="3.5" width="14" height="18" rx="2"/><path d="M9 3.5h6v3H9z"/><path d="M8.5 11.5h7M8.5 15h7M8.5 18.5h4"/></svg>',squad:'<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 16.5V8.5a1 1 0 0 1 1-1h10v9"/><path d="M13.5 10.5h4l3.5 3.5v2.5h-1.5"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/><path d="M8.8 16.5h6.4"/><path d="M7.5 10v4M5.5 12h4"/></svg>',atv:'<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5h12"/><rect x="7.5" y="5.5" width="9" height="5" rx=".8"/><path d="M6 10.5h12"/><path d="M8.2 10.5 6.4 20.5M15.8 10.5l1.8 10"/><path d="M4.5 20.5h15"/></svg>'};
 var DL_MINI=(()=>{let w=p=>`<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;return{clean:w('<path d="M9 3h5v4H9z"/><path d="M14 4.5h3l2 2"/><path d="M8.5 7h6l1 3v10a1 1 0 0 1-1 1h-6a1 1 0 0 1-1-1V10z"/><path d="M10.5 13h2"/>'),ski:w('<path d="M3 16.5h15.5l2.5-3H12l-2-3.5H7.5L6 13.5H3z"/><path d="M9 10l1.5-3h2.5"/><path d="M2.5 19.5c2 0 2-1 4-1s2 1 4 1 2-1 4-1 2 1 4 1 2-1 3-1"/>'),boat:w('<path d="M3 13.5h18l-2.5 4.5h-13z"/><path d="M7 13.5V9h7l3 4.5"/><path d="M9.5 9V6.5"/><path d="M2.5 21c2 0 2-1 4-1s2 1 4 1 2-1 4-1 2 1 4 1 2-1 3-1"/>')}})();
@@ -3333,73 +3333,85 @@ function wtGroupClean(dlg,f){
   hq&&new MutationObserver(()=>setTimeout(push,0)).observe(hq,{childList:!0,subtree:!0});
   wtReq("/store/watchtower/fleet",`/public/watchtower/fleet?${wtQ({form:f.id})}`).then(d=>{fleet=d.assets??[];let u=(d.used??[]).filter(id=>fleet.some(x=>x.id===id));ubar._ids=u;u.length&&(ubar.classList.remove("off"),D(".wt-swipe",ubar).tabIndex=0,D("div>span",ubar).textContent=`${u.length} picked in today's Stand/ATV log`);rows();push()}).catch(e=>{list.innerHTML=`<span class="wt-err small">${dl(e?.message||"Couldn't load the fleet.")}</span>`})}
 
-/* Stand/Vehicle log (Joey 2026-12-18): window 1 name + date + Tower # (today's stand) + tower inventory; window 2 vehicle picker (in-service ATVs/vehicles, "Add vessel" for boats/skis) + vehicle inventory; window 3 medical rows. */
+/* Daily Check Out Log = hub "Stand/Vehicle" (Joey 2026-12-18). Page 1: name, date, tower (today's stand), vehicle(s); page 2: fully inventoried? (✗ opens a box for what's missing); page 3: medical rows. */
 var WT_STAND=/stand|tower|\batv\b|daily\s*check/i,wtIsStand=f=>WT_STAND.test(f.name)&&!/squad|clean/i.test(f.name);
-function wtStYn(q,lbl){if(!q)return;q.classList.add("wt-ynrow");let sel=D("select",q);sel&&(wtTapList(sel),Y(".wt-taps button",q).forEach(b=>{b.setAttribute("aria-label",b.textContent);b.textContent=b.dataset.v==="true"?"✓":"✗"}))}
+function wtStYn(q){if(!q)return;q.classList.add("wt-ynrow");let sel=D("select",q);sel&&(wtTapList(sel),Y(".wt-taps button",q).forEach(b=>{b.setAttribute("aria-label",b.textContent);b.textContent=b.dataset.v==="true"?"✓":"✗"}))}
 function wtStNote(q){if(!q)return;let ta=q.querySelector("textarea,input");if(!ta)return;q.classList.add("wt-notes");let t=document.createElement("button");t.type="button";t.className="wt-addnote";t.textContent="+ Add notes";ta.before(t);ta.placeholder="Optional";t.onclick=()=>{q.classList.add("open");ta.focus()}}
+function wtStMiss(yq,nq,what){if(!yq||!nq)return;let ta=nq.querySelector("textarea,input");if(!ta)return;nq.classList.add("wt-stmiss");let lab=nq.querySelector(":scope>span");lab&&(lab.textContent=`What's missing from the ${what}?`);ta.placeholder="Type what's missing or wrong";yq.after(nq);
+  let sync=()=>{let v=D("select",yq)?.value,open=v==="false";nq.classList.toggle("open",open);open&&setTimeout(()=>ta.focus({preventScroll:!0}),80)};yq.addEventListener("click",()=>setTimeout(sync,0));sync()}
 function wtGroupStand(dlg,f){
   let body=D(".wt-fbody",dlg),secs=f.fields,items=secs.flatMap(x=>x.items.map(i=>Object.assign({},i,{fid:x.id,sec:x.title??""}))).filter(i=>i.submittable),q=i=>i&&D(`.wt-fq[data-it="${i.id}"]`,dlg),
-    inSec=re=>items.filter(i=>re.test(i.sec)),
-    twS=inSec(/tower|stand/i),vhS=inSec(/vehicle|atv/i),mdS=inSec(/medic/i),
+    inSec=re=>items.filter(i=>re.test(i.sec)),twS=inSec(/tower|stand/i),vhS=inSec(/vehicle|atv/i),mdS=inSec(/medic/i),
     nm=items.find(i=>i.type==="users"),dt=items.find(i=>i.type==="dateTime"),
     tw=twS.find(i=>WT_REC[i.type]||i.options?.length)??items.find(i=>/tower|stand/i.test(i.label)&&(WT_REC[i.type]||i.options?.length)),
     vh=vhS.find(i=>WT_REC[i.type]||i.options?.length)??items.find(i=>/vehicle|unit/i.test(i.label)&&(WT_REC[i.type]||i.options?.length)),
     yn=a=>a.filter(i=>i.type==="boolean"),tx=a=>a.filter(i=>i.type==="text"&&!i.options?.length),
-    when=D('[name="wt__when"]',dlg)?.closest(".wt-fq"),dq=q(dt);
-  D("form",dlg).classList.add("wt-stand");let h2=D(".wt-fh h2",dlg);h2&&(h2.textContent="Stand/Vehicle");
+    when=D('[name="wt__when"]',dlg)?.closest(".wt-fq"),dq=q(dt),fh=D(".wt-fh",dlg);
+  D("form",dlg).classList.add("wt-stand");let h2=D(".wt-fh h2",dlg);h2&&(h2.textContent="Daily Check Out");
   if(dq&&when){when.remove();dq.dataset.when="1";let di=dq.querySelector("input[type=datetime-local]");di&&!di.value&&(di.value=wtLocalNow())}
   let mk=(cls,t)=>{let g=document.createElement("fieldset");g.className=`wt-fs wt-grp wt-fq wt-veh ${cls}`;g.dataset.sec=t;g.innerHTML=`<legend>${t}</legend>`;return g},
-    g1=mk("wt-stw","Tower check"),g2=mk("wt-svh","Vehicle check"),g3=mk("wt-smd","Medical equipment");
-  /* window 1 */
+    g1=mk("wt-stw","Check out"),g2=mk("wt-sinv","Fully inventoried?"),g3=mk("wt-smd","Medical equipment");
+  /* page 1: name, date, tower, vehicle */
   let nq=q(nm);nq&&g1.append(nq);(dq||when)&&g1.append(dq||when);
-  let tq=q(tw);if(tq){g1.append(tq);tq.classList.add("wt-sttower")}
-  yn(twS).forEach(i=>{let x=q(i);x&&(g1.append(x),wtStYn(x))});tx(twS).forEach(i=>{let x=q(i);x&&(g1.append(x),wtStNote(x))});
-  /* window 2 */
-  let vq=q(vh),pick=document.createElement("div");pick.className="wt-fq wt-svpick";pick.innerHTML=`<span>Vehicle #${vh?.required?'<b class="wt-req">*</b>':""}</span><input type="hidden" class="wt-expval" value=""><div class="wt-svcard" hidden><span class="wt-svic"></span><span class="wt-svt"><b></b><small></small></span><button type="button" class="wt-nchg">Change</button></div><button type="button" class="wt-svbtn"><span class="wt-svbi">${flIco("atv",26)}</span><span><b>Vehicle check</b><small>Pick your ATV or squad</small></span><span class="wt-svchev" aria-hidden="true">›</span></button><button type="button" class="wt-svves">+ Add vessel</button><p class="wt-clwarn small" hidden></p>`;
-  g2.append(pick);vq&&(vq.classList.remove("wt-fq"),vq.classList.add("wt-clhid","wt-svorig"),g2.append(vq));
-  yn(vhS).forEach(i=>{let x=q(i);x&&(g2.append(x),wtStYn(x))});tx(vhS).forEach(i=>{let x=q(i);x&&(g2.append(x),wtStNote(x))});
-  /* window 3 */
-  let mq=yn(mdS).map(i=>q(i)).filter(Boolean);mq.forEach(x=>{g3.append(x);wtStYn(x)});
+  let tq=q(tw);tq&&(g1.append(tq),tq.classList.add("wt-sttower"));
+  let vq=q(vh),pick=document.createElement("div");pick.className="wt-fq wt-svpick";
+  pick.innerHTML=`<span>Vehicle${vh?.required?'<b class="wt-req">*</b>':""}</span><input type="hidden" class="wt-expval" value=""><div class="wt-svchips"></div><button type="button" class="wt-svsel">${flIco("atv",18)}<span>Select vehicle</span></button><p class="wt-clwarn small" hidden></p>`;
+  g1.append(pick);vq&&(vq.classList.remove("wt-fq"),vq.classList.add("wt-clhid","wt-svorig"),g1.append(vq));
+  /* page 2: fully inventoried? */
+  let twY=yn(twS).map(q).filter(Boolean),twN=tx(twS).map(q).filter(Boolean),vhY=yn(vhS).map(q).filter(Boolean),vhN=tx(vhS).map(q).filter(Boolean);
+  [...twY,...vhY].forEach(x=>{g2.append(x);wtStYn(x)});twY.forEach(x=>{let s=x.querySelector(":scope>span");s&&(s.firstChild.textContent="Tower")});vhY.forEach(x=>{let s=x.querySelector(":scope>span");s&&(s.firstChild.textContent="Vehicle")});
+  twN[0]&&(g2.append(twN[0]),wtStMiss(twY[0],twN[0],"tower"));vhN[0]&&(g2.append(vhN[0]),wtStMiss(vhY[0],vhN[0],"vehicle"));
+  /* page 3: medical */
+  let mq=yn(mdS).map(q).filter(Boolean);mq.forEach(x=>{g3.append(x);wtStYn(x)});
   if(mq.length>1){let bar=document.createElement("div");bar.className="wt-ynbar";bar.innerHTML=`<div><b>All equipment good?</b><span>${dl(yn(mdS).map(i=>i.label).join(", "))}</span></div><button type="button" class="wt-allyes" data-swt="Slide if all equipment is good" data-swd="All good">✓ All good</button>`;g3.prepend(bar);
     D(".wt-allyes",bar).onclick=()=>{mq.forEach(x=>D('.wt-taps button[data-v="true"]',x)?.click());bar.classList.add("done")};
     g3.addEventListener("change",()=>bar.classList.toggle("done",mq.every(x=>D("select",x)?.value==="true")))}
   tx(mdS).forEach(i=>{let x=q(i);x&&(g3.append(x),wtStNote(x))});
   [g3,g2,g1].forEach(g=>g.querySelector(".wt-fq,.wt-ynbar")&&body.prepend(g));
   Y(".wt-fs",dlg).forEach(fs=>!fs.classList.contains("wt-grp")&&!fs.querySelector(".wt-fq")&&fs.remove());
-  /* name card (same as check-out) */
+  /* name card */
   let nb=nq?.querySelector("[data-wtrec]");
   if(nb){nb.classList.add("wt-namebox");let card=document.createElement("div");card.className="wt-namecard";card.hidden=!0;card.innerHTML='<span class="wt-av"></span><span class="wt-nct"><b></b><small></small></span><button type="button" class="wt-nchg">Change</button>';nb.before(card);
     let sync=()=>{let s=nb.querySelector("select"),cks=Y("input[type=checkbox]:checked",nb),v=s?(s.value&&s.selectedOptions[0]?.textContent||""):(cks[0]?.parentNode.textContent.trim()||""),op=nb.classList.contains("open");card.hidden=!v||op;nb.classList.toggle("hide",!!v&&!op);card.querySelector("b").textContent=v;card.querySelector(".wt-av").textContent=v.split(/\s+/).map(w=>w[0]).slice(0,2).join("").toUpperCase();card.querySelector("small").textContent=(wtG?.lg?`${wtG.lg} · `:"")+"Filled from your ID"};
     card.querySelector(".wt-nchg").onclick=()=>{nb.classList.add("open");sync();(nb.querySelector("select")||nb.querySelector(".wt-recq"))?.focus()};nb.addEventListener("change",()=>{nb.classList.remove("open");setTimeout(sync,0)});new MutationObserver(()=>setTimeout(sync,0)).observe(nb,{childList:!0,subtree:!0});nb._sync=sync}
   /* tower card */
-  let tb=tq&&(tq.querySelector("[data-wtrec]")||tq),tcard=null;
+  let tcard=null;
   if(tq){tcard=document.createElement("div");tcard.className="wt-namecard wt-stcard";tcard.hidden=!0;tcard.innerHTML=`<span class="wt-av wt-stav">${DL_IC.atv}</span><span class="wt-nct"><b></b><small>Your stand today</small></span><button type="button" class="wt-nchg">Change</button>`;D(":scope>span",tq).after(tcard);
     tcard.querySelector(".wt-nchg").onclick=()=>{tq.classList.add("open");tcard.hidden=!0;D("select",tq)?.focus()};tq.addEventListener("change",()=>{let s=D("select",tq);s?.value&&(tq.classList.remove("open"),tcard.hidden=!1,tcard.querySelector("b").textContent=s.selectedOptions[0].textContent,tcard.querySelector("small").textContent="Picked by you")})}
-  /* vehicle picker */
-  let fleet=[],chosen=null,card=D(".wt-svcard",pick),btn=D(".wt-svbtn",pick),ves=D(".wt-svves",pick),warn=D(".wt-clwarn",pick),ev=D(".wt-expval",pick),
-    match=()=>{if(!vq||!chosen)return;let s=D("select",vq),cks=Y("input[type=checkbox]",vq);warn.hidden=!0;
-      if(s){let o=[...s.options].find(o=>o.value&&wtClHit(chosen,o.textContent));if(o){s.value=o.value;vq.classList.add("wt-clhid");return}if(s.options.length<2)return;s.value="";vq.classList.remove("wt-clhid");warn.hidden=!1;warn.textContent=`${chosen.unit} isn't in Watchtower's list. Pick it below.`}
-      else if(cks.length){let h=cks.find(c=>wtClHit(chosen,c.parentNode.textContent));cks.forEach(c=>c.checked=c===h);if(!h){vq.classList.remove("wt-clhid");warn.hidden=!1;warn.textContent=`${chosen.unit} isn't in Watchtower's list. Pick it below.`}}
-      else{let inp=D("input,textarea",vq);inp&&(inp.value=chosen.unit)}},
-    set=x=>{chosen=x;dlg._wtFleet=x?[x.id]:[];ev.value=x?x.unit:"";ev.dataset.label=ev.value;card.hidden=!x;btn.hidden=ves.hidden=!!x;if(x){D(".wt-svic",card).innerHTML=flIco(x.type,24);D("b",card).textContent=x.unit.toUpperCase();D("small",card).textContent=(FL_TYPES.find(t=>t.id===x.type)||FL_TYPES[1]).name+(x.status==="due"?" · Maintenance due":"")}match()},
-    open=vessel=>{let list=fleet.filter(x=>x.status!=="out"&&x.status!=="shop"&&(vessel?x.type==="boat"||x.type==="ski":x.type==="atv"||x.type==="truck")).sort((a,b)=>(a.type===b.type?0:a.type==="truck"?-1:b.type==="truck"?1:0)||a.unit.localeCompare(b.unit,void 0,{numeric:!0})),
-      ov=document.createElement("div");ov.className="wt-svov";ov.setAttribute("role","dialog");ov.setAttribute("aria-label",vessel?"Pick a vessel":"Vehicle check");
-      let grp=(t,a)=>a.length?`<div class="wt-clsec"><h4>${dl(t)}</h4><div class="wt-cltiles">${a.map(x=>`<button type="button" class="wt-clt${chosen?.id===x.id?" on":""}" data-sv="${dl(x.id)}"><span class="wt-clti">${flIco(x.type,18)}</span><b>${dl(x.unit.toUpperCase())}</b>${x.status==="due"?'<em class="wt-clb due">Maint. due</em>':""}</button>`).join("")}</div></div>`:"";
-      ov.innerHTML=`<div class="wt-svhd"><button type="button" class="wt-svback" aria-label="Back">‹</button><div><small>${vessel?"Add vessel":"Vehicle check"}</small><b>${vessel?"Which vessel?":"Which vehicle?"}</b></div></div><div class="wt-svbody">${vessel?grp("Boats",list.filter(x=>x.type==="boat"))+grp("Jet skis",list.filter(x=>x.type==="ski")):grp("Squads / vehicles",list.filter(x=>x.type==="truck"))+grp("ATVs",list.filter(x=>x.type==="atv"))}${list.length?"":'<p class="muted small">Nothing in service in the Fleet tab.</p>'}<p class="wt-svnote small">Only units marked In Service or Maintenance Due in the Fleet tab are shown.</p>${vessel?"":'<button type="button" class="wt-svves wt-svves2">+ Add vessel</button>'}</div>`;
-      dlg.querySelector(".wt-fill").append(ov);requestAnimationFrame(()=>ov.classList.add("on"));
-      let shut=()=>{ov.classList.remove("on");setTimeout(()=>ov.remove(),220)};D(".wt-svback",ov).onclick=shut;D(".wt-svves2",ov)&&(D(".wt-svves2",ov).onclick=()=>{shut();setTimeout(()=>open(!0),120)});
-      Y("[data-sv]",ov).forEach(b=>b.onclick=()=>{Y("[data-sv]",ov).forEach(z=>z.classList.toggle("on",z===b));set(fleet.find(x=>x.id===b.dataset.sv));setTimeout(shut,180)})};
-  btn.onclick=()=>open(!1);ves.onclick=()=>open(!0);D(".wt-nchg",card).onclick=()=>open(chosen&&(chosen.type==="boat"||chosen.type==="ski"));
-  vq&&new MutationObserver(()=>setTimeout(match,0)).observe(vq,{childList:!0,subtree:!0});
-  /* prefill */
-  wtReq("/store/watchtower/fleet",`/public/watchtower/fleet?${wtQ({form:f.id})}`).then(d=>{fleet=d.assets??[];return wtG?wtReq("",`/public/watchtower/me?${wtQ({form:f.id})}`):null}).then(async me=>{if(!me)return;
-    let st=(me.asg??[]).find(a=>a.kind==="stand"),av=(me.asg??[]).find(a=>/\batv\b/i.test(`${a.label} ${a.code}`)),sq=(me.asg??[]).find(a=>a.kind==="medical");
-    if(!chosen){let n=wtSqNum((av||sq)?.label||""),hit=n&&fleet.find(x=>x.status!=="out"&&x.status!=="shop"&&(av?x.type==="atv":x.type==="truck")&&(x.unit.match(/\d+/)||[])[0]===n);hit&&set(hit)}
+  /* vehicles */
+  let fleet=[],picked=[],home="",chips=D(".wt-svchips",pick),sel=D(".wt-svsel",pick),warn=D(".wt-clwarn",pick),ev=D(".wt-expval",pick),vnote=vhN[0]?.querySelector("textarea,input"),extraTag="",
+    banner=()=>{let x=picked[0];fh&&(fh.classList.toggle("wt-svban",!!x),D(".wt-svbanmark",fh)?.remove(),x&&fh.querySelector(".spacer")?.insertAdjacentHTML("afterend",`<span class="wt-svbanmark${x.unit.length>6?" long":""}" aria-label="Vehicle ${dl(x.unit)}"><small>${dl((FL_TYPES.find(t=>t.id===x.type)||FL_TYPES[1]).name)}</small><b>${dl(x.unit.toUpperCase())}</b></span>`))},
+    match=()=>{warn.hidden=!0;if(!vq)return;let s=D("select",vq),cks=Y("input[type=checkbox]",vq),miss=[];
+      if(cks.length){cks.forEach(c=>c.checked=picked.some(x=>wtClHit(x,c.parentNode.textContent)));miss=picked.filter(x=>!cks.some(c=>wtClHit(x,c.parentNode.textContent)))}
+      else if(s){let o=picked.length?[...s.options].find(o=>o.value&&wtClHit(picked[0],o.textContent)):null;s.value=o?o.value:"";if(s.options.length>1)miss=picked.filter(x=>![...s.options].some(o=>o.value&&wtClHit(x,o.textContent)))}
+      else{let inp=D("input,textarea",vq);inp&&(inp.value=picked.map(x=>x.unit).join(", "))}
+      let single=!!s&&!cks.length,extra=single?picked.slice(1):[];
+      if(vnote){let cur=vnote.value.replace(extraTag,"").trim();extraTag=extra.length?`Also used: ${extra.map(x=>x.unit).join(", ")}.`:"";vnote.value=[extraTag,cur].filter(Boolean).join(" ")}
+      if(miss.length){vq.classList.toggle("wt-clhid",!s||s.value!=="");warn.hidden=!1;warn.textContent=`${miss.map(x=>x.unit).join(", ")} isn't in Watchtower's list.${s&&!s.value?" Pick it below.":""}`}else vq.classList.add("wt-clhid")},
+    paint=()=>{dlg._wtFleet=picked.map(x=>x.id);ev.value=picked.map(x=>x.unit).join(", ");ev.dataset.label=ev.value;
+      chips.innerHTML=picked.map(x=>`<span class="wt-svchip"><i>${flIco(x.type,15)}</i><b>${dl(x.unit.toUpperCase())}</b>${x.auto?'<small>your squad</small>':""}<button type="button" data-rm="${dl(x.id)}" aria-label="Remove ${dl(x.unit)}">×</button></span>`).join("");
+      Y("[data-rm]",chips).forEach(b=>b.onclick=()=>{picked=picked.filter(x=>x.id!==b.dataset.rm);paint()});
+      D("span",sel).textContent=picked.length?"+ Add another vehicle":"Select vehicle";sel.classList.toggle("more",!!picked.length);banner();match()},
+    open=()=>{let ok=fleet.filter(x=>x.status!=="out"&&x.status!=="shop"&&!picked.some(p=>p.id===x.id)),local=home?ok.filter(x=>x.assigned.trim().toLowerCase()===home.toLowerCase()):[],all=!local.length,
+      ov=document.createElement("div");ov.className="wt-svov";ov.setAttribute("role","dialog");ov.setAttribute("aria-label","Select vehicle");
+      ov.innerHTML=`<div class="wt-svhd"><button type="button" class="wt-svback" aria-label="Back">‹</button><div><small>Daily check out</small><b>Select vehicle</b></div></div><div class="wt-svsearch"><input type="search" placeholder="Search unit or asset #" autocomplete="off" enterkeyhint="search"></div><div class="wt-svbody"></div>`;
+      let list=D(".wt-svbody",ov),inp=D("input",ov),draw=()=>{let t=inp.value.trim().toLowerCase().replace(/\s+/g,""),hit=x=>!t||[x.unit,x.assetNo,(FL_TYPES.find(y=>y.id===x.type)||{}).name].some(v=>String(v??"").toLowerCase().replace(/\s+/g,"").includes(t)),
+        src=(all||t?ok:local).filter(hit),gr=[["Squads / vehicles",["truck"]],["ATVs",["atv"]],["Vessels",["boat","ski"]],["Trailers",["trailer"]]];
+        list.innerHTML=(!all&&!t?`<p class="wt-svloc">${dl(home)} units</p>`:"")+gr.map(([n,ts])=>{let a=src.filter(x=>ts.includes(x.type)).sort((a,b)=>a.unit.localeCompare(b.unit,void 0,{numeric:!0}));return a.length?`<div class="wt-clsec"><h4>${n}</h4><div class="wt-svrows">${a.map(x=>`<button type="button" class="wt-svrow" data-sv="${dl(x.id)}"><i>${flIco(x.type,18)}</i><b>${dl(x.unit.toUpperCase())}</b>${x.assetNo?`<small>#${dl(x.assetNo)}</small>`:""}${x.status==="due"?'<em class="wt-clb due">Maint. due</em>':""}</button>`).join("")}</div></div>`:""}).join("")+(src.length?"":'<p class="muted small">No match. Try another number.</p>')+(!all&&!t?'<button type="button" class="wt-svves wt-svother">Other unit…</button>':"");
+        Y("[data-sv]",list).forEach(b=>b.onclick=()=>{b.classList.add("on");let x=fleet.find(z=>z.id===b.dataset.sv);x&&!picked.some(p=>p.id===x.id)&&picked.push(x);paint();setTimeout(shut,160)});
+        let ot=D(".wt-svother",list);ot&&(ot.onclick=()=>{all=!0;draw();inp.focus()})};
+      inp.oninput=draw;draw();dlg.querySelector(".wt-fill").append(ov);requestAnimationFrame(()=>ov.classList.add("on"));
+      let shut=()=>{ov.classList.remove("on");setTimeout(()=>ov.remove(),220)};D(".wt-svback",ov).onclick=shut};
+  sel.onclick=open;vq&&new MutationObserver(()=>setTimeout(match,0)).observe(vq,{childList:!0,subtree:!0});
+  /* prefill from the guard's ID and today's schedule */
+  wtReq("/store/watchtower/fleet",`/public/watchtower/fleet?${wtQ({form:f.id})}`).then(d=>{fleet=(d.assets??[]).map(x=>Object.assign({assigned:""},x));return wtG?wtReq("",`/public/watchtower/me?${wtQ({form:f.id})}`):null}).then(async me=>{if(!me)return;
+    let asg=me.asg??[],st=asg.find(a=>a.kind==="stand"),sq=asg.find(a=>a.kind==="medical");
+    home=st?bpbBeach(wtSqNum(st.label||st.code)||""):"";
+    if(sq&&!picked.length){let n=wtSqNum(sq.label||sq.code),hit=n&&fleet.find(x=>x.type==="truck"&&x.status!=="out"&&x.status!=="shop"&&((x.unit.match(/\d+/)||[])[0]===n||wtClHit(x,sq.label)));hit&&(picked.push(Object.assign({},hit,{auto:!0})),paint())}
     if(nm&&nb){let opts=await wtItemOpts(f.id,nm.id),o=opts.find(o=>wtUserHit(o,{lg:me.lg,name:me.name,wt:me.wt}))??opts.find(o=>wtNameHit(o.name,me.name));if(o){await new Promise(r=>setTimeout(r,60));let s=D("select",nb);s?(s.value=o.id):Y("input[type=checkbox]",nb).forEach(c=>c.checked=c.value===o.id);nb._sync?.()}}
-    if(st&&tq){let n=wtSqNum(st.label||st.code),opts=tw.type&&WT_REC[tw.type]?await wtItemOpts(f.id,tw.id):(tw.options||[]).map(o=>({id:o,name:o}));await new Promise(r=>setTimeout(r,60));
+    if(st&&tq){let n=wtSqNum(st.label||st.code),opts=WT_REC[tw.type]?await wtItemOpts(f.id,tw.id):(tw.options||[]).map(o=>({id:o,name:o}));await new Promise(r=>setTimeout(r,60));
       let c=opts.filter(o=>n&&wtSqNum(o.name)===n),o=c.find(o=>/tower|stand/i.test(o.name))??c[0],s=D("select",tq);if(o&&s){s.value=o.id;tq.classList.remove("open");tcard.hidden=!1;tcard.querySelector("b").textContent=o.name;tcard.querySelector("small").textContent=`Your stand today: ${st.label}`}}
   }).catch(()=>{})}
-
 var wtSqHint="";
 var DL_FLAG='<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V4M5 4h12l-2.5 4L17 12H5" /></svg>',dlOverdue=()=>Number(new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",hour:"numeric",hourCycle:"h23"}).format(new Date()))>=12;
 function dlOpen(lg,sq,squad,due,cl={},st={}){let od=dlOverdue();sq=squad?sq:"";Ke(y`<div class="dl-pick"><div class="dl-h"><div><div class="dl-eb">${lg}</div><h2>Daily Logs</h2></div><button type="button" class="icon-btn" data-close aria-label="Close">${L("x",18)}</button></div>
@@ -3407,9 +3419,9 @@ function dlOpen(lg,sq,squad,due,cl={},st={}){let od=dlOverdue();sq=squad?sq:"";K
     ${sq?y`<button type="button" class="dl-opt${sq&&!due?" dl-opt-done":""}${sq&&due&&od?" dl-opt-od":""}" data-dl="squad" ${sq?"":$("disabled")} aria-label="Squad Check-out, ${squad}${due?od?", overdue":", due":sq?", completed":""}"><span class="dl-oi">${$(DL_IC.squad)}</span><span class="dl-ot"><b>Squad Check-out</b>${sq&&due&&od?y`<span class="dl-due dl-od">${$(DL_FLAG)}Overdue</span>`:""}${sq&&!due?y`<small class="dl-cpl">Completed</small>`:""}</span>${wtSqNum(squad)?y`<span class="dl-sqmark" data-sq="${wtSqNum(squad)}" aria-hidden="true">${wtRoman(Number(wtSqNum(squad)))}</span>`:""}${sq&&due&&!od?y`<span class="dl-due">Due</span>`:""}${sq?y`<span class="dl-chev">›</span>`:""}</button>`:""}
     ${st.id?y`<button type="button" class="dl-opt${st.done?" dl-opt-done":""}${st.due&&od?" dl-opt-od":""}" data-dl="stand" aria-label="Stand/Vehicle${st.due?od?", overdue":", due":st.done?", completed":""}"><span class="dl-oi">${$(DL_IC.atv)}</span><span class="dl-ot"><b>Stand/Vehicle</b>${st.due&&od?y`<span class="dl-due dl-od">${$(DL_FLAG)}Overdue</span>`:""}${st.done?y`<small class="dl-cpl">Completed</small>`:""}</span>${st.due&&!od?y`<span class="dl-due">Due</span>`:""}<span class="dl-chev">›</span></button>`:y`<button type="button" class="dl-opt" disabled aria-disabled="true"><span class="dl-oi">${$(DL_IC.atv)}</span><span class="dl-ot"><b>Stand/Vehicle</b><small>Coming soon</small></span><span class="dl-soon">Soon</span></button>`}
     <button type="button" class="dl-opt" data-dl="training" disabled aria-disabled="true"><span class="dl-oi">${$(TL_ICON)}</span><span class="dl-ot"><b>Training Log</b><small>Coming soon</small></span><span class="dl-soon">Soon</span></button>
-    <div class="dl-mini">${[["clean","Cleaning Log"],["ski","Jet Ski Log"],["boat","Rescue Boat Log"]].map(([k,t])=>k==="clean"&&cl.id?y`<button type="button" class="dl-mopt dl-mon${cl.due?" dl-mdue":cl.done?" dl-mdone":""}" data-dl="clean" aria-label="${t}${cl.due?", due":cl.done?`, completed${cl.by?" by "+cl.by:""}`:""}"><span class="dl-mi">${$(DL_MINI[k])}</span><b>${t}</b>${cl.due?y`<small>Due</small>`:cl.done?y`<small>Completed</small>${cl.by?y`<em class="dl-mby">by ${cl.by}</em>`:""}`:""}</button>`:y`<button type="button" class="dl-mopt" data-dl="${k}" disabled aria-disabled="true" aria-label="${t}, coming soon"><span class="dl-mi">${$(DL_MINI[k])}</span><b>${t}</b><small>Soon</small></button>`)}</div></div>`,(dlg,close)=>{
+    <div class="dl-mini">${[["clean","Cleaning Log"],["ski","Jet Ski Log"],["boat","Rescue Boat Log"]].map(([k,t])=>k==="clean"&&cl.id?y`<button type="button" class="dl-mopt dl-mon${cl.due?" dl-mdue":cl.done?" dl-mdone":""}" data-dl="clean" aria-label="${t}${cl.due?", due":cl.done?`, completed${cl.by?" by "+cl.by:""}`:""}"><span class="dl-mi">${$(DL_MINI[k])}</span><b>${t}</b>${cl.due?y`<small>Due</small>`:cl.done?y`<small>Completed</small>${cl.by?y`<em class="dl-mby">by ${cl.by}${cl.wt?$(WO_INWT):""}</em>`:""}`:""}</button>`:y`<button type="button" class="dl-mopt" data-dl="${k}" disabled aria-disabled="true" aria-label="${t}, coming soon"><span class="dl-mi">${$(DL_MINI[k])}</span><b>${t}</b><small>Soon</small></button>`)}</div></div>`,(dlg,close)=>{
     let b=D('[data-dl="squad"]',dlg);sq&&b&&(b.onclick=async()=>{b.disabled=!0;close();wtSqHint=wtSqNum(squad)||"";await wtGuardOpen(sq,lg,null)});let sb=D('[data-dl="stand"]',dlg);sb&&(sb.onclick=async()=>{sb.disabled=!0;close();wtSqHint="";await wtGuardOpen(st.id,lg,null)});let c=D('[data-dl="clean"].dl-mon',dlg);c&&(c.onclick=async()=>{c.disabled=!0;close();wtSqHint="";await wtGuardOpen(cl.id,lg,null)})})}
-document.addEventListener("click",e=>{let b=e.target.closest?.("[data-dailylogs]");b&&(e.preventDefault(),dlOpen(b.dataset.lg,b.dataset.sq,b.dataset.squad,b.dataset.due==="1",{id:b.dataset.cl,due:b.dataset.cldue==="1",done:b.dataset.cldone==="1",by:b.dataset.clby||""},{id:b.dataset.st,due:b.dataset.stdue==="1",done:b.dataset.stdone==="1"}))});
+document.addEventListener("click",e=>{let b=e.target.closest?.("[data-dailylogs]");b&&(e.preventDefault(),dlOpen(b.dataset.lg,b.dataset.sq,b.dataset.squad,b.dataset.due==="1",{id:b.dataset.cl,due:b.dataset.cldue==="1",done:b.dataset.cldone==="1",by:b.dataset.clby||"",wt:b.dataset.clwt==="1"},{id:b.dataset.st,due:b.dataset.stdue==="1",done:b.dataset.stdone==="1"}))});
 function wtSendsCard(){let l=wtS.sends;if(!l||!l.length)return"";let st={sent:["Sent","wt-ok"],failed:["Not sent","wt-bad"],unknown:["Check Watchtower","wt-inc"],sending:["Sending","wt-inc"]};
   return y`<section class="card wt-card"><h2 class="h2">Sent from the hub</h2><p class="muted small">${l.length===1?"The last form":`The last ${l.length} forms`} sent to Watchtower from here.</p><ul class="wt-list wt-sends">${l.map(s=>{let[t,c]=st[s.status]??[s.status,""];return y`<li class="wt-srow"><span class="wt-tag ${c}">${t}</span><span class="wt-name">${s.formName||s.formId}${s.summary?y` <span class="muted small">· ${s.summary}</span>`:""}</span><span class="muted small">${s.by} · ${new Date(s.at.replace(" ","T")+"Z").toLocaleString([], {month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})}</span>${s.error&&s.status!=="sent"?y`<span class="wt-serr small">${s.error}</span>`:""}</li>`})}</ul></section>`}
 
@@ -3437,13 +3449,13 @@ function woCell(g,today){if(!g.asg.length)return y`<div class="wo-s wo-off"><spa
 /* tap a day box: which logs were done for that guard that day (Joey 2026-12-18) */
 function woSlot(lg,date){let D0=wtOv.data,g=D0?.guards.find(x=>x.lg===lg),d=g?.days.find(x=>x.date===date);if(!d)return;let t=woD(date),today=D0.today;
   let row=([k,l])=>{let st,txt;if(!d.asg.length){st="na";txt="Off"}else if(!d.due[k]){st="na";txt="Not needed"}else if(!D0.built[k]){st="soon";txt="Due · log coming soon"}else if(d.sent[k]){st="ok";txt=`Sent ${woTime(d.sent[k])}`}else{st=date<today?"miss":date===today?"due":"na";txt=date<today?"Not done":date===today?"Not sent yet":"Due"}
-    return y`<li class="wo-li wo-li-${st}"><span class="wo-lic">${st==="ok"?$(WO_CHK):st==="miss"||st==="due"?$(WO_X):""}</span><b>${l}</b><span class="wo-lis">${txt}${st==="ok"&&woLate(k,d.sent[k])?$(WO_LATE):""}</span></li>`};
+    return y`<li class="wo-li wo-li-${st}"><span class="wo-lic">${st==="ok"?$(WO_CHK):st==="miss"||st==="due"?$(WO_X):""}</span><b>${l}</b><span class="wo-lis">${txt}${st==="ok"&&woLate(k,d.sent[k])?$(WO_LATE):""}${st==="ok"&&d.inWt?.[k]?$(WO_INWT):""}</span></li>`};
   let{due,done}=woCount(d);
   Ke(y`<div class="wo-pop"><div class="dl-h"><div><div class="dl-eb">${g.lg} · ${WO_DOWL[t.getDay()]}, ${WO_MON[t.getMonth()]} ${t.getDate()}</div><h2>${g.name}</h2></div><button type="button" class="icon-btn" data-close aria-label="Close">${L("x",18)}</button></div>
     <div class="wo-pasg">${d.asg.length?woAsg(d.asg):y`<span class="wo-asg">OFF</span>`}${due?y`<span class="wo-chip ${done===due?"wo-c-done":done?"wo-c-part":"wo-c-due"}">${done} of ${due} done</span>`:""}</div>
     <ul class="wo-list">${WO_K.map(row)}</ul>
     <button type="button" class="btn wo-pday" data-wo-day>See the whole day</button></div>`,(dlg,close)=>{let b=D("[data-wo-day]",dlg);b&&(b.onclick=()=>{close();wtOvAct("day",date)})})}
-var woLate=(k,iso)=>(k==="checkout"||k==="stand")&&!!iso&&Number(new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",hour:"numeric",hourCycle:"h23"}).format(new Date(iso)))>=12,WO_LATE='<em class="wo-late" title="Sent after 12 PM">Late</em>';
+var woLate=(k,iso)=>(k==="checkout"||k==="stand")&&!!iso&&Number(new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",hour:"numeric",hourCycle:"h23"}).format(new Date(iso)))>=12,WO_LATE='<em class="wo-late" title="Sent after 12 PM">Late</em>',WO_INWT='<em class="wo-inwt" title="Sent in Watchtower, not from the hub" aria-label="Sent in Watchtower"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4h10l-1 4H8zM8 8l-2 13M16 8l2 13M7.2 15h9.6M12 4V2"/></svg></em>';
 function woTime(iso){return new Date(iso).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"})}
 function wtOvw(){if(!wtOv.data&&!wtOv.loading&&!wtOv.err)setTimeout(()=>wtOvLoad(wtOv.q),0);let D0=wtOv.data;
   if(!D0)return y`<section class="card wt-card ${wtOv.err?"wt-err":"muted"}">${wtOv.err||"Loading the overview…"}</section>`;
@@ -3452,7 +3464,7 @@ function wtOvw(){if(!wtOv.data&&!wtOv.loading&&!wtOv.err)setTimeout(()=>wtOvLoad
   if(wtOv.mode==="day"){let day=wtOv.day,t=woD(day),rows=D0.guards.map(g=>({g,d:g.days.find(x=>x.date===day)})).filter(r=>r.d&&r.d.asg.length),off=D0.guards.length-rows.length;
     let cnt={done:0,part:0,none:0};rows.forEach(r=>{let{due,done}=woCount(r.d);due&&(done===due?cnt.done++:done?cnt.part++:cnt.none++)});
     let fc=(r,k)=>{let d=r.d;if(!d.due[k])return y`<div class="wo-f wo-na">Not needed</div>`;if(!D0.built[k])return y`<div class="wo-f wo-soon" title="Due, but this log isn't built yet">Due · log coming soon</div>`;
-      if(d.sent[k])return y`<div class="wo-f wo-ok">${$(WO_CHK)} Sent <small>${woTime(d.sent[k])}</small>${woLate(k,d.sent[k])?$(WO_LATE):""}</div>`;return day<today?y`<div class="wo-f wo-due wo-miss">${$(WO_X)} Missed</div>`:day===today?y`<div class="wo-f wo-due">${$(WO_X)} Due</div>`:y`<div class="wo-f wo-na">Due</div>`};
+      if(d.sent[k])return y`<div class="wo-f wo-ok">${$(WO_CHK)} Sent <small>${woTime(d.sent[k])}</small>${woLate(k,d.sent[k])?$(WO_LATE):""}${d.inWt?.[k]?$(WO_INWT):""}</div>`;return day<today?y`<div class="wo-f wo-due wo-miss">${$(WO_X)} Missed</div>`:day===today?y`<div class="wo-f wo-due">${$(WO_X)} Due</div>`:y`<div class="wo-f wo-na">Due</div>`};
     return y`<div class="wo-bar"><div class="wo-wk"><button type="button" class="wo-nav" data-ov="prevd" aria-label="Previous day">‹</button><div class="wo-lbl${day===today?" wo-now":""}"><b>${WO_DOWL[t.getDay()].toUpperCase()}, ${f(day)}</b><small>${day===today?"TODAY":day<today?"PAST DAY":"UPCOMING"}</small></div><button type="button" class="wo-nav" data-ov="nextd" aria-label="Next day">›</button></div>
       <button type="button" class="wo-today on" data-ov="today">Today</button><button type="button" class="wo-back" data-ov="week">← Back to week</button>
       <div class="wo-sum"><span class="wo-chip wo-c-done">${$(WO_CHK)} ${cnt.done} done</span><span class="wo-chip wo-c-part">${cnt.part} partly done</span><span class="wo-chip wo-c-due">${$(WO_X)} ${cnt.none} nothing sent</span><span class="wo-chip wo-c-off">${rows.length} on · ${off} off (hidden)</span></div></div>${pub}
@@ -5467,6 +5479,40 @@ html body .wt-bubbles .wt-taps button.wt-taprt{grid-column:1/-1;justify-self:cen
 .dl-opt:has(.dl-od) .dl-ot{display:flex;flex-direction:column;align-items:flex-start}
 @media (prefers-reduced-motion:reduce){.dl-opt.dl-opt-od{animation:none;box-shadow:0 0 12px rgba(220,38,38,.45)}}
 .wo-late{display:inline-block;margin-left:6px;padding:1px 6px;border-radius:999px;background:#fef3c7;color:#92400e;border:1px solid #fcd34d;font-style:normal;font-size:10px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;vertical-align:1px}
+.wo-inwt{display:inline-grid;place-items:center;width:18px;height:18px;margin-left:6px;border-radius:50%;background:#fff;color:#dc2626;border:1.5px solid #dc2626;box-sizing:border-box;font-style:normal;vertical-align:-4px;box-shadow:0 1px 3px rgba(220,38,38,.3)}
+.dl-mby .wo-inwt{width:15px;height:15px;margin-left:4px;vertical-align:-3px}
+.dl-mby .wo-inwt svg{width:9px;height:9px}
+/* Daily Check Out v2 */
+.wt-svsel{all:unset;box-sizing:border-box;cursor:pointer;display:inline-flex;align-items:center;gap:8px;padding:10px 16px;border-radius:12px;border:1.5px solid #93c5fd;background:#eff6ff;color:#1d4ed8;font-weight:700;font-size:15px}
+.wt-svsel.more{padding:6px 12px;font-size:13.5px;border-style:dashed;background:#fff}
+.wt-svchips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}
+.wt-svchips:empty{display:none}
+.wt-svchip{display:inline-flex;align-items:center;gap:6px;padding:5px 6px 5px 10px;border-radius:10px;background:#fefce8;border:1.5px solid #facc15;color:#111827}
+.wt-svchip i{display:grid;font-style:normal;color:#713f12}
+.wt-svchip b{font-size:14px;letter-spacing:.06em}
+.wt-svchip small{font-size:11px;color:#854d0e}
+.wt-svchip button{all:unset;cursor:pointer;display:grid;place-items:center;width:22px;height:22px;border-radius:50%;font-size:16px;color:#854d0e}
+.wt-svchip button:hover{background:#fef08a}
+.wt-fh.wt-svban{background:linear-gradient(135deg,rgba(254,249,195,.95),rgba(253,230,138,.55))!important;border-radius:14px 14px 0 0}
+.wt-svbanmark{display:flex;flex-direction:column;align-items:flex-end;justify-content:center;margin-right:8px;line-height:1;color:#111}
+.wt-svbanmark small{font-size:10px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:#422006;opacity:.75}
+.wt-svbanmark b{font-size:30px;font-weight:900;letter-spacing:.04em;color:#0a0a0a}
+.wt-svbanmark b{white-space:nowrap}.wt-svbanmark.long b{font-size:22px}
+.wt-svsearch{padding:10px 14px 4px}
+.wt-svsearch input{width:100%;box-sizing:border-box;padding:12px 14px;border-radius:12px;border:1.5px solid #cbd5e1;font-size:16px;background:#f8fafc}
+.wt-svsearch input:focus{outline:none;border-color:#1d4ed8;background:#fff}
+.wt-svloc{margin:8px 0 0;font-size:12px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:#0e7490}
+.wt-svrows{display:flex;flex-direction:column;gap:6px}
+.wt-svrow{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;border:1.5px solid #e2e8f0;background:#fff}
+.wt-svrow:active,.wt-svrow.on{background:#fefce8;border-color:#facc15}
+.wt-svrow i{display:grid;font-style:normal;color:#475569}
+.wt-svrow b{font-size:15px;letter-spacing:.05em;color:#0f1f3a}
+.wt-svrow small{color:#64748b;font-size:12.5px}
+.wt-svrow .wt-clb{margin-left:auto}
+.wt-stand .wt-fq.wt-stmiss{display:none}
+.wt-stand .wt-fq.wt-stmiss.open{display:block;margin:-2px 0 10px;padding:10px 12px;border-radius:12px;background:#fef2f2;border:1px solid #fecaca}
+.wt-stmiss.open>span{display:block;font-size:13px;font-weight:700;color:#b91c1c;margin-bottom:6px}
+.wt-stmiss textarea,.wt-stmiss input{width:100%;box-sizing:border-box}
 </style>
 <style id="gp-css">
 /* ---------- Personal guard PINs (admin card, list badges, guard set-up) ---------- */
