@@ -26098,13 +26098,43 @@ function wtGuardAsg(db2, gid, date) {
   return [...new Map(mine.map((a) => [a.id, { label: wtStr(a.displayName || a.short || a.code || "", 60), code: wtStr(a.code ?? "", 30), kind: wtStr(a.kind ?? "", 20) }])).values()];
 }
 var wtAsgStand = (a) => a.kind === "stand" || /\batv\b/i.test(`${a.label} ${a.code}`);
+// Stand changes (Joey 2026-12-19): when an admin moves a guard onto a new stand/ATV or squad today, a log sent
+// before that move was for the old post, so the log is due again. Returns the ISO time of the latest move that put
+// the guard on a post matching `pick` (a still-current post), or "" if they were never moved there today.
+function wtMovedOnto(db2, gid, date, pick) {
+  const id = String(gid ?? "").trim().toUpperCase();
+  const w = readDoc(db2, "weeks", weekStartOf(date));
+  const dm = w?.dayMoves?.[date];
+  if (!id || !w || w.status !== "published" || !dm?.moves || !w.entries) return "";
+  const docs = (c) => all(db2, "SELECT data FROM app_docs WHERE collection = ? AND data IS NOT NULL", c).map((r) => JSON.parse(r.data));
+  const p = docs("personnel").find((x) => String(x.lgNumber ?? "").toUpperCase() === id);
+  if (!p) return "";
+  const slotAsg = new Map();
+  for (const a of docs("assignments")) for (const sl of Array.isArray(a.slots) ? a.slots : []) slotAsg.set(sl.id, a);
+  const view = (a) => a && { label: String(a.displayName || a.short || a.code || ""), code: String(a.code ?? ""), kind: String(a.kind ?? ""), id: a.id };
+  const now = new Set(Object.values(w.entries).filter((e) => e && e.date === date && e.personnelId === p.id).map((e) => slotAsg.get(e.slotId)?.id).filter((x) => x != null));
+  let last = "";
+  for (const m of Object.values(dm.moves)) {
+    if (!m || !m.keys) continue;
+    for (const { a, b } of Object.values(m.keys)) {
+      if (!a || a.personnelId !== p.id || a.date !== date) continue;
+      const to = view(slotAsg.get(a.slotId));
+      if (!to || !now.has(to.id) || !pick(to)) continue;
+      const from = b && b.personnelId === p.id ? slotAsg.get(b.slotId)?.id : null;
+      if (from === to.id) continue;
+      if (String(m.at ?? "") > last) last = String(m.at);
+    }
+  }
+  return last;
+}
 function wtStandToday(db2, gid, asg) {
   const form = wtStandForm(db2);
   if (!form) return null;
   const id = String(gid ?? "").trim().toUpperCase(), today = beachToday();
   const need = asg.some(wtAsgStand);
-  const done = wtLogRows(db2, form.id).some((r) => r.by === id && r.day === today);
-  return { formId: form.id, need, done, due: need && !done };
+  const since = need ? wtMovedOnto(db2, id, today, wtAsgStand) : "";
+  const done = wtLogRows(db2, form.id).some((r) => r.by === id && r.day === today && (!since || String(r.at) >= since));
+  return { formId: form.id, need, done, due: need && !done, moved: since || "" };
 }
 // Fleet units picked in today's Stand/Vehicle logs (any guard): the Cleaning Log's "assets used today".
 function wtUsedToday(db2) {
@@ -26130,8 +26160,10 @@ function wtGuardToday(db2, gid) {
   const sq = id ? wtSquadCrew(db2, today).find((s) => WT_CHECKOUT_SQUADS.includes(String(s.squad || s.code).match(/\d+/)?.[0] ?? "") && s.crew.some((g) => g.lg.toUpperCase() === id)) : null;
   if (!sq) return { squad: null, due: false, formId: form?.id ?? "", clean, stand, asg };
   let done = false;
+  const sqNum = String(sq.squad || sq.code).match(/\d+/)?.[0] ?? "";
+  const since = wtMovedOnto(db2, id, today, (a) => a.kind === "medical" && (String(a.code || a.label).match(/\d+/)?.[0] ?? "") === sqNum);
   if (form) {
-    done = wtLogRows(db2, form.id).some((r) => r.by === id && r.day === today);
+    done = wtLogRows(db2, form.id).some((r) => r.by === id && r.day === today && (!since || String(r.at) >= since));
   }
   return { squad: sq.squad || sq.code, code: sq.code, formId: form?.id ?? "", due: !!form && !done, done, clean, stand, asg };
 }
@@ -26532,14 +26564,24 @@ async function pushSchedTick(db2, R, guards, today, quiet) {
         const L = (a) => pushJoin(a.map((x) => x.l)), isToday = d === beachToday();
         const added = cur.filter((x) => !old.some((o) => o.l === x.l));
         const sq = isToday && wtOn ? added.find((x) => x.k === "medical" && WT_CHECKOUT_SQUADS.includes(String(x.c || x.l).match(/\d+/)?.[0] ?? "")) : null;
+        // Stand changes (Joey 2026-12-19): say which Daily Logs the new post makes due (Squad Check-out, Stand/Vehicle).
+        let due = [];
+        if (isToday && wtOn && cur.length) {
+          try {
+            const t = wtGuardToday(db2, g);
+            if (t.due && t.squad) due.push(`Squad Check-out for ${t.squad}`);
+            if (t.stand?.due && (t.stand.moved || added.some((x) => x.k === "stand" || /\batv\b/i.test(`${x.l} ${x.c}`)))) due.push(`Stand/Vehicle log for ${pushJoin(cur.filter((x) => x.k === "stand" || /\batv\b/i.test(`${x.l} ${x.c}`)).map((x) => x.l))}`);
+          } catch {}
+        }
+        const dueTxt = due.length ? ` ${pushJoin(due)} ${due.length > 1 ? "are" : "is"} ${pushHM() >= R.overdueAt ? "due now" : `due by ${pushTime12(R.overdueAt)}`}.` : "";
         let title, text;
         if (isToday) {
-          if (sq && old.length === 0 && cur.length === 1) title = `Added to ${sq.l} today`, text = `Squad Check-out for ${sq.l} is now due by ${pushTime12(R.overdueAt)}.`;
-          else if (!old.length) title = "Added to today's schedule", text = `You're on ${L(cur)} today.`;
+          if (sq && old.length === 0 && cur.length === 1) title = `Added to ${sq.l} today`, text = dueTxt.trim() || `You're on ${sq.l} today.`;
+          else if (!old.length) title = "Added to today's schedule", text = `You're on ${L(cur)} today.${dueTxt}`;
           else if (!cur.length) title = "Taken off today's schedule", text = `You're no longer on ${L(old)} today. Check My schedule.`;
-          else if (old.every((o) => cur.some((x) => x.l === o.l))) title = `Added to ${L(added)} today`, text = `You're on ${L(cur)} today.${sq ? ` Squad Check-out for ${sq.l} is due by ${pushTime12(R.overdueAt)}.` : ""}`;
+          else if (old.every((o) => cur.some((x) => x.l === o.l))) title = `Added to ${L(added)} today`, text = `You're on ${L(cur)} today.${dueTxt}`;
           else if (cur.every((x) => old.some((o) => o.l === x.l))) title = `Taken off ${L(old.filter((o) => !cur.some((x) => x.l === o.l)))} today`, text = `You're still on ${L(cur)} today.`;
-          else title = "Your post changed today", text = `You're now on ${L(cur)} (was ${L(old)}).${sq ? ` Squad Check-out for ${sq.l} is due by ${pushTime12(R.overdueAt)}.` : ""}`;
+          else title = "Your post changed today", text = `You're now on ${L(cur)} (was ${L(old)}).${dueTxt}`;
         } else {
           if (!cur.length) title = "You're off tomorrow", text = `${pushDay(d)}: removed from ${L(old)}. Check My schedule.`;
           else title = "Tomorrow's schedule changed", text = `${pushDay(d)}: ${L(cur)}${old.length ? ` (was ${L(old)})` : ""}.`;
