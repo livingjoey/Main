@@ -4106,6 +4106,89 @@ function torBind(e){Y("[data-tor-ok]",e).forEach(b=>b.onclick=ev=>{ev.stopPropag
 function torFocus(pid,d){let r=torPend(pid,d);if(!r)return;TOR.sel=r.id;let el=document.querySelector(`[data-tor-id="${r.id}"]`);el&&(el.scrollIntoView({behavior:"smooth",block:"center"}),el.classList.add("sel"),setTimeout(()=>el.classList.remove("sel"),2200))}
 // Supervisor alert tap: /?pa=tor#timeoff opens the Requests list.
 (function(){let q=new URLSearchParams(location.search);if(q.get("pa")!=="tor")return;history.replaceState(null,"",location.pathname+"#timeoff");sr.view="requests";TOR.sub="list"})();
+/* ---------- Archive: Settings > Archive (Joey 2026-12-19, design A). The server saves every month by itself;
+   admins download .zip files for a week, a month, a year or everything. Server: /store/archive(/zip|/save). ---------- */
+b1.archive='<rect x="3" y="4" width="18" height="5" rx="1.5"/><path d="M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9"/><path d="M10 13h4"/>';
+ST_PAGES.push(["archive","Archive","Monthly copies of everything the hub tracks, as .zip downloads."]);
+var ARX={ov:null,err:"",range:"month",week:"",month:"",year:"",sets:null,pay:!1,busy:""};
+var axEsc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+var AX_IC={dl:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="M7 10l5 5 5-5"/><path d="M5 20h14"/></svg>',
+ ck:'<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg>',
+ clk:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+ disk:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg>',
+ zip:'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/><path d="M10 7h1M10 10h1M10 13h1"/><rect x="9" y="15" width="3" height="3" rx=".6"/></svg>'};
+var AX_DESC={schedules:"Every week: who worked where, publish history, week PDFs",daily:"Sick, Out/Other, Late In, Early Out, Extra time",timeoff:"Time off entries and guard requests with answers",swaps:"Who swapped with who, overrides, pay-back",overtime:"Hours per guard (regular days off + extra time)",fleet:"Every unit, the change log and Fleet notes",watchtower:"Daily Logs and Squad Check-outs sent",cleaning:"Who sent it each day",training:"Physical points + Skills logs, saved reports",push:"Every alert sent, who got it, who opened it",personnel:"Roster, certs, days off, status"};
+var AX_MON=["January","February","March","April","May","June","July","August","September","October","November","December"];
+var axMonth=m=>`${AX_MON[Number(m.slice(5,7))-1]} ${m.slice(0,4)}`;
+var axShort=d=>new Date(d+"T12:00:00Z").toLocaleDateString("en-US",{month:"short",day:"numeric",timeZone:"UTC"});
+var axAt=at=>{if(!at)return"";let d=new Date(String(at).replace(" ","T")+"Z");return`${d.toLocaleDateString("en-US",{month:"short",day:"numeric",timeZone:"America/New_York"})}, ${d.toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit",timeZone:"America/New_York"})}`};
+var axSize=b=>b==null?"—":b<1024?`${b} B`:b<1048576?`${Math.round(b/1024)} KB`:b<1073741824?`${(b/1048576).toFixed(1)} MB`:`${(b/1073741824).toFixed(1)} GB`;
+var axAdd=(d,n)=>{let x=new Date(d+"T12:00:00Z");x.setUTCDate(x.getUTCDate()+n);return x.toISOString().slice(0,10)};
+var axSat=d=>{let x=new Date(d+"T12:00:00Z");return axAdd(d,-((x.getUTCDay()+1)%7))};
+function axMonths(o){let out=[],m=o.first&&o.first<o.current?o.first:o.current;for(let i=0;m<=o.current&&i<240;i++){out.push(m);let[y,mo]=m.split("-").map(Number);mo++;mo>12&&(mo=1,y++);m=`${y}-${String(mo).padStart(2,"0")}`}return out.reverse()}
+function axWeeks(o){let lo=axSat(`${(o.first&&o.first<o.current?o.first:o.current)}-01`),out=[];for(let w=axSat(o.today);w>=lo&&out.length<260;w=axAdd(w,-7))out.push(w);return out}
+function axPick(o){let r=ARX.range,sel=(id,opts,cur)=>`<select class="ar-pick" id="${id}" aria-label="Pick dates">${opts.map(([v,l])=>`<option value="${v}"${v===cur?" selected":""}>${axEsc(l)}</option>`).join("")}</select>`;
+  if(r==="week"){let ws=axWeeks(o);ARX.week||(ARX.week=ws[0]);return sel("ar-week",ws.map(w=>[w,`Week of ${axShort(w)} – ${axShort(axAdd(w,6))}, ${axAdd(w,6).slice(0,4)}${w===ws[0]?" (this week)":""}`]),ARX.week)}
+  if(r==="month"){let ms=axMonths(o);ARX.month||(ARX.month=ms[0]);return sel("ar-month",ms.map(m=>[m,`${axMonth(m)}${m===o.current?" (so far)":""}`]),ARX.month)}
+  if(r==="year"){let ys=[...new Set(axMonths(o).map(m=>m.slice(0,4)))];ARX.year||(ARX.year=ys[0]);return sel("ar-year",ys.map(y=>[y,y]),ARX.year)}
+  return`<span class="ar-pick ar-fixed">${axMonth(o.first&&o.first<o.current?o.first:o.current)} – today</span>`}
+function axZipHref(range,key){let q=new URLSearchParams({range});key&&q.set("key",key);let all=ARX.sets.size===ARX.ov.sets.length;all||q.set("sets",[...ARX.sets].join(","));ARX.pay&&q.set("pay","1");return`/store/archive/zip?${q}`}
+function axHtml(){let o=ARX.ov;
+  let head=`<div class="ar-hd"><h1><span class="ar-ic">${L("archive",22).value??""}</span><span>Archive</span></h1><p class="ar-sub">The hub saves a copy of everything it tracks on the 1st of every month, on its own. No one has to be signed in.</p></div>`;
+  if(!o)return`${head}<p class="ar-mut">${ARX.err?axEsc(ARX.err):"Loading…"}</p>`;
+  ARX.sets||(ARX.sets=new Set(o.sets.map(s=>s[0])));
+  let last=o.months[0],dk=o.disk,pct=dk.total?Math.max(1,Math.round(dk.used/dk.total*100)):0;
+  let strip=`<div class="ar-strip">
+   <div class="ar-chip ok"><span class="dot">${AX_IC.ck}</span><div><b>${last?`Last saved: ${axMonth(last.month)}`:"Nothing saved yet"}</b><small>${last?`${last.kind==="auto"?"Automatically":last.kind==="backfill"?"Back-filled":"Saved by hand"} · ${axAt(last.at)} · ${axSize(last.size)}`:"The first save runs a few seconds after the server starts"}</small></div></div>
+   <div class="ar-chip nx"><span class="dot">${AX_IC.clk}</span><div><b>Next save: ${axMonth(o.next.month)}</b><small>${axShort(o.next.on)}, ${o.next.on.slice(0,4)} at ${o.saveHour}:00 AM</small></div></div>
+   <div class="ar-chip dk"><span class="dot">${AX_IC.disk}</span><div><b>${dk.total?`Server disk: ${axSize(dk.used)} of ${axSize(dk.total)} used`:"Server disk"}</b>${dk.total?`<div class="ar-meter"><i style="width:${pct}%"></i></div>`:""}<small>Archive ${axSize(o.archiveBytes)} · Saved PDFs ${axSize(o.pdfBytes)} · Database ${axSize(dk.db)}</small></div></div></div>`;
+  let seg=["week","month","year","all"].map(r=>`<button type="button" class="${ARX.range===r?"on":""}" data-ar-range="${r}">${r[0].toUpperCase()+r.slice(1)}</button>`).join("");
+  let sets=o.sets.map(([k,l])=>`<label class="ar-set"><input type="checkbox" data-ar-set="${k}"${ARX.sets.has(k)?" checked":""}><span class="cb">${AX_IC.ck}</span><div><b>${axEsc(l)}</b><small>${axEsc(AX_DESC[k]??"")}</small></div></label>`).join("")+`<label class="ar-set"><input type="checkbox" id="ar-pay"${ARX.pay?" checked":""}><span class="cb">${AX_IC.ck}</span><div><b>Include pay rates</b><small>Hourly, overtime rate and OT paid</small></div></label>`;
+  let busy=ARX.busy==="main";
+  let card=`<div class="ar-card"><h2>${AX_IC.zip} Download a .zip</h2><div class="ar-row"><div class="ar-seg" role="group" aria-label="Range">${seg}</div>${axPick(o)}<button type="button" class="ar-go" data-ar-go${busy?" disabled":""}>${AX_IC.dl} ${busy?"Making the .zip…":"Download .zip"}</button></div><div class="ar-sets">${sets}</div></div>`;
+  let byYear=new Map;for(let m of o.months){let y=m.month.slice(0,4);byYear.has(y)||byYear.set(y,[]);byYear.get(y).push(m)}
+  let cy=o.current.slice(0,4);byYear.has(cy)||byYear.set(cy,[]);
+  let yrs=[...byYear.keys()].sort().reverse();
+  let bt=(range,key,label,dark)=>{let id=`${range}:${key}`;return`<button type="button" class="ar-dl${dark?" dark":""}" data-ar-dl="${range}" data-ar-key="${key}"${ARX.busy===id?" disabled":""}>${AX_IC.dl} ${ARX.busy===id?"…":label}</button>`};
+  let pill=k=>k==="auto"?`<span class="ar-pill auto">${AX_IC.ck} Auto</span>`:k==="backfill"?`<span class="ar-pill man">Back-filled</span>`:`<span class="ar-pill man">Saved by hand</span>`;
+  let rows=yrs.map(y=>{let ms=byYear.get(y),live=y===cy;return`<tr class="yr"><td colspan="2">${y} <span class="ar-ct">· ${ms.length} saved${live?" + this month":""}</span></td><td class="hm"></td><td class="r">${bt("year",y,"Year .zip",!0)}</td></tr>${live?`<tr><td><b>${axMonth(o.current)}</b></td><td><span class="ar-pill live">● Live</span> <span class="ar-ct">Saves ${axShort(o.next.on)}</span></td><td class="hm ar-ct">—</td><td class="r">${bt("month",o.current,"So far")}</td></tr>`:""}${ms.map(m=>`<tr><td><b>${axMonth(m.month)}</b></td><td>${pill(m.kind)} <span class="ar-ct">${axAt(m.at)}</span></td><td class="hm ar-ct">${axSize(m.size)}</td><td class="r">${bt("month",m.month,".zip")}</td></tr>`).join("")}`}).join("");
+  let table=`<div class="ar-card"><h2>Saved months</h2><div class="ar-tw"><table class="ar-tbl"><thead><tr><th>Month</th><th>Saved</th><th class="hm">Size</th><th class="r">Download</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
+  let tree=`<div class="ar-card"><h2>What's in each .zip</h2><div class="ar-tree"><em>beach-patrol-2026-11.zip</em>
+├─ README.txt            <s>where each part came from</s>
+├─ schedules/
+│  ├─ weeks.csv · schedule.csv · admin-changes.csv
+│  ├─ published-versions/ <s>saved week PDFs</s>
+│  └─ monthly-report.pdf <s>if one was saved</s>
+├─ daily-changes.csv
+├─ shift-swaps.csv
+├─ time-off.csv · time-off-requests.csv
+├─ overtime.csv
+├─ fleet/  assets.csv · change-log.csv · notes.csv
+├─ watchtower-sends.csv
+├─ cleaning-log.csv
+├─ training/  physical.csv · skills.csv · reports
+├─ push-alerts.csv · push-deliveries.csv
+├─ personnel.csv
+└─ data.json             <s>everything, raw</s></div><p class="ar-ct ar-note">CSV files open in Excel. A Week .zip has the same files for that week only. Year and All put one folder per month inside. Saved months keep what the hub had on the day they were saved, even if it is changed or cleared later.</p></div>`;
+  return`${head}${strip}${card}<div class="ar-two">${table}${tree}</div>`}
+function axDraw(){let el=document.getElementById("ar-adm");el&&(el.innerHTML=axHtml())}
+async function axLoad(){try{ARX.ov=await paApi("/store/archive");ARX.err=""}catch(e){ARX.err=e.message}axDraw()}
+var arAdmin={render(){return y`<div class="ar" id="ar-adm">${$(axHtml())}</div>`},bind(){document.title="Archive \xB7 Beach Patrol";axLoad()}};
+async function axDownload(range,key,tag){if(ARX.busy)return;if(!ARX.sets.size){X("Tick at least one kind of data.","warn");return}ARX.busy=tag;axDraw();
+  try{let r=await fetch(axZipHref(range,key),{credentials:"same-origin",headers:{"x-requested-with":"bps"}});if(!r.ok){let o=await r.json().catch(()=>null);throw new Error(o?.error??"Couldn't make the .zip. Try again.")}
+   let b=await r.blob(),cd=r.headers.get("content-disposition")||"",name=(cd.match(/filename="([^"]+)"/)||[])[1]||"beach-patrol.zip",u=URL.createObjectURL(b),a=document.createElement("a");a.href=u;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),6e4);X(`${name} downloaded (${axSize(b.size)}).`)}
+  catch(e){X(e.message,"error")}ARX.busy="";axDraw()}
+document.addEventListener("click",ev=>{let t=ev.target;if(!t.closest?.("#ar-adm"))return;
+  let r=t.closest("[data-ar-range]");if(r){ARX.range=r.dataset.arRange;axDraw();return}
+  if(t.closest("[data-ar-go]")){let k=ARX.range==="week"?ARX.week:ARX.range==="month"?ARX.month:ARX.range==="year"?ARX.year:"";axDownload(ARX.range,k,"main");return}
+  let d=t.closest("[data-ar-dl]");if(d){axDownload(d.dataset.arDl,d.dataset.arKey,`${d.dataset.arDl}:${d.dataset.arKey}`)}});
+document.addEventListener("change",ev=>{let t=ev.target;if(!t.closest?.("#ar-adm"))return;
+  if(t.dataset.arSet){t.checked?ARX.sets.add(t.dataset.arSet):ARX.sets.delete(t.dataset.arSet);return}
+  if(t.id==="ar-pay"){ARX.pay=t.checked;return}
+  if(t.id==="ar-week")ARX.week=t.value;if(t.id==="ar-month")ARX.month=t.value;if(t.id==="ar-year")ARX.year=t.value});
+/* Archive card on Settings: when the last month was saved. */
+(()=>{let ob=stHome.bind;stHome.bind=function(...a){ob&&ob.apply(this,a);paApi("/store/archive").then(o=>{ARX.ov=o;let d=document.querySelector('.st-card[href="#archive"] .st-d');if(d){let l=o.months[0];d.textContent=l?`Monthly copies of everything \u00B7 last saved ${axMonth(l.month)}`:"Monthly copies of everything \u00B7 first save soon"}}).catch(()=>{})}})();
+
 var Og={render(){bpeSync();let E=!!P.weeks.get(Z.weekStart)?._edit,e=Ta(Z.weekStart),t=e.totals,r=t.openSlots?Math.round(t.filled/t.openSlots*100):0,n=e.status==="published";return n&&(_.selected=null),y`
       <header class="topbar${Z.weekStart===et(ll())?" is-current":""}">
         <div class="weeknav">
@@ -4770,7 +4853,7 @@ function wdcCloseGo(ws,date,root){let aid=wdc.closing?.aid,box=D(".wdc-cls",root
 let ch={},ds={[`${aid}|${date}`]:!1},sc={},taken=new Set,parts=[],warn=[];for(let pk of picks){let en=ents[pk.key],g=P.personnel.get(en.personnelId);ch[pk.key]=null;if(pk.to==="keep"){parts.push(`${g?.lgNumber} unassigned (${why})`);continue}let da=e.assignments.get(Number(pk.to));if(!Ca(e,da.id,date)){ds[`${da.id}|${date}`]=!0;e.dayStatus.set(`${da.id}|${date}`,!0)}let used=jn(e,da,date),free=used.filter(s=>!ents[Kt(date,s.id)]&&!taken.has(s.id)),slot=free.find(s=>!Zr(e,{date,slotId:s.id,personnelId:en.personnelId,ignoreEntryIds:[en.id]}).some(i=>i.code==="unqualified"))??free[0];if(!slot){if(used.length<da.slots.length){slot=da.slots[used.length];sc[`${da.id}|${date}`]=used.length+1;e.slotLimit.set(`${da.id}|${date}`,used.length+1)}else{err.textContent=`${wdcRowName(da)} is full. Pick another stand for ${g?.lgNumber}.`,err.hidden=!1;return}}taken.add(slot.id);let iss=Zr(e,{date,slotId:slot.id,personnelId:en.personnelId,ignoreEntryIds:[en.id]}).filter(i=>i.code!=="closed");ch[Kt(date,slot.id)]=wdcEntry(en,slot.id,date,en.personnelId,iss.length>0);iss.length&&warn.push({slotId:slot.id,pid:en.personnelId,ignore:[en.id]});parts.push(`${g?.lgNumber} \u2192 ${wdcRowName(da)}`)}
 wdc.closing=null;Ir(()=>wdcCommit(ws,date,{entries:ch,ds,sc},`${wdcRowName(a)} closed: ${parts.join("; ")}`,warn,e))}
 document.addEventListener("change",ev=>{let s=ev.target.closest?.("[data-wdc-pick]");if(!s)return;let box=s.closest(".wdc-cls"),any=Y("[data-wdc-pick]",box).some(x=>x.value==="keep"),w=D(".wdc-cls-why",box);w&&(w.hidden=!any)});
-var Eu=[{id:"schedule",label:"Schedule",icon:"schedule",view:Og},{id:"training",label:"Training",icon:"training",view:tlAdmin},{id:"fleet",label:"Fleet",icon:"fleet",view:flAdmin},{id:"watchtower",label:"Watchtower",icon:"watchtower",view:wtAdmin},{id:"personnel",label:"Personnel",icon:"personnel",view:Lg},{id:"timeoff",label:"Time Off",icon:"timeoff",view:qg},{id:"assignments",label:"Assign",icon:"assignments",view:stWrap(Kg,"assignments"),group:"settings"},{id:"layouts",label:"Layouts",icon:"layouts",view:stWrap(Sg,"layouts"),group:"settings"},{id:"criteria",label:"Criteria",icon:"criteria",view:stWrap(Xg,"criteria"),group:"settings"},{id:"alerts",label:"Alerts",icon:"alerts",view:stWrap(paAdmin,"alerts"),group:"settings"},{id:"settings",label:"Settings",icon:"settings",view:stHome},{id:"admins",label:"Admins",icon:"admins",view:Zg}],Ok=()=>Eu.find(e=>`#${e.id}`===location.hash)??Eu[0],Tu=!1,Nr=()=>D("#app");function c0(){let e=document.activeElement;return!!e&&Nr().contains(e)&&(e.tagName==="INPUT"||e.tagName==="TEXTAREA"||e.tagName==="SELECT")}function Yn(e=!1){if(!e&&c0()){Tu=!0;return}Tu=!1;let t=[...Nr().querySelectorAll("[data-keep-scroll]")].map(n=>[n.dataset.keepScroll,n.scrollLeft,n.scrollTop]),r=window.scrollY;u0();for(let[n,a,o]of t){let i=Nr().querySelector(`[data-keep-scroll="${n}"]`);i&&(i.scrollLeft=a,i.scrollTop=o)}window.scrollTo(0,r)}/* ---------- Rail logo: open the signed-in admin's own guard viewer ---------- */
+var Eu=[{id:"schedule",label:"Schedule",icon:"schedule",view:Og},{id:"training",label:"Training",icon:"training",view:tlAdmin},{id:"fleet",label:"Fleet",icon:"fleet",view:flAdmin},{id:"watchtower",label:"Watchtower",icon:"watchtower",view:wtAdmin},{id:"personnel",label:"Personnel",icon:"personnel",view:Lg},{id:"timeoff",label:"Time Off",icon:"timeoff",view:qg},{id:"assignments",label:"Assign",icon:"assignments",view:stWrap(Kg,"assignments"),group:"settings"},{id:"layouts",label:"Layouts",icon:"layouts",view:stWrap(Sg,"layouts"),group:"settings"},{id:"criteria",label:"Criteria",icon:"criteria",view:stWrap(Xg,"criteria"),group:"settings"},{id:"alerts",label:"Alerts",icon:"alerts",view:stWrap(paAdmin,"alerts"),group:"settings"},{id:"archive",label:"Archive",icon:"archive",view:stWrap(arAdmin,"archive"),group:"settings"},{id:"settings",label:"Settings",icon:"settings",view:stHome},{id:"admins",label:"Admins",icon:"admins",view:Zg}],Ok=()=>Eu.find(e=>`#${e.id}`===location.hash)??Eu[0],Tu=!1,Nr=()=>D("#app");function c0(){let e=document.activeElement;return!!e&&Nr().contains(e)&&(e.tagName==="INPUT"||e.tagName==="TEXTAREA"||e.tagName==="SELECT")}function Yn(e=!1){if(!e&&c0()){Tu=!0;return}Tu=!1;let t=[...Nr().querySelectorAll("[data-keep-scroll]")].map(n=>[n.dataset.keepScroll,n.scrollLeft,n.scrollTop]),r=window.scrollY;u0();for(let[n,a,o]of t){let i=Nr().querySelector(`[data-keep-scroll="${n}"]`);i&&(i.scrollLeft=a,i.scrollTop=o)}window.scrollTo(0,r)}/* ---------- Rail logo: open the signed-in admin's own guard viewer ---------- */
 function bpMeKey(){return`bp.myGuard.${Qe?.id??""}`}
 function bpMeNorm(v){return String(v??"").trim().toUpperCase().replace(/\s+/g,"")}
 function bpMeFind(v){let k=bpMeNorm(v);if(!k)return null;let ps=[...P.personnel.values()];return ps.find(p=>bpMeNorm(p.lgNumber)===k)??(/^\d+$/.test(k)?ps.find(p=>bpMeNorm(p.lgNumber).replace(/^[A-Z]+/,"")===k):null)??null}
@@ -7061,6 +7144,53 @@ html.tor-lock{overflow:hidden}
 .tor-dlg .seg button{min-width:76px}
 @media (max-width:1100px){.tor-mwrap{flex-direction:column}.tor-mside{width:auto;position:static;align-self:stretch}}
 @media (max-width:760px){.tor-mc{min-height:70px}.tor-gc{display:none}.tor-leg{margin-left:0}}
+</style>
+<style id="ar-css">
+.ar{padding:28px 40px 48px;max-width:1240px}
+.ar-hd h1{display:flex;align-items:center;gap:10px;font-size:24px;margin:0 0 4px}
+.ar-ic{width:40px;height:40px;border-radius:11px;background:#0f2340;color:#fff;display:flex;align-items:center;justify-content:center}
+.ar-sub{opacity:.7;margin:0 0 20px;font-size:14px}
+.ar-mut{opacity:.7}
+.ar-strip{display:flex;gap:14px;margin-bottom:20px;flex-wrap:wrap}
+.ar-chip{display:flex;align-items:center;gap:10px;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 16px;font-size:13px;min-width:220px}
+.ar-chip b{display:block;font-size:14px}.ar-chip small{opacity:.65}
+.ar-chip .dot{width:30px;height:30px;border-radius:9px;display:flex;align-items:center;justify-content:center;flex:0 0 auto}
+.ar-chip.ok .dot{background:#dcf5e6;color:#11804a}.ar-chip.nx .dot{background:#e3eefc;color:#1d5fb8}.ar-chip.dk .dot{background:rgba(127,140,160,.16)}
+.ar-meter{height:7px;border-radius:5px;background:rgba(127,140,160,.2);margin:6px 0 3px;width:220px;overflow:hidden}.ar-meter i{display:block;height:100%;background:linear-gradient(90deg,#2a9d8f,#1d5fb8)}
+.ar-card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:20px 22px;box-shadow:0 1px 3px rgba(15,35,64,.06);margin-bottom:20px;min-width:0}
+.ar-card h2{font-size:16px;margin:0 0 14px;display:flex;align-items:center;gap:8px}
+.ar-row{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.ar-seg{display:inline-flex;background:rgba(127,140,160,.14);border-radius:10px;padding:3px;gap:2px}
+.ar-seg button{border:0;background:none;padding:8px 18px;border-radius:8px;font:inherit;font-size:13.5px;font-weight:600;color:inherit;opacity:.75;cursor:pointer}
+.ar-seg button.on{background:#0f2340;color:#fff;opacity:1;box-shadow:0 1px 3px rgba(0,0,0,.2)}
+.ar-pick{border:1px solid var(--line);border-radius:10px;padding:9px 12px;font:inherit;font-size:14px;font-weight:600;background:var(--surface);color:inherit;max-width:100%}
+.ar-fixed{display:inline-block}
+.ar-go{margin-left:auto;display:flex;align-items:center;gap:8px;background:#0f2340;color:#fff;border:0;border-radius:10px;padding:11px 18px;font:inherit;font-weight:700;font-size:14px;cursor:pointer}
+.ar-go:disabled,.ar-dl:disabled{opacity:.6;cursor:progress}
+.ar-sets{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 18px;margin-top:16px;padding-top:14px;border-top:1px dashed var(--line)}
+.ar-set{display:flex;gap:9px;font-size:13px;align-items:flex-start;cursor:pointer;position:relative}
+.ar-set input{position:absolute;opacity:0;width:1px;height:1px}
+.ar-set .cb{width:18px;height:18px;border-radius:5px;background:#0f2340;color:#fff;display:flex;align-items:center;justify-content:center;flex:0 0 auto;margin-top:1px;border:1.5px solid #0f2340;box-sizing:border-box}
+.ar-set input:not(:checked)+.cb{background:transparent;border-color:#b8c2cf;color:transparent}
+.ar-set input:focus-visible+.cb{outline:2px solid #1d5fb8;outline-offset:2px}
+.ar-set b{display:block;font-size:13.5px}.ar-set small{opacity:.6;line-height:1.3}
+.ar-two{display:grid;grid-template-columns:1.45fr 1fr;gap:20px;align-items:start}
+.ar-tw{overflow-x:auto}
+.ar-tbl{width:100%;border-collapse:collapse;font-size:13.5px}
+.ar-tbl th{text-align:left;font-size:11.5px;text-transform:uppercase;letter-spacing:.06em;opacity:.55;font-weight:700;padding:8px 10px;border-bottom:1px solid var(--line)}
+.ar-tbl td{padding:10px;border-bottom:1px solid var(--line);white-space:nowrap}
+.ar-tbl .r{text-align:right}
+.ar-tbl tr.yr td{background:rgba(127,140,160,.08);font-weight:700;font-size:14px}
+.ar-ct{opacity:.6;font-weight:500}
+.ar-pill{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600;border-radius:20px;padding:3px 9px}
+.ar-pill.auto{background:#dcf5e6;color:#11804a}.ar-pill.live{background:#fff4d6;color:#8a5a00}.ar-pill.man{background:#e3eefc;color:#1d5fb8}
+.ar-dl{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--surface);color:inherit;border-radius:8px;padding:6px 11px;font:inherit;font-weight:600;font-size:13px;cursor:pointer}
+.ar-dl.dark{background:#0f2340;color:#fff;border-color:#0f2340}
+.ar-tree{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11.5px;line-height:1.65;background:#0f2340;color:#d6e2f2;border-radius:12px;padding:16px 18px;white-space:pre;overflow-x:auto}
+.ar-tree em{color:#8fd3c7;font-style:normal}.ar-tree s{color:#ffd27a;text-decoration:none}
+.ar-note{font-size:12.5px;margin:10px 0 0;line-height:1.45}
+@media (max-width:1000px){.ar-two{grid-template-columns:1fr}.ar-sets{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:760px){.ar{padding:16px 12px 30px}.ar-strip{display:grid;grid-template-columns:1fr;gap:8px}.ar-chip{min-width:0}.ar-meter{width:100%}.ar-sets{grid-template-columns:1fr}.ar-go{margin-left:0;width:100%;justify-content:center}.ar-seg{width:100%}.ar-seg button{flex:1;padding:8px 0}.ar-pick{width:100%}.ar-tbl .hm{display:none}.ar-tbl td .ar-ct{display:none}.ar-tbl td,.ar-tbl th{padding:9px 6px}.ar-tbl tr.yr td{white-space:normal}.ar-card{padding:16px 14px}}
 </style>
 </body>
 </html>
