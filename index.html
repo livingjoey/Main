@@ -3778,6 +3778,109 @@ var ST_PAGES=[["assignments","Assign","Stands, squads, jet skis, boats and event
 function stBar(cur){return y`<div class="st-bar"><a class="st-title" href="#settings">${L("settings",20)}<span>Settings</span></a><nav class="st-seg" aria-label="Settings pages">${ST_PAGES.map(([id,lb])=>y`<a href="#${id}" class="${id===cur?"on":""}" ${id===cur?$('aria-current="page"'):""}>${L(id,17)}<span>${lb}</span></a>`)}</nav></div>`}
 function stWrap(v,id){return{render(){return y`${stBar(id)}${v.render()}`},bind(e){v.bind(e)}}}
 var stHome={render(){return y`<div class="st-home"><h1>${L("settings",26)}<span>Settings</span></h1><p class="st-sub">Pick what you want to set up.</p><div class="st-cards">${ST_PAGES.map(([id,lb,d])=>y`<a class="st-card" href="#${id}"><span class="st-ic">${L(id,24)}</span><b>${lb}</b><span class="st-d">${d}</span></a>`)}</div></div>`},bind(){document.title="Settings \xB7 Beach Patrol"}};
+/* ---------- Push alerts admin: Settings > Alerts (Joey 2026-12-19). Guards / Sent / Rules + Send a message ---------- */
+b1.alerts='<path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>';
+ST_PAGES.push(["alerts","Alerts","Push alerts to guards' phones: who has them on, what was sent, and the rules."]);
+var PA={tab:"guards",ov:null,log:null,day:"",type:"",filter:"all",err:"",to:"duty",pick:"",text:""};
+var paEsc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+var PA_ST={on:["On","g"],failing:["Not reaching phone","r"],safari:["Safari only","a"],blocked:["Blocked","r"],later:["Said not now","n"],off:["Turned off","n"],unsupported:["Browser can't","n"],none:["Not set up","n"]};
+var PA_HELP={safari:"iPhone, not added to Home Screen yet",blocked:"Tapped Block when the phone asked",later:"Tapped Not now",off:"Turned alerts off",unsupported:"Browser without alerts"};
+var PA_SVK=[["fleet","Fleet changes"],["daily","Daily changes"],["sched","Any schedule change"],["overdue","Overdue logs at noon"]],PA_SVR={};
+var PA_TY={logs:["LOGS","#d48806"],clean:["LOGS","#d48806"],overdue:["OVERDUE","#c8102e"],today:["TODAY","#1b6fd8"],sched:["SCHEDULE","#0c1e55"],timeoff:["TIME OFF","#1f9d57"],message:["MESSAGE","#7c4dbd"],test:["TEST","#6b7a8c"],sv_fleet:["SUP · FLEET","#0f766e"],sv_daily:["SUP · DAILY","#0f766e"],sv_sched:["SUP · SCHEDULE","#0f766e"],sv_overdue:["SUP · OVERDUE","#0f766e"]};
+async function paApi(path,body,method){let r=await fetch(path,{method:method||(body?"POST":"GET"),credentials:"same-origin",headers:{"x-requested-with":"bps","content-type":"application/json"},body:body?JSON.stringify(body):void 0}),o=await r.json().catch(()=>null);if(!r.ok||!o){let e=new Error(o?.error??"Couldn't reach the server. Try again.");e.data=o;e.status=r.status;throw e}return o}
+var paTime=at=>at?new Date(String(at).replace(" ","T")+"Z").toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit",timeZone:"America/New_York"}):"";
+var paWhen=at=>{if(!at)return"";let d=new Date(String(at).replace(" ","T")+"Z"),day=d.toLocaleDateString("en-CA",{timeZone:"America/New_York"});return day===PA.ov?.today?paTime(at):`${d.toLocaleDateString("en-US",{month:"short",day:"numeric",timeZone:"America/New_York"})} ${paTime(at)}`};
+var paPill=(t,c)=>`<span class="pa-st ${c}">${paEsc(t)}</span>`;
+var paTag=t=>{let x=PA_TY[t]??[t.toUpperCase(),"#6b7a8c"];return`<span class="pa-tag" style="background:${x[1]}">${x[0]}</span>`};
+function paTiles(o){let g=o.guards,on=g.filter(x=>x.phones.length).length,offDuty=g.filter(x=>x.duty&&!x.phones.length),s=o.stats,pct=g.length?Math.round(on/g.length*100):0;
+  return`<div class="pa-tiles"><div class="pa-tile"><div class="k">Guards with alerts on</div><div class="v">${on} <small>of ${g.length} active</small></div><div class="pa-bar"><i style="width:${pct}%"></i></div></div>
+  <div class="pa-tile"><div class="k">On duty today, alerts off</div><div class="v${offDuty.length?" amb":""}">${offDuty.length}</div><div class="k">${paEsc(offDuty.slice(0,8).map(x=>x.lg).join(", "))}${offDuty.length>8?" …":""}</div></div>
+  <div class="pa-tile"><div class="k">Sent today</div><div class="v">${s.alerts} <small>${s.opened} opened</small></div><div class="k">${s.sent} phone${s.sent===1?"":"s"} reached</div></div>
+  <div class="pa-tile"><div class="k">Failed today</div><div class="v${s.failed?" red":""}">${s.failed}</div><div class="k">${paEsc(s.failedWho.join(", ")||"None")}</div></div></div>`}
+function paGuards(o){let ok=x=>x?"✓":"–",f=PA.filter,g=o.guards.filter(x=>f==="on"?x.phones.length:f==="not"?!x.phones.length:f==="duty"?x.duty&&!x.phones.length:!0);
+  let chip=(id,lb,n)=>`<button type="button" class="pa-chip${f===id?" on":""}" data-pa-filter="${id}">${lb} <b>${n}</b></button>`;
+  return`${paTiles(o)}<div class="pa-chips">${chip("all","All",o.guards.length)}${chip("on","On",o.guards.filter(x=>x.phones.length).length)}${chip("not","Not on",o.guards.filter(x=>!x.phones.length).length)}${chip("duty","On duty today, off",o.guards.filter(x=>x.duty&&!x.phones.length).length)}</div>
+  <div class="pa-tw"><table class="pa-t"><thead><tr><th>Guard</th><th>Status</th><th>Phones</th><th class="c">Logs</th><th class="c">Today</th><th class="c">Schedule / Time Off</th><th class="c" title="Supervisor alerts (B units)">Supervisor</th><th>Last alert</th><th></th></tr></thead><tbody>
+  ${g.map(x=>{let st=PA_ST[x.state]??PA_ST.none,on=x.phones.length>0,ph=on?x.phones.map(p=>paEsc(p.device||"Phone")+(p.fails?` <span class="pa-mut">(${p.fails} failed)</span>`:"")).join(", "):`<span class="pa-mut">${paEsc(PA_HELP[x.state]||x.stateDevice||"–")}</span>`;
+    let last=x.last?`${paEsc(paWhen(x.last.at))} · ${paEsc(x.last.title)} ${x.last.opened?paPill("opened","g"):x.last.ok?paPill("not opened","n"):paPill("failed","r")}`:"–";
+    let act=on?`<button type="button" class="pa-lk" data-pa-test="${paEsc(x.lg)}">Test</button>`:x.remind?`<span class="pa-mut">Reminded</span>`:`<button type="button" class="pa-lk" data-pa-remind="${paEsc(x.lg)}">Remind</button>`;
+    return`<tr><td><b>${paEsc(x.lg)}</b> ${paEsc(x.name)}${x.duty?' <span class="pa-duty" title="On duty today">●</span>':""}</td><td>${paPill(st[0],st[1])}</td><td>${ph}</td><td class="c">${on?ok(x.prefs.logs):"–"}</td><td class="c">${on?ok(x.prefs.today):"–"}</td><td class="c">${on?ok(x.prefs.sched):"–"}</td><td class="c">${x.sup?x.svRule?`<span title="${paEsc(PA_SVK.filter(([k])=>x.svRule[k]).map(([,l])=>l).join(", "))}">${PA_SVK.filter(([k])=>x.svRule[k]).length} of 4</span>`:"Off":""}</td><td>${last}</td><td class="r">${act}</td></tr>`}).join("")||`<tr><td colspan="9" class="pa-mut">No guards here.</td></tr>`}
+  </tbody></table></div><p class="pa-note">"Remind" shows the turn-on card again on that guard's My schedule. Only the guard's own phone can allow alerts.</p>`}
+function paSent(o){let L=PA.log,rows=(L?.rows??[]).filter(r=>!PA.type||r.type===PA.type||PA.type==="logs"&&r.type==="clean"||PA.type==="sv"&&r.type.startsWith("sv_"));
+  let duty=o.guards.filter(x=>x.duty&&x.phones.length).length,all=o.guards.filter(x=>x.phones.length).length;
+  let opts=[["","All types"],["logs","Logs due"],["overdue","Overdue"],["today","Today"],["sched","Schedule"],["timeoff","Time Off"],["sv","Supervisor"],["message","Messages"],["test","Tests"]];
+  return`<div class="pa-two"><div class="pa-box"><div class="pa-bh"><b>Sent</b><span class="sp"></span><input type="date" class="input pa-in" id="pa-day" value="${paEsc(PA.day||o.today)}"><select class="input pa-in" id="pa-type">${opts.map(([v,l])=>`<option value="${v}"${PA.type===v?" selected":""}>${l}</option>`).join("")}</select></div>
+  <div class="pa-tw"><table class="pa-t"><thead><tr><th>Time</th><th>Type</th><th>To</th><th>Alert</th><th>Result</th></tr></thead><tbody>
+  ${L?rows.map(r=>`<tr><td class="nw">${paEsc(paTime(r.at))}</td><td>${paTag(r.type)}</td><td>${r.to.length>4?`${r.to.length} guards`:paEsc(r.to.join(", "))}</td><td><b>${paEsc(r.title)}</b><div class="pa-mut">${paEsc(r.body)}${r.by&&r.type!=="message"&&r.type!=="test"?` · by ${paEsc(r.by)}`:""}</div></td><td class="nw">${r.opened?paPill(r.phones>1?`${r.opened} opened`:"opened","g"):r.sent?paPill(r.phones>1?`0 of ${r.sent} opened`:"not opened","n"):""} ${r.failed?paPill(`${r.failed} failed`,"r"):""}</td></tr>`).join("")||`<tr><td colspan="5" class="pa-mut">Nothing sent${PA.type?" of this type":""} on this day.</td></tr>`:`<tr><td colspan="5" class="pa-mut">Loading…</td></tr>`}
+  </tbody></table></div></div>
+  <div class="pa-box pa-compose" id="pa-compose"><b>${L_BELLMSG} Send a message</b>
+   <label class="pa-f"><span>To</span><select class="input" id="pa-to"><option value="duty"${PA.to==="duty"?" selected":""}>On duty today (${duty})</option><option value="all"${PA.to==="all"?" selected":""}>Everyone with alerts on (${all})</option><option value="pick"${PA.to==="pick"?" selected":""}>Pick guards…</option></select></label>
+   <label class="pa-f" id="pa-pickf"${PA.to==="pick"?"":" hidden"}><span>Guard numbers</span><input class="input" id="pa-pick" placeholder="LG10, LG22, B3" value="${paEsc(PA.pick)}"></label>
+   <label class="pa-f"><span>Message</span><textarea class="input" id="pa-text" rows="3" maxlength="300" placeholder="Red flag at Coquina from 1 PM. Stands 5–11 check radios.">${paEsc(PA.text)}</textarea></label>
+   <p class="pa-mut">Goes as "Message from ${paEsc(Qe?.displayName||"you")}". Logged here. Ignores quiet hours and the guards' own switches.</p>
+   <button type="button" class="btn primary pa-wide" data-pa-send>Send</button></div></div>`}
+function paRules(o){let R=o.rules,T=R.types,sw=(id,on)=>`<input type="checkbox" class="pa-sw" data-pa-type="${id}"${on?" checked":""} aria-label="On">`;
+  let row=(id,lb,d,extra="")=>`<label class="pa-fl">${paTag(id)}<div>${lb}<small>${d}</small></div>${extra}${sw(id,T[id]!==!1)}</label>`;
+  return`<div class="pa-two"><div class="pa-box"><b>Alert types</b>
+   ${row("logs","Daily Logs due","Morning alert listing what's due for that guard today",`<input type="time" class="input pa-in" id="pa-dueAt" value="${R.dueAt}">`)}
+   ${row("overdue","Daily Logs overdue","Anything not sent by this time (the site's overdue rule)",`<input type="time" class="input pa-in" id="pa-overdueAt" value="${R.overdueAt}">`)}
+   ${row("today","Changes to a guard's day","Their own post today added, moved or removed")}
+   ${row("sched","Tomorrow changed","Published weeks only")}
+   ${row("timeoff","Time Off added or removed","Vacation, Scheduled Overtime, swaps and other time off, any date")}
+  </div><div class="pa-box"><b>Timing</b>
+   <label class="pa-fl"><div>Wait after an edit<small>Edits are combined into one alert; an undo within this time sends nothing</small></div><span class="pa-unit"><input type="number" min="0" max="30" class="input pa-in pa-num" id="pa-waitMin" value="${R.waitMin}"> min</span></label>
+   <label class="pa-fl"><div>Quiet hours<small>Alerts are held, then sent when quiet hours end</small></div><span class="pa-unit"><input type="time" class="input pa-in" id="pa-quietFrom" value="${R.quietFrom}">–<input type="time" class="input pa-in" id="pa-quietTo" value="${R.quietTo}"></span></label>
+   <label class="pa-fl"><div>Turn-on card for guards<small>Shows again this many days after "Not now"</small></div><span class="pa-unit"><input type="number" min="1" max="60" class="input pa-in pa-num" id="pa-cardDays" value="${R.cardDays}"> days</span></label>
+   <b class="pa-mt">Master switch</b>
+   <label class="pa-fl"><div>Alerts on for the whole site<small>Off pauses everything; guards keep their sign-ups</small></div><input type="checkbox" class="pa-sw" id="pa-enabled"${R.enabled?" checked":""} aria-label="Alerts on"></label>
+  </div></div>
+  <div class="pa-box pa-svbox"><b>Supervisor alerts (B units)</b><p class="pa-mut" style="margin:0 0 8px">Set for each supervisor on their own. A supervisor only gets the alerts switched on in their row (and only on phones with alerts on).</p>
+   <div class="pa-tw"><table class="pa-t pa-svt"><thead><tr><th>Supervisor</th>${PA_SVK.map(([k,l])=>`<th class="c">${paTag("sv_"+k)}<div class="pa-svh">${l}</div></th>`).join("")}<th>Phone</th></tr></thead><tbody>
+   ${o.guards.filter(x=>x.sup).map(x=>{let r=PA_SVR[x.lg]??x.svRule??{};return`<tr><td><b>${paEsc(x.lg)}</b> ${paEsc(x.name)}</td>${PA_SVK.map(([k])=>`<td class="c"><input type="checkbox" class="pa-sw" data-pa-svg="${paEsc(x.lg)}" data-k="${k}"${r[k]?" checked":""} aria-label="${paEsc(x.lg)} ${k}"></td>`).join("")}<td>${x.phones.length?paPill("Alerts on","g"):paPill("Not set up","n")}</td></tr>`}).join("")||`<tr><td colspan="6" class="pa-mut">No active B units in Personnel.</td></tr>`}
+   </tbody></table></div></div>
+  <div class="pa-save"><button type="button" class="btn primary" data-pa-save>Save rules</button></div>
+  <p class="pa-note">The Alert types switches apply to every guard. Each supervisor row applies only to that supervisor. Guards and supervisors can also switch alerts off for themselves from the bell on My schedule.</p>`}
+var L_BELLMSG='<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-3px"><path d="M4 5h16v11H8l-4 4z"/></svg>';
+function paHtml(){let o=PA.ov,t=PA.tab,tb=(id,lb)=>`<button type="button" class="${t===id?"on":""}" data-pa-tab="${id}">${lb}</button>`;
+  let head=`<div class="pa-hd"><h1>${L("alerts",24).value??""}<span>Alerts</span></h1><span class="sp"></span><button type="button" class="btn" data-pa-testme>Send a test to me</button><button type="button" class="btn primary" data-pa-msg>${L_BELLMSG} Send a message</button></div>`;
+  if(!o)return`${head}<p class="pa-mut">${PA.err?paEsc(PA.err):"Loading…"}</p>`;
+  return`${head}${o.rules.enabled?"":`<div class="pa-warn">Alerts are switched off for the whole site. Turn them back on in Rules.</div>`}<nav class="pa-seg">${tb("guards","Guards")}${tb("sent","Sent")}${tb("rules","Rules")}</nav>${t==="sent"?paSent(o):t==="rules"?paRules(o):paGuards(o)}`}
+function paDraw(){let el=document.getElementById("pa-adm");if(!el)return;let f=document.activeElement&&el.contains(document.activeElement)?document.activeElement.id:"";el.innerHTML=paHtml();f&&document.getElementById(f)?.focus()}
+async function paLoad(){try{PA.ov=await paApi("/store/push/overview");PA.err="";if(PA.tab==="sent")PA.log=await paApi(`/store/push/log?day=${PA.day||PA.ov.today}`)}catch(e){PA.err=e.message}paDraw()}
+async function paLoadLog(){PA.log=null;paDraw();try{PA.log=await paApi(`/store/push/log?day=${PA.day||PA.ov?.today||""}`)}catch(e){X(e.message,"error")}paDraw()}
+var paAdmin={render(){return y`<div class="pa-adm" id="pa-adm">${$(paHtml())}</div>`},bind(){document.title="Alerts \xB7 Beach Patrol";paLoad()}};
+function paB64(buf){return btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"")}
+function paU8(b64){let s=(b64+"===".slice((b64.length+3)%4)).replace(/-/g,"+").replace(/_/g,"/"),r=atob(s),o=new Uint8Array(r.length);for(let i=0;i<r.length;i++)o[i]=r.charCodeAt(i);return o}
+async function paTestMe(b){b.disabled=!0;try{try{await paApi("/store/push/test-me",{});X("Test sent to this browser.")}catch(e){if(!e.data?.needSub)throw e;
+  if(!("serviceWorker" in navigator&&"PushManager" in window&&"Notification" in window))throw new Error("This browser can't get alerts.");
+  if(await Notification.requestPermission()!=="granted")throw new Error("This browser is set to block alerts from the Hub.");
+  let reg=await navigator.serviceWorker.register("/sw.js");await navigator.serviceWorker.ready;let sub=await reg.pushManager.getSubscription();
+  if(sub&&sub.options?.applicationServerKey&&paB64(sub.options.applicationServerKey)!==e.data.key){await sub.unsubscribe();sub=null}
+  sub=sub||await reg.pushManager.subscribe({userVisibleOnly:!0,applicationServerKey:paU8(e.data.key)});
+  await paApi("/store/push/me",{sub:sub.toJSON(),device:/Android/.test(navigator.userAgent)?"Android":/iPhone|iPad/.test(navigator.userAgent)?"iPhone":"Computer"});
+  await paApi("/store/push/test-me",{});X("Alerts are on for this browser. Test sent.")}}catch(e){X(e.message,"error")}finally{b.disabled=!1}}
+document.addEventListener("click",async ev=>{let root=ev.target.closest?.("#pa-adm");if(!root)return;let b=ev.target.closest("button");if(!b)return;
+  if(b.dataset.paTab){PA.tab=b.dataset.paTab;paDraw();if(PA.tab==="sent")paLoadLog();return}
+  if(b.dataset.paFilter){PA.filter=b.dataset.paFilter;paDraw();return}
+  if(b.hasAttribute("data-pa-msg")){PA.tab="sent";paDraw();paLoadLog().then(()=>document.getElementById("pa-text")?.focus());return}
+  if(b.hasAttribute("data-pa-testme"))return paTestMe(b);
+  if(b.dataset.paTest){b.disabled=!0;try{let r=await paApi("/store/push/test",{guard:b.dataset.paTest});X(r.sent?`Test sent to ${b.dataset.paTest} (${r.sent} of ${r.phones} phone${r.phones===1?"":"s"}).`:`Couldn't reach ${b.dataset.paTest}'s phone.`,r.sent?"ok":"error");paLoad()}catch(e){X(e.message,"error");b.disabled=!1}return}
+  if(b.dataset.paRemind){b.disabled=!0;try{await paApi("/store/push/remind",{guard:b.dataset.paRemind});X(`${b.dataset.paRemind} will see the turn-on card again.`);paLoad()}catch(e){X(e.message,"error");b.disabled=!1}return}
+  if(b.hasAttribute("data-pa-send")){let text=(document.getElementById("pa-text")?.value??"").trim();if(!text)return X("Type a message first.","error");
+    let to=PA.to==="pick"?PA.pick.split(/[\s,;]+/).filter(Boolean):PA.to;b.disabled=!0;
+    try{let r=await paApi("/store/push/message",{to,text});PA.text="";X(`Message sent to ${r.guards} guard${r.guards===1?"":"s"}.`);await paLoad();paLoadLog()}catch(e){X(e.message,"error");b.disabled=!1}return}
+  if(b.hasAttribute("data-pa-save")){let v=id=>document.getElementById(id)?.value,types={};root.querySelectorAll("[data-pa-type]").forEach(c=>types[c.dataset.paType]=c.checked);
+    b.disabled=!0;try{let r=await paApi("/store/push/rules",{types,dueAt:v("pa-dueAt"),overdueAt:v("pa-overdueAt"),waitMin:Number(v("pa-waitMin")),quietFrom:v("pa-quietFrom"),quietTo:v("pa-quietTo"),cardDays:Number(v("pa-cardDays")),svg:(()=>{let g={};root.querySelectorAll("[data-pa-svg]").forEach(c=>{(g[c.dataset.paSvg]??={})[c.dataset.k]=c.checked});return g})(),enabled:document.getElementById("pa-enabled").checked},"PUT");PA.ov.rules=r.rules;PA_SVR={};X("Alert rules saved.");await paLoad();paDraw()}catch(e){X(e.message,"error");b.disabled=!1}}
+});
+document.addEventListener("input",ev=>{let t=ev.target;if(!t.closest?.("#pa-adm"))return;if(t.id==="pa-text")PA.text=t.value;if(t.id==="pa-pick")PA.pick=t.value});
+document.addEventListener("change",ev=>{let t=ev.target;if(!t.closest?.("#pa-adm"))return;
+  if(t.id==="pa-to"){PA.to=t.value;let f=document.getElementById("pa-pickf");f&&(f.hidden=t.value!=="pick")}
+  if(t.id==="pa-day"){PA.day=t.value;paLoadLog()}
+  if(t.id==="pa-type"){PA.type=t.value;paDraw()}
+  if(t.dataset.paSvg){(PA_SVR[t.dataset.paSvg]??={...(PA.ov?.guards.find(x=>x.lg===t.dataset.paSvg)?.svRule??{})})[t.dataset.k]=t.checked}});
+// Settings landing: live count on the Alerts card.
+(()=>{let ob=stHome.bind;stHome.bind=function(...a){ob&&ob.apply(this,a);paApi("/store/push/overview").then(o=>{PA.ov=o;let d=document.querySelector('.st-card[href="#alerts"] .st-d');if(d){let on=o.guards.filter(x=>x.phones.length).length;d.textContent=`Push alerts to guards' phones \u00B7 ${on} of ${o.guards.length} on${o.rules.enabled?"":" \u00B7 paused"}`}}).catch(()=>{})}})();
+
 var Og={render(){bpeSync();let E=!!P.weeks.get(Z.weekStart)?._edit,e=Ta(Z.weekStart),t=e.totals,r=t.openSlots?Math.round(t.filled/t.openSlots*100):0,n=e.status==="published";return n&&(_.selected=null),y`
       <header class="topbar${Z.weekStart===et(ll())?" is-current":""}">
         <div class="weeknav">
@@ -4440,7 +4543,7 @@ function wdcCloseGo(ws,date,root){let aid=wdc.closing?.aid,box=D(".wdc-cls",root
 let ch={},ds={[`${aid}|${date}`]:!1},sc={},taken=new Set,parts=[],warn=[];for(let pk of picks){let en=ents[pk.key],g=P.personnel.get(en.personnelId);ch[pk.key]=null;if(pk.to==="keep"){parts.push(`${g?.lgNumber} unassigned (${why})`);continue}let da=e.assignments.get(Number(pk.to));if(!Ca(e,da.id,date)){ds[`${da.id}|${date}`]=!0;e.dayStatus.set(`${da.id}|${date}`,!0)}let used=jn(e,da,date),free=used.filter(s=>!ents[Kt(date,s.id)]&&!taken.has(s.id)),slot=free.find(s=>!Zr(e,{date,slotId:s.id,personnelId:en.personnelId,ignoreEntryIds:[en.id]}).some(i=>i.code==="unqualified"))??free[0];if(!slot){if(used.length<da.slots.length){slot=da.slots[used.length];sc[`${da.id}|${date}`]=used.length+1;e.slotLimit.set(`${da.id}|${date}`,used.length+1)}else{err.textContent=`${wdcRowName(da)} is full. Pick another stand for ${g?.lgNumber}.`,err.hidden=!1;return}}taken.add(slot.id);let iss=Zr(e,{date,slotId:slot.id,personnelId:en.personnelId,ignoreEntryIds:[en.id]}).filter(i=>i.code!=="closed");ch[Kt(date,slot.id)]=wdcEntry(en,slot.id,date,en.personnelId,iss.length>0);iss.length&&warn.push({slotId:slot.id,pid:en.personnelId,ignore:[en.id]});parts.push(`${g?.lgNumber} \u2192 ${wdcRowName(da)}`)}
 wdc.closing=null;Ir(()=>wdcCommit(ws,date,{entries:ch,ds,sc},`${wdcRowName(a)} closed: ${parts.join("; ")}`,warn,e))}
 document.addEventListener("change",ev=>{let s=ev.target.closest?.("[data-wdc-pick]");if(!s)return;let box=s.closest(".wdc-cls"),any=Y("[data-wdc-pick]",box).some(x=>x.value==="keep"),w=D(".wdc-cls-why",box);w&&(w.hidden=!any)});
-var Eu=[{id:"schedule",label:"Schedule",icon:"schedule",view:Og},{id:"training",label:"Training",icon:"training",view:tlAdmin},{id:"fleet",label:"Fleet",icon:"fleet",view:flAdmin},{id:"watchtower",label:"Watchtower",icon:"watchtower",view:wtAdmin},{id:"personnel",label:"Personnel",icon:"personnel",view:Lg},{id:"timeoff",label:"Time Off",icon:"timeoff",view:qg},{id:"assignments",label:"Assign",icon:"assignments",view:stWrap(Kg,"assignments"),group:"settings"},{id:"layouts",label:"Layouts",icon:"layouts",view:stWrap(Sg,"layouts"),group:"settings"},{id:"criteria",label:"Criteria",icon:"criteria",view:stWrap(Xg,"criteria"),group:"settings"},{id:"settings",label:"Settings",icon:"settings",view:stHome},{id:"admins",label:"Admins",icon:"admins",view:Zg}],Ok=()=>Eu.find(e=>`#${e.id}`===location.hash)??Eu[0],Tu=!1,Nr=()=>D("#app");function c0(){let e=document.activeElement;return!!e&&Nr().contains(e)&&(e.tagName==="INPUT"||e.tagName==="TEXTAREA"||e.tagName==="SELECT")}function Yn(e=!1){if(!e&&c0()){Tu=!0;return}Tu=!1;let t=[...Nr().querySelectorAll("[data-keep-scroll]")].map(n=>[n.dataset.keepScroll,n.scrollLeft,n.scrollTop]),r=window.scrollY;u0();for(let[n,a,o]of t){let i=Nr().querySelector(`[data-keep-scroll="${n}"]`);i&&(i.scrollLeft=a,i.scrollTop=o)}window.scrollTo(0,r)}/* ---------- Rail logo: open the signed-in admin's own guard viewer ---------- */
+var Eu=[{id:"schedule",label:"Schedule",icon:"schedule",view:Og},{id:"training",label:"Training",icon:"training",view:tlAdmin},{id:"fleet",label:"Fleet",icon:"fleet",view:flAdmin},{id:"watchtower",label:"Watchtower",icon:"watchtower",view:wtAdmin},{id:"personnel",label:"Personnel",icon:"personnel",view:Lg},{id:"timeoff",label:"Time Off",icon:"timeoff",view:qg},{id:"assignments",label:"Assign",icon:"assignments",view:stWrap(Kg,"assignments"),group:"settings"},{id:"layouts",label:"Layouts",icon:"layouts",view:stWrap(Sg,"layouts"),group:"settings"},{id:"criteria",label:"Criteria",icon:"criteria",view:stWrap(Xg,"criteria"),group:"settings"},{id:"alerts",label:"Alerts",icon:"alerts",view:stWrap(paAdmin,"alerts"),group:"settings"},{id:"settings",label:"Settings",icon:"settings",view:stHome},{id:"admins",label:"Admins",icon:"admins",view:Zg}],Ok=()=>Eu.find(e=>`#${e.id}`===location.hash)??Eu[0],Tu=!1,Nr=()=>D("#app");function c0(){let e=document.activeElement;return!!e&&Nr().contains(e)&&(e.tagName==="INPUT"||e.tagName==="TEXTAREA"||e.tagName==="SELECT")}function Yn(e=!1){if(!e&&c0()){Tu=!0;return}Tu=!1;let t=[...Nr().querySelectorAll("[data-keep-scroll]")].map(n=>[n.dataset.keepScroll,n.scrollLeft,n.scrollTop]),r=window.scrollY;u0();for(let[n,a,o]of t){let i=Nr().querySelector(`[data-keep-scroll="${n}"]`);i&&(i.scrollLeft=a,i.scrollTop=o)}window.scrollTo(0,r)}/* ---------- Rail logo: open the signed-in admin's own guard viewer ---------- */
 function bpMeKey(){return`bp.myGuard.${Qe?.id??""}`}
 function bpMeNorm(v){return String(v??"").trim().toUpperCase().replace(/\s+/g,"")}
 function bpMeFind(v){let k=bpMeNorm(v);if(!k)return null;let ps=[...P.personnel.values()];return ps.find(p=>bpMeNorm(p.lgNumber)===k)??(/^\d+$/.test(k)?ps.find(p=>bpMeNorm(p.lgNumber).replace(/^[A-Z]+/,"")===k):null)??null}
@@ -6102,6 +6205,223 @@ document.addEventListener("keydown",e=>{if(e.key==="Escape"&&open){const box=doc
 window.addEventListener("hashchange",()=>{if(open){open=false;const box=document.querySelector(".bwx");if(box)paint(box)}});
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"){const box=document.querySelector(".bwx");if(box)load().then(()=>box.isConnected&&paint(box))}});
 scan();
+})();
+</script>
+
+<style id="pa-adm-css">
+/* Push alerts admin page (Settings > Alerts) */
+.st-cards{grid-template-columns:repeat(4,minmax(0,1fr));max-width:1140px}
+@media (max-width:1100px) and (min-width:761px){.st-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.pa-adm{padding:24px 32px 48px;max-width:1300px}
+.pa-hd{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+.pa-hd h1{display:flex;align-items:center;gap:10px;font-size:24px;margin:0}
+.pa-hd .sp{flex:1}
+.pa-seg{display:inline-flex;background:rgba(127,140,160,.14);border-radius:10px;padding:3px;gap:2px;margin-bottom:16px}
+.pa-seg button{border:0;background:none;padding:7px 16px;border-radius:8px;font:inherit;font-size:13.5px;font-weight:700;color:inherit;opacity:.7;cursor:pointer}
+.pa-seg button.on{background:var(--surface);opacity:1;box-shadow:0 1px 3px rgba(0,0,0,.18)}
+.pa-warn{background:#fff4e0;color:#7a4f00;border:1px solid #f1d48a;border-radius:10px;padding:10px 14px;margin-bottom:14px;font-weight:600}
+.pa-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:14px}
+.pa-tile{border:1px solid var(--line);background:var(--surface);border-radius:12px;padding:11px 14px;min-width:0}
+.pa-tile .k{font-size:12px;opacity:.7;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pa-tile .v{font-size:26px;font-weight:800}.pa-tile .v small{font-size:12.5px;opacity:.7;font-weight:600}
+.pa-tile .v.amb{color:#d48806}.pa-tile .v.red{color:#c8102e}
+.pa-bar{height:6px;border-radius:9px;background:rgba(127,140,160,.18);margin-top:6px;overflow:hidden}.pa-bar i{display:block;height:100%;background:#1f9d57}
+.pa-chips{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.pa-chip{border:1px solid var(--line);background:var(--surface);color:inherit;border-radius:999px;padding:5px 12px;font:inherit;font-size:12.5px;font-weight:600;cursor:pointer}
+.pa-chip b{opacity:.6;margin-left:2px}.pa-chip.on{background:#0f2340;color:#fff;border-color:#0f2340}.pa-chip.on b{opacity:.8}
+.pa-tw{overflow:auto;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+.pa-t{width:100%;border-collapse:collapse;font-size:13px}
+.pa-t th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.05em;opacity:.65;padding:9px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+.pa-t td{padding:8px 10px;border-bottom:1px solid rgba(127,140,160,.15);vertical-align:middle}
+.pa-t tr:last-child td{border-bottom:0}
+.pa-t .c{text-align:center}.pa-t .r{text-align:right}.pa-t .nw,.pa-t td:first-child{white-space:nowrap}
+.pa-st{display:inline-block;white-space:nowrap;border-radius:999px;padding:2px 9px;font-size:11.5px;font-weight:700}
+.pa-st.g{background:#e3f6ec;color:#137440}.pa-st.a{background:#fff4e0;color:#8a5a00}.pa-st.r{background:#fde8e7;color:#a6201c}.pa-st.n{background:rgba(127,140,160,.16);color:inherit;opacity:.85}
+.pa-tag{display:inline-block;font-size:10.5px;font-weight:800;border-radius:5px;padding:2px 7px;color:#fff;white-space:nowrap;letter-spacing:.03em}
+.pa-mut{opacity:.65;font-size:12.5px}
+.pa-duty{color:#1f9d57;font-size:10px;vertical-align:1px}
+.pa-lk{border:0;background:none;color:#1b6fd8;font:inherit;font-weight:700;font-size:12.5px;cursor:pointer;padding:4px}
+.pa-lk:disabled{opacity:.5}
+.pa-note{font-size:12.5px;opacity:.65;margin:10px 2px 0}
+.pa-two{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(280px,1fr);gap:16px;align-items:start}
+.pa-box{border:1px solid var(--line);background:var(--surface);border-radius:12px;padding:14px 16px;min-width:0}
+.pa-box .pa-tw{border:0;border-radius:0;margin:0 -16px -14px}
+.pa-box>b{display:block;font-size:14px;margin-bottom:6px}.pa-box .pa-mt{margin-top:16px}
+.pa-bh{display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap}.pa-bh .sp{flex:1}
+.pa-in{width:auto;padding:5px 8px;font-size:13px}.pa-num{width:64px}
+.pa-compose{border:1.5px solid #9fc3f3}
+.pa-f{display:block;margin:10px 0}.pa-f[hidden]{display:none}.pa-f span{display:block;font-size:12px;font-weight:700;opacity:.75;margin-bottom:4px}.pa-f .input{width:100%}
+.pa-f textarea{resize:vertical;min-height:70px}
+.pa-wide{width:100%;margin-top:6px}
+.pa-fl{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid rgba(127,140,160,.18);font-size:13.5px}
+.pa-fl>div{flex:1;min-width:0}.pa-fl small{display:block;opacity:.65;font-size:12px}
+.pa-unit{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.pa-sw{appearance:none;-webkit-appearance:none;flex:none;width:40px;height:24px;border-radius:999px;background:#c3cbd8;position:relative;cursor:pointer;transition:background .15s;margin:0}
+.pa-sw::after{content:"";position:absolute;left:3px;top:3px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25);transition:transform .15s}
+.pa-sw:checked{background:#1f9d57}.pa-sw:checked::after{transform:translateX(16px)}
+.pa-save{margin-top:14px}
+.pa-svbox{margin-top:16px;border-color:#9fd5cf}.pa-svbox>b{color:#0f766e}.pa-svt th{vertical-align:bottom;opacity:1}.pa-svt th:first-child,.pa-svt th:last-child{opacity:.65}.pa-svh{font-size:10.5px;text-transform:none;letter-spacing:0;margin-top:4px;opacity:.9}.pa-svbox .pa-tw{margin:0 -16px -14px;border:0;border-top:1px solid var(--line);border-radius:0 0 12px 12px}
+@media (max-width:900px){.pa-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.pa-two{grid-template-columns:1fr}}
+@media (max-width:760px){.pa-adm{padding:16px 12px 40px}}
+</style>
+
+<style id="pa-css">
+/* Push alerts, guard side (Joey 2026-12-19): turn-on card on My schedule, bell beside the ID pill, settings sheet */
+.pa-bell{position:relative;width:58px;border-radius:16px;border:1.5px solid #cfd8e3;background:linear-gradient(180deg,#fff,#f1f5fa);color:#0b2346;display:grid;place-items:center;cursor:pointer;-webkit-tap-highlight-color:transparent;box-shadow:0 2px 8px rgba(11,35,70,.06);transition:transform .1s}
+.pa-bell:active{transform:scale(.96)}
+.pa-bell:focus-visible{outline:2px solid #0b2346;outline-offset:2px}
+.pa-bell svg{width:24px;height:24px}
+.pa-bell.on{color:#0e5fc2;border-color:#9fc3f3}
+.pa-bell.on::after{content:"";position:absolute;right:9px;top:9px;width:9px;height:9px;border-radius:50%;background:#22b35e;box-shadow:0 0 0 2px #fff}
+.pa-card{display:flex;gap:12px;align-items:flex-start;max-width:420px;margin:14px auto 0;padding:14px 16px;border-radius:16px;border:1.5px solid #b9d3fb;background:linear-gradient(180deg,#eef5ff,#fff);text-align:left;color:#0b2346;font-family:'Public Sans',system-ui,sans-serif}
+.pa-card .pa-ic{flex:none;width:40px;height:40px;border-radius:12px;background:#1b6fd8;color:#fff;display:grid;place-items:center}
+.pa-card .pa-ic svg{width:21px;height:21px}
+.pa-card.blocked{border-color:#f1c2c0;background:linear-gradient(180deg,#fff3f2,#fff)}
+.pa-card.blocked .pa-ic{background:#c8102e}
+.pa-card b{display:block;font-size:16px;margin-bottom:2px}
+.pa-card p{margin:0;font-size:13.5px;line-height:1.4;color:#56627a}
+.pa-card .pa-row{display:flex;align-items:center;gap:14px;margin-top:10px;flex-wrap:wrap}
+.pa-btn{border:0;border-radius:11px;padding:10px 16px;font:inherit;font-weight:700;font-size:14.5px;background:#1b6fd8;color:#fff;cursor:pointer}
+.pa-btn:disabled{opacity:.6}
+.pa-btn.gh{background:#fff;color:#1b6fd8;border:1.5px solid #b9d3fb}
+.pa-btn.red{background:#fff;color:#c8102e;border:1.5px solid #f1c2c0}
+.pa-lnk{border:0;background:none;padding:6px 2px;font:inherit;font-size:13.5px;color:#677089;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+.pa-ov{position:fixed;inset:0;z-index:200;background:rgba(8,20,45,.45);display:flex;align-items:flex-end;justify-content:center;animation:pa-fd .15s}
+@media (min-width:700px){.pa-ov{align-items:center}}
+.pa-sheet{width:100%;max-width:440px;max-height:92vh;overflow:auto;background:#fff;border-radius:20px 20px 0 0;padding:18px 18px calc(20px + env(safe-area-inset-bottom));color:#0b2346;font-family:'Public Sans',system-ui,sans-serif;box-shadow:0 -8px 30px rgba(0,0,0,.2);animation:pa-up .2s ease-out}
+@media (min-width:700px){.pa-sheet{border-radius:20px}}
+.pa-sheet h3{margin:0 0 3px;font-size:19px;line-height:1.25}
+.pa-sheet .pa-s{font-size:13.5px;color:#677089;margin:0 0 10px}
+.pa-x{float:right;border:0;background:#eef1f6;width:32px;height:32px;border-radius:50%;font-size:18px;line-height:1;color:#56627a;cursor:pointer;margin:-4px -4px 0 8px}
+.pa-ok{display:flex;gap:6px;align-items:center;color:#1f9d57;font-weight:800;font-size:14px;margin-bottom:8px}
+.pa-tg{display:flex;align-items:center;gap:12px;padding:11px 0;border-top:1px solid #e3e7ef;font-size:15px;cursor:pointer}
+.pa-tg div{flex:1}.pa-tg small{display:block;color:#677089;font-size:12.5px;margin-top:1px}
+.pa-tg input{appearance:none;-webkit-appearance:none;flex:none;width:46px;height:28px;border-radius:999px;background:#cfd6e2;position:relative;cursor:pointer;transition:background .15s;margin:0}
+.pa-tg input::after{content:"";position:absolute;left:3px;top:3px;width:22px;height:22px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25);transition:transform .15s}
+.pa-tg input:checked{background:#1f9d57}.pa-tg input:checked::after{transform:translateX(18px)}
+.pa-tg input:focus-visible{outline:2px solid #0b2346;outline-offset:2px}
+.pa-step{display:flex;gap:11px;align-items:flex-start;font-size:14.5px;padding:10px 0;border-top:1px solid #e3e7ef}
+.pa-step i{font-style:normal;flex:none;width:24px;height:24px;border-radius:50%;background:#0c1e55;color:#fff;font-size:12.5px;font-weight:800;display:grid;place-items:center}
+.pa-share{display:inline-block;width:17px;height:17px;vertical-align:-3px;color:#1b6fd8}
+.pa-sheet .pa-btn{display:block;width:100%;margin-top:10px;padding:12px}
+.pa-sup{margin:14px 0 2px;font-size:12px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#0f766e}
+.pa-msg{font-size:13.5px;margin-top:8px;min-height:1em;color:#1f9d57;font-weight:700}
+.pa-msg.err{color:#c8102e}
+@keyframes pa-up{from{transform:translateY(30px);opacity:.4}}
+@keyframes pa-fd{from{opacity:0}}
+@media (prefers-reduced-motion:reduce){.pa-ov,.pa-sheet{animation:none}}
+</style>
+<script>
+/* Push alerts, guard side (Joey 2026-12-19). Web Push: Android/computers tap Allow; iPhone needs the Home Screen app (iOS 16.4+). */
+(()=>{
+const BELL='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 20.5a2 2 0 0 0 4 0"/></svg>';
+const BELLX='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16v-5a6 6 0 0 1 9.5-4.9M18 11v5l2 2H8"/><path d="M10 20.5a2 2 0 0 0 4 0"/><path d="M3 3l18 18"/></svg>';
+const SHARE='<svg class="pa-share" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M8 7l4-4 4 4"/><path d="M6 11H5v10h14V11h-1"/></svg>';
+const SUP="serviceWorker" in navigator&&"PushManager" in window&&"Notification" in window;
+const IOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);
+const SA=()=>matchMedia("(display-mode: standalone)").matches||navigator.standalone===true;
+const LATER="bp-push-later";
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const pin=()=>{try{return localStorage.getItem("bps-quick-pin")||""}catch{return""}};
+const S={lg:null,st:null,sub:null,busy:false,at:0};
+function device(){let ua=navigator.userAgent,os=IOS?(/iPad/.test(ua)||!/iPhone|iPod/.test(ua)?"iPad":"iPhone"):/Android/.test(ua)?"Android":/Windows/.test(ua)?"Windows computer":/Mac/.test(ua)?"Mac":/CrOS/.test(ua)?"Chromebook":"Computer";return os+(SA()?" (Home Screen)":"")}
+function lgNow(){if(!/^#my\//.test(location.hash))return null;let b=document.querySelector(".qa .qa-idrow [data-lg]");if(b&&b.dataset.lg)return b.dataset.lg.toUpperCase();let m=location.hash.match(/^#my\/([A-Za-z]{0,3}\d{1,4})/);return m?m[1].toUpperCase():null}
+async function api(path,body){let r=await fetch(path,{method:body?"POST":"GET",credentials:"omit",headers:{"x-requested-with":"bps","content-type":"application/json","x-access-pin":pin(),"x-guard-id":S.lg||""},body:body?JSON.stringify(body):void 0}),o=await r.json().catch(()=>null);if(!r.ok||!o)throw new Error(o?.error??"Couldn't reach the server. Try again.");return o}
+function u8(b64){let s=(b64+"===".slice((b64.length+3)%4)).replace(/-/g,"+").replace(/_/g,"/"),r=atob(s),o=new Uint8Array(r.length);for(let i=0;i<r.length;i++)o[i]=r.charCodeAt(i);return o}
+async function curSub(){if(!SUP)return null;try{let reg=await navigator.serviceWorker.getRegistration("/");return reg?await reg.pushManager.getSubscription():null}catch{return null}}
+const isOn=()=>!!(S.st&&S.st.on&&S.sub&&Notification.permission==="granted");
+const blocked=()=>SUP&&Notification.permission==="denied";
+async function refresh(force){
+  let lg=lgNow();if(!lg||!pin()){S.lg=null;S.st=null;draw();return}
+  if(S.busy)return;if(!force&&S.lg===lg&&S.st&&Date.now()-S.at<6e4){draw();return}
+  S.busy=true;S.lg=lg;
+  try{
+    S.sub=await curSub();
+    S.st=await api(`/public/push/status?endpoint=${encodeURIComponent(S.sub?.endpoint||"")}`);S.at=Date.now();
+    // Same phone, alerts allowed, but the server lost it (or another guard signs in here): link it again quietly.
+    if(S.sub&&!S.st.on&&Notification.permission==="granted"&&S.st.state!=="off"){try{await api("/public/push/subscribe",{sub:S.sub.toJSON(),device:device(),prefs:{}});S.st.on=!0;S.st.prefs={logs:!0,today:!0,sched:!0}}catch{}}
+  }catch{S.st=null}finally{S.busy=false}
+  draw();
+}
+function draw(){
+  let row=document.querySelector(".qa .qa-idrow"),st=S.st;
+  let bell=row&&row.querySelector(".pa-bell"),card=document.querySelector(".pa-card");
+  if(!row||!st||!st.enabled||!S.lg){bell&&bell.remove();card&&card.remove();return}
+  if(!bell){bell=document.createElement("button");bell.type="button";bell.className="pa-bell";bell.addEventListener("click",()=>sheet());row.append(bell)}
+  let on=isOn();bell.classList.toggle("on",on);let ic=blocked()?"x":"b";bell.dataset.ic!==ic&&(bell.dataset.ic=ic,bell.innerHTML=ic==="x"?BELLX:BELL);bell.setAttribute("aria-label",on?"Alerts are on. Alert settings":"Alerts are off. Turn on alerts");
+  let later=0;try{later=Number(localStorage.getItem(LATER))||0}catch{}
+  let want=!on&&(st.remind||Date.now()>later);
+  if(!want){card&&card.remove();return}
+  let kind=blocked()?"blocked":"off";
+  if(card&&card.dataset.kind===kind)return;
+  card&&card.remove();card=document.createElement("div");card.className="pa-card"+(kind==="blocked"?" blocked":"");card.dataset.kind=kind;
+  card.innerHTML=kind==="blocked"
+    ?`<span class="pa-ic">${BELLX}</span><div><b>Alerts are blocked on this phone</b><p>You tapped Block when the phone asked. You can turn it back on in a minute.</p><div class="pa-row"><button type="button" class="pa-btn" data-pa="help">How to fix</button><button type="button" class="pa-lnk" data-pa="later">Not now</button></div></div>`
+    :`<span class="pa-ic">${BELL}</span><div><b>Get alerts on this phone</b><p>Logs due, changes to your day, and Time Off updates.</p><div class="pa-row"><button type="button" class="pa-btn" data-pa="on">Turn on alerts</button><button type="button" class="pa-lnk" data-pa="later">Not now</button></div></div>`;
+  card.addEventListener("click",ev=>{let b=ev.target.closest("[data-pa]");if(!b)return;let a=b.dataset.pa;a==="on"?turnOn(b):a==="help"?sheet("blocked"):notNow()});
+  let after=row.parentNode.querySelector(".gp-setup")||row;after.after(card);
+}
+function notNow(){try{localStorage.setItem(LATER,String(Date.now()+(S.st?.cardDays||7)*864e5))}catch{}S.st&&(S.st.remind=!1);api("/public/push/state",{state:"later",device:device()}).catch(()=>{});draw()}
+async function turnOn(btn){
+  if(IOS&&!SA()){api("/public/push/state",{state:"safari",device:device()}).catch(()=>{});return sheet("ios")}
+  if(!SUP){api("/public/push/state",{state:"unsupported",device:device()}).catch(()=>{});return sheet("unsupported")}
+  btn&&(btn.disabled=!0);
+  try{
+    let perm=await Notification.requestPermission();
+    if(perm!=="granted"){if(perm==="denied"){api("/public/push/state",{state:"blocked",device:device()}).catch(()=>{});sheet("blocked")}draw();return}
+    let reg=await navigator.serviceWorker.register("/sw.js");await navigator.serviceWorker.ready;
+    let key=S.st?.key||(await api("/public/push/status")).key,sub=await reg.pushManager.getSubscription();
+    if(sub){let k=sub.options&&sub.options.applicationServerKey;if(k&&btoa(String.fromCharCode(...new Uint8Array(k))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"")!==key){await sub.unsubscribe();sub=null}}
+    sub=sub||await reg.pushManager.subscribe({userVisibleOnly:!0,applicationServerKey:u8(key)});
+    await api("/public/push/subscribe",{sub:sub.toJSON(),device:device(),prefs:{logs:!0,today:!0,sched:!0}});
+    try{localStorage.removeItem(LATER)}catch{}
+    S.sub=sub;await refresh(!0);sheet("",!0);
+  }catch(e){sheet("error",!1,e&&e.message)}finally{btn&&(btn.disabled=!1)}
+}
+function close(){document.querySelector(".pa-ov")?.remove()}
+function sheet(mode,justOn,err){
+  close();let on=isOn(),st=S.st||{},p=st.prefs||{logs:!0,today:!0,sched:!0};
+  mode=mode||(on?"on":blocked()?"blocked":IOS&&!SA()?"ios":"off");
+  let x='<button type="button" class="pa-x" data-pa="x" aria-label="Close">×</button>',h="";
+  if(mode==="on")h=`${x}${justOn?'<div class="pa-ok">✓ Alerts are on for this phone</div>':""}<h3>Alerts for ${esc(S.lg)}</h3><p class="pa-s">Change these any time from the bell.</p>
+    <label class="pa-tg"><div>Daily Logs<small>Due in the morning, overdue at noon</small></div><input type="checkbox" data-pref="logs" ${p.logs?"checked":""}></label>
+    <label class="pa-tg"><div>Changes to my day<small>Stand, squad, unit or event changes today</small></div><input type="checkbox" data-pref="today" ${p.today?"checked":""}></label>
+    <label class="pa-tg"><div>Schedule and Time Off<small>Tomorrow changed, Time Off added or removed</small></div><input type="checkbox" data-pref="sched" ${p.sched?"checked":""}></label>
+    ${st.sup?`<div class="pa-sup">Supervisor alerts</div><p class="pa-s">Your admin picked these for you.</p>${[["fleet","Fleet changes","Units added, edited or out of service"],["daily","Daily changes","Sick, out and extra time logged or cleared"],["sched","Any schedule change","Published weeks, every guard"],["overdue","Overdue logs at noon","One list of guards still missing logs"]].filter(([k])=>st.sup[k]).map(([k,lb,d])=>`<label class="pa-tg"><div>${lb}<small>${d}</small></div><input type="checkbox" data-pref="sv_${k}" ${p["sv_"+k]!==!1?"checked":""}></label>`).join("")}`:""}
+    <button type="button" class="pa-btn gh" data-pa="test">Send me a test alert</button><button type="button" class="pa-btn red" data-pa="off">Turn off on this phone</button><div class="pa-msg" role="status"></div>`;
+  else if(mode==="ios")h=`${x}<h3>On iPhone, add the Hub to your Home Screen first</h3><p class="pa-s">Apple only allows alerts from Home Screen apps. Takes 20 seconds.</p>
+    <div class="pa-step"><i>1</i><div>Tap <b>Share</b> ${SHARE} in Safari (bottom bar, or ••• first)</div></div>
+    <div class="pa-step"><i>2</i><div>Tap <b>Add to Home Screen</b>, then <b>Add</b></div></div>
+    <div class="pa-step"><i>3</i><div>Open <b>Beach Patrol</b> from the new icon, sign in with your number and PIN, and tap <b>Turn on alerts</b> again</div></div>
+    <button type="button" class="pa-btn gh" data-pa="x">Got it</button>`;
+  else if(mode==="blocked")h=`${x}<h3>Turn alerts back on</h3><p class="pa-s">This phone is set to block alerts from the Hub. Only you can change that.</p>
+    ${IOS?`<div class="pa-step"><i>1</i><div>Open the iPhone <b>Settings</b> app, then <b>Notifications</b></div></div><div class="pa-step"><i>2</i><div>Find <b>Beach Patrol</b> and turn on <b>Allow Notifications</b></div></div>`
+      :`<div class="pa-step"><i>1</i><div>Tap the <b>lock</b> or <b>ⓘ</b> next to the web address (on a Home Screen app: long-press its icon, then <b>App info</b>)</div></div><div class="pa-step"><i>2</i><div>Open <b>Permissions</b> or <b>Notifications</b> and set it to <b>Allow</b></div></div>`}
+    <div class="pa-step"><i>3</i><div>Come back here and tap <b>Turn on alerts</b></div></div>
+    <button type="button" class="pa-btn" data-pa="on">Turn on alerts</button>`;
+  else if(mode==="unsupported")h=`${x}<h3>This browser can't get alerts</h3><p class="pa-s">Open the Hub in Chrome, Edge, Firefox or Safari (on a Mac), or on iPhone add it to your Home Screen.</p><button type="button" class="pa-btn gh" data-pa="x">OK</button>`;
+  else if(mode==="error")h=`${x}<h3>Alerts didn't turn on</h3><p class="pa-s">${esc(err||"Something went wrong.")} Try again in a minute.</p><button type="button" class="pa-btn" data-pa="on">Try again</button>`;
+  else h=`${x}<h3>Get alerts on this phone</h3><p class="pa-s">You'll get a short alert when Daily Logs are due or overdue, when your post changes today, when tomorrow's schedule changes, and when Time Off is added or removed for you. Nothing else.</p><button type="button" class="pa-btn" data-pa="on">Turn on alerts</button>`;
+  let ov=document.createElement("div");ov.className="pa-ov";ov.innerHTML=`<div class="pa-sheet" role="dialog" aria-modal="true" aria-label="Alerts">${h}</div>`;
+  ov.addEventListener("click",async ev=>{
+    if(ev.target===ov)return close();
+    let b=ev.target.closest("[data-pa]");if(!b)return;let a=b.dataset.pa,msg=ov.querySelector(".pa-msg");
+    if(a==="x")return close();
+    if(a==="on"){close();return turnOn()}
+    if(a==="test"){b.disabled=!0;try{await api("/public/push/test",{endpoint:S.sub.endpoint});msg.className="pa-msg";msg.textContent="Sent. It should pop up in a few seconds."}catch(e){msg.className="pa-msg err";msg.textContent=e.message}finally{b.disabled=!1}return}
+    if(a==="off"){b.disabled=!0;try{let ep=S.sub?.endpoint;await api("/public/push/unsubscribe",{endpoint:ep,device:device()});await S.sub?.unsubscribe().catch(()=>{});S.sub=null;try{localStorage.setItem(LATER,String(Date.now()+(S.st?.cardDays||7)*864e5))}catch{}close();refresh(!0)}catch(e){msg.className="pa-msg err";msg.textContent=e.message;b.disabled=!1}}
+  });
+  ov.addEventListener("change",async ev=>{let i=ev.target.closest("[data-pref]");if(!i)return;let msg=ov.querySelector(".pa-msg"),q={};ov.querySelectorAll("[data-pref]").forEach(c=>q[c.dataset.pref]=c.checked);try{await api("/public/push/prefs",{endpoint:S.sub.endpoint,prefs:q});S.st&&(S.st.prefs=q);msg.className="pa-msg";msg.textContent="Saved."}catch(e){i.checked=!i.checked;msg.className="pa-msg err";msg.textContent=e.message}});
+  document.addEventListener("keydown",function k(e){if(e.key==="Escape"){close();document.removeEventListener("keydown",k)}});
+  document.body.append(ov);ov.querySelector("button:not(.pa-x)")?.focus();
+}
+// A tapped log alert opens Daily Logs (?pa=logs).
+(function(){let q=new URLSearchParams(location.search);if(q.get("pa")!=="logs")return;history.replaceState(null,"",location.pathname+location.hash);let n=0,t=setInterval(()=>{let b=document.querySelector("[data-dailylogs]");if(b){clearInterval(t);b.click()}else if(++n>40)clearInterval(t)},250)})();
+SUP&&navigator.serviceWorker.addEventListener("message",e=>{let u=e.data&&e.data.pushGo;if(typeof u==="string"&&u.startsWith(location.origin)){location.href=u;/pa=logs/.test(u)&&location.reload()}});
+let q=0;const kick=()=>{if(q)return;q=requestAnimationFrame(()=>{q=0;refresh()})};
+new MutationObserver(kick).observe(document.body,{childList:!0,subtree:!0});
+addEventListener("hashchange",kick);addEventListener("focus",()=>{S.at=0;kick()});
+kick();
 })();
 </script>
 
