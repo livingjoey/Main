@@ -26004,6 +26004,25 @@ function wtSquadCrew(db2, date) {
   }
   return out;
 }
+// Cleaning Log export (Joey 2026-12-19): every day from..to with who sent the Cleaning log, whether that day's week was
+// published and how many guards worked. Used by the admin's month / year PDF.
+function wtCleanRange(db2, from, to) {
+  const today = beachToday();
+  const docs = (c) => all(db2, "SELECT data FROM app_docs WHERE collection = ? AND data IS NOT NULL", c).map((r) => JSON.parse(r.data));
+  const cForm = wtGuardForms(db2).find((f) => /clean/i.test(f.name));
+  const nameOf = new Map(docs("personnel").filter((p) => p.lgNumber).map((p) => [String(p.lgNumber).toUpperCase(), String(p.name ?? "")]));
+  const rows = cForm ? wtLogRows(db2, cForm.id, from).filter((r) => r.day >= from && r.day <= to) : [];
+  const weeks = new Map(), out = [];
+  for (let d = from; d <= to; d = addDays(d, 1)) {
+    const ws = weekStartOf(d);
+    if (!weeks.has(ws)) weeks.set(ws, readDoc(db2, "weeks", ws));
+    const w = weeks.get(ws), published = !!(w && w.status === "published");
+    const working = published && w.entries ? Object.values(w.entries).filter((e) => e && e.date === d).reduce((s, e) => s.add(e.personnelId), new Set()).size : 0;
+    out.push({ date: d, published, working, logs: rows.filter((r) => r.day === d).map((r) => ({ by: r.by, name: wtStr(nameOf.get(r.by) || r.wtName || "", 80), at: r.at, src: r.src })) });
+    if (out.length > 400) break;
+  }
+  return { from, to, today, built: !!cForm, cleanHour: WT_CLEAN_HOUR, days: out };
+}
 // Watchtower Overview (admin): each active guard's assignments for a week and which daily logs were due / sent.
 // Due rules (Joey 2026-12-18): Squad Check-out = on Squad 4/11; Stand/ATV log = on a stand or ATV; Training = every working day.
 // Only Squad Check-out exists so far; the others are reported as due but not built.
@@ -26059,6 +26078,12 @@ async function watchtowerRoute(res, path, ctx = {}) {
     return json(res, 200, { date, squads: wtSquadCrew(db2, date) }, { "cache-control": "no-store" });
   }
   if (path === "/store/watchtower/fleet" && method === "GET") return json(res, 200, { assets: wtFleetList(db2), used: wtUsedToday(db2) }, { "cache-control": "no-store" });
+  if (path === "/store/watchtower/cleaning" && method === "GET") {
+    const q = new URL(req.url ?? "/", "http://x").searchParams, from = q.get("from") ?? "", to = q.get("to") ?? "";
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || to < from) throw new HttpErr(400, "Pick a month or a year.");
+    await Promise.race([wtPullKick(db2, 6e4), new Promise((r) => setTimeout(r, 8e3))]);
+    return json(res, 200, wtCleanRange(db2, from, to), { "cache-control": "no-store" });
+  }
   if (path === "/store/watchtower/overview" && method === "GET") await Promise.race([wtPullKick(db2, 6e4), new Promise((r) => setTimeout(r, 8e3))]);
   if (path === "/store/watchtower/overview" && method === "GET") return json(res, 200, wtOverview(db2, new URL(req.url ?? "/", "http://x").searchParams.get("week")), { "cache-control": "no-store" });
   if (path === "/store/watchtower/sends" && method === "GET") {

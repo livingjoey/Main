@@ -3436,6 +3436,7 @@ function wtOvAct(a,d,gl){let D0=wtOv.data;if(!D0)return;if(a==="slot")return woS
   if(a==="prevw")return wtOvLoad(woAdd(D0.weekStart,-7));if(a==="nextw")return wtOvLoad(woAdd(D0.weekStart,7));
   if(a==="today"){wtOv.mode="day";wtOv.day=D0.today;return D0.days.includes(D0.today)?Yn(!0):wtOvLoad(D0.today)}
   if(a==="week"){wtOv.mode="week";return Yn(!0)}
+  if(a==="clexp")return woClExport(D0.weekStart);
   if(a==="clean"){wtOv.mode=wtOv.mode==="clean"?"week":"clean";wtOv.flip=!0;return Yn(!0)}
   if(a==="day"){wtOv.mode="day";wtOv.day=d;return Yn(!0)}
   if(a==="prevd"||a==="nextd"){let n=woAdd(wtOv.day,a==="prevd"?-1:1);wtOv.day=n;return D0.days.includes(n)?Yn(!0):wtOvLoad(n)}}
@@ -3459,6 +3460,38 @@ function woSlot(lg,date){let D0=wtOv.data,g=D0?.guards.find(x=>x.lg===lg),d=g?.d
 var woLate=(k,iso)=>(k==="checkout"||k==="stand")&&!!iso&&Number(new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",hour:"numeric",hourCycle:"h23"}).format(new Date(iso)))>=12,WO_LATE='<em class="wo-late" title="Sent after 12 PM">Late</em>',WO_INWT='<em class="wo-inwt" title="Sent in Watchtower, not from the hub" aria-label="Sent in Watchtower"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4h10l-1 4H8zM8 8l-2 13M16 8l2 13M7.2 15h9.6M12 4V2"/></svg></em>';
 function woTime(iso){return new Date(iso).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"})}
 var WO_GLOG='<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1"/><path d="M8.5 10h7M8.5 13.5h7M8.5 17h4"/></svg>';
+/* Cleaning Log PDF export, per month or per year (Joey 2026-12-19) */
+var WO_MONL=["January","February","March","April","May","June","July","August","September","October","November","December"];
+function woClExport(ws){let now=ll(),cur=ws?ze(ws,3).slice(0,7):now.slice(0,7),months=[],years=[],y0=Number(now.slice(0,4));
+  for(let i=0;i<36;i++){let d=new Date(y0,Number(now.slice(5,7))-1-i,1);months.push(`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}`)}for(let k=y0;k>=y0-4;k--)years.push(String(k));months.includes(cur)||(cur=now.slice(0,7));
+  Ke(y`<div class="dlg-head">${L("file",20)}<div><h2 class="h2">Export Cleaning Log</h2><p class="muted small">Which days the Cleaning log was done, and by who, as a PDF</p></div></div>
+<fieldset class="fs"><legend class="eyebrow">Period</legend><div class="dc-fmts">${[["month","Month","Every day of one month"],["year","Year","A month-by-month summary, then every day"]].map(([k,t,d],i)=>y`<label class="opt"><input type="radio" name="wcl-per" value="${k}" ${i?"":$("checked")}><span class="dc-fmt-txt"><strong>${t}</strong><span class="muted small">${d}</span></span></label>`)}</div></fieldset>
+<label class="field" id="wcl-mf"><span>Month</span><select id="wcl-month" class="input">${months.map(m=>y`<option value="${m}" ${m===cur?$("selected"):""}>${mLabel(m)}</option>`)}</select></label>
+<label class="field" id="wcl-yf" style="display:none"><span>Year</span><select id="wcl-year" class="input">${years.map(v=>y`<option value="${v}" ${v===cur.slice(0,4)?$("selected"):""}>${v}</option>`)}</select></label>
+<p class="error" id="wcl-err" role="alert" hidden></p>
+<div class="btn-row end"><button type="button" class="btn" data-close>Cancel</button><button type="button" class="btn primary" id="wcl-go">${L("file",15)} Download PDF</button></div>`,(n,close)=>{
+    let per=()=>D('input[name="wcl-per"]:checked',n)?.value??"month";Y('input[name="wcl-per"]',n).forEach(r=>r.onchange=()=>{D("#wcl-mf",n).style.display=per()==="month"?"":"none";D("#wcl-yf",n).style.display=per()==="year"?"":"none"});
+    let go=D("#wcl-go",n),err=D("#wcl-err",n);go.onclick=async()=>{err.hidden=!0;go.disabled=!0;go.textContent="Building…";
+      try{let yr=per()==="year",key=yr?D("#wcl-year",n).value:D("#wcl-month",n).value,from=yr?`${key}-01-01`:`${key}-01`,to=yr?`${key}-12-31`:(()=>{let[a,b]=key.split("-").map(Number);return`${key}-${String(new Date(a,b,0).getDate()).padStart(2,"0")}`})();
+        let d=await Tr(`/store/watchtower/cleaning?from=${from}&to=${to}`),label=yr?key:mLabel(key),r=woClSecs(d,yr,label);
+        await dcDownload(`cleaning-log-${key}.pdf`,await dcBuildPdf(et(from),`Cleaning Log \xB7 ${label}`,r,null,{week:{weekStart:from,weekEnd:to,status:"published",badge:yr?"YEAR":"MONTH"}}),"application/pdf");close();X("Cleaning Log downloaded.")}
+      catch(e){go.disabled=!1;go.innerHTML=`${L("file",15).value??""} Download PDF`;if(e?.code==="declined")return;err.textContent=e?.message||"Could not build the PDF. Try again.";err.hidden=!1;console.error(e)}}})}
+function woClSecs(d,yr,label){let today=d.today,hr=d.cleanHour??16,nyH=Number(new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",hour:"numeric",hourCycle:"h23"}).format(new Date())),hh=hr>12?`${hr-12} PM`:`${hr} AM`,
+    st=x=>x.logs.length?"Completed":x.date>today?"":!x.published?"No schedule":!x.working?"Nobody working":x.date===today&&nyH<hr?`Due at ${hh}`:"Not done",
+    days=d.days.map(x=>Object.assign({s:st(x)},x)).filter(x=>x.s),cnt=k=>days.filter(x=>x.s===k).length,logs=days.flatMap(x=>x.logs),
+    fd=x=>{let t=woD(x);return`${WO_DOW[t.getDay()].slice(0,1)+WO_DOW[t.getDay()].slice(1).toLowerCase()} ${WO_MON[t.getMonth()]} ${t.getDate()}`},
+    who=x=>x.logs.map(l=>`${l.by||"?"}${l.name?" "+l.name:""} \xB7 ${woTime(l.at)}${l.src==="wt"?" (Watchtower)":""}`).join("; "),secs=[];
+  if(!d.built)secs.push({text:"No Cleaning form is turned on for guards yet, so no logs can show."});
+  secs.push({key:"summary",title:"Summary",cols:[{t:"Measure",w:2},{t:"Value",w:2}],rows:[["Period",label],["Days cleaned",cnt("Completed")],["Days not done",cnt("Not done")],["Days nobody working",cnt("Nobody working")],["Days with no schedule posted",cnt("No schedule")],["Cleaning logs sent",logs.length],["Sent straight in Watchtower",logs.filter(l=>l.src==="wt").length]]});
+  let g=new Map;for(let x of days)for(let l of x.logs){let k=l.by||l.name||"?",e=g.get(k)??{by:l.by,name:l.name,n:0,days:new Set};e.n++;e.days.add(x.date);g.set(k,e)}
+  secs.push({key:"by-guard",title:"Logs by guard",cols:[{t:"ID",w:.7},{t:"Name",w:2},{t:"Logs sent",w:.8},{t:"Days",w:.8}],rows:[...g.values()].sort((a,b)=>b.n-a.n||String(a.by).localeCompare(String(b.by),void 0,{numeric:!0})).map(e=>[e.by||"\u2014",e.name||"",e.n,e.days.size]),empty:"Nobody sent a Cleaning log in this period."});
+  if(yr){let rows=[];for(let m=0;m<12;m++){let k=`${label}-${String(m+1).padStart(2,"0")}`,ds=days.filter(x=>x.date.startsWith(k));ds.some(x=>x.logs.length||x.published)&&rows.push([WO_MONL[m],ds.filter(x=>x.s==="Completed").length,ds.filter(x=>x.s==="Not done").length,ds.filter(x=>x.s==="Nobody working"||x.s==="No schedule").length,ds.reduce((a,x)=>a+x.logs.length,0)])}
+    secs.push({key:"months",title:"Month by month",cols:[{t:"Month",w:1.4},{t:"Cleaned",w:.8},{t:"Not done",w:.8},{t:"No one on / no schedule",w:1.4},{t:"Logs",w:.6}],rows,total:rows.length?["Total",...[1,2,3,4].map(i=>rows.reduce((a,r)=>a+r[i],0))]:null,empty:"No cleaning logs or posted schedules in this year yet."})}
+  let dl=yr?days.filter(x=>x.s!=="No schedule"||x.logs.length):days;
+  yr&&secs.push({text:"Day by day leaves out days with no schedule posted and no log.",page:!0});
+  if(yr)for(let m=0;m<12;m++){let k=`${label}-${String(m+1).padStart(2,"0")}`,ds=dl.filter(x=>x.date.startsWith(k));ds.length&&secs.push({key:"days-"+k,title:`${WO_MONL[m]} ${label}`,cols:[{t:"Day",w:1},{t:"Cleaning Log",w:1.1},{t:"Completed by",w:3}],rows:ds.map(x=>[fd(x.date),x.s,who(x)])})}
+  else secs.push({key:"days",title:"Day by day",page:!0,cols:[{t:"Day",w:1},{t:"Cleaning Log",w:1.1},{t:"Completed by",w:3}],rows:dl.map(x=>[fd(x.date),x.s,who(x)]),empty:"No days in this month yet."});
+  return secs}
 /* Cleaning Log history (Joey 2026-12-19): which days of the week the Cleaning log was sent, and by who */
 function woClean(D0,wkNav,pub){let today=D0.today,hr=D0.cleanHour??16,nyH=Number(new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",hour:"numeric",hourCycle:"h23"}).format(new Date())),hh=hr>12?`${hr-12} PM`:hr===12?"12 PM":`${hr} AM`;
   let rows=(D0.clean??D0.days.map(date=>({date,working:0,logs:[]}))).map(c=>{let st=c.logs.length?"ok":c.date>today?"fut":!c.working?"off":c.date===today?nyH>=hr?"due":"wait":"miss";return Object.assign({st},c)}),
@@ -3466,7 +3499,7 @@ function woClean(D0,wkNav,pub){let today=D0.today,hr=D0.cleanHour??16,nyH=Number
   let who=r=>r.logs.map(l=>y`<div class="wo-clp"><span class="wo-cllg">${l.by||"—"}</span><span class="wo-clnm">${l.name||(l.by?"":"Unknown guard")}</span><span class="wo-cltm">${woTime(l.at)}</span>${l.src==="wt"?$(WO_INWT):""}</div>`);
   let stc=r=>({ok:y`<div class="wo-f wo-ok">${$(WO_CHK)} Completed</div>`,miss:y`<div class="wo-f wo-due wo-miss">${$(WO_X)} Not done</div>`,due:y`<div class="wo-f wo-due">${$(WO_X)} Due now</div>`,wait:y`<div class="wo-f wo-na">Due at ${hh}</div>`,fut:y`<div class="wo-f wo-na">Upcoming</div>`,off:y`<div class="wo-f wo-na">Nobody working</div>`})[r.st];
   return y`<div class="wo-bar">${wkNav}${wtOv.loading?y`<span class="muted small">Loading…</span>`:""}
-    <div class="wo-sum"><span class="wo-chip wo-c-done">${$(WO_CHK)} ${n.ok} ${n.ok===1?"day":"days"} cleaned</span><span class="wo-chip wo-c-due">${$(WO_X)} ${n.miss} not done</span></div></div>${pub}
+    <div class="wo-sum"><span class="wo-chip wo-c-done">${$(WO_CHK)} ${n.ok} ${n.ok===1?"day":"days"} cleaned</span><span class="wo-chip wo-c-due">${$(WO_X)} ${n.miss} not done</span><button type="button" class="wo-exp" data-ov="clexp">${L("file",15)} Export PDF</button></div></div>${pub}
     ${D0.built?.clean===!1?y`<section class="card wt-card wo-note">No Cleaning form is turned on for guards yet. Tick "Guards can send this" on the Cleaning form in the Forms tab.</section>`:""}
     <section class="card wo-card"><table class="wo-t wo-tv wo-cl"><thead><tr><th class="wo-gh">Day</th><th>Cleaning Log</th><th class="wo-gh">Completed by</th></tr></thead><tbody>
     ${rows.map(r=>{let t=woD(r.date);return y`<tr class="${r.date===today?"wo-tod":""}"><td class="wo-g"><b>${WO_DOWL[t.getDay()]}</b><small>${WO_MON[t.getMonth()]} ${t.getDate()}${r.date===today?" · Today":""}</small></td><td>${stc(r)}${r.logs.length?y`<div class="wo-clin">${who(r)}</div>`:""}</td>
@@ -5353,6 +5386,7 @@ html body .wt-bubbles .wt-taps button.wt-taprt{grid-column:1/-1;justify-self:cen
 .wo-cln.wo-flip{animation:wo-flip .45s cubic-bezier(.3,.7,.3,1)}
 @keyframes wo-flip{0%{transform:perspective(500px) rotateX(-180deg);opacity:.3}50%{opacity:.6}100%{transform:perspective(500px) rotateX(0);opacity:1}}
 @media (prefers-reduced-motion:reduce){.wo-cln.wo-flip{animation:none}}
+.wo-exp{all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:700;padding:7px 14px;border-radius:10px;border:1.5px solid #0f2445;color:#0f2445;background:#fff}.wo-exp:hover{background:#f1f5f9}
 .wo-cln:focus-visible,.wo-today:focus-visible,.wo-back:focus-visible{outline:2px solid #2563eb;outline-offset:2px}
 .wo-cl{min-width:560px}.wo-cl tr.wo-tod td{background:#f6fdf8}.wo-cl td:nth-child(2){width:200px}
 .wo-clby{padding-left:14px!important}
