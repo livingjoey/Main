@@ -25819,7 +25819,7 @@ function wtFleetList(db2) {
   return a.filter((x) => x && x.id).map((x) => ({ id: wtStr(x.id, 60), unit: wtStr(x.unit, 20) || "Unit", assetNo: wtStr(x.assetNo ?? "", 30), type: ["truck", "atv", "boat", "ski", "trailer"].includes(x.type) ? x.type : "atv", status: ["ok", "due", "out", "shop"].includes(x.status) ? x.status : "ok" }));
 }
 // Stand/Vehicle log (Joey 2026-12-18): due for guards on a stand or ATV today, until they send their own.
-var WT_STAND_RE = /stand|tower|\batv\b/i;
+var WT_STAND_RE = /stand|tower|\batv\b|daily\s*check/i;
 var wtStandForm = (db2) => wtGuardForms(db2).find((f) => WT_STAND_RE.test(f.name) && !/squad|clean/i.test(f.name));
 var wtSentDay = (r) => beachToday(new Date(String(r.at).replace(" ", "T") + "Z"));
 function wtGuardAsg(db2, gid, date) {

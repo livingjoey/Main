@@ -3334,7 +3334,7 @@ function wtGroupClean(dlg,f){
   wtReq("/store/watchtower/fleet",`/public/watchtower/fleet?${wtQ({form:f.id})}`).then(d=>{fleet=d.assets??[];let u=(d.used??[]).filter(id=>fleet.some(x=>x.id===id));ubar._ids=u;u.length&&(ubar.classList.remove("off"),D(".wt-swipe",ubar).tabIndex=0,D("div>span",ubar).textContent=`${u.length} picked in today's Stand/ATV log`);rows();push()}).catch(e=>{list.innerHTML=`<span class="wt-err small">${dl(e?.message||"Couldn't load the fleet.")}</span>`})}
 
 /* Stand/Vehicle log (Joey 2026-12-18): window 1 name + date + Tower # (today's stand) + tower inventory; window 2 vehicle picker (in-service ATVs/vehicles, "Add vessel" for boats/skis) + vehicle inventory; window 3 medical rows. */
-var WT_STAND=/stand|tower|\batv\b/i,wtIsStand=f=>WT_STAND.test(f.name)&&!/squad|clean/i.test(f.name);
+var WT_STAND=/stand|tower|\batv\b|daily\s*check/i,wtIsStand=f=>WT_STAND.test(f.name)&&!/squad|clean/i.test(f.name);
 function wtStYn(q,lbl){if(!q)return;q.classList.add("wt-ynrow");let sel=D("select",q);sel&&(wtTapList(sel),Y(".wt-taps button",q).forEach(b=>{b.setAttribute("aria-label",b.textContent);b.textContent=b.dataset.v==="true"?"✓":"✗"}))}
 function wtStNote(q){if(!q)return;let ta=q.querySelector("textarea,input");if(!ta)return;q.classList.add("wt-notes");let t=document.createElement("button");t.type="button";t.className="wt-addnote";t.textContent="+ Add notes";ta.before(t);ta.placeholder="Optional";t.onclick=()=>{q.classList.add("open");ta.focus()}}
 function wtGroupStand(dlg,f){
@@ -3437,12 +3437,13 @@ function woCell(g,today){if(!g.asg.length)return y`<div class="wo-s wo-off"><spa
 /* tap a day box: which logs were done for that guard that day (Joey 2026-12-18) */
 function woSlot(lg,date){let D0=wtOv.data,g=D0?.guards.find(x=>x.lg===lg),d=g?.days.find(x=>x.date===date);if(!d)return;let t=woD(date),today=D0.today;
   let row=([k,l])=>{let st,txt;if(!d.asg.length){st="na";txt="Off"}else if(!d.due[k]){st="na";txt="Not needed"}else if(!D0.built[k]){st="soon";txt="Due · log coming soon"}else if(d.sent[k]){st="ok";txt=`Sent ${woTime(d.sent[k])}`}else{st=date<today?"miss":date===today?"due":"na";txt=date<today?"Not done":date===today?"Not sent yet":"Due"}
-    return y`<li class="wo-li wo-li-${st}"><span class="wo-lic">${st==="ok"?$(WO_CHK):st==="miss"||st==="due"?$(WO_X):""}</span><b>${l}</b><span class="wo-lis">${txt}</span></li>`};
+    return y`<li class="wo-li wo-li-${st}"><span class="wo-lic">${st==="ok"?$(WO_CHK):st==="miss"||st==="due"?$(WO_X):""}</span><b>${l}</b><span class="wo-lis">${txt}${st==="ok"&&woLate(k,d.sent[k])?$(WO_LATE):""}</span></li>`};
   let{due,done}=woCount(d);
   Ke(y`<div class="wo-pop"><div class="dl-h"><div><div class="dl-eb">${g.lg} · ${WO_DOWL[t.getDay()]}, ${WO_MON[t.getMonth()]} ${t.getDate()}</div><h2>${g.name}</h2></div><button type="button" class="icon-btn" data-close aria-label="Close">${L("x",18)}</button></div>
     <div class="wo-pasg">${d.asg.length?woAsg(d.asg):y`<span class="wo-asg">OFF</span>`}${due?y`<span class="wo-chip ${done===due?"wo-c-done":done?"wo-c-part":"wo-c-due"}">${done} of ${due} done</span>`:""}</div>
     <ul class="wo-list">${WO_K.map(row)}</ul>
     <button type="button" class="btn wo-pday" data-wo-day>See the whole day</button></div>`,(dlg,close)=>{let b=D("[data-wo-day]",dlg);b&&(b.onclick=()=>{close();wtOvAct("day",date)})})}
+var woLate=(k,iso)=>(k==="checkout"||k==="stand")&&!!iso&&Number(new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",hour:"numeric",hourCycle:"h23"}).format(new Date(iso)))>=12,WO_LATE='<em class="wo-late" title="Sent after 12 PM">Late</em>';
 function woTime(iso){return new Date(iso).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"})}
 function wtOvw(){if(!wtOv.data&&!wtOv.loading&&!wtOv.err)setTimeout(()=>wtOvLoad(wtOv.q),0);let D0=wtOv.data;
   if(!D0)return y`<section class="card wt-card ${wtOv.err?"wt-err":"muted"}">${wtOv.err||"Loading the overview…"}</section>`;
@@ -3451,7 +3452,7 @@ function wtOvw(){if(!wtOv.data&&!wtOv.loading&&!wtOv.err)setTimeout(()=>wtOvLoad
   if(wtOv.mode==="day"){let day=wtOv.day,t=woD(day),rows=D0.guards.map(g=>({g,d:g.days.find(x=>x.date===day)})).filter(r=>r.d&&r.d.asg.length),off=D0.guards.length-rows.length;
     let cnt={done:0,part:0,none:0};rows.forEach(r=>{let{due,done}=woCount(r.d);due&&(done===due?cnt.done++:done?cnt.part++:cnt.none++)});
     let fc=(r,k)=>{let d=r.d;if(!d.due[k])return y`<div class="wo-f wo-na">Not needed</div>`;if(!D0.built[k])return y`<div class="wo-f wo-soon" title="Due, but this log isn't built yet">Due · log coming soon</div>`;
-      if(d.sent[k])return y`<div class="wo-f wo-ok">${$(WO_CHK)} Sent <small>${woTime(d.sent[k])}</small></div>`;return day<today?y`<div class="wo-f wo-due wo-miss">${$(WO_X)} Missed</div>`:day===today?y`<div class="wo-f wo-due">${$(WO_X)} Due</div>`:y`<div class="wo-f wo-na">Due</div>`};
+      if(d.sent[k])return y`<div class="wo-f wo-ok">${$(WO_CHK)} Sent <small>${woTime(d.sent[k])}</small>${woLate(k,d.sent[k])?$(WO_LATE):""}</div>`;return day<today?y`<div class="wo-f wo-due wo-miss">${$(WO_X)} Missed</div>`:day===today?y`<div class="wo-f wo-due">${$(WO_X)} Due</div>`:y`<div class="wo-f wo-na">Due</div>`};
     return y`<div class="wo-bar"><div class="wo-wk"><button type="button" class="wo-nav" data-ov="prevd" aria-label="Previous day">‹</button><div class="wo-lbl${day===today?" wo-now":""}"><b>${WO_DOWL[t.getDay()].toUpperCase()}, ${f(day)}</b><small>${day===today?"TODAY":day<today?"PAST DAY":"UPCOMING"}</small></div><button type="button" class="wo-nav" data-ov="nextd" aria-label="Next day">›</button></div>
       <button type="button" class="wo-today on" data-ov="today">Today</button><button type="button" class="wo-back" data-ov="week">← Back to week</button>
       <div class="wo-sum"><span class="wo-chip wo-c-done">${$(WO_CHK)} ${cnt.done} done</span><span class="wo-chip wo-c-part">${cnt.part} partly done</span><span class="wo-chip wo-c-due">${$(WO_X)} ${cnt.none} nothing sent</span><span class="wo-chip wo-c-off">${rows.length} on · ${off} off (hidden)</span></div></div>${pub}
@@ -5465,6 +5466,7 @@ html body .wt-bubbles .wt-taps button.wt-taprt{grid-column:1/-1;justify-self:cen
 .dl-ot .dl-due.dl-od{margin:6px 0 0;align-self:flex-start;padding:4px 9px;font-size:11px;width:max-content}
 .dl-opt:has(.dl-od) .dl-ot{display:flex;flex-direction:column;align-items:flex-start}
 @media (prefers-reduced-motion:reduce){.dl-opt.dl-opt-od{animation:none;box-shadow:0 0 12px rgba(220,38,38,.45)}}
+.wo-late{display:inline-block;margin-left:6px;padding:1px 6px;border-radius:999px;background:#fef3c7;color:#92400e;border:1px solid #fcd34d;font-style:normal;font-size:10px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;vertical-align:1px}
 </style>
 <style id="gp-css">
 /* ---------- Personal guard PINs (admin card, list badges, guard set-up) ---------- */
