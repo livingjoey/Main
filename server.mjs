@@ -25782,20 +25782,55 @@ function wtLast(db2, formId) {
 }
 var wtGuardForms = (db2) => { const c = readDoc(db2, "config", "watchtower") ?? {}; return Array.isArray(c.guardForms) ? c.guardForms.filter((f) => f && typeof f.id === "string").map((f) => ({ id: wtStr(f.id, 100), name: wtStr(f.name) })) : []; };
 var WT_CHECKOUT_SQUADS = ["4", "11"];
+// Cleaning Log (Joey 2026-12-18): due from 4 PM (beach time) for every guard working today; one send by anyone marks the day done; more sends are still allowed.
+var WT_CLEAN_HOUR = 16;
+function wtWorksToday(db2, gid, date) {
+  const id = String(gid ?? "").trim().toUpperCase();
+  const w = readDoc(db2, "weeks", weekStartOf(date));
+  if (!id || !w || w.status !== "published" || !w.entries) return false;
+  const p = all(db2, "SELECT data FROM app_docs WHERE collection = 'personnel' AND data IS NOT NULL").map((r) => JSON.parse(r.data)).find((x) => String(x.lgNumber ?? "").toUpperCase() === id);
+  return !!p && Object.values(w.entries).some((e) => e && e.date === date && e.personnelId === p.id);
+}
+function wtCleanToday(db2, gid) {
+  const form = wtGuardForms(db2).find((f) => /clean/i.test(f.name));
+  if (!form) return null;
+  const today = beachToday();
+  const hour = Number(new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "numeric", hourCycle: "h23" }).format(new Date()));
+  const rows = all(db2, "SELECT at, sent_by FROM watchtower_sends WHERE form_id = ? AND status IN ('sent', 'unknown', 'sending') AND at >= datetime('now', '-2 day') ORDER BY at", form.id).filter((r) => beachToday(new Date(String(r.at).replace(" ", "T") + "Z")) === today);
+  const done = rows.length > 0, works = wtWorksToday(db2, gid, today);
+  return { formId: form.id, works, after: hour >= WT_CLEAN_HOUR, done, by: done ? String(rows[0].sent_by ?? "") : "", due: works && hour >= WT_CLEAN_HOUR && !done };
+}
+// Fleet list for the Cleaning Log (same defaults as the Fleet tab before its first save).
+function wtFleetList(db2) {
+  const c = readDoc(db2, "config", "fleet");
+  let a = c && Array.isArray(c.assets) ? c.assets : null;
+  if (!a) {
+    a = [];
+    const add = (type, unit) => a.push({ id: unit.toLowerCase(), unit, type, status: "ok" });
+    for (let i = 1; i <= 3; i++) add("truck", `T-${i}`);
+    for (let i = 1; i <= 15; i++) add("atv", `ATV-${i}`);
+    ["RB-1", "RB-4", "RB-11"].forEach((u) => add("boat", u));
+    ["Ski-1", "Ski-2"].forEach((u) => add("ski", u));
+  }
+  return a.filter((x) => x && x.id).map((x) => ({ id: wtStr(x.id, 60), unit: wtStr(x.unit, 20) || "Unit", assetNo: wtStr(x.assetNo ?? "", 30), type: ["truck", "atv", "boat", "ski", "trailer"].includes(x.type) ? x.type : "atv", status: ["ok", "due", "out", "shop"].includes(x.status) ? x.status : "ok" }));
+}
+// Assets a guard picked in today's Stand/ATV log. That log isn't built yet, so this is empty for now.
+function wtUsedToday(db2, gid) { return []; }
 function wtGuardToday(db2, gid) {
   wtTable(db2);
   const id = String(gid ?? "").trim().toUpperCase();
   const forms = wtGuardForms(db2);
   const form = forms.find((f) => /squad/i.test(f.name));
   const today = beachToday();
+  const clean = wtCleanToday(db2, id);
   const sq = id ? wtSquadCrew(db2, today).find((s) => WT_CHECKOUT_SQUADS.includes(String(s.squad || s.code).match(/\d+/)?.[0] ?? "") && s.crew.some((g) => g.lg.toUpperCase() === id)) : null;
-  if (!sq) return { squad: null, due: false, formId: form?.id ?? "" };
+  if (!sq) return { squad: null, due: false, formId: form?.id ?? "", clean };
   let done = false;
   if (form) {
     const rows = all(db2, "SELECT at, sent_by FROM watchtower_sends WHERE form_id = ? AND status IN ('sent', 'unknown', 'sending') AND at >= datetime('now', '-2 day')", form.id);
     done = rows.some((r) => String(r.sent_by ?? "").toUpperCase() === id && beachToday(new Date(String(r.at).replace(" ", "T") + "Z")) === today);
   }
-  return { squad: sq.squad || sq.code, code: sq.code, formId: form?.id ?? "", due: !!form && !done, done };
+  return { squad: sq.squad || sq.code, code: sq.code, formId: form?.id ?? "", due: !!form && !done, done, clean };
 }
 async function watchtowerPublic(res, path, url, db2, req, method) {
   wtTable(db2);
@@ -25819,6 +25854,7 @@ async function watchtowerPublic(res, path, url, db2, req, method) {
     const date = /^\d{4}-\d{2}-\d{2}$/.test(q) ? q : beachToday();
     return json(res, 200, { date, squads: wtSquadCrew(db2, date).filter((s) => s.crew.some((g) => g.lg.toUpperCase() === gid)) }, { "cache-control": "no-store" });
   }
+  if (path === "/public/watchtower/fleet" && method === "GET") return json(res, 200, { assets: wtFleetList(db2), used: wtUsedToday(db2, gid) }, { "cache-control": "no-store" });
   if (path === "/public/watchtower/last" && method === "GET") return json(res, 200, { recent: wtLast(db2, formId) }, { "cache-control": "no-store" });
   if (path === "/public/watchtower/send" && method === "POST") {
     if (/squad/i.test(allowed.name) && !wtGuardToday(db2, gid).squad) throw new HttpErr(403, "You're not on a squad today, so there's no Squad Check-out to send.");
@@ -25897,6 +25933,7 @@ async function watchtowerRoute(res, path, ctx = {}) {
     const date = /^\d{4}-\d{2}-\d{2}$/.test(q) ? q : beachToday();
     return json(res, 200, { date, squads: wtSquadCrew(db2, date) }, { "cache-control": "no-store" });
   }
+  if (path === "/store/watchtower/fleet" && method === "GET") return json(res, 200, { assets: wtFleetList(db2), used: [] }, { "cache-control": "no-store" });
   if (path === "/store/watchtower/overview" && method === "GET") return json(res, 200, wtOverview(db2, new URL(req.url ?? "/", "http://x").searchParams.get("week")), { "cache-control": "no-store" });
   if (path === "/store/watchtower/sends" && method === "GET") {
     const rows = all(db2, "SELECT key, form_id, form_name, sent_by, at, status, response_id, error, summary FROM watchtower_sends ORDER BY at DESC LIMIT 50");
@@ -25966,7 +26003,7 @@ function createHostedServer(db2, opts) {
       opts.api.emit("request", req, res);
       return;
     }
-    if ((path === "/public/schedule" || path === "/public/week" || path === "/public/training" || path === "/public/watchtower/form" || path === "/public/watchtower/options" || path === "/public/watchtower/crew" || path === "/public/watchtower/last") && method === "GET" || path === "/public/pin" && method === "GET" || (path === "/public/training/log" || path === "/public/training/undo" || path === "/public/watchtower/send" || path === "/public/pin/setup") && method === "POST") {
+    if ((path === "/public/schedule" || path === "/public/week" || path === "/public/training" || path === "/public/watchtower/form" || path === "/public/watchtower/options" || path === "/public/watchtower/crew" || path === "/public/watchtower/last" || path === "/public/watchtower/fleet") && method === "GET" || path === "/public/pin" && method === "GET" || (path === "/public/training/log" || path === "/public/training/undo" || path === "/public/watchtower/send" || path === "/public/pin/setup") && method === "POST") {
       if (method === "POST" && req.headers["x-requested-with"] !== "bps") throw new HttpErr(403, "Request refused.");
       const ip = String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "").split(",").pop().trim();
       const now = Date.now();
