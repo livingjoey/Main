@@ -25437,6 +25437,17 @@ CREATE TABLE IF NOT EXISTS month_reports (
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   data       BLOB NOT NULL      -- the Monthly report PDF
 );
+CREATE TABLE IF NOT EXISTS training_reports (
+  month      TEXT NOT NULL,     -- YYYY-MM
+  kind       TEXT NOT NULL,     -- physical | skills
+  fmt        TEXT NOT NULL,     -- pdf | xlsx
+  size       INTEGER NOT NULL,
+  auto       INTEGER NOT NULL DEFAULT 0,
+  created_by TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  data       BLOB NOT NULL,
+  PRIMARY KEY (month, kind, fmt)
+);
 CREATE TABLE IF NOT EXISTS training_logs (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,
   guard      TEXT NOT NULL,     -- lgNumber, upper case (e.g. LG42, B5)
@@ -27232,6 +27243,42 @@ function createHostedServer(db2, opts) {
       const id2 = `${week}-v${version}-${randomBytes3(6).toString("hex")}`;
       run(db2, "INSERT INTO week_pdfs (id, week, version, size, created_by, data) VALUES (?, ?, ?, ?, ?, ?)", id2, week, version, buf.length, String(me.identifier ?? ""), buf);
       return json(res, 200, { id: id2, size: buf.length });
+    }
+    if (path === "/store/training/logs" && method === "GET") {
+      // Admin Guard training ledger: every training log (Physical + Skills) between two dates (local beach days).
+      const from = url.searchParams.get("from") ?? "", to = url.searchParams.get("to") ?? "";
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || from > to) throw new HttpErr(400, "Bad dates.");
+      const lo = new Date(from + "T12:00:00Z"); lo.setUTCDate(lo.getUTCDate() - 7);
+      const wLo = lo.toISOString().slice(0, 10);
+      const local = (t) => beachToday(new Date(String(t).replace(" ", "T") + "Z"));
+      const inRange = (r) => { const d = local(r.created_at); r.date = d; return d >= from && d <= to; };
+      const physical = all(db2, "SELECT id, guard, week, workout, points, created_at FROM training_logs WHERE week >= ? AND week <= ? ORDER BY created_at", wLo, to).filter(inRange);
+      let skills = [];
+      try { skills = all(db2, "SELECT id, guard, week, kind, options, note, instructor, created_at FROM training_skill_logs WHERE week >= ? AND week <= ? ORDER BY created_at", wLo, to).filter(inRange).map((r) => ({ ...r, options: (() => { try { return JSON.parse(r.options || "[]"); } catch { return []; } })() })); } catch {}
+      return json(res, 200, { from, to, physical, skills }, { "cache-control": "no-store" });
+    }
+    if (path === "/store/training-reports" && method === "GET") {
+      const rows = all(db2, "SELECT month, kind, fmt, size, auto, created_by, created_at FROM training_reports ORDER BY month DESC, kind, fmt");
+      return json(res, 200, { reports: rows.map((r) => ({ month: r.month, kind: r.kind, fmt: r.fmt, size: r.size, auto: !!r.auto, by: r.created_by, at: r.created_at })) }, { "cache-control": "no-store" });
+    }
+    const trp = path.match(/^\/store\/training-report(?:\/(\d{4}-\d{2})\/(physical|skills)\.(pdf|xlsx))?$/);
+    if (trp && method === "POST" && !trp[1]) {
+      const month = url.searchParams.get("month") ?? "", kind = url.searchParams.get("kind") ?? "", fmt = url.searchParams.get("fmt") ?? "";
+      if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || !["physical", "skills"].includes(kind) || !["pdf", "xlsx"].includes(fmt)) throw new HttpErr(400, "Bad report.");
+      const auto = url.searchParams.get("auto") === "1";
+      const buf = await rawBody(req, MAX_PDF);
+      const magic = buf.subarray(0, fmt === "pdf" ? 5 : 2).toString("latin1");
+      if (fmt === "pdf" ? magic !== "%PDF-" : magic !== "PK") throw new HttpErr(400, "That file is not a " + fmt.toUpperCase() + ".");
+      if (auto && get(db2, "SELECT month FROM training_reports WHERE month = ? AND kind = ? AND fmt = ?", month, kind, fmt)) return json(res, 409, { error: "Already saved." });
+      run(db2, "INSERT OR REPLACE INTO training_reports (month, kind, fmt, size, auto, created_by, created_at, data) VALUES (?, ?, ?, ?, ?, ?, datetime('now'), ?)", month, kind, fmt, buf.length, auto ? 1 : 0, String(me.identifier ?? ""), buf);
+      return json(res, 200, { month, kind, fmt, size: buf.length });
+    }
+    if (trp && method === "GET" && trp[1]) {
+      const r = get(db2, "SELECT month, kind, fmt, data FROM training_reports WHERE month = ? AND kind = ? AND fmt = ?", trp[1], trp[2], trp[3]);
+      if (!r) throw new HttpErr(404, "That file was not found.");
+      res.writeHead(200, { "content-type": r.fmt === "pdf" ? "application/pdf" : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "content-disposition": `attachment; filename="${r.kind}-training-${r.month}.${r.fmt}"`, "cache-control": "no-store" });
+      res.end(Buffer.from(r.data));
+      return;
     }
     if (path === "/store/month-reports" && method === "GET") {
       const rows = all(db2, "SELECT month, size, auto, created_by, created_at FROM month_reports ORDER BY month DESC");
