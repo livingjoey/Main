@@ -6680,14 +6680,15 @@ kick();
 <style id="wtb-css">
 /* Style B forms (Joey 2026-12-19): Squad Check-out windows in the weather widget's look. Light mode only; .wtb is set on the dialog by the script below. */
 .dialog.wtb{--wtb-ink:#0b2346;--wtb-mut:#5a6778;--wtb-fnt:#8a96a6;--wtb-tl:#e1e7ee;--wtb-tb:#fbfcfe;--wtb-gbg:#e8f6ee;--wtb-gbd:#a9dcc0;--wtb-gc:#0f7a43;--wtb-rbg:#fde8eb;--wtb-rbd:#f3b4bf;--wtb-rc:#c8102e;--wtb-band:#0b2346;--wtb-disp:var(--ld-display,'Montserrat'),'Public Sans',system-ui,sans-serif;background:#fff;color:var(--wtb-ink)}
-.dialog.wtb .wt-fh{position:relative;background:#fff!important;padding-top:20px;border-bottom:0;align-items:center}
+.dialog.wtb .wt-fh{position:relative;padding-top:20px;align-items:center}
 .dialog.wtb .wt-fh::before{content:"";position:absolute;left:0;right:0;top:0;height:6px;background:var(--wtb-band);border-radius:inherit;border-bottom-left-radius:0;border-bottom-right-radius:0}
-.dialog.wtb .wt-fh[data-sq="4"]{--wtb-band:#c8102e}.dialog.wtb .wt-fh[data-sq="11"]{--wtb-band:#1e6fb3}.dialog.wtb .wt-fh[data-sq="rt"]{--wtb-band:#0f7a43}
+.dialog.wtb form.wt-clean .wt-fh{--wtb-band:#0f766e}.dialog.wtb .wt-fh[data-sq="4"]{--wtb-band:#c8102e}.dialog.wtb .wt-fh[data-sq="11"]{--wtb-band:#1e6fb3}.dialog.wtb .wt-fh[data-sq="rt"]{--wtb-band:#0f7a43}
 .dialog.wtb .wt-fh .wt-eb,.dialog.wtb .wt-fh .h2{display:none}
 .dialog.wtb .wtb-t{font-family:var(--wtb-disp);font-weight:700;font-size:16px;letter-spacing:.02em;color:var(--wtb-ink);line-height:1.2}
 .dialog.wtb .wt-fh .wt-sqmark{opacity:.55}
 .dialog.wtb .wt-fh [data-close]{width:32px;height:32px;border-radius:50%;border:1.5px solid #d3dbe5;background:#fff;color:var(--wtb-mut)}
-.dialog.wtb .wt-prog{display:none}
+.dialog.wtb .wt-prog{margin-bottom:8px}
+.wtb-pill.empty{display:none}
 .wtb-pill{display:flex;align-items:center;gap:9px;height:38px;margin:0 auto 4px;width:max-content;max-width:calc(100% - 24px);border-radius:999px;padding:0 13px 0 5px;background:linear-gradient(180deg,#fff,#f3f6fa);border:1.5px solid #cfd8e3;font-weight:700;font-size:13.5px;white-space:nowrap;color:var(--wtb-ink);box-shadow:0 2px 8px rgba(11,35,70,.06);font-family:'Public Sans',system-ui,sans-serif;overflow:hidden}
 .wtb-pill .wtb-dot{width:28px;height:28px;flex:none;border-radius:50%;display:grid;place-items:center;color:#fff;background:var(--wtb-band,#0b2346)}
 .wtb-pill .wtb-dot svg,.wtb-pill .wtb-fu svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;display:block}
@@ -6699,7 +6700,7 @@ kick();
 .wtb-pill [hidden]{display:none!important}
 .dialog.wtb .wt-fbody{padding-top:10px}
 /* tiles */
-.dialog.wtb .wt-grp.on{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;border:0;padding:0;margin:0;min-width:0}
+.dialog.wtb .wt-grp.on{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-flow:row dense;gap:10px;border:0;padding:0;margin:0;min-width:0}
 .dialog.wtb .wt-grp.on>legend{display:none}
 .dialog.wtb .wt-grp.on>*{grid-column:1/-1;min-width:0}
 .dialog.wtb .wt-grp.on>.wt-fq,.dialog.wtb .wt-grp.on>.wt-bagbar,.dialog.wtb .wt-grp.on>.wt-ynbar,.dialog.wtb .wt-grp.on>.wt-bagcat{border:1px solid var(--wtb-tl);border-radius:14px;background:var(--wtb-tb);padding:11px 12px 12px;margin:0;box-shadow:none;transition:background .25s,border-color .25s}
@@ -6828,21 +6829,20 @@ const FUEL='<svg viewBox="0 0 24 24"><path d="M4 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 
 const cap=s=>s&&(/^[A-Z0-9]{2,5}$/.test(s)?s:s[0].toUpperCase()+s.slice(1).toLowerCase());
 function ynState(q){let s=$("select",q);return s&&s.value==="true"?"ok":s&&s.value==="false"?"bad":""}
 function setSt(el,st){el.classList.toggle("wtb-ok",st==="ok");el.classList.toggle("wtb-bad",st==="bad")}
-function wiz(dlg){if(dlg._wtb)return;let form=$("form.wt-wiz",dlg),h2=$(".wt-fh .h2",dlg);if(!form||!h2||!/squad/i.test(h2.textContent)||dark())return;dlg._wtb=1;dlg.classList.add("wtb");
+function wiz(dlg){if(dlg._wtb)return;let form=$("form.wt-wiz",dlg),h2=$(".wt-fh .h2",dlg);if(!form||!h2||!(/squad/i.test(h2.textContent)||form.classList.contains("wt-stand")||form.classList.contains("wt-clean"))||dark())return;dlg._wtb=1;dlg.classList.add("wtb");
   let fh=$(".wt-fh",dlg),t=document.createElement("span");t.className="wtb-t";h2.after(t);
-  let pill=document.createElement("div");pill.className="wtb-pill";pill.innerHTML=`<span class="wtb-dot">${TRUCK}</span><span class="wtb-sq"></span><span class="wtb-sep s1"></span><span class="wtb-pn"></span><span class="wtb-sep s2"></span><span class="wtb-fu">${FUEL}<span></span></span><span class="wtb-sep s3"></span><span class="wtb-miss"></span>`;fh.after(pill);
+  let pill=document.createElement("div");pill.className="wtb-pill";pill.innerHTML=`<span class="wtb-dot">${TRUCK}</span><span class="wtb-sq"></span><span class="wtb-sep s2"></span><span class="wtb-fu">${FUEL}<span></span></span><span class="wtb-sep s3"></span><span class="wtb-miss"></span>`;($(".wt-prog",dlg)||fh).after(pill);
   /* Lights/Siren status words */
   $$(".wt-veh:not(.wt-bag)>.wt-ynrow",dlg).forEach(q=>{let st=document.createElement("b");st.className="wtb-st";$(".wt-taps",q)?.before(st)});
   let q=0,sync=()=>{q=0;
     let on=$(".wt-fbody>.wt-fq.on",dlg),last=on?.classList.contains("wt-review"),pn=$(".wt-pn",dlg)?.textContent||"";
-    t.textContent=last?"Check and send":on?.dataset.sec==="Check-out"?h2.textContent.replace(/check\s*out/i,"Check-out"):on?.dataset.sec?cap(on.dataset.sec):h2.textContent;
+    t.textContent=last?"Check and send":/^check[\s-]*out$/i.test(on?.dataset.sec||"")?h2.textContent.replace(/check\s*out/i,"Check-out"):on?.dataset.sec?cap(on.dataset.sec):h2.textContent;
     let sq=fh.dataset.sq||"",n=Number(sq);pill.style.setProperty("--wtb-band",n===4?"#c8102e":n===11?"#1e6fb3":sq==="rt"?"#0f7a43":"#0b2346");
-    $(".wtb-sq",pill).textContent=n?`SQUAD ${n}`:"";$(".wtb-sq",pill).hidden=$(".s1",pill).hidden=!n;$(".wtb-dot",pill).hidden=!n;
-    $(".wtb-pn",pill).textContent=pn;
-    let fu=$(".wt-fuel input[name]",dlg),fv=fu?.value.trim()||"";$(".wtb-fu span",pill).textContent=fv||"–";$(".wtb-fu",pill).classList.toggle("no",!fv);$(".wtb-fu",pill).hidden=$(".s2",pill).hidden=!fu;
-    let miss=$$(".wt-ynrow select",dlg).filter(s=>s.value==="false").length+$$("label.wt-xd",dlg).length;$(".wtb-miss",pill).textContent=`⚠ ${miss} missing`;$(".wtb-miss",pill).hidden=$(".s3",pill).hidden=!miss;
+    $(".wtb-sq",pill).textContent=n?`SQUAD ${n}`:"";$(".wtb-sq",pill).hidden=!n;$(".wtb-dot",pill).hidden=!n;
+    let fu=$(".wt-fuel input[name]",dlg),fv=fu?.value.trim()||"";$(".wtb-fu span",pill).textContent=fv||"–";$(".wtb-fu",pill).classList.toggle("no",!fv);$(".wtb-fu",pill).hidden=!fu;$(".s2",pill).hidden=!fu||!n;
+    let miss=$$(".wt-ynrow select",dlg).filter(s=>s.value==="false").length+$$("label.wt-xd",dlg).length;$(".wtb-miss",pill).textContent=`⚠ ${miss} missing`;$(".wtb-miss",pill).hidden=!miss;$(".s3",pill).hidden=!miss||!(n||fu);pill.classList.toggle("empty",!n&&!fu&&!miss);
     /* tile tints */
-    $$(".wt-ynrow",dlg).forEach(r=>{let st=ynState(r);r.closest(".wt-bagcat")||setSt(r,st);let w=$(".wtb-st",r);w&&(w.textContent=st==="ok"?"Working":st==="bad"?"Not working":"Tap ✓ or ✗")});
+    $$(".wt-ynrow",dlg).forEach(r=>{let st=ynState(r);r.closest(".wt-bagcat")||setSt(r,st);let w=$(".wtb-st",r);w&&(w.textContent=r.closest(".wt-sinv")?(st==="ok"?"All there":st==="bad"?"Missing items":"Tap ✓ or ✗"):r.closest(".wt-smd")?(st==="ok"?"Good":st==="bad"?"Not good":"Tap ✓ or ✗"):(st==="ok"?"Working":st==="bad"?"Not working":"Tap ✓ or ✗"))});
     $$(".wt-bagcat",dlg).forEach(c=>{let ss=$$(".wt-ynrow",c).map(ynState);setSt(c,ss.includes("bad")?"bad":ss.length&&ss.every(x=>x==="ok")?"ok":"")});
     $$(".wt-bagbar:not(.wt-copybar)",dlg).forEach(b=>{let g=b.closest(".wt-grp"),ss=$$(".wt-ynrow",g).map(ynState).concat($$("label.wt-xd",g).map(()=>"bad"));setSt(b,ss.includes("bad")?"bad":ss.length&&ss.every(x=>x==="ok")?"ok":"")});
     let dm=$(".wt-dmg",dlg);if(dm){let v=($("textarea",dm)?.value||"").trim();setSt(dm,/^no damage$/i.test(v)?"ok":v?"bad":"")}
@@ -6851,7 +6851,7 @@ function wiz(dlg){if(dlg._wtb)return;let form=$("form.wt-wiz",dlg),h2=$(".wt-fh 
     /* review: problems tile on top, ✗ rows in red */
     let rv=$(".wt-review",dlg);if(last&&rv&&!$(".wtb-prob",rv)){let xs=$$(".wt-rv li",rv).filter(li=>/^no$/i.test($("b",li)?.textContent.trim()||""));xs.forEach(li=>li.classList.add("wtb-x"));
       let names=xs.map(li=>$("small",li)?.textContent.trim()).filter(Boolean).concat($$("label.wt-xd",dlg).map(l=>l.textContent.trim()));
-      let p=document.createElement("div");p.className="wtb-prob"+(names.length?"":" ok");p.innerHTML=names.length?`<small>⚠ ${names.length} thing${names.length>1?"s":""} to report</small><b></b>`:"<small>All checks passed</small><b>Nothing missing</b>";names.length&&($("b",p).textContent=names.join(", ")+(names.length>1?" missing":" missing"));rv.prepend(p)}};
+      let p=document.createElement("div");p.className="wtb-prob"+(names.length?"":" ok");p.innerHTML=names.length?`<small>⚠ ${names.length} thing${names.length>1?"s":""} to report</small><b></b>`:"<small>All checks passed</small><b>Nothing missing</b>";names.length&&($("b",p).textContent=names.join(", ")+(form.classList.contains("wt-stand")?" marked ✗":" missing"));rv.prepend(p)}};
   let later=()=>{q||(q=requestAnimationFrame(sync))};["input","change","click"].forEach(e=>dlg.addEventListener(e,()=>setTimeout(later,0),!0));
   new MutationObserver(later).observe(dlg,{subtree:!0,childList:!0,attributes:!0,attributeFilter:["class","hidden","data-sq","aria-pressed"]});sync()}
 /* ---------- attestation ---------- */
