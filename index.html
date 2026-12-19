@@ -112,6 +112,19 @@ body:has(.wdc-bar,.wdc-warn) #toasts{bottom:150px!important}
 @media (max-width:760px){.st-home{padding:20px 16px}.st-cards{grid-template-columns:1fr;gap:12px}.st-card{padding:16px;display:grid;grid-template-columns:46px 1fr;column-gap:14px;align-items:center}.st-ic{margin:0;grid-row:span 2}.st-card b{margin:0}.st-bar{padding:10px 12px;gap:10px}.st-title span{display:none}.st-seg a{padding:7px 10px}}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .st-ic,:root:not([data-theme="light"]) .st-seg a.on{background:#1d6fa5}}
 [data-theme="dark"] .st-ic,[data-theme="dark"] .st-seg a.on{background:#1d6fa5}
+
+/* Guard view: one View button + menu (Me Today / Today / Week) */
+.qa-view{position:relative;display:inline-block;margin-top:18px;z-index:30}
+.qa-vbtn{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 14px 0 16px;border-radius:999px;border:1px solid var(--ld-navy);background:var(--ld-navy);color:#fff;font:700 15px/1 var(--sans);cursor:pointer;white-space:nowrap}
+.qa-vbtn:hover{background:#163a6b}
+.qa-vbtn .qa-car{opacity:.8;transition:transform .15s}
+.qa-view.open .qa-car{transform:rotate(180deg)}
+.qa-vmenu{position:absolute;top:calc(100% + 8px);left:50%;transform:translateX(-50%);min-width:220px;background:#fff;border:1px solid #c3ccd7;border-radius:14px;box-shadow:0 10px 28px rgba(11,35,70,.18);padding:6px;text-align:left}
+.qa-vi{display:flex;align-items:center;gap:10px;width:100%;box-sizing:border-box;padding:11px 12px;border:0;border-radius:9px;background:none;color:var(--ld-navy);font:600 15px/1.2 var(--sans);text-decoration:none;cursor:pointer;white-space:nowrap}
+.qa-vi:hover,.qa-vi:focus-visible{background:#eef2f7;outline:none}
+.qa-vi.on{background:#eef2f7;cursor:default}
+.qa-vi .qa-ok{margin-left:auto}
+.qa-vi .qa-sw-id{margin-left:auto}
 </style>
 </head>
 <body>
@@ -4091,10 +4104,18 @@ function wdView(e,want){wdMe=String(Fu()||"").toUpperCase();let t=(r,n)=>r?y`<a 
         ${wdRows(g,sel)}
       </div>
       <div class="qa-foot"><p class="qa-hint">Tap a day to switch. Use the arrows above for other weeks.</p></div>`:y`<div class="qa-empty"><strong>This week's schedule hasn't been posted yet.</strong><span>Check back later${e.prevWeek?", or use the arrow to see an earlier week":""}.</span></div>`}`}
-function r0(e,t,r){let n=r?Zn(r,t):null;return y`<nav class="qa-switch" aria-label="Schedule view">
-    ${e==="mine"?y`<span class="qa-sw on" aria-current="page">My schedule</span>`:n?y`<a class="qa-sw" href="${n}">My schedule <span class="qa-sw-id">${r}</span></a>`:y`<button type="button" class="qa-sw" data-ask-id aria-expanded="false" aria-controls="qa-myid">My schedule</button>`}
-    ${e==="day"?y`<span class="qa-sw on" aria-current="page">Whole day</span>`:y`<a class="qa-sw" href="${wdHref(t)}">Whole day</a>`}
-    ${e==="all"?y`<span class="qa-sw on" aria-current="page">Whole schedule</span>`:y`<a class="qa-sw" href="${Zn("",t)}">Whole schedule</a>`}
+/* Guard view switch as one View button + menu (Joey 2026-12-19): Me Today / Today / Week */
+var QV_LB={mine:"Me Today",day:"Today",all:"Week"},QV_IC={mine:'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>',day:'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',all:'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M7 14h2M11 14h2M15 14h2M7 17.5h2M11 17.5h2"/></svg>',car:'<svg class="qa-car" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>',ok:'<svg class="qa-ok" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>'};
+(function(){let close=m=>{let v=m||document.querySelector(".qa-view.open");if(!v)return;v.classList.remove("open");v.querySelector(".qa-vmenu").hidden=!0;v.querySelector(".qa-vbtn").setAttribute("aria-expanded","false")};
+document.addEventListener("click",ev=>{let b=ev.target.closest&&ev.target.closest(".qa-vbtn");if(b){let v=b.closest(".qa-view"),open=!v.classList.contains("open");close();if(open){v.classList.add("open");v.querySelector(".qa-vmenu").hidden=!1;b.setAttribute("aria-expanded","true");v.querySelector(".qa-vi:not(.on)")?.focus({preventScroll:!0})}return}if(ev.target.closest&&ev.target.closest(".qa-vi"))return setTimeout(()=>close(),0);if(!(ev.target.closest&&ev.target.closest(".qa-vmenu")))close()});
+document.addEventListener("keydown",ev=>{let v=document.querySelector(".qa-view.open");if(!v)return;if(ev.key==="Escape"){close(v);v.querySelector(".qa-vbtn").focus()}else if(ev.key==="ArrowDown"||ev.key==="ArrowUp"){ev.preventDefault();let l=[...v.querySelectorAll(".qa-vi")],i=l.indexOf(document.activeElement);l[(i+(ev.key==="ArrowDown"?1:l.length-1))%l.length].focus()}})})();
+function r0(e,t,r){let n=r?Zn(r,t):null,cur={mine:"mine",day:"day",all:"all"}[e]||"all",it=(k,body,attrs)=>k===cur?y`<span class="qa-vi on" role="menuitem" aria-current="page">${$(QV_IC[k])}<span>${body}</span>${$(QV_IC.ok)}</span>`:attrs;return y`<nav class="qa-view" aria-label="Schedule view">
+    <button type="button" class="qa-vbtn" aria-haspopup="menu" aria-expanded="false">${$(QV_IC[cur])}<span>${QV_LB[cur]}</span>${$(QV_IC.car)}</button>
+    <div class="qa-vmenu" role="menu" hidden>
+    ${it("mine",QV_LB.mine,n?y`<a class="qa-vi" role="menuitem" href="${n}">${$(QV_IC.mine)}<span>${QV_LB.mine}</span><span class="qa-sw-id">${r}</span></a>`:y`<button type="button" class="qa-vi" role="menuitem" data-ask-id aria-expanded="false" aria-controls="qa-myid">${$(QV_IC.mine)}<span>${QV_LB.mine}</span></button>`)}
+    ${it("day",QV_LB.day,y`<a class="qa-vi" role="menuitem" href="${wdHref(t)}">${$(QV_IC.day)}<span>${QV_LB.day}</span></a>`)}
+    ${it("all",QV_LB.all,y`<a class="qa-vi" role="menuitem" href="${Zn("",t)}">${$(QV_IC.all)}<span>${QV_LB.all}</span></a>`)}
+    </div>
   </nav>
   ${e==="all"?y`<form class="qa-myid" id="qa-myid" hidden novalidate>
         <label class="ld-field"><span class="sr">Your number</span><span class="ld-ic">${Sr.badge}</span>
@@ -4186,8 +4207,8 @@ function Rk(e){let t=(r,n)=>r?y`<a class="qa-nav ${n}" href="${Zn(e.id,r)}" aria
       ${t(e.nextWeek,"next")}
     </div>
     ${e.isCurrent?"":y`<a class="qa-today" href="${Zn(e.id)}">Go to this week</a>`}
-    ${r0("mine",e.weekStart,e.id)}
     <div class="qa-idrow">${dlIdPill(e)}</div>
+    ${r0("mine",e.weekStart,e.id)}
     ${e.published?Gi(e.weekNote):""}
     ${e.published?y`<ol class="qa-grid">${e.days.map(r=>Tk(r,e.today))}</ol>
         <div class="qa-foot"><button type="button" class="qa-dl" data-download>${Sr.download}<span>Download PDF</span></button><p class="qa-total">Weekly total: <strong>${Il(e.totalHours)}</strong></p></div>`:y`<div class="qa-empty"><strong>This week's schedule hasn't been posted yet.</strong><span>Check back later${e.prevWeek?", or use the arrow to see an earlier week":""}.</span></div>`}`}function Ik(e){let t=(r,n)=>r?y`<a class="qa-nav ${n}" href="${Zn("",r)}" aria-label="${n==="prev"?"Previous":"Next"} schedule (week of ${Po(r)})">${n==="prev"?Sr.left:Sr.right}</a>`:y`<span class="qa-nav ${n} empty" aria-hidden="true"></span>`;return y`
@@ -4510,7 +4531,7 @@ function u0(){let tlm=location.hash.match(/^#training\/([A-Za-z]{0,3}\d{1,4})(?:
   var on = false; try { on = localStorage.getItem(KEY) === "1"; } catch (e) {}
   var orig = new Map();
   /* Guard viewer (Joey 2026-12-17): always numbers only, no toggle there. */
-  function guardView() { return !!document.querySelector(".qa-switch, .qa-id, .qa-pid, .qa-idrow"); }
+  function guardView() { return !!document.querySelector(".qa-switch, .qa-view, .qa-id, .qa-pid, .qa-idrow"); }
   function eff() { return on || guardView(); }
   function stripIn(root) {
     if (!eff() || !root || root.nodeType !== 1) return;
