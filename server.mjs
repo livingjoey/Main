@@ -25888,7 +25888,7 @@ function wtFleetList(db2) {
     ["RB-1", "RB-4", "RB-11"].forEach((u) => add("boat", u));
     ["Ski-1", "Ski-2"].forEach((u) => add("ski", u));
   }
-  return a.filter((x) => x && x.id).map((x) => ({ id: wtStr(x.id, 60), unit: wtStr(x.unit, 20) || "Unit", assetNo: wtStr(x.assetNo ?? "", 30), type: ["truck", "atv", "boat", "ski", "trailer"].includes(x.type) ? x.type : "atv", status: ["ok", "due", "out", "shop"].includes(x.status) ? x.status : "ok" }));
+  return a.filter((x) => x && x.id).map((x) => ({ id: wtStr(x.id, 60), unit: wtStr(x.unit, 20) || "Unit", assetNo: wtStr(x.assetNo ?? "", 30), type: ["truck", "atv", "boat", "ski", "trailer"].includes(x.type) ? x.type : "atv", status: ["ok", "due", "out", "shop"].includes(x.status) ? x.status : "ok", assigned: wtStr(x.assigned ?? "", 40) }));
 }
 // Stand/Vehicle log (Joey 2026-12-18): due for guards on a stand or ATV today, until they send their own.
 var WT_STAND_RE = /stand|tower|\batv\b|daily\s*check/i;
