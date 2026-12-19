@@ -25798,7 +25798,10 @@ function wtCleanToday(db2, gid) {
   const hour = Number(new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "numeric", hourCycle: "h23" }).format(new Date()));
   const rows = all(db2, "SELECT at, sent_by FROM watchtower_sends WHERE form_id = ? AND status IN ('sent', 'unknown', 'sending') AND at >= datetime('now', '-2 day') ORDER BY at", form.id).filter((r) => beachToday(new Date(String(r.at).replace(" ", "T") + "Z")) === today);
   const done = rows.length > 0, works = wtWorksToday(db2, gid, today);
-  return { formId: form.id, works, after: hour >= WT_CLEAN_HOUR, done, by: done ? String(rows[0].sent_by ?? "") : "", due: works && hour >= WT_CLEAN_HOUR && !done };
+  const by = done ? String(rows[0].sent_by ?? "") : "";
+  const who = by && all(db2, "SELECT data FROM app_docs WHERE collection = 'personnel' AND data IS NOT NULL").map((r) => JSON.parse(r.data)).find((p) => String(p.lgNumber ?? "").toUpperCase() === by.toUpperCase());
+  const at = done ? new Date(String(rows[0].at).replace(" ", "T") + "Z").toISOString() : "";
+  return { formId: form.id, works, after: hour >= WT_CLEAN_HOUR, done, by, byName: wtStr(who?.name ?? "", 80), at, due: works && hour >= WT_CLEAN_HOUR && !done };
 }
 // Fleet list for the Cleaning Log (same defaults as the Fleet tab before its first save).
 function wtFleetList(db2) {
