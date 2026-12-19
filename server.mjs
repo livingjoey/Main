@@ -25446,6 +25446,17 @@ CREATE TABLE IF NOT EXISTS training_logs (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS training_logs_gw ON training_logs (guard, week);
+CREATE TABLE IF NOT EXISTS training_skill_logs (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  guard      TEXT NOT NULL,     -- lgNumber, upper case
+  week       TEXT NOT NULL,     -- week start (Saturday), YYYY-MM-DD
+  kind       TEXT NOT NULL,     -- rescue | dive | medical | vehicle | swift
+  options    TEXT,              -- JSON array of picked options (e.g. ["Board","Tube"])
+  note       TEXT,              -- free text (Medical: what was trained)
+  instructor TEXT,              -- Medical: instructor lgNumber or typed name
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS training_skill_logs_gw ON training_skill_logs (guard, week);
 `;
 var MAX_PDF = 20 * 1024 * 1024;
 async function rawBody(req, max) {
@@ -26006,7 +26017,7 @@ function createHostedServer(db2, opts) {
       opts.api.emit("request", req, res);
       return;
     }
-    if ((path === "/public/schedule" || path === "/public/week" || path === "/public/training" || path === "/public/watchtower/form" || path === "/public/watchtower/options" || path === "/public/watchtower/crew" || path === "/public/watchtower/last" || path === "/public/watchtower/fleet") && method === "GET" || path === "/public/pin" && method === "GET" || (path === "/public/training/log" || path === "/public/training/undo" || path === "/public/watchtower/send" || path === "/public/pin/setup") && method === "POST") {
+    if ((path === "/public/schedule" || path === "/public/week" || path === "/public/training" || path === "/public/watchtower/form" || path === "/public/watchtower/options" || path === "/public/watchtower/crew" || path === "/public/watchtower/last" || path === "/public/watchtower/fleet") && method === "GET" || path === "/public/pin" && method === "GET" || (path === "/public/training/log" || path === "/public/training/skill" || path === "/public/training/undo" || path === "/public/watchtower/send" || path === "/public/pin/setup") && method === "POST") {
       if (method === "POST" && req.headers["x-requested-with"] !== "bps") throw new HttpErr(403, "Request refused.");
       const ip = String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "").split(",").pop().trim();
       const now = Date.now();
@@ -26068,6 +26079,35 @@ function createHostedServer(db2, opts) {
           const logId = get(db2, "SELECT last_insert_rowid() AS id").id;
           return json(res, 200, { ok: true, logId, added: t2.points, week, earned: earned() }, { "cache-control": "no-store" });
         }
+        const skills = () => {
+          const out = {};
+          if (!gid) return out;
+          for (const r of all(db2, "SELECT kind, COUNT(*) AS n FROM training_skill_logs WHERE guard = ? AND week = ? GROUP BY kind", gid, week)) out[r.kind] = r.n;
+          return out;
+        };
+        if (path === "/public/training/skill") {
+          // Skills under Land / Swim / Paddle: Rescues, Dive, Medical, Vehicle/Vessel, Swiftwater. Log only (no points).
+          const SK = { rescue: ["Board", "Tube", "Buoy"], dive: null, medical: null, vehicle: ["ATV", "Squad", "Jet Ski", "Boat"], swift: null };
+          const kind = String(b2.kind ?? "");
+          if (!(kind in SK)) throw new HttpErr(400, "Unknown training type. Reload the page.");
+          const opts = Array.isArray(b2.options) ? [...new Set(b2.options.map((o) => String(o)))].filter((o) => SK[kind]?.includes(o)) : [];
+          if (SK[kind] && !opts.length) throw new HttpErr(400, "Pick at least one.");
+          const note = String(b2.note ?? "").trim().slice(0, 1e3);
+          const instructor = String(b2.instructor ?? "").trim().slice(0, 80);
+          if (kind === "medical" && !note) throw new HttpErr(400, "Describe the medical training.");
+          if (kind === "medical" && !instructor) throw new HttpErr(400, "Select the instructor.");
+          const n = get(db2, "SELECT COUNT(*) AS n FROM training_skill_logs WHERE guard = ? AND week = ?", gid, week).n;
+          if (n >= 200) throw new HttpErr(429, "That's a lot of logs for one week. Ask a supervisor.");
+          run(db2, "INSERT INTO training_skill_logs (guard, week, kind, options, note, instructor) VALUES (?, ?, ?, ?, ?, ?)", gid, week, kind, JSON.stringify(opts), note || null, kind === "medical" ? instructor : null);
+          const logId = get(db2, "SELECT last_insert_rowid() AS id").id;
+          return json(res, 200, { ok: true, logId, week, skills: skills() }, { "cache-control": "no-store" });
+        }
+        if (path === "/public/training/undo" && b2.skill) {
+          const r = get(db2, "SELECT id FROM training_skill_logs WHERE id = ? AND guard = ? AND week = ? AND created_at >= datetime('now', '-15 minutes')", Number(b2.logId) || 0, gid, week);
+          if (!r) throw new HttpErr(409, "That log can't be undone anymore.");
+          run(db2, "DELETE FROM training_skill_logs WHERE id = ?", r.id);
+          return json(res, 200, { ok: true, week, skills: skills() }, { "cache-control": "no-store" });
+        }
         if (path === "/public/training/undo") {
           const r = get(db2, "SELECT id FROM training_logs WHERE id = ? AND guard = ? AND week = ? AND created_at >= datetime('now', '-15 minutes')", Number(b2.logId) || 0, gid, week);
           if (!r) throw new HttpErr(409, "That log can't be undone anymore.");
@@ -26078,7 +26118,8 @@ function createHostedServer(db2, opts) {
         const gr = tr.guardRequired && typeof tr.guardRequired === "object" ? tr.guardRequired : {};
         const required = (gid && reqOf(gr[gid])) ?? reqOf(tr.required) ?? 40;
         const minOf = (v, d) => { const n = Math.round(Number(v)); return v !== "" && v != null && Number.isFinite(n) && n >= 0 && n <= 1e3 ? n : d; };
-        return json(res, 200, { types, required, landMin: minOf(tr.landMin, 12), aquaMin: minOf(tr.aquaMin, 18), week, earned: earned() }, { "cache-control": "no-store" });
+        const instructors = all(db2, "SELECT data FROM app_docs WHERE collection = 'personnel' AND data IS NOT NULL").map((r) => JSON.parse(r.data)).filter((p) => p.active && /^B\d/i.test(String(p.lgNumber ?? ""))).map((p) => ({ id: String(p.lgNumber).toUpperCase(), name: String(p.name ?? "") })).sort((a, b) => a.id.localeCompare(b.id, void 0, { numeric: true }));
+        return json(res, 200, { types, required, landMin: minOf(tr.landMin, 12), aquaMin: minOf(tr.aquaMin, 18), week, earned: earned(), skills: skills(), instructors }, { "cache-control": "no-store" });
       }
       const week = url.searchParams.get("week");
       if (week && !/^\d{4}-\d{2}-\d{2}$/.test(week)) throw new HttpErr(400, "Bad week.");
