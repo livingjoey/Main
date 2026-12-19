@@ -25561,6 +25561,153 @@ var HOME_ICONS = {
 };
 // Welcome-back logo reveal: the emblem cut into its parts (Joey, 2026-12-18).
 for (const n of ["oarA", "oarB", "ring", "center", "l0", "l1", "l2", "l3", "l4", "l5", "l6", "l7", "l8", "l9", "l10", "mask"]) HOME_ICONS[`/emblem/${n}.webp`] = [`emblem/${n}.webp`, "image/webp"];
+// Beach conditions widget (guard viewer top bar): NWS + NOAA, fetched server-side, cached ~10 min.
+// Manatee Beach: NWS grid TBW 63,77; surf zone FLZ155 (Coastal Manatee); NOAA tides 8726243 (Anna Maria outside); water temp 8726384 (Port Manatee).
+var BWX = { lat: 27.4986, lon: -82.7155, grid: "TBW/63,77", srfOffice: "TBW", srfZone: "155", tideSta: "8726243", tempSta: "8726384", tz: "America/New_York" };
+var BWX_TTL = 10 * 60 * 1e3;
+var bwxCache = { at: 0, data: null, pending: null, last: {} };
+async function bwxGet(url, kind = "json") {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), 9e3);
+  try {
+    const r = await fetch(url, { signal: ctl.signal, headers: { "user-agent": "BeachPatrolHub/1.0 (beach-patrol-scheduler.onrender.com)", accept: kind === "json" ? "application/geo+json, application/json" : "*/*" } });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    return kind === "json" ? await r.json() : await r.text();
+  } finally {
+    clearTimeout(t);
+  }
+}
+function bwxParts(d) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: BWX.tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(d).map((x) => [x.type, x.value]));
+  return { date: `${p.year}-${p.month}-${p.day}`, hour: Number(p.hour), min: Number(p.minute) };
+}
+function bwxDur(s) {
+  const m = /P(?:(\d+)D)?(?:T(?:(\d+)H)?)?/.exec(s || "");
+  return m ? (Number(m[1] || 0) * 24 + Number(m[2] || 0)) * 36e5 : 36e5;
+}
+function bwxSeries(prop) {
+  const out = [];
+  for (const v of prop?.values || []) {
+    const [start, dur] = String(v.validTime).split("/");
+    const t0 = Date.parse(start), t1 = t0 + bwxDur(dur);
+    if (Number.isFinite(t0) && v.value != null) out.push({ t0, t1, v: v.value });
+  }
+  return out;
+}
+function bwxAt(series, ms) {
+  return series.find((s) => ms >= s.t0 && ms < s.t1)?.v ?? null;
+}
+var bwxF = (c) => c == null ? null : Math.round(c * 9 / 5 + 32);
+var bwxMph = (k) => k == null ? null : Math.round(k * 0.621371);
+var bwxMx = (fn, a) => a.length ? bwxF(fn(...a)) : null;
+var BWX_DIRS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
+var bwxDir = (deg) => deg == null ? "" : BWX_DIRS[Math.round(deg / 22.5) % 16];
+function bwxGrid(g, now) {
+  const p = g.properties || {};
+  const today = bwxParts(new Date(now)).date;
+  const temp = bwxSeries(p.temperature), spd = bwxSeries(p.windSpeed), gust = bwxSeries(p.windGust), dir = bwxSeries(p.windDirection), pop = bwxSeries(p.probabilityOfPrecipitation);
+  const hours = [];
+  for (let ms = now - 30 * 36e5; ms < now + 30 * 36e5; ms += 36e5) {
+    const hr = Math.floor(ms / 36e5) * 36e5;
+    const pp = bwxParts(new Date(hr));
+    if (pp.date === today && pp.min === 0 && !hours.some((h) => h.h === pp.hour)) hours.push({ h: pp.hour, ms: hr });
+  }
+  hours.sort((a, b) => a.h - b.h);
+  const temps = hours.map((h) => bwxAt(temp, h.ms)).filter((v) => v != null);
+  const daySpd = hours.filter((h) => h.h >= 6 && h.h <= 20).map((h) => bwxAt(spd, h.ms)).filter((v) => v != null);
+  return {
+    airNow: bwxF(bwxAt(temp, now)),
+    hi: bwxMx(Math.max, [...temps, ...bwxSeries(p.maxTemperature).filter((s) => bwxParts(new Date(s.t0)).date === today).map((s) => s.v)]),
+    lo: bwxMx(Math.min, [...temps, ...bwxSeries(p.minTemperature).filter((s) => bwxParts(new Date(s.t0)).date === today || bwxParts(new Date(s.t1 - 1)).date === today).map((s) => s.v)]),
+    wind: { dir: bwxDir(bwxAt(dir, now)), mph: bwxMph(bwxAt(spd, now)), gust: bwxMph(bwxAt(gust, now)), min: daySpd.length ? bwxMph(Math.min(...daySpd)) : null, max: daySpd.length ? bwxMph(Math.max(...daySpd)) : null },
+    rain: hours.filter((h) => h.h >= 6 && h.h <= 20).map((h) => ({ h: h.h, p: Math.round(bwxAt(pop, h.ms) ?? 0) }))
+  };
+}
+function bwxSrf(text) {
+  const blocks = String(text || "").split(/\n\$\$\s*\n/);
+  const zoneHit = (b) => {
+    const m = /^([A-Z]{2}Z[0-9>\-\n]+?)-\d{6}-\s*$/m.exec(b);
+    if (!m) return false;
+    const nums = [];
+    for (const part of m[1].replace(/\n/g, "").slice(3).split("-")) {
+      const r = part.split(">");
+      if (r.length === 2) for (let n = Number(r[0]); n <= Number(r[1]); n++) nums.push(n);
+      else if (/^\d{3}$/.test(part)) nums.push(Number(part));
+    }
+    return nums.includes(Number(BWX.srfZone));
+  };
+  const b = blocks.find(zoneHit);
+  if (!b) return null;
+  const head = (/^\.\.\.(.+?)\.\.\.\s*$/ms.exec(b.split(/^\.[A-Z]/m)[0])?.[1] || "").replace(/\s+/g, " ").trim();
+  const sec = /^\.([A-Z][A-Z ]+?)\.\.\.\s*\n([\s\S]*?)(?=^\.[A-Z][A-Z ]+?\.\.\.|^&&|$(?![\s\S]))/m.exec(b);
+  const body = sec ? sec[2] : b;
+  const field = (name) => {
+    const m = new RegExp(`^${name}[*]*\\.{2,}\\s*(.+?)\\s*$`, "mi").exec(body);
+    return m ? m[1].replace(/\.$/, "").trim() : null;
+  };
+  const risk = (field("Rip Current Risk") || "").toLowerCase();
+  return {
+    period: sec ? sec[1].trim().toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase()) : "",
+    rip: /high/.test(risk) ? "high" : /mod/.test(risk) ? "moderate" : /low/.test(risk) ? "low" : null,
+    headline: head ? (head.charAt(0) + head.slice(1).toLowerCase()).replace(/\b(am|pm|est|edt)\b/g, (x) => x.toUpperCase()) : "",
+    surf: field("Surf Height"),
+    uv: field("UV Index"),
+    thunder: field("Thunderstorm Potential"),
+    water: field("Water Temperature"),
+    weather: field("Weather")
+  };
+}
+async function bwxBuild() {
+  const now = Date.now();
+  const P = bwxParts(new Date(now));
+  const ymd = P.date.replace(/-/g, "");
+  const tmr = bwxParts(new Date(now + 864e5)).date.replace(/-/g, "");
+  const co = "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?units=english&time_zone=lst_ldt&format=json&application=BeachPatrolHub";
+  const jobs = {
+    grid: bwxGet(`https://api.weather.gov/gridpoints/${BWX.grid}`),
+    fc: bwxGet(`https://api.weather.gov/gridpoints/${BWX.grid}/forecast`),
+    pt: bwxGet(`https://api.weather.gov/points/${BWX.lat},${BWX.lon}`),
+    srf: bwxGet(`https://api.weather.gov/products/types/SRF/locations/${BWX.srfOffice}/latest`),
+    tide: bwxGet(`${co}&product=predictions&datum=MLLW&interval=hilo&station=${BWX.tideSta}&begin_date=${ymd}&end_date=${tmr}`),
+    water: bwxGet(`${co.replace("lst_ldt", "gmt")}&product=water_temperature&date=latest&station=${BWX.tempSta}`)
+  };
+  const keys = Object.keys(jobs);
+  const res = await Promise.allSettled(keys.map((k) => jobs[k]));
+  const got = {};
+  keys.forEach((k, i) => {
+    if (res[i].status === "fulfilled") got[k] = bwxCache.last[k] = { v: res[i].value, at: now };
+    else {
+      console.warn(`[conditions] ${k} failed: ${res[i].reason?.message || res[i].reason}`);
+      if (bwxCache.last[k] && now - bwxCache.last[k].at < 6 * 36e5) got[k] = bwxCache.last[k];
+    }
+  });
+  const out = { updatedAt: new Date(now).toISOString(), today: P.date, place: "Manatee Beach" };
+  try { if (got.grid) Object.assign(out, bwxGrid(got.grid.v, now)); } catch (e) { console.warn("[conditions] grid parse", e.message); }
+  try {
+    const per = got.fc?.v?.properties?.periods || [];
+    const cur = per.find((p) => Date.parse(p.endTime) > now) || per[0];
+    if (cur) out.sky = cur.shortForecast || "";
+  } catch {}
+  try {
+    const a = got.pt?.v?.properties?.astronomicalData;
+    if (a && bwxParts(new Date(a.sunrise)).date === P.date) out.sun = { rise: a.sunrise, set: a.sunset };
+  } catch {}
+  try { if (got.srf) out.surfZone = bwxSrf(got.srf.v.productText); } catch (e) { console.warn("[conditions] srf parse", e.message); }
+  try {
+    const list = (got.tide?.v?.predictions || []).map((p) => ({ t: p.t.replace(" ", "T"), type: p.type === "H" ? "H" : "L", ft: Number(p.v) }));
+    if (list.length) out.tides = list;
+  } catch {}
+  try {
+    const w = got.water?.v?.data?.[0];
+    if (w && w.v !== "" && now - Date.parse(w.t.replace(" ", "T") + ":00Z") < 12 * 36e5) out.water = { f: Math.round(Number(w.v)), station: got.water.v.metadata?.name || "Port Manatee" };
+  } catch {}
+  return out;
+}
+async function bwxConditions() {
+  if (bwxCache.data && Date.now() - bwxCache.at < BWX_TTL) return bwxCache.data;
+  if (!bwxCache.pending) bwxCache.pending = bwxBuild().then((d) => (bwxCache.data = d, bwxCache.at = Date.now(), d)).finally(() => { bwxCache.pending = null; });
+  return bwxCache.pending;
+}
 var PAGE_CSP = [
   "default-src 'self'",
   "script-src 'self' 'unsafe-inline'",
@@ -26164,6 +26311,13 @@ function createHostedServer(db2, opts) {
     if (path.startsWith("/api/") && opts.api) {
       opts.api.emit("request", req, res);
       return;
+    }
+    if (path === "/public/conditions" && method === "GET") {
+      try {
+        return json(res, 200, await bwxConditions(), { "cache-control": "no-store" });
+      } catch (e) {
+        return json(res, 502, { error: "Conditions are unavailable right now." }, { "cache-control": "no-store" });
+      }
     }
     if ((path === "/public/schedule" || path === "/public/week" || path === "/public/training" || path === "/public/watchtower/form" || path === "/public/watchtower/options" || path === "/public/watchtower/crew" || path === "/public/watchtower/last" || path === "/public/watchtower/fleet" || path === "/public/watchtower/me") && method === "GET" || path === "/public/pin" && method === "GET" || (path === "/public/training/log" || path === "/public/training/skill" || path === "/public/training/undo" || path === "/public/watchtower/send" || path === "/public/pin/setup") && method === "POST") {
       if (method === "POST" && req.headers["x-requested-with"] !== "bps") throw new HttpErr(403, "Request refused.");

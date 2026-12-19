@@ -5942,5 +5942,144 @@ addEventListener("hashchange",()=>{q||(q=requestAnimationFrame(tick))});tick();
 .slot:has(.chip.offglow){z-index:2;position:relative}
 @media (prefers-reduced-motion:reduce){.chip.offglow{animation:none}}
 </style>
+<style id="bwx-css">
+.ld-inner.bwx-on{padding-top:58px}
+.bwx{position:absolute;top:0;left:50%;transform:translateX(-50%);z-index:30;font-family:'Public Sans',system-ui,sans-serif;color:#0b2346}
+.bwx svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;flex:none;display:block}
+.bwx-pill{display:flex;align-items:center;gap:10px;height:40px;border-radius:999px;padding:0 10px 0 5px;background:linear-gradient(180deg,#fff,#f3f6fa);border:1.5px solid #cfd8e3;font:inherit;font-weight:700;font-size:14px;white-space:nowrap;color:#0b2346;cursor:pointer;-webkit-tap-highlight-color:transparent;box-shadow:0 2px 8px rgba(11,35,70,.06);transition:transform .1s}
+.bwx-pill:active{transform:scale(.97)}
+.bwx-pill:focus-visible{outline:2px solid #0b2346;outline-offset:2px}
+.bwx-pill.plain{padding-left:14px}
+.bwx-seg{display:flex;align-items:center;gap:5px}
+.bwx-seg svg{width:15px;height:15px}
+.bwx-sep{width:1px;height:18px;background:#d6dde6}
+.bwx-w{color:#0e6ba8}.bwx-td{color:#0f766e}.bwx-car{color:#8a96a6}
+.bwx-dot{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;color:#fff;background:var(--rc)}
+.bwx-dot svg{width:16px;height:16px}
+.bwx-rt{color:var(--rc);font-weight:800;letter-spacing:.05em;font-size:12.5px}
+.bwx-rt .s{display:none}
+.bwx .r-high{--rc:#c8102e;--rbg:#fde8eb;--rbd:#f3b4bf}
+.bwx .r-moderate{--rc:#b7791f;--rbg:#fff6dd;--rbd:#f1d48a}
+.bwx-pill.r-high,.bwx-pill.r-moderate{background:var(--rbg);border-color:var(--rbd)}
+.bwx-pill.r-high .bwx-sep,.bwx-pill.r-moderate .bwx-sep{background:var(--rbd)}
+.bwx-panel{position:absolute;top:48px;left:50%;transform:translateX(-50%);width:min(640px,calc(100vw - 24px));background:#fff;border:1.5px solid #d3dbe5;border-radius:18px;box-shadow:0 18px 40px rgba(11,35,70,.18);overflow:hidden;text-align:left}
+.bwx-panel[hidden]{display:none}
+.bwx-band{height:6px;background:#0b2346}
+.bwx-panel.r-high .bwx-band,.bwx-panel.r-moderate .bwx-band{background:var(--rc)}
+.bwx-hd{display:flex;align-items:center;justify-content:space-between;padding:14px 18px 10px}
+.bwx-hd b{font-family:var(--ld-display,'Montserrat'),sans-serif;font-size:15px;letter-spacing:.02em}
+.bwx-hd small{color:#5a6778;font-size:12px}
+.bwx-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;padding:6px 14px 14px}
+.bwx-t{border:1px solid #e1e7ee;border-radius:14px;padding:11px 12px 12px;background:#fbfcfe;min-height:96px;min-width:0}
+.bwx-th{display:flex;align-items:center;gap:6px;font-size:10.5px;font-weight:700;letter-spacing:.11em;text-transform:uppercase;color:#8a96a6}
+.bwx-th svg{width:15px;height:15px}
+.bwx-big{font-family:var(--ld-display,'Montserrat'),sans-serif;font-weight:700;font-size:24px;margin-top:6px;line-height:1.1}
+.bwx-sm{font-size:12.5px;color:#5a6778;margin-top:3px;line-height:1.35}
+.bwx-t.w .bwx-th{color:#0e6ba8}.bwx-t.sun .bwx-th{color:#c2620a}.bwx-t.td .bwx-th{color:#0f766e}.bwx-t.fc .bwx-th{color:#1e6fb3}
+.bwx-t.rip{background:var(--rbg);border-color:var(--rbd);grid-column:span 2}
+.bwx-t.rip .bwx-th,.bwx-t.rip .bwx-big{color:var(--rc)}
+.bwx-t.fc{grid-column:1/-1;min-height:0}
+.bwx-panel.plain .bwx-t.fc{grid-column:span 2}
+.bwx-tt{display:grid;grid-template-columns:14px auto 1fr;column-gap:6px;row-gap:3px;margin-top:8px;font-size:13px;align-items:center}
+.bwx-tt svg{width:14px;height:14px}
+.bwx-tt .lb{font-weight:700;font-size:10.5px;letter-spacing:.08em;color:#8a96a6}
+.bwx-tt .tm{font-weight:600;font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+.bwx-tt .p{opacity:.42}
+.bwx-tt .n,.bwx-tt .n .lb{color:#0f766e}.bwx-tt .n.tm{font-weight:800}
+.bwx-tt .tm em{font-style:normal;font-size:10px;font-weight:700;color:#8a96a6;margin-right:4px}
+.bwx-sum{display:flex;flex-direction:column;gap:1px;margin-top:6px}
+.bwx-sum b{font-family:var(--ld-display,'Montserrat'),sans-serif;font-size:17px}
+.bwx-sum span{font-size:12px;color:#5a6778}
+.bwx-bars{display:flex;align-items:flex-end;gap:3px;height:46px;position:relative;border-bottom:1px solid #dfe5ec;margin-top:18px}
+.bwx-bars i{flex:1;background:#7cb7e3;border-radius:3px 3px 0 0;min-height:3px;position:relative}
+.bwx-bars i.lo{background:#cfe3f3}.bwx-bars i.hi{background:#1e6fb3}.bwx-bars i.p{opacity:.35}
+.bwx-bars i b{position:absolute;top:-16px;left:50%;transform:translateX(-50%);font-size:10.5px;color:#1e6fb3;font-weight:800}
+.bwx-now{position:absolute;top:-4px;bottom:-4px;width:2px;margin-left:-1px;background:#0b2346;border-radius:2px}
+.bwx-now:after{content:'NOW';position:absolute;top:-13px;left:50%;transform:translateX(-50%);font-size:9px;font-weight:800;letter-spacing:.08em;color:#0b2346}
+.bwx-ax{display:flex;justify-content:space-between;font-size:10.5px;color:#8a96a6;margin-top:4px;font-weight:600}
+.bwx-ft{padding:0 18px 12px;font-size:11px;color:#8a96a6}
+@media (max-width:820px){.ld-inner.bwx-on{padding-top:6px}}
+@media (max-width:700px){.bwx-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.bwx-panel.plain .bwx-t.fc{grid-column:1/-1}.bwx-tdseg,.bwx-tdsep{display:none}}
+@media (max-width:560px){.bwx-pill{gap:8px;font-size:13.5px;padding-right:12px}.bwx-pill.plain{padding-left:12px}.bwx-rt .l{display:none}.bwx-rt .s{display:inline}.bwx-car{display:none}.bwx-panel{top:46px}}
+@media (max-width:380px){.bwx-wseg,.bwx-wsep{display:none}}
+</style>
+<script>
+(()=>{
+const I={
+therm:'<path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z"/>',
+water:'<path d="M13.5 3.5v7.3a2.6 2.6 0 1 1-3 0V3.5a1.5 1.5 0 0 1 3 0Z"/><path d="M2 20c.7.5 1.3 1 2.5 1 2.5 0 2.5-2 5-2s2.5 2 5 2 2.5-2 5-2c1.2 0 1.8.5 2.5 1"/>',
+wind:'<path d="M17.7 7.7a2.5 2.5 0 1 1 1.8 4.3H2"/><path d="M9.6 4.6A2 2 0 1 1 11 8H2"/><path d="M12.6 19.4A2 2 0 1 0 14 16H2"/>',
+cloud:'<path d="M12 2v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="M20 12h2"/><path d="m19.07 4.93-1.41 1.41"/><path d="M15.947 12.65a4 4 0 0 0-5.925-4.128"/><path d="M13 22H7a5 5 0 1 1 4.9-6H13a3 3 0 0 1 0 6Z"/>',
+tide:'<path d="M12 2v8"/><path d="m9 5 3-3 3 3"/><path d="M2 14c.7.5 1.3 1 2.5 1 2.5 0 2.5-2 5-2s2.5 2 5 2 2.5-2 5-2c1.2 0 1.8.5 2.5 1"/><path d="M2 20c.7.5 1.3 1 2.5 1 2.5 0 2.5-2 5-2s2.5 2 5 2 2.5-2 5-2c1.2 0 1.8.5 2.5 1"/>',
+rise:'<path d="M12 2v8"/><path d="m4.93 10.93 1.41 1.41"/><path d="M2 18h2"/><path d="M20 18h2"/><path d="m19.07 10.93-1.41 1.41"/><path d="M22 22H2"/><path d="m8 6 4-4 4 4"/><path d="M16 18a4 4 0 0 0-8 0"/>',
+flag:'<path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><path d="M4 22v-7"/>',
+surf:'<path d="M2 6c.6.5 1.2 1 2.5 1C7 7 7 5 9.5 5c2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/><path d="M2 12c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/><path d="M2 18c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/>',
+down:'<path d="m6 9 6 6 6-6"/>',up:'<path d="m6 15 6-6 6 6"/>'};
+const ic=n=>`<svg viewBox="0 0 24 24" aria-hidden="true">${I[n]}</svg>`;
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const TZ="America/New_York";
+const nowLocal=()=>{const p=Object.fromEntries(new Intl.DateTimeFormat("en-US",{timeZone:TZ,year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date()).map(x=>[x.type,x.value]));return{date:`${p.year}-${p.month}-${p.day}`,hm:`${p.hour}:${p.minute}`,h:Number(p.hour)+Number(p.minute)/60}};
+const hm12=(hh,mm,short)=>{let h=Number(hh),ap=h<12?"a":"p";h=h%12||12;return short?`${h}:${mm}${ap}`:`${h}:${mm} ${ap.toUpperCase()}M`};
+const tLocal=(t,short)=>hm12(t.slice(11,13),t.slice(14,16),short);
+const tIso=(iso,short)=>{const p=Object.fromEntries(new Intl.DateTimeFormat("en-US",{timeZone:TZ,hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date(iso)).map(x=>[x.type,x.value]));return hm12(p.hour,p.minute,short)};
+const hLabel=h=>`${h%12||12} ${h<12?"AM":"PM"}`;
+const surfShort=s=>{if(!s)return"";let m;if(/foot or less/i.test(s))return"≤ 1 ft";if(m=/(\d+)\s*to\s*(\d+)\s*feet/i.exec(s))return`${m[1]}–${m[2]} ft`;if(m=/(\d+)\s*(?:foot|feet)/i.exec(s))return`${m[1]} ft`;return s};
+let data=null,at=0,busy=null,open=false;
+function load(force){if(busy)return busy;if(!force&&data&&Date.now()-at<12e4)return Promise.resolve(data);
+  busy=fetch("/public/conditions",{cache:"no-store"}).then(r=>r.ok?r.json():null).then(d=>{if(d){data=d;at=Date.now()}return data}).catch(()=>data).finally(()=>{busy=null});return busy}
+function nextTide(d,n){const now=`${n.date}T${n.hm}`;return(d.tides||[]).find(t=>t.t>now)}
+function pill(d,n){const rip=d.surfZone?.rip,flag=rip==="high"||rip==="moderate",nt=nextTide(d,n);
+  const air=d.airNow!=null?`<span class="bwx-seg">${flag?"":ic("cloud")}${d.airNow}°</span>`:"";
+  const wat=d.water?`<span class="bwx-sep bwx-wsep"></span><span class="bwx-seg bwx-w bwx-wseg">${ic("water")}${d.water.f}°</span>`:"";
+  const td=nt?`<span class="bwx-sep bwx-tdsep"></span><span class="bwx-seg bwx-td bwx-tdseg">${ic("tide")}${nt.type==="H"?"High":"Low"} ${tLocal(nt.t,1)}</span>`:"";
+  const lead=flag?`<span class="bwx-dot">${ic("flag")}</span><span class="bwx-rt"><span class="l">${rip.toUpperCase()} RIP RISK</span><span class="s">${rip==="high"?"HIGH":"MOD"}</span></span>${air?'<span class="bwx-sep"></span>':""}`:"";
+  return`<button type="button" class="bwx-pill ${flag?"r-"+rip:"plain"}" aria-expanded="${open}" aria-controls="bwx-panel" aria-label="Beach conditions${flag?", "+rip+" rip current risk":""}. Show details">${lead}${air}${wat}${td}<span class="bwx-car">${ic(open?"up":"down")}</span></button>`}
+function rain(d,n){const r=d.rain||[];if(!r.length)return"";const mx=Math.max(...r.map(x=>x.p)),pk=r.findIndex(x=>x.p===mx);
+  let a=pk,b=pk;while(a>0&&r[a-1].p>=mx-10&&r[a-1].p>=15)a--;while(b<r.length-1&&r[b+1].p>=mx-10&&r[b+1].p>=15)b++;
+  const s0=r[a].h,e0=r[b].h+1,rng=a===b?`around ${hLabel(s0)}`:`${(s0<12)===(e0<12)?(s0%12||12):hLabel(s0)}–${hLabel(e0)}`;
+  const sky0=d.sky||d.surfZone?.weather||"",sky=sky0?sky0.charAt(0).toUpperCase()+sky0.slice(1).toLowerCase():"";
+  const sum=mx<15?"Dry all day":mx>=60?`Rain likely ${rng}`:mx>=30?`Chance of rain ${rng}`:`Slight chance of rain ${rng}`;
+  const sub=mx<15?`${sky?esc(sky)+" · ":""}${mx===0?"0% every hour":`under ${mx+1}% all day`}`:`Peak ${mx}%${sky?" · "+esc(sky):""}`;
+  const nowIdx=n.h-r[0].h,nowPos=nowIdx>=0&&nowIdx<=r.length?(nowIdx/r.length*100).toFixed(1):null;
+  const bars=r.map((x,i)=>`<i class="${x.p<20?"lo":x.p>=60?"hi":""}${x.h+1<=n.h?" p":""}" style="height:${Math.max(3,x.p/100*46)}px" title="${hLabel(x.h)}: ${x.p}%">${i===pk&&mx>=15?`<b>${mx}%</b>`:""}</i>`).join("");
+  return`<div class="bwx-t fc"><div class="bwx-th">${ic("cloud")}Rain chance today</div><div class="bwx-sum"><b>${sum}</b><span>${sub}</span></div><div class="bwx-bars" role="img" aria-label="Hourly rain chance, 6 AM to 9 PM, peak ${mx}%">${bars}${nowPos!=null?`<span class="bwx-now" style="left:${nowPos}%"></span>`:""}</div><div class="bwx-ax"><span>6a</span><span>9a</span><span>12p</span><span>3p</span><span>6p</span><span>9p</span></div></div>`}
+function tides(d,n){const now=`${n.date}T${n.hm}`,all=d.tides||[],nt=nextTide(d,n);let list=all.filter(t=>t.t.slice(0,10)===n.date);if(nt&&!list.includes(nt))list=[...list,nt];
+  if(!list.length)return"";
+  return`<div class="bwx-t td"><div class="bwx-th">${ic("tide")}Tides</div><div class="bwx-tt">${list.map(t=>{const c=t===nt?"n":t.t<=now?"p":"";return`<span class="${c}">${ic(t.type==="H"?"up":"down")}</span><span class="lb ${c}">${t.type==="H"?"HIGH":"LOW"}</span><span class="tm ${c}">${t.t.slice(0,10)!==n.date?"<em>TMRW</em>":""}${tLocal(t.t,1)}</span>`}).join("")}</div></div>`}
+function panel(d,n){const sz=d.surfZone||{},rip=sz.rip,flag=rip==="high"||rip==="moderate",w=d.wind||{};
+  const upd=d.updatedAt?tIso(d.updatedAt):"";
+  const T=[];
+  if(flag)T.push(`<div class="bwx-t rip"><div class="bwx-th">${ic("flag")}Rip current</div><div class="bwx-big">${rip.toUpperCase()}</div><div class="bwx-sm">${esc(sz.headline||(rip==="high"?"Life-threatening rip currents are likely":"Life-threatening rip currents are possible"))}</div></div>`);
+  if(d.airNow!=null)T.push(`<div class="bwx-t"><div class="bwx-th">${ic("therm")}Air now</div><div class="bwx-big">${d.airNow}°</div><div class="bwx-sm">${d.hi!=null?`H ${d.hi}° · L ${d.lo}°`:""}</div></div>`);
+  if(d.water)T.push(`<div class="bwx-t w"><div class="bwx-th">${ic("water")}Water</div><div class="bwx-big">${d.water.f}°</div><div class="bwx-sm">${esc(String(d.water.station).replace(/\b\w+/g,w=>w.charAt(0).toUpperCase()+w.slice(1).toLowerCase()))} sensor</div></div>`);
+  else if(sz.water)T.push(`<div class="bwx-t w"><div class="bwx-th">${ic("water")}Water</div><div class="bwx-big" style="font-size:17px">${esc(sz.water)}</div><div class="bwx-sm">NWS surf forecast</div></div>`);
+  T.push(tides(d,n));
+  if(w.mph!=null)T.push(`<div class="bwx-t"><div class="bwx-th">${ic("wind")}Wind</div><div class="bwx-big">${esc(w.dir)} ${w.mph}<span style="font-size:13px;font-weight:600;margin-left:3px">mph</span></div><div class="bwx-sm">${w.gust!=null&&w.gust>w.mph?`Gusts ${w.gust}`:""}${w.min!=null&&w.max!=null?`${w.gust!=null&&w.gust>w.mph?"<br>":""}${w.min===w.max?w.min:w.min+"–"+w.max} mph today`:""}</div></div>`);
+  if(d.sun)T.push(`<div class="bwx-t sun"><div class="bwx-th">${ic("rise")}Sun</div><div class="bwx-big" style="font-size:19px">${tIso(d.sun.rise,1)}</div><div class="bwx-sm">Sunset ${tIso(d.sun.set)}</div></div>`);
+  if(sz.surf)T.push(`<div class="bwx-t"><div class="bwx-th">${ic("surf")}Surf</div><div class="bwx-big">${esc(surfShort(sz.surf))}</div><div class="bwx-sm">${sz.uv?"UV "+esc(sz.uv.toLowerCase()):""}${sz.thunder&&!/none/i.test(sz.thunder)?`<br>Storms: ${esc(sz.thunder.toLowerCase())}`:""}</div></div>`);
+  T.push(rain(d,n));
+  return`<div class="bwx-band"></div><div class="bwx-hd"><b>${esc(d.place||"Manatee Beach")} · Today</b><small>${upd?"Updated "+upd:""}</small></div><div class="bwx-tiles">${T.join("")}</div><div class="bwx-ft">Weather, rip current and surf: National Weather Service · Tides and water: NOAA</div>`}
+function paint(box){const d=data;if(!d||(d.airNow==null&&!d.surfZone&&!d.tides&&!d.water)){box.hidden=true;return}
+  box.hidden=false;const n=nowLocal(),rip=d.surfZone?.rip,cls=rip==="high"||rip==="moderate"?"r-"+rip:"plain";
+  box.innerHTML=pill(d,n)+`<div class="bwx-panel ${cls}" id="bwx-panel" role="dialog" aria-label="Beach conditions" ${open?"":"hidden"}>${panel(d,n)}</div>`;
+  box.querySelector(".bwx-pill").addEventListener("click",e=>{e.stopPropagation();open=!open;paint(box);if(open)load().then(()=>{})})}
+function guardInner(){for(const inner of document.querySelectorAll(".ld.qa .ld-inner")){const back=inner.querySelector(':scope > a.qa-back[aria-label="Back to sign-in"]');if(back&&inner.querySelector(":scope > .qa-adm")&&!inner.querySelector("#qa-pin-in"))return inner}return null}
+let raf=0;
+function scan(){raf=0;const inner=guardInner();
+  document.querySelectorAll(".bwx").forEach(b=>{if(b.parentElement!==inner){b.parentElement?.classList.remove("bwx-on");b.remove()}});
+  if(!inner)return;
+  let box=inner.querySelector(":scope > .bwx");
+  if(!box){box=document.createElement("div");box.className="bwx";box.hidden=true;inner.prepend(box);inner.classList.add("bwx-on");
+    if(data)paint(box);load().then(()=>{if(box.isConnected)paint(box)})}
+  else if(!inner.classList.contains("bwx-on"))inner.classList.add("bwx-on")}
+new MutationObserver(()=>{if(!raf)raf=requestAnimationFrame(scan)}).observe(document.body,{childList:true,subtree:true});
+document.addEventListener("click",e=>{if(!open)return;const box=document.querySelector(".bwx");if(box&&!box.contains(e.target)){open=false;paint(box)}});
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&open){const box=document.querySelector(".bwx");open=false;if(box){paint(box);box.querySelector(".bwx-pill")?.focus()}}});
+window.addEventListener("hashchange",()=>{if(open){open=false;const box=document.querySelector(".bwx");if(box)paint(box)}});
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"){const box=document.querySelector(".bwx");if(box)load().then(()=>box.isConnected&&paint(box))}});
+scan();
+})();
+</script>
+
 </body>
 </html>
