@@ -26379,7 +26379,7 @@ var PUSH_SUB = (process.env.PUSH_CONTACT || "https://beach-patrol-scheduler.onre
 var PUSH_HOSTS = [/^fcm\.googleapis\.com$/, /(^|\.)push\.apple\.com$/, /^updates\.push\.services\.mozilla\.com$/, /(^|\.)notify\.windows\.com$/, /^android\.googleapis\.com$/,
   ...String(process.env.PUSH_TEST_HOSTS ?? "").split(",").map((h) => h.trim()).filter(Boolean).map((h) => new RegExp(`^${h.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`))];
 var PUSH_DEF = { enabled: true, dueAt: "08:30", overdueAt: "12:00", types: { logs: true, overdue: true, today: true, sched: true, timeoff: true }, waitMin: 2, quietFrom: "21:00", quietTo: "06:00", cardDays: 7 };
-var PUSH_PREF = { logs: "logs", overdue: "logs", clean: "logs", today: "today", sched: "sched", timeoff: "sched", sv_fleet: "sv_fleet", sv_daily: "sv_daily", sv_sched: "sv_sched", sv_overdue: "sv_overdue" };
+var PUSH_PREF = { logs: "logs", overdue: "logs", clean: "logs", today: "today", sched: "sched", timeoff: "sched", sv_fleet: "sv_fleet", sv_daily: "sv_daily", sv_sched: "sv_sched", sv_overdue: "sv_overdue", sv_tor: "sv_tor" };
 var PUSH_TOFF = { vacation: "Vacation", leave: "Personal holiday", training: "Training", other: "Time off", extra_workday: "Scheduled Overtime", swap_in: "Swap", swap_off: "Swap" };
 var pushB64 = (b) => Buffer.from(b).toString("base64url");
 var pushKeyCache = null, pushJwtCache = /* @__PURE__ */ new Map(), pushEditor = null, pushBusy = false;
@@ -26485,7 +26485,7 @@ var pushForget = (db2, g) => run(db2, "DELETE FROM push_state WHERE k LIKE ? OR 
 // Watch-friendly extras (Joey picked style B, 2026-12-19): today/tomorrow alerts replace their older card, one action chip
 // on Android/Wear OS (iPhone ignores it), high urgency for overdue and same-day changes.
 var PUSH_TAG = { today: "today", sched: "tmrw", sv_overdue: "sv_overdue" };
-var PUSH_ACT = { logs: "Open log", overdue: "Open log", clean: "Open log", today: "My schedule", sched: "My schedule", timeoff: "My schedule", sv_fleet: "Open Fleet", sv_daily: "Open schedule", sv_sched: "Open schedule", sv_overdue: "Open Watchtower" };
+var PUSH_ACT = { logs: "Open log", overdue: "Open log", clean: "Open log", today: "My schedule", sched: "My schedule", timeoff: "My schedule", sv_fleet: "Open Fleet", sv_daily: "Open schedule", sv_sched: "Open schedule", sv_overdue: "Open Watchtower", sv_tor: "Open requests" };
 var PUSH_HIGH = /* @__PURE__ */ new Set(["overdue", "message", "today", "sv_overdue"]);
 async function pushSend(db2, { type, guards, title, body: text, url = "/", by = "", tag = "", act = "" }) {
   tag = tag || PUSH_TAG[type] || "", act = act || PUSH_ACT[type] || "";
@@ -26684,7 +26684,7 @@ function pushSubIn(b) {
   if (!/^[A-Za-z0-9_-]{80,100}={0,2}$/.test(p256dh) || !/^[A-Za-z0-9_-]{16,32}={0,2}$/.test(auth)) throw new HttpErr(400, "Bad push keys.");
   return { endpoint, p256dh: p256dh.replace(/=+$/, ""), auth: auth.replace(/=+$/, "") };
 }
-var pushPrefIn = (v) => ({ logs: v?.logs !== false, today: v?.today !== false, sched: v?.sched !== false, sv_fleet: v?.sv_fleet !== false, sv_daily: v?.sv_daily !== false, sv_sched: v?.sv_sched !== false, sv_overdue: v?.sv_overdue !== false });
+var pushPrefIn = (v) => ({ logs: v?.logs !== false, today: v?.today !== false, sched: v?.sched !== false, sv_fleet: v?.sv_fleet !== false, sv_daily: v?.sv_daily !== false, sv_sched: v?.sv_sched !== false, sv_overdue: v?.sv_overdue !== false, sv_tor: v?.sv_tor !== false });
 function pushSave(db2, guard, sub, device, prefs) {
   const had = get(db2, "SELECT COUNT(*) AS n FROM push_subs WHERE guard = ?", guard).n;
   if (!had && !guard.startsWith("ADMIN:")) pushForget(db2, guard);
@@ -26754,7 +26754,7 @@ function pushOverview(db2) {
       phones: mine.map((s) => ({ id: s.id, device: s.device, lastOk: s.last_ok, fails: s.fails, since: s.created_at })),
       sup: pushIsSv(g),
       svRule: R.svg[g] ?? null,
-      prefs: { logs: prefs.some((x) => x.logs), today: prefs.some((x) => x.today), sched: prefs.some((x) => x.sched), sv: prefs.some((x) => x.sv_fleet || x.sv_daily || x.sv_sched || x.sv_overdue) },
+      prefs: { logs: prefs.some((x) => x.logs), today: prefs.some((x) => x.today), sched: prefs.some((x) => x.sched), sv: prefs.some((x) => x.sv_fleet || x.sv_daily || x.sv_sched || x.sv_overdue || x.sv_tor) },
       last: last.get(g) ? { at: last.get(g).at, title: last.get(g).title, type: last.get(g).type, opened: !!last.get(g).opened, ok: !!last.get(g).ok } : null
     };
   }).sort((a, b) => a.lg.localeCompare(b.lg, void 0, { numeric: true }));
@@ -26823,7 +26823,7 @@ async function pushAdmin(res, path, url, db2, me, method, req) {
 // Supervisor (B unit) alerts (Joey 2026-12-19): an option on Settings > Alerts, off until an admin turns it on.
 // Fleet change log entries, Daily changes updates, any change to a published schedule, and a noon summary of overdue logs.
 // Set per supervisor by an admin (Joey 2026-12-19): rules.svg = { B1: { fleet, daily, sched, overdue } }, all off by default.
-var PUSH_SV_KEYS = ["fleet", "daily", "sched", "overdue"];
+var PUSH_SV_KEYS = ["fleet", "daily", "sched", "overdue", "tor"];
 function pushSvgIn(v) {
   const out = {};
   for (const [g, r] of Object.entries(v && typeof v === "object" ? v : {})) {
@@ -26958,6 +26958,175 @@ self.addEventListener("notificationclick", (e) => {
 });
 `;
 
+// Time off requests (Joey 2026-12-19): guards ask from the View menu; admins approve or deny in Time Off.
+// Requests live in their own table until approved, so Auto-Fill and staffing never see a pending one.
+// Approving writes a normal timeoff doc (the admin page picks it up through /store/changes).
+var TOR_TYPES = { vacation: "Vacation", leave: "Personal holiday", other: "Other" };
+var TOR_REASONS = ["Staffing", "Event", "Other"];
+var torReady = /* @__PURE__ */ new WeakSet();
+var torSeq = 0;
+function torTable(db2) {
+  if (torReady.has(db2)) return;
+  db2.exec("CREATE TABLE IF NOT EXISTS time_off_requests (id INTEGER PRIMARY KEY AUTOINCREMENT, guard TEXT NOT NULL, pid TEXT NOT NULL, type TEXT NOT NULL, start TEXT NOT NULL, end TEXT NOT NULL, note TEXT, status TEXT NOT NULL DEFAULT 'pending', reason TEXT, answer TEXT, by TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')), answered_at TEXT, toff_id TEXT)");
+  db2.exec("CREATE INDEX IF NOT EXISTS tor_guard ON time_off_requests (guard, status)");
+  torReady.add(db2);
+}
+var torIso = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v ?? "")) && !Number.isNaN(Date.parse(`${v}T12:00:00Z`)) ? String(v) : null;
+var torSpan = (a, b) => Math.round((Date.parse(`${b}T12:00:00Z`) - Date.parse(`${a}T12:00:00Z`)) / 864e5);
+var torDates = (a, b) => { const out = []; for (let d = a, i = 0; d <= b && i < 400; d = addDays(d, 1), i++) out.push(d); return out; };
+var torWhen = (s, e) => s === e ? pushDay(s) : `${pushDay(s)} to ${pushDay(e)}`;
+var torAbsent = (t) => t.type !== "extra_workday" && t.type !== "swap_in";
+function torDocs(db2, c) {
+  return all(db2, "SELECT id, data FROM app_docs WHERE collection = ? AND data IS NOT NULL", c).map((r) => ({ _doc: r.id, ...JSON.parse(r.data) }));
+}
+// The guard's work days in a range: published weeks use the real posts, other weeks the regular pattern + Time Off.
+function torWork(db2, person, from, to) {
+  const timeoff = torDocs(db2, "timeoff");
+  const weeks = new Map(torDocs(db2, "weeks").map((w) => [w._doc, w]));
+  const asg = torDocs(db2, "assignments");
+  const slotTo = /* @__PURE__ */ new Map();
+  for (const a of asg) for (const s of a.slots ?? []) slotTo.set(s.id, a);
+  const ctx = {
+    active: person.active !== false,
+    daysOff: new Set(person.daysOff ?? []),
+    daysOffCycle: person.daysOffCycle && person.daysOffCycle.length > 1 ? person.daysOffCycle.map((r) => new Set(r)) : void 0,
+    cycleStart: person.cycleStart,
+    timeOff: timeoff.filter((x) => x.personnelId === person.id).map((x, i) => ({ id: i, note: "", ...x }))
+  };
+  const out = {};
+  for (const d of torDates(from, to)) {
+    const w = weeks.get(weekStartOf(d));
+    if (w && w.status === "published") {
+      const mine = Object.values(w.entries ?? {}).filter((e) => e && e.date === d && e.personnelId === person.id).map((e) => slotTo.get(e.slotId)).filter(Boolean);
+      if (mine.length) {
+        const st = mine.find((a) => a.kind === "stand") ?? mine.find((a) => a.kind !== "extra") ?? mine[0];
+        out[d] = String(st.displayName ?? "");
+      }
+      continue;
+    }
+    if (availability(ctx, d).available) out[d] = "";
+  }
+  return out;
+}
+// How many other active guards have approved time off (not OT / swap-in) on each day. Counts only, never names.
+function torOffCounts(db2, from, to, skipPid) {
+  const people = new Map(torDocs(db2, "personnel").filter((p) => p.active !== false).map((p) => [String(p.id), p]));
+  const sets = {};
+  for (const t of torDocs(db2, "timeoff")) {
+    if (!torAbsent(t) || !people.has(String(t.personnelId)) || String(t.personnelId) === String(skipPid)) continue;
+    const s = String(t.startDate ?? ""), e = String(t.endDate ?? "");
+    if (e < from || s > to) continue;
+    for (const d of torDates(s < from ? from : s, e > to ? to : e)) (sets[d] ??= /* @__PURE__ */ new Set()).add(String(t.personnelId));
+  }
+  return Object.fromEntries(Object.entries(sets).map(([d, s]) => [d, s.size]));
+}
+function torRow(db2, r, toffIds) {
+  const removed = r.status === "approved" && r.toff_id && toffIds && !toffIds.has(String(r.toff_id));
+  return { id: r.id, lg: r.guard, pid: r.pid, type: r.type, start: r.start, end: r.end, note: r.note ?? "", status: removed ? "removed" : r.status, reason: r.reason ?? "", answer: r.answer ?? "", by: r.by ?? "", at: r.created_at, answeredAt: r.answered_at ?? null };
+}
+var torToffIds = (db2) => new Set(all(db2, "SELECT id FROM app_docs WHERE collection = 'timeoff' AND data IS NOT NULL").map((r) => String(r.id)));
+async function torPublic(res, path, url, db2, req, method, gid) {
+  torTable(db2);
+  const nc = { "cache-control": "no-store" };
+  const person = gpPersonByLg(db2, gid);
+  if (!person) return json(res, 404, { error: "We couldn't find that ID." }, nc);
+  const today = beachToday();
+  const mine = () => {
+    const ids = torToffIds(db2);
+    return all(db2, "SELECT * FROM time_off_requests WHERE guard = ? AND status != 'cancelled' AND (end >= ? OR created_at >= datetime('now', '-30 days')) ORDER BY start DESC, id DESC LIMIT 40", gid, addDays(today, -60)).map((r) => torRow(db2, r, ids));
+  };
+  if (path === "/public/tor" && method === "GET") {
+    let from = torIso(url.searchParams.get("from")) ?? `${today.slice(0, 8)}01`, to = torIso(url.searchParams.get("to")) ?? addDays(from, 41);
+    if (to < from || torSpan(from, to) > 62) to = addDays(from, 41);
+    return json(res, 200, { today, types: TOR_TYPES, mine: mine(), off: torOffCounts(db2, from, to, person.id), work: torWork(db2, person, from, to), from, to }, nc);
+  }
+  if (method !== "POST") throw new HttpErr(405, "Method not allowed.");
+  const b = await body(req);
+  if (path === "/public/tor/cancel") {
+    const r = get(db2, "SELECT * FROM time_off_requests WHERE id = ? AND guard = ?", Number(b.id) || 0, gid);
+    if (!r) throw new HttpErr(404, "That request wasn't found.");
+    if (r.status !== "pending") throw new HttpErr(409, r.status === "approved" ? "It's already approved. Ask a supervisor to remove it." : "That request was already answered.");
+    run(db2, "UPDATE time_off_requests SET status = 'cancelled', answered_at = datetime('now') WHERE id = ?", r.id);
+    return json(res, 200, { ok: true, mine: mine() }, nc);
+  }
+  if (path !== "/public/tor/new") throw new HttpErr(404, "Not found.");
+  const type = String(b.type ?? "");
+  if (!TOR_TYPES[type]) throw new HttpErr(400, "Pick Vacation, Personal holiday or Other.");
+  const s = torIso(b.start), e = torIso(b.end ?? b.start);
+  if (!s || !e) throw new HttpErr(400, "Pick the dates.");
+  if (e < s) throw new HttpErr(400, "The last day must be on or after the first day.");
+  if (s < today) throw new HttpErr(400, "Pick today or a later date.");
+  if (torSpan(s, e) > 59) throw new HttpErr(400, "One request can cover up to 60 days.");
+  if (torSpan(today, s) > 400) throw new HttpErr(400, "That's too far ahead. Pick a date within a year.");
+  const note = String(b.note ?? "").replace(/\s+/g, " ").trim().slice(0, 300);
+  const n = get(db2, "SELECT COUNT(*) AS n FROM time_off_requests WHERE guard = ? AND status = 'pending'", gid).n;
+  if (n >= 10) throw new HttpErr(429, "You have 10 requests waiting. Wait for an answer or cancel one.");
+  const clash = get(db2, "SELECT start, end FROM time_off_requests WHERE guard = ? AND status = 'pending' AND start <= ? AND end >= ?", gid, e, s);
+  if (clash) throw new HttpErr(409, `You already asked for ${torWhen(clash.start, clash.end)}. Cancel that request first to change it.`);
+  const have = torDocs(db2, "timeoff").find((t) => String(t.personnelId) === String(person.id) && torAbsent(t) && t.startDate <= e && t.endDate >= s);
+  if (have) throw new HttpErr(409, `You already have ${(PUSH_TOFF[have.type] ?? "time off").toLowerCase()} on ${torWhen(have.startDate < s ? s : have.startDate, have.endDate > e ? e : have.endDate)}.`);
+  const id = run(db2, "INSERT INTO time_off_requests (guard, pid, type, start, end, note) VALUES (?, ?, ?, ?, ?, ?)", gid, String(person.id), type, s, e, note || null).lastId;
+  const shifts = Object.keys(torWork(db2, person, s, e)).length;
+  try {
+    const sups = gpPeople(db2).filter((p) => p.active !== false && /^B\d/i.test(String(p.lgNumber ?? ""))).map((p) => String(p.lgNumber).toUpperCase());
+    if (sups.length) await pushSend(db2, { type: "sv_tor", guards: sups, url: "/?pa=tor#timeoff", title: `${gid} asks for ${TOR_TYPES[type].toLowerCase()}`, body: `${torWhen(s, e)}. ${shifts ? `${shifts} shift${shifts === 1 ? "" : "s"}.` : "No shifts."}${note ? ` "${pushClip(note, 80)}"` : ""}`, by: gid });
+  } catch (err) { console.error(err); }
+  return json(res, 200, { ok: true, id, mine: mine() }, nc);
+}
+// Keep the Time Off alert from also firing for an approval we already told the guard about.
+function torSnapAdd(db2, g, x) {
+  const key = `t|${g}`, snap = pst(db2, key);
+  if (!snap) return;
+  const list = JSON.parse(snap.sig);
+  list.push({ t: x.type, s: x.startDate, e: x.endDate });
+  list.sort((a, b) => `${a.s}${a.t}`.localeCompare(`${b.s}${b.t}`));
+  pstSet(db2, key, { ...snap, sig: JSON.stringify(list) });
+}
+async function torAdmin(res, path, url, db2, me, method, req) {
+  torTable(db2);
+  const nc = { "cache-control": "no-store" };
+  const list = () => {
+    const ids = torToffIds(db2);
+    return all(db2, "SELECT * FROM time_off_requests WHERE status = 'pending' OR (status != 'cancelled' AND (end >= ? OR answered_at >= datetime('now', '-14 days'))) ORDER BY start, id", addDays(beachToday(), -120)).map((r) => torRow(db2, r, ids));
+  };
+  if (path === "/store/tor" && method === "GET") return json(res, 200, { today: beachToday(), requests: list() }, nc);
+  if (path !== "/store/tor/answer" || method !== "POST") throw new HttpErr(404, "Not found.");
+  const b = await body(req);
+  const who = String(me.identifier ?? me.displayName ?? "").slice(0, 40);
+  const r = get(db2, "SELECT * FROM time_off_requests WHERE id = ?", Number(b.id) || 0);
+  if (!r) throw new HttpErr(404, "That request wasn't found. Reload the page.");
+  if (r.status !== "pending") throw new HttpErr(409, r.status === "cancelled" ? "The guard cancelled that request." : "That request was already answered.");
+  const label = TOR_TYPES[r.type] ?? "Time off";
+  if (b.ok === true) {
+    const type = TOR_TYPES[b.type] ? String(b.type) : r.type;
+    const person = torDocs(db2, "personnel").find((p) => String(p.id) === r.pid);
+    if (!person) throw new HttpErr(409, "That guard isn't in Personnel anymore.");
+    const clash = torDocs(db2, "timeoff").find((t) => String(t.personnelId) === r.pid && torAbsent(t) && t.startDate <= r.end && t.endDate >= r.start);
+    if (clash) throw new HttpErr(409, `${r.guard} already has ${(PUSH_TOFF[clash.type] ?? "time off").toLowerCase()} on ${torWhen(clash.startDate, clash.endDate)}. Remove it first or deny this request.`);
+    torSeq = (torSeq + 1) % 1e3;
+    const tid = Math.floor(Date.now() / 1e3) * 1e6 + Math.floor(Math.random() * 1e3) * 1e3 + torSeq;
+    const doc = { id: tid, personnelId: person.id, startDate: r.start, endDate: r.end, type, note: `Request approved by ${who}${r.note ? `: ${r.note}` : ""}`.slice(0, 300), createdBy: who, request: r.id };
+    tx(db2, () => {
+      writeDoc(db2, "timeoff", String(tid), doc);
+      run(db2, "UPDATE time_off_requests SET status = 'approved', type = ?, by = ?, answered_at = datetime('now'), toff_id = ? WHERE id = ?", type, who, String(tid), r.id);
+    });
+    torSnapAdd(db2, r.guard, doc);
+    try { await pushSend(db2, { type: "timeoff", guards: [r.guard], url: `/?tor=1#my/${r.guard}`, title: `Approved: ${TOR_TYPES[type]} ${torWhen(r.start, r.end)}`, body: `Your time off request was approved by ${who}.`, by: who }); } catch (err) { console.error(err); }
+  } else {
+    const reason = TOR_REASONS.includes(b.reason) ? b.reason : "Other";
+    const note = String(b.note ?? "").replace(/\s+/g, " ").trim().slice(0, 300);
+    run(db2, "UPDATE time_off_requests SET status = 'denied', reason = ?, answer = ?, by = ?, answered_at = datetime('now') WHERE id = ?", reason, note || null, who, r.id);
+    try { await pushSend(db2, { type: "timeoff", guards: [r.guard], url: `/?tor=1#my/${r.guard}`, title: `Denied: ${label} ${torWhen(r.start, r.end)}`, body: `${reason}${note ? `: ${note}` : ""}`, by: who }); } catch (err) { console.error(err); }
+  }
+  return json(res, 200, { ok: true, requests: list() }, nc);
+}
+// The guard's own pending days for /public/schedule, so My Week can tag them "Off requested".
+function torPendDates(db2, gid, from, to) {
+  torTable(db2);
+  const out = /* @__PURE__ */ new Set();
+  for (const r of all(db2, "SELECT start, end FROM time_off_requests WHERE guard = ? AND status = 'pending' AND start <= ? AND end >= ?", gid, to, from)) for (const d of torDates(r.start < from ? from : r.start, r.end > to ? to : r.end)) out.add(d);
+  return out;
+}
 function createHostedServer(db2, opts) {
   db2.exec(HOSTED_SCHEMA);
   pushStart(db2);
@@ -27016,7 +27185,7 @@ function createHostedServer(db2, opts) {
         return json(res, 502, { error: "Conditions are unavailable right now." }, { "cache-control": "no-store" });
       }
     }
-    if ((path === "/public/schedule" || path === "/public/week" || path === "/public/training" || path === "/public/watchtower/form" || path === "/public/watchtower/options" || path === "/public/watchtower/crew" || path === "/public/watchtower/last" || path === "/public/watchtower/fleet" || path === "/public/watchtower/me") && method === "GET" || path === "/public/pin" && method === "GET" || path.startsWith("/public/push/") && (method === "GET" || method === "POST") || (path === "/public/training/log" || path === "/public/training/skill" || path === "/public/training/undo" || path === "/public/watchtower/send" || path === "/public/pin/setup") && method === "POST") {
+    if ((path === "/public/schedule" || path === "/public/week" || path === "/public/training" || path === "/public/watchtower/form" || path === "/public/watchtower/options" || path === "/public/watchtower/crew" || path === "/public/watchtower/last" || path === "/public/watchtower/fleet" || path === "/public/watchtower/me") && method === "GET" || path === "/public/pin" && method === "GET" || path.startsWith("/public/push/") && (method === "GET" || method === "POST") || (path === "/public/tor" || path === "/public/tor/new" || path === "/public/tor/cancel") && (method === "GET" || method === "POST") || (path === "/public/training/log" || path === "/public/training/skill" || path === "/public/training/undo" || path === "/public/watchtower/send" || path === "/public/pin/setup") && method === "POST") {
       if (method === "POST" && req.headers["x-requested-with"] !== "bps") throw new HttpErr(403, "Request refused.");
       const ip = String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "").split(",").pop().trim();
       const now = Date.now();
@@ -27049,6 +27218,7 @@ function createHostedServer(db2, opts) {
         return json(res, 200, gpSetup(db2, normaliseId(String(b2.id ?? "").slice(0, 12)), b2.temp, b2.pin), { "cache-control": "no-store" });
       }
       if (path.startsWith("/public/watchtower/")) return watchtowerPublic(res, path, url, db2, req, method);
+      if (path === "/public/tor" || path.startsWith("/public/tor/")) return torPublic(res, path, url, db2, req, method, normaliseId(String(req.headers["x-guard-id"] ?? url.searchParams.get("id") ?? "").slice(0, 12)));
       if (path.startsWith("/public/push/")) return pushPublic(res, path, url, db2, req, method, normaliseId(String(req.headers["x-guard-id"] ?? url.searchParams.get("id") ?? "").slice(0, 12)));
       if (path.startsWith("/public/training")) {
         // Training Log (guard side): workout types + this week's points for one guard; + button logs points.
@@ -27146,6 +27316,10 @@ function createHostedServer(db2, opts) {
         assignments: docs("assignments").map((d) => d.data),
         weeks
       });
+      if (result.found && result.days) {
+        const pend = torPendDates(db2, normaliseId(id2), result.weekStart, result.weekEnd);
+        for (const d of result.days) if (pend.has(d.date)) d.torPending = true;
+      }
       result.trainingOn = (readDoc(db2, "config", "training") ?? {}).enabled === true;
       result.wtForms = wtKeys().id && wtKeys().secret ? wtGuardForms(db2) : [];
       if (result.found && result.wtForms.length) result.wtToday = wtGuardToday(db2, normaliseId(id2));
@@ -27217,6 +27391,7 @@ function createHostedServer(db2, opts) {
     if (!me) throw new HttpErr(401, "Sign in required.");
     if (path.startsWith("/store/watchtower/")) return watchtowerRoute(res, path, { db2, me, req, method });
     if (path === "/store/guard-pins" || path.startsWith("/store/guard-pins/")) return gpAdminRoute(res, path, db2, me, method, req);
+    if (path === "/store/tor" || path.startsWith("/store/tor/")) return torAdmin(res, path, url, db2, me, method, req);
     if (path.startsWith("/store/push/")) return pushAdmin(res, path, url, db2, me, method, req);
     if (path === "/store/snapshot" && method === "GET") {
       const rows = all(db2, "SELECT collection, id, data FROM app_docs WHERE data IS NOT NULL");
