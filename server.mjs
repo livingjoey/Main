@@ -26295,7 +26295,7 @@ async function pjRoute(res, path, url, db2, me, method, req) {
     let n = 0;
     for (const it of its) {
       const pg = it.prog || {};
-      if (pjAssignee(it, me)) { const st = (it.to === "all" ? pg["*"] : pg[mine])?.st; if (st !== "ok" && st !== "sent") n++; }
+      if (pjAssignee(it, me) && !(it.to === "all" && it.claim && it.claim.id !== mine)) { const st = (it.to === "all" ? pg["*"] : pg[mine])?.st; if (st !== "ok" && st !== "sent") n++; }
       if (it.owner === mine && it.to) n += Object.values(pg).filter((p) => p && p.st === "sent").length;
     }
     return json(res, 200, { n }, ns);
@@ -26331,7 +26331,7 @@ async function pjRoute(res, path, url, db2, me, method, req) {
       id: old ? old.id : "pj" + randomBytes3(9).toString("base64url"), owner: mine, ownerName: nm,
       kind, title, due, time, label: pjStr(x.label, PJ_LIMIT.label), pri: ["h", "m", "l"].includes(x.pri) ? x.pri : "m",
       notes: pjStr(x.notes, PJ_LIMIT.notes), list, to, done: kind === "task" && !to ? !!x.done : false, doneAt: old?.doneAt ?? null, prog,
-      comments: old?.comments ?? [], createdAt: old?.createdAt ?? (/* @__PURE__ */ new Date()).toISOString()
+      claim: to === "all" ? old?.claim ?? null : null, comments: old?.comments ?? [], createdAt: old?.createdAt ?? (/* @__PURE__ */ new Date()).toISOString()
     };
     if (it.done && !old?.done) it.doneAt = (/* @__PURE__ */ new Date()).toISOString();
     pjPut(db2, it);
@@ -26355,7 +26355,25 @@ async function pjRoute(res, path, url, db2, me, method, req) {
     } else {
       const k = it.to === "all" ? "*" : mine, cur = it.prog?.[k];
       if (cur?.st === "ok") throw new HttpErr(409, "The captain already confirmed this one.");
+      // General task (Joey 2026-12-20): any supervisor can take it; marking it complete takes it if nobody has.
+      if (it.to === "all") {
+        if (it.claim && it.claim.id !== mine) throw new HttpErr(409, `${String(it.claim.name || "Another supervisor").split(" \xB7 ")[0]} already took this one.`);
+        if (on && !it.claim) it.claim = { id: mine, name: nm, at: now };
+      }
       it.prog = { ...(it.prog || {}), [k]: on ? { st: "sent", at: now, by: nm, byId: mine } : { st: "open", at: now } };
+    }
+    pjPut(db2, it);
+    return out();
+  }
+  if (path === "/store/projects/claim" && method === "POST") {
+    // General task: a supervisor takes it ("I'll do it") or lets it go again before it is completed.
+    if (it.to !== "all" || it.owner === mine) throw new HttpErr(400, "Only a general task can be taken.");
+    const on = b2.on === true, st = it.prog?.["*"]?.st;
+    if (it.claim && it.claim.id !== mine) throw new HttpErr(409, `${String(it.claim.name || "Another supervisor").split(" \xB7 ")[0]} already took this one.`);
+    if (on) it.claim = { id: mine, name: nm, at: now };
+    else {
+      if (st === "sent" || st === "ok") throw new HttpErr(409, "Take back your completion first.");
+      it.claim = null;
     }
     pjPut(db2, it);
     return out();
@@ -26364,6 +26382,7 @@ async function pjRoute(res, path, url, db2, me, method, req) {
     // Tick one checklist line: the owner, or anyone the task is assigned to.
     const i = Number(b2.i);
     if (!Array.isArray(it.list) || !it.list[i]) throw new HttpErr(400, "No such checklist line.");
+    if (it.to === "all" && it.claim && it.claim.id !== mine && it.owner !== mine) throw new HttpErr(409, "Another supervisor took this one.");
     it.list[i].done = !!b2.done;
     pjPut(db2, it);
     return out();
