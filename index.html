@@ -109,7 +109,13 @@ body:has(.wdc-bar,.wdc-warn) #toasts{bottom:150px!important}
 .inv-soon{font-size:11px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;padding:3px 10px;border-radius:99px;background:#eef1f4;border:1px solid #d3d9e0;color:#5b6b7d}
 .inv-d{margin:0;font-size:14px;opacity:.7;line-height:1.4}
 @media (max-width:760px){.inv-panels{grid-template-columns:1fr;gap:12px}.inv-panel{min-height:0;padding:16px}}
-.inv-panels{max-width:1240px}.inv-uniform{grid-column:1/-1;min-height:0}
+.inv-panels{max-width:1240px}
+.inv-pill{display:inline-flex;gap:4px;padding:4px;border-radius:99px;background:#eef1f4;border:1px solid #d3d9e0;margin:0 0 18px}
+.inv-pt{display:inline-flex;align-items:center;gap:7px;border:0;background:transparent;color:#5b6b7d;font:inherit;font-size:14px;font-weight:700;padding:8px 16px;border-radius:99px;cursor:pointer}
+.inv-pt:hover{color:inherit}.inv-pt.on{background:var(--surface,#fff);color:inherit;box-shadow:0 1px 3px rgba(15,30,50,.15)}
+[data-theme="dark"] .inv-pill{background:#152233;border-color:#3a4a5e}[data-theme="dark"] .inv-pt{color:#a9b8c9}[data-theme="dark"] .inv-pt.on{background:#24364d;color:#fff}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .inv-pill{background:#152233;border-color:#3a4a5e}:root:not([data-theme="light"]) .inv-pt{color:#a9b8c9}:root:not([data-theme="light"]) .inv-pt.on{background:#24364d;color:#fff}}
+@media (max-width:760px){.inv-pill{display:flex}.inv-pt{flex:1;justify-content:center;padding:8px 10px}}.inv-uniform{grid-column:1/-1;min-height:0}
 .inv-live{grid-column:1/-1;border-style:solid;user-select:auto;min-height:0}
 .med-ic{background:#fde8e8;color:#c0392b}
 .med-sum{font-size:13px;opacity:.75}.med-sum-out{color:#c0392b;opacity:1}
@@ -4604,7 +4610,8 @@ document.addEventListener("click",ev=>{let t=ev.target;
   let v=t.closest?.("[data-giview]");if(v){GI.view=v.dataset.giview;giPaint();return}
   let cx=t.closest?.("[data-gicx]");if(cx){let r=(GI.list||[]).find(x=>x.id===Number(cx.dataset.gicx));if(!r)return;So("Cancel this issue?",`${r.lg} hasn't signed for it yet. The items go back into stock.`,"Cancel and restock",async()=>{let o=await paApi("/store/gear/cancel",{id:r.id});P.invUni={...(P.invUni??{}),lists:o.inv};GI.list=o.issues;GI.at=Date.now();Yn(!0);giPaint();X("Issue cancelled. Items are back in stock.")})}});
 document.addEventListener("change",ev=>{let t=ev.target;if(t.matches?.("[data-giwho]")){GI.who=t.value;giPaint()}});
-var invAdmin={render(){return y`<div class="st-home inv-home"><h1>${L("inventory",26)}<span>Inventory</span></h1><p class="st-sub">Track uniforms, gear and medical supplies.</p><div class="inv-panels">${uniPanel()}${medPanel()}</div></div>`},bind(e){document.title="Inventory \xB7 Beach Patrol";uniBind(e);medBind(e)}};
+var invS={tab:null};function invTab(){if(!invS.tab){try{invS.tab=localStorage.getItem("bp.inv.tab")}catch{}INV_PANELS.some(p=>p[0]===invS.tab)||(invS.tab="medical")}return invS.tab}
+var invAdmin={render(){let t=invTab();return y`<div class="st-home inv-home"><h1>${L("inventory",26)}<span>Inventory</span></h1><p class="st-sub">Track uniforms, gear and medical supplies.</p><div class="inv-pill" role="tablist" aria-label="Inventory">${INV_PANELS.map(([id,lb,,ic])=>y`<button type="button" role="tab" class="inv-pt${t===id?" on":""}" aria-selected="${t===id?"true":"false"}" data-invtab="${id}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${$(ic)}</svg>${lb}</button>`)}</div><div class="inv-panels">${t==="medical"?medPanel():uniPanel()}</div></div>`},bind(e){document.title="Inventory \xB7 Beach Patrol";Y("[data-invtab]",e).forEach(b=>b.onclick=()=>{invS.tab=b.dataset.invtab;try{localStorage.setItem("bp.inv.tab",invS.tab)}catch{}Yn(!0)});invTab()==="medical"?medBind(e):uniBind(e)}};
 /* ---------- Timecard audit (Joey, 2026-12-20) ----------
    Personnel profile card: one week per guard. Late in / Early out come from Daily changes "Out" (time vs the shift),
    Early in / Late out from Daily changes "Extra time", Sick from Daily changes, Vacation / Personal holiday from Time Off,
