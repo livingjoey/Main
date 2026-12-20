@@ -27904,7 +27904,8 @@ async function torPublic(res, path, url, db2, req, method, gid) {
 // Uniform/Gear issuing (Joey 2026-12-20): admins issue items from the Uniform/Gear inventory (config/invuni) to one or
 // more guards at once. Stock comes off right away; each guard gets an alert and signs with their own PIN that they got it.
 // Rows live in gear_issues (one row per guard per issue); the admin log and each Personnel profile read from it.
-var GI_LISTS = { "tops-a": "Tops Type A (Men's)", "tops-b": "Tops Type B (Women's)", "bot-a": "Bottoms Type A (Men's)", "bot-b": "Bottoms Type B (Women's)", gear: "Gear" };
+var GI_LISTS = { "tops-a": "Tops Type A (Men's)", "tops-b": "Tops Type B (Women's)", "tops-u": "Tops Unisex", "bot-a": "Bottoms Type A (Men's)", "bot-b": "Bottoms Type B (Women's)", gear: "Gear" };
+var GI_TOPS = ["Long Sleeves", "Short Sleeves", "Collared Shirt"], GI_TOPU = ["Blue Thin Hoodie", "Blue Thick Hoodie", "Rash Guard"];
 var GI_GEAR = ["Back Packs", "Sling/Action Packs", "Binoculars", "Wetsuits", "Goggles", "Mask/Snorkel", "Fins"];
 var giReady = /* @__PURE__ */ new WeakSet();
 function giTable(db2) {
@@ -27922,7 +27923,8 @@ function giInv(db2) {
   const lists = {};
   for (const k of Object.keys(GI_LISTS)) lists[k] = (Array.isArray(raw[k]) ? raw[k] : []).filter((x) => x && x.id && x.name).map((x) => ({ id: String(x.id), name: String(x.name).slice(0, 60), qty: Math.max(0, Math.min(99999, Math.round(Number(x.qty) || 0))) }));
   if (!Array.isArray(raw.gear)) lists.gear = GI_GEAR.map((n, i) => ({ id: `g${i}`, name: n, qty: 0 }));
-  return { doc, lists };
+  if (!doc.topsSeed) for (const [k, pf, ns] of [["tops-a", "ta", GI_TOPS], ["tops-b", "tb", GI_TOPS], ["tops-u", "tu", GI_TOPU]]) ns.forEach((n, i) => { if (!lists[k].some((x) => x.name.toLowerCase() === n.toLowerCase())) lists[k].push({ id: pf + i, name: n, qty: 0 }); });
+  return { doc: { ...doc, topsSeed: 1 }, lists };
 }
 async function giAdmin(res, path, url, db2, me, method, req) {
   giTable(db2);
