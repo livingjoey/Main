@@ -26720,17 +26720,42 @@ function wtGuardToday(db2, gid) {
 }
 // Joey (2026-12-20): a log that stayed due all day is no longer "due" the next day. Instead the guard gets a one-time
 // reminder (client keeps track of what was shown) to back-log it in Watchtower. Looks back 7 days, own logs only.
-var WT_MISSED_FROM = "2026-12-19"; // first day the reminder counts (feature start), so older gaps don't pile up
+// Disputes (Joey 2026-12-20): a guard can dispute a missed log (app or schedule problem) with a required note
+// (max 200 characters). It goes to supervisors (push, Watchtower alerts setting) and shows in the Watchtower Overview.
+var WT_DISPUTE_K = { checkout: "Squad Check-out", stand: "Daily Check Out" };
+function wtDispTable(db2) {
+  db2.exec("CREATE TABLE IF NOT EXISTS watchtower_disputes (lg TEXT NOT NULL, day TEXT NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', at TEXT NOT NULL DEFAULT (datetime('now')), PRIMARY KEY (lg, day, kind))");
+}
+async function wtDispute(db2, gid, person, b) {
+  const day = String(b.date ?? ""), kind = String(b.kind ?? ""), text = String(b.text ?? "").replace(/\s+/g, " ").trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day >= beachToday() || day < addDays(beachToday(), -14)) throw new HttpErr(400, "That day can't be disputed.");
+  if (!WT_DISPUTE_K[kind]) throw new HttpErr(400, "Unknown log.");
+  if (!text) throw new HttpErr(400, "Say what happened.");
+  if (text.length > 200) throw new HttpErr(400, "Keep it to 200 characters.");
+  wtDispTable(db2);
+  run(db2, "INSERT OR REPLACE INTO watchtower_disputes (lg, day, kind, text, name, at) VALUES (?, ?, ?, ?, ?, datetime('now'))", gid, day, kind, text, wtStr(person.name ?? "", 120));
+  try {
+    const sups = all(db2, "SELECT DISTINCT guard FROM push_subs").map((r) => r.guard).filter(pushIsSv);
+    if (sups.length) await pushSend(db2, { type: "sv_dispute", guards: sups, title: `${gid} disputes a missed ${WT_DISPUTE_K[kind]}`, body: `${pushDay(day)}: ${text}`, url: "/?pa=wt#watchtower", by: gid });
+  } catch (e) { console.warn("Dispute alert failed:", e?.message ?? e); }
+  return { ok: true };
+}
+function wtDisputes(db2, from, to) {
+  wtDispTable(db2);
+  return all(db2, "SELECT lg, day, kind, text, name, at FROM watchtower_disputes WHERE day >= ? AND day <= ? ORDER BY day, lg", from, to).map((r) => ({ lg: r.lg, day: r.day, kind: r.kind, text: r.text, name: r.name, at: String(r.at).replace(" ", "T") + "Z" }));
+}
+var WT_MISSED_FROM = process.env.WT_MISSED_FROM || "2026-12-19"; // first day the reminder counts (feature start), so older gaps don't pile up
 function wtMissedDays(db2, id, sqForm, today) {
   const stForm = wtStandForm(db2), from = addDays(today, -7), out = [];
   const sqRows = sqForm ? wtLogRows(db2, sqForm.id, from) : [], stRows = stForm ? wtLogRows(db2, stForm.id, from) : [];
+  const disp = new Set(wtDisputes(db2, from, today).filter((d) => d.lg === id).map((d) => `${d.day}:${d.kind}`));
   for (let i = 7; i >= 1; i--) {
     const day = addDays(today, -i);
     if (day < WT_MISSED_FROM) continue;
     if (sqForm && wtSquadCrew(db2, day).some((s) => WT_CHECKOUT_SQUADS.includes(String(s.squad || s.code).match(/\d+/)?.[0] ?? "") && s.crew.some((g) => g.lg.toUpperCase() === id)) && !sqRows.some((r) => r.by === id && r.day === day)) out.push({ date: day, kind: "checkout" });
     if (stForm && wtGuardAsg(db2, id, day).some(wtAsgStand) && !stRows.some((r) => r.by === id && r.day === day)) out.push({ date: day, kind: "stand" });
   }
-  return out;
+  return out.filter((m) => !disp.has(`${m.date}:${m.kind}`));
 }
 async function watchtowerPublic(res, path, url, db2, req, method) {
   wtTable(db2);
@@ -26739,6 +26764,7 @@ async function watchtowerPublic(res, path, url, db2, req, method) {
   const gid = normaliseId(String((method === "POST" ? b.id : url.searchParams.get("id")) ?? "").slice(0, 12));
   const person = gid && all(db2, "SELECT data FROM app_docs WHERE collection = 'personnel' AND data IS NOT NULL").map((r) => JSON.parse(r.data)).find((p) => p.active && String(p.lgNumber ?? "").toUpperCase() === gid);
   if (!person) return json(res, 404, { error: "We couldn't find that ID." }, { "cache-control": "no-store" });
+  if (path === "/public/watchtower/dispute" && method === "POST") return json(res, 200, await wtDispute(db2, gid, person, b), { "cache-control": "no-store" });
   const forms = k.id && k.secret ? wtGuardForms(db2) : [];
   const formId = String((method === "POST" ? b.form : url.searchParams.get("form")) ?? "");
   const allowed = forms.find((f) => f.id === formId);
@@ -26862,7 +26888,7 @@ function wtOverview(db2, weekQ) {
     working: entries.filter((e) => e.date === date).reduce((s, e) => s.add(e.personnelId), new Set()).size,
     logs: cRows.filter((r) => r.day === date).map((r) => ({ by: r.by, name: wtStr(nameOf.get(r.by) || r.wtName || "", 80), at: r.at, src: r.src }))
   }));
-  return { weekStart: ws, today, days, published, built: { checkout: !!form, stand: !!sForm, training: true, clean: !!cForm }, cleanHour: WT_CLEAN_HOUR, guards, clean };
+  return { disputes: wtDisputes(db2, days[0], days[6]), weekStart: ws, today, days, published, built: { checkout: !!form, stand: !!sForm, training: true, clean: !!cForm }, cleanHour: WT_CLEAN_HOUR, guards, clean };
 }
 async function watchtowerRoute(res, path, ctx = {}) {
   const { db2, me, req, method = "GET" } = ctx;
@@ -26944,7 +26970,7 @@ var PUSH_SUB = (process.env.PUSH_CONTACT || "https://beach-patrol-scheduler.onre
 var PUSH_HOSTS = [/^fcm\.googleapis\.com$/, /(^|\.)push\.apple\.com$/, /^updates\.push\.services\.mozilla\.com$/, /(^|\.)notify\.windows\.com$/, /^android\.googleapis\.com$/,
   ...String(process.env.PUSH_TEST_HOSTS ?? "").split(",").map((h) => h.trim()).filter(Boolean).map((h) => new RegExp(`^${h.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`))];
 var PUSH_DEF = { enabled: true, dueAt: "08:30", overdueAt: "12:00", types: { logs: true, overdue: true, today: true, sched: true, timeoff: true }, waitMin: 2, quietFrom: "21:00", quietTo: "06:00", cardDays: 7 };
-var PUSH_PREF = { logs: "logs", overdue: "logs", clean: "logs", today: "today", sched: "sched", timeoff: "sched", sv_fleet: "sv_fleet", sv_daily: "sv_daily", sv_sched: "sv_sched", sv_overdue: "sv_overdue", sv_tor: "sv_tor" };
+var PUSH_PREF = { logs: "logs", overdue: "logs", clean: "logs", today: "today", sched: "sched", timeoff: "sched", sv_fleet: "sv_fleet", sv_daily: "sv_daily", sv_sched: "sv_sched", sv_overdue: "sv_overdue", sv_tor: "sv_tor", sv_dispute: "sv_dispute" };
 var PUSH_TOFF = { vacation: "Vacation", leave: "Personal holiday", training: "Training", other: "Time off", extra_workday: "Scheduled Overtime", swap_in: "Swap", swap_off: "Swap" };
 var pushB64 = (b) => Buffer.from(b).toString("base64url");
 var pushKeyCache = null, pushJwtCache = /* @__PURE__ */ new Map(), pushEditor = null, pushBusy = false;
@@ -27050,7 +27076,7 @@ var pushForget = (db2, g) => run(db2, "DELETE FROM push_state WHERE k LIKE ? OR 
 // Watch-friendly extras (Joey picked style B, 2026-12-19): today/tomorrow alerts replace their older card, one action chip
 // on Android/Wear OS (iPhone ignores it), high urgency for overdue and same-day changes.
 var PUSH_TAG = { today: "today", sched: "tmrw", sv_overdue: "sv_overdue" };
-var PUSH_ACT = { logs: "Open log", overdue: "Open log", clean: "Open log", today: "My schedule", sched: "My schedule", timeoff: "My schedule", sv_fleet: "Open Fleet", sv_daily: "Open schedule", sv_sched: "Open schedule", sv_overdue: "Open Watchtower", sv_tor: "Open requests" };
+var PUSH_ACT = { logs: "Open log", overdue: "Open log", clean: "Open log", today: "My schedule", sched: "My schedule", timeoff: "My schedule", sv_fleet: "Open Fleet", sv_daily: "Open schedule", sv_sched: "Open schedule", sv_overdue: "Open Watchtower", sv_tor: "Open requests", sv_dispute: "Open Watchtower" };
 var PUSH_HIGH = /* @__PURE__ */ new Set(["overdue", "message", "today", "sv_overdue"]);
 async function pushSend(db2, { type, guards, title, body: text, url = "/", by = "", tag = "", act = "" }) {
   tag = tag || PUSH_TAG[type] || "", act = act || PUSH_ACT[type] || "";
@@ -27249,7 +27275,7 @@ function pushSubIn(b) {
   if (!/^[A-Za-z0-9_-]{80,100}={0,2}$/.test(p256dh) || !/^[A-Za-z0-9_-]{16,32}={0,2}$/.test(auth)) throw new HttpErr(400, "Bad push keys.");
   return { endpoint, p256dh: p256dh.replace(/=+$/, ""), auth: auth.replace(/=+$/, "") };
 }
-var pushPrefIn = (v) => ({ logs: v?.logs !== false, today: v?.today !== false, sched: v?.sched !== false, sv_fleet: v?.sv_fleet !== false, sv_daily: v?.sv_daily !== false, sv_sched: v?.sv_sched !== false, sv_overdue: v?.sv_overdue !== false, sv_tor: v?.sv_tor !== false });
+var pushPrefIn = (v) => ({ logs: v?.logs !== false, today: v?.today !== false, sched: v?.sched !== false, sv_fleet: v?.sv_fleet !== false, sv_daily: v?.sv_daily !== false, sv_sched: v?.sv_sched !== false, sv_overdue: v?.sv_overdue !== false, sv_tor: v?.sv_tor !== false, sv_dispute: v?.sv_dispute !== false });
 function pushSave(db2, guard, sub, device, prefs) {
   const had = get(db2, "SELECT COUNT(*) AS n FROM push_subs WHERE guard = ?", guard).n;
   if (!had && !guard.startsWith("ADMIN:")) pushForget(db2, guard);
@@ -27319,7 +27345,7 @@ function pushOverview(db2) {
       phones: mine.map((s) => ({ id: s.id, device: s.device, lastOk: s.last_ok, fails: s.fails, since: s.created_at })),
       sup: pushIsSv(g),
       svRule: R.svg[g] ?? null,
-      prefs: { logs: prefs.some((x) => x.logs), today: prefs.some((x) => x.today), sched: prefs.some((x) => x.sched), sv: prefs.some((x) => x.sv_fleet || x.sv_daily || x.sv_sched || x.sv_overdue || x.sv_tor) },
+      prefs: { logs: prefs.some((x) => x.logs), today: prefs.some((x) => x.today), sched: prefs.some((x) => x.sched), sv: prefs.some((x) => x.sv_fleet || x.sv_daily || x.sv_sched || x.sv_overdue || x.sv_tor || x.sv_dispute) },
       last: last.get(g) ? { at: last.get(g).at, title: last.get(g).title, type: last.get(g).type, opened: !!last.get(g).opened, ok: !!last.get(g).ok } : null
     };
   }).sort((a, b) => a.lg.localeCompare(b.lg, void 0, { numeric: true }));
@@ -27388,7 +27414,7 @@ async function pushAdmin(res, path, url, db2, me, method, req) {
 // Supervisor (B unit) alerts (Joey 2026-12-19): an option on Settings > Alerts, off until an admin turns it on.
 // Fleet change log entries, Daily changes updates, any change to a published schedule, and a noon summary of overdue logs.
 // Set per supervisor by an admin (Joey 2026-12-19): rules.svg = { B1: { fleet, daily, sched, overdue } }, all off by default.
-var PUSH_SV_KEYS = ["fleet", "daily", "sched", "overdue", "tor"];
+var PUSH_SV_KEYS = ["fleet", "daily", "sched", "overdue", "tor", "dispute"];
 function pushSvgIn(v) {
   const out = {};
   for (const [g, r] of Object.entries(v && typeof v === "object" ? v : {})) {
@@ -28207,7 +28233,7 @@ function createHostedServer(db2, opts) {
         return json(res, 502, { error: "Conditions are unavailable right now." }, { "cache-control": "no-store" });
       }
     }
-    if ((path === "/public/schedule" || path === "/public/week" || path === "/public/training" || path === "/public/watchtower/form" || path === "/public/watchtower/options" || path === "/public/watchtower/crew" || path === "/public/watchtower/last" || path === "/public/watchtower/fleet" || path === "/public/watchtower/me") && method === "GET" || path === "/public/pin" && method === "GET" || path.startsWith("/public/push/") && (method === "GET" || method === "POST") || (path === "/public/tor" || path === "/public/tor/new" || path === "/public/tor/cancel") && (method === "GET" || method === "POST") || (path === "/public/training/log" || path === "/public/training/skill" || path === "/public/training/undo" || path === "/public/watchtower/send" || path === "/public/pin/setup") && method === "POST") {
+    if ((path === "/public/schedule" || path === "/public/week" || path === "/public/training" || path === "/public/watchtower/form" || path === "/public/watchtower/options" || path === "/public/watchtower/crew" || path === "/public/watchtower/last" || path === "/public/watchtower/fleet" || path === "/public/watchtower/me") && method === "GET" || path === "/public/pin" && method === "GET" || path.startsWith("/public/push/") && (method === "GET" || method === "POST") || (path === "/public/tor" || path === "/public/tor/new" || path === "/public/tor/cancel") && (method === "GET" || method === "POST") || (path === "/public/training/log" || path === "/public/training/skill" || path === "/public/training/undo" || path === "/public/watchtower/send" || path === "/public/watchtower/dispute" || path === "/public/pin/setup") && method === "POST") {
       if (method === "POST" && req.headers["x-requested-with"] !== "bps") throw new HttpErr(403, "Request refused.");
       const ip = String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "").split(",").pop().trim();
       const now = Date.now();
