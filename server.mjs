@@ -26003,34 +26003,60 @@ function wtDayOf(v) {
   return Number.isNaN(d.getTime()) ? null : { day: beachToday(d), at: d.toISOString() };
 }
 var wtPullState = { at: 0, busy: null };
+function wtPullStore(db2, f, people, d) {
+  const rows = Array.isArray(d?.data) ? d.data : [];
+  for (const r of rows) {
+    if (!r || !r.id || r.draft) continue;
+    const items = (Array.isArray(r.answers) ? r.answers : []).flatMap((a) => Array.isArray(a?.items) ? a.items : []);
+    const dt = items.find((i) => i.type === "dateTime" && /date|time|when/i.test(i.label ?? "")) ?? items.find((i) => i.type === "dateTime");
+    const when = (dt && wtDayOf(Array.isArray(dt.value) ? dt.value[0] : dt.value)) || wtDayOf(r.creationDateTime);
+    if (!when) continue;
+    const names = items.filter((i) => i.type === "users").flatMap((i) => Array.isArray(i.value) ? i.value : []);
+    let u = r.submittedBy, p = wtPersonFor(people, u);
+    if (!p && names[0]) { u = names[0]; p = wtPersonFor(people, u); }
+    run(db2, "INSERT OR REPLACE INTO watchtower_responses (id, form_id, form_name, day, at, lg, wt_user, wt_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", wtStr(r.id, 100), f.id, wtStr(r.formName ?? f.name, 200), when.day, when.at, p ? String(p.lgNumber).toUpperCase() : "", wtStr(u?.id ?? "", 100), wtStr(u?.name ?? "", 120));
+  }
+  return rows.length;
+}
+var wtIso = (ms) => new Date(ms).toISOString().replace(/\.\d+Z$/, "Z");
 async function wtPull(db2) {
   const k = wtKeys();
   if (!k.id || !k.secret) return;
   wtRespTable(db2);
   const forms = wtGuardForms(db2).filter((f) => /squad|clean/i.test(f.name) || WT_STAND_RE.test(f.name));
   const people = all(db2, "SELECT data FROM app_docs WHERE collection = 'personnel' AND data IS NOT NULL").map((r) => JSON.parse(r.data)).filter((p) => p.lgNumber);
-  const since = new Date(Date.now() - 9 * 864e5).toISOString().replace(/\.\d+Z$/, "Z");
+  const now = Date.now(), since = wtIso(now - 9 * 864e5), pause = () => new Promise((r) => setTimeout(r, 150));
+  const q = (f, extra, page) => `/v2/forms/${encodeURIComponent(f.id)}/responses?${extra}&limit=100&page=${page}`;
+  // 1) Recent logs first, every form on its own, so one failing form or the history backfill can never hide today's logs.
+  for (const f of forms) {
+    try {
+      for (let page = 1; page <= 10; page++) {
+        const d = await wtCall(q(f, `startDate=${encodeURIComponent(since)}`, page));
+        wtPullStore(db2, f, people, d);
+        if (!d?.pagination?.hasNextPage) break;
+      }
+    } catch (e) { console.warn(`Watchtower pull (recent, ${f.name}) failed:`, e?.message ?? e); }
+  }
+  // 2) Whole history once per form (Joey 2026-12-18), in 14-day windows going back (the API wants modifiedBefore for data older than 14 days).
   db2.exec("CREATE TABLE IF NOT EXISTS watchtower_pull_state (form_id TEXT PRIMARY KEY, full_at TEXT)");
   for (const f of forms) {
-    // Joey (2026-12-18): the first pull of each form fetches its whole history; later pulls only the last 9 days.
-    const full = !get(db2, "SELECT full_at FROM watchtower_pull_state WHERE form_id = ?", f.id);
-    for (let page = 1; page <= (full ? 2000 : 5); page++) {
-      if (full && page > 1) await new Promise((r) => setTimeout(r, 150));
-      const d = await wtCall(`/v2/forms/${encodeURIComponent(f.id)}/responses?${full ? "" : `startDate=${encodeURIComponent(since)}&`}limit=100&page=${page}`);
-      for (const r of Array.isArray(d?.data) ? d.data : []) {
-        if (!r || !r.id || r.draft) continue;
-        const items = (Array.isArray(r.answers) ? r.answers : []).flatMap((a) => Array.isArray(a?.items) ? a.items : []);
-        const dt = items.find((i) => i.type === "dateTime" && /date|time|when/i.test(i.label ?? "")) ?? items.find((i) => i.type === "dateTime");
-        const when = (dt && wtDayOf(Array.isArray(dt.value) ? dt.value[0] : dt.value)) || wtDayOf(r.creationDateTime);
-        if (!when) continue;
-        const names = items.filter((i) => i.type === "users").flatMap((i) => Array.isArray(i.value) ? i.value : []);
-        let u = r.submittedBy, p = wtPersonFor(people, u);
-        if (!p && names[0]) { u = names[0]; p = wtPersonFor(people, u); }
-        run(db2, "INSERT OR REPLACE INTO watchtower_responses (id, form_id, form_name, day, at, lg, wt_user, wt_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", wtStr(r.id, 100), f.id, wtStr(r.formName ?? f.name, 200), when.day, when.at, p ? String(p.lgNumber).toUpperCase() : "", wtStr(u?.id ?? "", 100), wtStr(u?.name ?? "", 120));
+    if (get(db2, "SELECT full_at FROM watchtower_pull_state WHERE form_id = ?", f.id)) continue;
+    try {
+      let end = now - 9 * 864e5 + 36e5, empty = 0;
+      for (let w = 0; w < 200 && empty < 13; w++) {
+        const start = end - 14 * 864e5;
+        let got = 0;
+        for (let page = 1; page <= 50; page++) {
+          await pause();
+          const d = await wtCall(q(f, `startDate=${encodeURIComponent(wtIso(start))}&endDate=${encodeURIComponent(wtIso(end))}&modifiedBefore=${encodeURIComponent(wtIso(now))}`, page));
+          got += wtPullStore(db2, f, people, d);
+          if (!d?.pagination?.hasNextPage) break;
+        }
+        empty = got ? 0 : empty + 1;
+        end = start;
       }
-      if (!d?.pagination?.hasNextPage) break;
-    }
-    if (full) run(db2, "INSERT OR REPLACE INTO watchtower_pull_state (form_id, full_at) VALUES (?, datetime('now'))", f.id);
+      run(db2, "INSERT OR REPLACE INTO watchtower_pull_state (form_id, full_at) VALUES (?, datetime('now'))", f.id);
+    } catch (e) { console.warn(`Watchtower pull (history, ${f.name}) failed:`, e?.message ?? e); }
   }
 }
 function wtPullKick(db2, maxAgeMs = 18e4) {
