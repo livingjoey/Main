@@ -4293,17 +4293,17 @@ return{...d,tags,top,toff:["vacation","leave","training","other","swap_off"].inc
 return{sh,rng,days,T}}
 function tcAuditOf(p,ws){let a=p?.tcAudit?.[ws];return a&&a.by?a:null}
 function tcWhen(iso){let d=new Date(iso);return isNaN(+d)?"":d.toLocaleString("en-US",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})}
-function tcCard(e){if(!e)return"";let cur=Z.weekStart,ws=tcWs&&tcWs.pid===e.id?tcWs.ws:cur,W=tcWeek(e,ws),T=W.T,au=tcAuditOf(e,ws),r=W.rng,
+function tcCard(e){if(!e)return"";let cur=et(Et()),today=Et(),ws=tcWs&&tcWs.pid===e.id?tcWs.ws:Z.weekStart,isCur=ws===cur,W=tcWeek(e,ws),T=W.T,au=tcAuditOf(e,ws),r=W.rng,
 st=(k,lbl,n,sub)=>y`<div class="tc-st tc-${k}${n?"":" zero"}"><span class="k">${lbl}</span><span class="n">${n}</span><span class="s">${n?sub:"\u2014"}</span></div>`,
 dy=n=>`${n} day${n===1?"":"s"}`;
-return y`<section class="card tc-card" aria-label="Timecard" data-tc-ws="${ws}">
+return y`<section class="card tc-card${isCur?" tc-cur":""}" aria-label="Timecard" data-tc-ws="${ws}">
 <div class="tc-head"><h3 class="h3">Timecard</h3><span class="sal-pill">${L("lock",12)} Admins only</span>
-<div class="tc-wk"><button type="button" class="icon-btn tc-arr" data-tc-wk="-7" aria-label="Previous week">${L("left",16)}</button><strong>Week of ${we(ws)} \u2013 ${we(ze(ws,6))}</strong><button type="button" class="icon-btn tc-arr" data-tc-wk="7" aria-label="Next week">${L("right",16)}</button>${ws!==cur?y`<button type="button" class="btn small" data-tc-wk="0">Back to ${we(cur)}</button>`:""}</div></div>
+<div class="tc-wk"><button type="button" class="icon-btn tc-arr" data-tc-wk="-7" aria-label="Previous week">${L("left",16)}</button><strong class="tc-lbl">Week of ${we(ws)} \u2013 ${we(ze(ws,6))}${isCur?y`<span class="tw-tag">This week</span>`:""}</strong><button type="button" class="icon-btn tc-arr" data-tc-wk="7" aria-label="Next week">${L("right",16)}</button><button type="button" class="btn small tw-btn${isCur?" tw-on":""}" data-tc-wk="0" aria-pressed="${isCur}">${isCur?L("check",13):""} This week</button></div></div>
 <div class="tc-stats">${st("li","Late in",T.li[0],tcDur(T.li[1]))}${st("ei","Early in",T.ei[0],tcDur(T.ei[1]))}${st("eo","Early out",T.eo[0],tcDur(T.eo[1]))}${st("lo","Late out",T.lo[0],tcDur(T.lo[1]))}
 <div class="tc-st tc-ot${r.ot?"":" zero"}"><span class="k">Overtime</span><span class="n">${r.ot} h</span><span class="s">${e.partTime?"Part time":r.ot?r.rate==null?"Set an hourly rate":bpoMoney(r.paid):"\u2014"}</span></div>
 ${st("sk","Sick",T.sk[0],`${dy(T.sk[0])} \xB7 ${T.sk[1]} h`)}${st("va","Vacation",T.va[0],`${dy(T.va[0])} \xB7 ${T.va[1]} h`)}${st("ph","Pers. holiday",T.ph[0],`${dy(T.ph[0])} \xB7 ${T.ph[1]} h`)}${st("nc","No show",T.nc[0],dy(T.nc[0]))}</div>
-<div class="tc-days">${W.days.map(d=>{let regOff=d.off&&!d.shift&&!d.toff;return y`<div class="tc-day${d.top?` tc-t-${d.top}`:""}${regOff||d.toff&&!d.shift?" off":""}">
-<div class="tc-dn"><strong>${yt[qt(d.date)]}</strong><span>${Number(d.date.slice(5,7))}/${Number(d.date.slice(8,10))}</span></div>
+<div class="tc-days">${W.days.map(d=>{let regOff=d.off&&!d.shift&&!d.toff;return y`<div class="tc-day${d.date===today?" tc-today":""}${d.top?` tc-t-${d.top}`:""}${regOff||d.toff&&!d.shift?" off":""}">
+<div class="tc-dn"><strong>${yt[qt(d.date)]}${d.date===today?y`<span class="tw-tag">Today</span>`:""}</strong><span>${Number(d.date.slice(5,7))}/${Number(d.date.slice(8,10))}</span></div>
 <div class="tc-body"><span class="tc-sh">${d.shift||d.posts.length?`${W.sh.start.replace(":","")}\u2013${W.sh.end.replace(":","")}${d.posts.length?` \xB7 ${d.posts.join(", ")}`:""}`:regOff?"Regular day off":d.toff?"Time off":"Not scheduled"}</span>
 <span class="tc-tags">${d.tags.map(x=>y`<span class="tc-pill tc-${x.k}" title="${x.why||""}">${x.t}</span>`)}</span></div>
 <div class="tc-hrs"><span>Hours</span><span>${d.worked} h</span></div></div>`})}</div>
@@ -4311,16 +4311,16 @@ ${st("sk","Sick",T.sk[0],`${dy(T.sk[0])} \xB7 ${T.sk[1]} h`)}${st("va","Vacation
 <span class="tc-au-by muted small">${au?`Audited by ${au.by} \xB7 ${tcWhen(au.at)}`:""}</span>
 <button type="button" class="btn tc-audit${au?" on":""}" id="tc-audit" aria-pressed="${!!au}">${L("check",15)} ${au?"Timecard audited":"Timecard audit"}</button></div>
 </section>`}
-function tcBind(root,p,save){Y("[data-tc-wk]",root).forEach(b=>b.onclick=()=>{let n=Number(b.dataset.tcWk),cur=Z.weekStart,ws=tcWs&&tcWs.pid===p.id?tcWs.ws:cur;tcWs={pid:p.id,ws:n?ze(ws,n):cur},We(!0)});
+function tcBind(root,p,save){Y("[data-tc-wk]",root).forEach(b=>b.onclick=()=>{let n=Number(b.dataset.tcWk),cur=Z.weekStart,ws=tcWs&&tcWs.pid===p.id?tcWs.ws:cur;tcWs={pid:p.id,ws:n?ze(ws,n):et(Et())},We(!0)});
 let a=D("#tc-audit",root);a&&(a.onclick=()=>{let ws=D(".tc-card",root)?.dataset.tcWs;if(!ws)return;let m={...p.tcAudit??{}},was=!!tcAuditOf(p,ws);was?delete m[ws]:m[ws]={by:Q(),at:new Date().toISOString()};a.disabled=!0;Promise.resolve(save({tcAudit:m},was?`Timecard audit cleared for the week of ${we(ws)}.`:`${p.lgNumber}: timecard audited for the week of ${we(ws)}.`)).then(()=>We(!0));ne(Q(),was?"Cleared timecard audit":"Timecard audited",`${p.lgNumber} \xB7 week of ${ws}`)})}
 
 var Og={render(){bpeSync();let E=!!P.weeks.get(Z.weekStart)?._edit,e=Ta(Z.weekStart),t=e.totals,r=t.openSlots?Math.round(t.filled/t.openSlots*100):0,n=e.status==="published";return n&&(_.selected=null),y`
       <header class="topbar${Z.weekStart===et(ll())?" is-current":""}">
         <div class="weeknav">
           <button type="button" class="icon-btn boxed" id="prev" aria-label="Previous week">${L("left",16)}</button>
-          <div><div class="eyebrow">Weekly schedule</div><h1 class="h1">${$r(Z.weekStart)}</h1></div>
+          <div><div class="eyebrow">Weekly schedule${Z.weekStart===et(Et())?y`<span class="tw-tag">This week</span>`:""}</div><h1 class="h1">${$r(Z.weekStart)}</h1></div>
           <button type="button" class="icon-btn boxed" id="next" aria-label="Next week">${L("right",16)}</button>
-          <button type="button" class="btn small ghost" id="today">This week</button>
+          <button type="button" class="btn small ghost tw-btn${Z.weekStart===et(Et())?" tw-on":""}" id="today" aria-pressed="${Z.weekStart===et(Et())}">${Z.weekStart===et(Et())?L("check",13):""} This week</button>
         </div>
         ${E?bpePill(Z.weekStart):y`<span class="pill ${n?"pub":"draft"}">${n?"Published":"Draft"}</span>`}
         ${n?y`<span class="live-sign" title="Published: lifeguards can see this week in Quick Access"><span class="live-dot" aria-hidden="true"></span>LIVE</span>`:""}
@@ -4493,13 +4493,13 @@ var sr={view:"week",q:""},El=[{id:"vacation",label:"Vacation",short:"VAC"},{id:"
       ${t.map(n=>{let a=P.personnel.get(n.personnelId);return y`<div class="ov-item"><span class="mx ${vu[n.type]} tag-cell">${Fo(n.type).short}</span><div class="grow1"><strong><span class="mono">${a?.lgNumber??"?"}</span> · ${Fo(n.type).label}</strong><div class="muted small">${we(n.startDate)}${n.endDate!==n.startDate?` \u2013 ${we(n.endDate)}`:""}${n.note?` \xB7 ${n.note}`:""}</div></div><button type="button" class="icon-btn" data-del-to="${n.id}" aria-label="Remove override">${L("x",14)}</button></div>`})}
     </div>${swLog()}`}var qg={render(){return y`
       <header class="topbar${sr.view==="week"&&Z.weekStart===et(ll())&&P.weeks.get(Z.weekStart)?.status==="published"?" to-cur-pub":""}">
-        <div><div class="eyebrow">Time off &amp; availability</div><h1 class="h1">${sr.view==="week"?`Who's working, ${$r(Z.weekStart)}`:sr.view==="requests"?"Time off requests":"Regular weekly pattern"}</h1></div>
+        <div><div class="eyebrow">Time off &amp; availability${sr.view==="week"&&Z.weekStart===et(Et())?y`<span class="tw-tag">This week</span>`:""}</div><h1 class="h1">${sr.view==="week"?`Who's working, ${$r(Z.weekStart)}`:sr.view==="requests"?"Time off requests":"Regular weekly pattern"}</h1></div>
         <div class="tabs" role="tablist" aria-label="View">
           <button type="button" role="tab" class="tab${sr.view==="pattern"?" on":""}" aria-selected="${sr.view==="pattern"}" data-view="pattern">Regular weekly pattern</button>
           <button type="button" role="tab" class="tab${sr.view==="week"?" on":""}" aria-selected="${sr.view==="week"}" data-view="week">This week, with overrides</button>
           <button type="button" role="tab" class="tab${sr.view==="requests"?" on":""}" aria-selected="${sr.view==="requests"}" data-view="requests">Requests${torPending().length?y` <span class="tor-cnt">${torPending().length}</span>`:""}</button>
         </div>
-        ${sr.view==="week"?y`<div class="weeknav"><button type="button" class="icon-btn boxed" id="to-prev" aria-label="Previous week">${L("left",16)}</button><button type="button" class="btn small ghost" id="to-today">This week</button><button type="button" class="icon-btn boxed" id="to-next" aria-label="Next week">${L("right",16)}</button></div>`:""}
+        ${sr.view==="week"?y`<div class="weeknav"><button type="button" class="icon-btn boxed" id="to-prev" aria-label="Previous week">${L("left",16)}</button><button type="button" class="btn small ghost tw-btn${Z.weekStart===et(Et())?" tw-on":""}" id="to-today" aria-pressed="${Z.weekStart===et(Et())}">${Z.weekStart===et(Et())?L("check",13):""} This week</button><button type="button" class="icon-btn boxed" id="to-next" aria-label="Next week">${L("right",16)}</button></div>`:""}
         <div class="spacer"></div>
         ${sr.view==="requests"?"":y`<label class="search narrow">${L("search",15)}<input type="search" id="to-q" placeholder="Filter ID or name" aria-label="Filter lifeguards" value="${sr.q}"></label>`}
       </header>${sr.view==="requests"?torPage():y`
@@ -7547,6 +7547,20 @@ html.tor-lock{overflow:hidden}
 })();
 </script>
 <style id="tc-css">
+/* "This week" highlight shared by weekly views (Joey 2026-12-20) */
+.tw-tag{display:inline-block;margin-left:8px;padding:2px 8px;border-radius:999px;background:#1f6b33;color:#fff;font:800 10px/1.4 var(--sans);letter-spacing:.1em;text-transform:uppercase;vertical-align:middle}
+.tw-btn{display:inline-flex;align-items:center;gap:5px}
+.tw-btn.tw-on{background:#e3f5e6;color:#1f6b33;border-color:#b9e2c0;box-shadow:inset 0 0 0 1px #b9e2c0}
+:root[data-theme="dark"] .tw-btn.tw-on{background:#14301f;color:#7fd69b;border-color:#2f6b40;box-shadow:inset 0 0 0 1px #2f6b40}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .tw-btn.tw-on{background:#14301f;color:#7fd69b;border-color:#2f6b40;box-shadow:inset 0 0 0 1px #2f6b40}}
+.tc-card.tc-cur{border-color:#b9e2c0;box-shadow:inset 4px 0 0 #1f6b33}
+.tc-card.tc-cur .tc-lbl{background:#e3f5e6;color:#1f6b33;border-radius:8px;padding:4px 8px}
+:root[data-theme="dark"] .tc-card.tc-cur .tc-lbl{background:#14301f;color:#7fd69b}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .tc-card.tc-cur .tc-lbl{background:#14301f;color:#7fd69b}}
+.tc-day.tc-today{outline:2px solid #1f6b33;outline-offset:-1px}
+.tc-dn .tw-tag{margin-left:6px;font-size:9px;padding:1px 6px;color:#fff}
+.tc-wk .tc-lbl{display:inline-flex;align-items:center}
+
 /* Timecard audit card (Personnel profile) */
 .tc-card{--tc-red:#c8372d;--tc-redbg:#fdecea;--tc-sky:#1d6fb8;--tc-skybg:#e8f1fb;--tc-amb:#a65b00;--tc-ambbg:#fff4e2;--tc-ambln:#f0c27a;--tc-pur:#7a3fb0;--tc-purbg:#f3ebfb;--tc-grn:#1f7a3f;--tc-grnbg:#e6f5ea;--tc-teal:#0f766e;--tc-tealbg:#e2f4f1;--tc-blk:#7a1010;--tc-blkbg:#f8dcdc;display:flex;flex-direction:column;gap:14px}
 :root[data-theme="dark"] .tc-card{--tc-redbg:#3a1d1b;--tc-red:#ff8a80;--tc-skybg:#13263b;--tc-sky:#7db8f0;--tc-ambbg:#3a2a12;--tc-amb:#f4b860;--tc-ambln:#7a5a22;--tc-purbg:#2b1f3a;--tc-pur:#c9a2f0;--tc-grnbg:#14301f;--tc-grn:#7fd69b;--tc-tealbg:#0f2e2b;--tc-teal:#6fd3c6;--tc-blkbg:#3d1414;--tc-blk:#ff9c9c}
@@ -7592,6 +7606,7 @@ html.tor-lock{overflow:hidden}
 @media (max-width:1100px){.tc-stats{grid-template-columns:repeat(5,minmax(0,1fr))}}
 @media (max-width:760px){
  .tc-wk{margin-left:0;width:100%;justify-content:space-between}
+ .tc-wk{flex-wrap:wrap}.tc-wk .tw-btn{flex-basis:100%;justify-content:center}.tc-wk .tc-lbl{flex:1;justify-content:center;flex-wrap:wrap;text-align:center}
  .tc-stats{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
  .tc-st{padding:7px 8px}.tc-st .n{font-size:17px}
  .tc-days{grid-template-columns:1fr;gap:6px}
