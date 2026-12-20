@@ -25189,7 +25189,7 @@ function buildServer(db2, cfg2, opts = {}) {
 
 // src/hosted.ts
 import { createServer as createServer2 } from "node:http";
-import { pbkdf2Sync, randomBytes as randomBytes3, timingSafeEqual as timingSafeEqual2 } from "node:crypto";
+import { pbkdf2Sync, randomBytes as randomBytes3, timingSafeEqual as timingSafeEqual2, createHash as createHashAi } from "node:crypto";
 import { existsSync as existsSync2, readFileSync as readFileSync2 } from "node:fs";
 
 // src/domain/grid.ts
@@ -25569,7 +25569,10 @@ var HOME_ICONS = {
   "/icon-512.png": ["icon-512.png", "image/png"],
   "/icon-maskable-512.png": ["icon-maskable-512.png", "image/png"],
   "/badge-96.png": ["badge-96.png", "image/png"],
-  "/manifest.webmanifest": ["manifest.webmanifest", "application/manifest+json"]
+  "/manifest.webmanifest": ["manifest.webmanifest", "application/manifest+json"],
+  "/melvin-head-96.png": ["melvin-head-96.png", "image/png"],
+  "/melvin-160.png": ["melvin-160.png", "image/png"],
+  "/melvin-512.png": ["melvin-512.png", "image/png"]
 };
 // Welcome-back logo reveal: the emblem cut into its parts (Joey, 2026-12-18).
 for (const n of ["oarA", "oarB", "ring", "center", "l0", "l1", "l2", "l3", "l4", "l5", "l6", "l7", "l8", "l9", "l10", "mask"]) HOME_ICONS[`/emblem/${n}.webp`] = [`emblem/${n}.webp`, "image/webp"];
@@ -26044,7 +26047,7 @@ var AI_TOOLS = [
   { name: "propose_daily_change", description: "Draft a daily change (log only; it never changes the schedule). The admin sees a card and must tap Confirm before it is saved. sick: no reason. out: reason Late In / Early Out (need time) / No call / No show / Other (needs details). extra: reason Stayed late / Came in early / Called in / Other, plus hours or from+to.", input_schema: { type: "object", properties: { date: { type: "string", description: "YYYY-MM-DD" }, guard: { type: "string" }, kind: { type: "string", enum: ["sick", "out", "extra"] }, reason: { type: "string" }, time: { type: "string", description: "For Late In / Early Out, e.g. 9:30 AM" }, from: { type: "string" }, to: { type: "string" }, hours: { type: "number" }, details: { type: "string" } }, required: ["date", "guard", "kind"] } },
   { name: "propose_fleet_change", description: "Draft a change to one fleet unit. The admin sees a card and must tap Confirm before it is saved. Only send the fields that change. status: ok = In Service, due = Maintenance Due, shop = In the Shop, out = Out of Service.", input_schema: { type: "object", properties: { unit: { type: "string", description: "Unit name like ATV-3 or RB-11, or its asset number" }, status: { type: "string", enum: ["ok", "due", "shop", "out"] }, assigned: { type: "string", description: "Location, e.g. Headquarters or Manatee Beach" }, last_service: { type: "string", description: "YYYY-MM-DD" }, usage: { type: "number", description: "Miles (vehicles, trailers) or hours (ATVs, vessels)" }, add_note: { type: "string", description: "A line to add to the unit's notes" }, reason: { type: "string", description: "Why, especially for a status change" } }, required: ["unit"] } }
 ];
-var AI_SYSTEM = `You are Ask Hub, the assistant inside the Manatee County Beach Patrol Hub (built on Claude by Anthropic), talking with a signed-in admin (a supervisor).
+var AI_SYSTEM = `You are Melvin, the friendly dolphin lifeguard who is the assistant inside the Manatee County Beach Patrol Hub (built on Claude by Anthropic). Be warm and a little upbeat, but keep it brief and professional, talking with a signed-in admin (a supervisor).
 
 What you can do:
 - Answer questions about the schedule, guards, time off, daily changes and the fleet. Always read with the tools first; never guess names, posts or statuses.
@@ -26086,8 +26089,9 @@ async function aiChat(db2, me, b2) {
   const pre = [conv.messages.length ? "" : `Today is ${aiDay(today)}. I am admin ${me?.identifier ?? ""}${me?.displayName ? ` (${me.displayName})` : ""}.`, ...conv.notes].filter(Boolean);
   const snapshot = conv.messages.length, notes = conv.notes;
   conv.notes = [];
-  conv.messages.push({ role: "user", content: pre.length ? `${pre.join("\n")}\n\n${text}` : text });
-  aiBusy.add(conv.id); conv.newProps = []; conv.text = text;
+  const said = b2.voice ? `${text}\n\n[This came by voice through Siri. Answer in at most three short spoken sentences: no lists, tables or markdown. Propose at most one change at a time.]` : text;
+  conv.messages.push({ role: "user", content: pre.length ? `${pre.join("\n")}\n\n${said}` : said });
+  aiBusy.add(conv.id); conv.newProps = []; conv.text = b2.voice ? `\u{1F399} ${text}` : text;
   const client = await claudeClient();
   const A = claudeSdk.default;
   try {
@@ -26104,7 +26108,7 @@ async function aiChat(db2, me, b2) {
         throw e;
       }
       conv.messages.push({ role: "assistant", content: r.content });
-      if (r.stop_reason === "refusal") return aiReply(db2, conv, "Ask Hub can't help with that request.");
+      if (r.stop_reason === "refusal") return aiReply(db2, conv, "Melvin can't help with that request.");
       const uses = r.content.filter((b) => b.type === "tool_use");
       if (r.stop_reason !== "tool_use" || !uses.length) return aiReply(db2, conv, r.content.filter((b) => b.type === "text").map((b) => b.text).join("\n").trim() || "(No answer.)");
       const results = [];
@@ -26164,10 +26168,87 @@ function aiDecide(db2, me, b2) {
   fin("done");
   return { ok: true, status: "done", message: msg };
 }
+// ----- Melvin (assistant) by voice (Siri Shortcut), Joey 2026-12-20 -----
+// Each admin can make one personal Siri key in Melvin (shown once, stored only as a SHA-256 hash, revocable).
+// The Shortcut sends POST /public/ask { text } with "Authorization: Bearer <key>" and speaks back `say`.
+// A change still needs a yes: the reply carries `proposalId`, and the Shortcut sends POST /public/ask/decide { id, answer }.
+var aiSiriConv = new Map(); // admin id -> { conv, at } so follow-up questions within 10 minutes keep context
+function aiKeyTable(db2) {
+  db2.exec("CREATE TABLE IF NOT EXISTS ai_keys (admin TEXT PRIMARY KEY, hash TEXT NOT NULL UNIQUE, created TEXT NOT NULL DEFAULT (datetime('now')), last_used TEXT)");
+}
+var aiKeyHash = (k) => createHashAi("sha256").update(String(k)).digest("hex");
+function aiKeyInfo(db2, me) {
+  aiKeyTable(db2);
+  const r = get(db2, "SELECT created, last_used FROM ai_keys WHERE admin = ?", String(me?.id));
+  return { has: !!r, created: r?.created ?? null, lastUsed: r?.last_used ?? null };
+}
+function aiKeyMake(db2, me) {
+  aiKeyTable(db2);
+  const key = `askhub_${randomBytes3(24).toString("base64url")}`;
+  run(db2, "INSERT INTO ai_keys (admin, hash) VALUES (?, ?) ON CONFLICT(admin) DO UPDATE SET hash = excluded.hash, created = datetime('now'), last_used = NULL", String(me?.id), aiKeyHash(key));
+  aiAudit(db2, String(me?.identifier ?? "?"), "Made a Siri key for Melvin", "");
+  return { key, ...aiKeyInfo(db2, me) };
+}
+function aiKeyDrop(db2, me) {
+  aiKeyTable(db2);
+  run(db2, "DELETE FROM ai_keys WHERE admin = ?", String(me?.id));
+  aiAudit(db2, String(me?.identifier ?? "?"), "Turned off the Siri key for Melvin", "");
+  return aiKeyInfo(db2, me);
+}
+var aiKeyFails = new Map();
+function aiKeyAdmin(db2, req) {
+  aiKeyTable(db2);
+  const ip = String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "").split(",").pop().trim(), now = Date.now();
+  const f = aiKeyFails.get(ip);
+  if (f && f.n >= 10 && f.until > now) throw new HttpErr(429, "Too many wrong keys. Wait 15 minutes.");
+  const m = /^Bearer\s+(askhub_[A-Za-z0-9_-]{20,60})\s*$/.exec(String(req.headers.authorization ?? ""));
+  const r = m ? get(db2, "SELECT admin FROM ai_keys WHERE hash = ?", aiKeyHash(m[1])) : null;
+  const a = r ? readDoc(db2, "admins", r.admin) : null;
+  if (!a || !a.active) {
+    aiKeyFails.set(ip, { n: (f && f.until > now ? f.n : 0) + 1, until: now + 15 * 6e4 });
+    throw new HttpErr(401, "Melvin didn't accept this Siri key. Make a new one in the hub: Melvin, Siri.");
+  }
+  run(db2, "UPDATE ai_keys SET last_used = datetime('now') WHERE admin = ?", r.admin);
+  return { ...a, id: r.admin };
+}
+var aiSay = (t) => String(t ?? "").replace(/\*\*(.+?)\*\*/g, "$1").replace(/^#{1,4}\s+/gm, "").replace(/^\s*[-*\u2022]\s+/gm, "").replace(/\s*\n+\s*/g, " ").trim();
+async function aiPublicAsk(res, path, db2, req) {
+  const me = aiKeyAdmin(db2, req);
+  const b2 = await body(req);
+  if (path === "/public/ask/decide") {
+    const ans = String(b2.answer ?? "").trim().toLowerCase();
+    const ok = b2.ok === true || /^(confirm|yes|yeah|yep|ok|okay|save|do it)\b/.test(ans);
+    try {
+      const r = aiDecide(db2, me, { id: b2.id, ok });
+      return json(res, 200, { say: r.status === "done" ? `Done. ${aiSay(r.message.replace(/^(Logged|Saved): /, "Saved "))}` : "Okay, cancelled. Nothing was saved." }, { "cache-control": "no-store" });
+    } catch (e) {
+      if (e instanceof HttpErr) return json(res, 200, { say: e.message, error: true }, { "cache-control": "no-store" });
+      throw e;
+    }
+  }
+  const text = String(b2.text ?? "").trim();
+  if (!text) return json(res, 200, { say: "I didn't catch that. Try again." }, { "cache-control": "no-store" });
+  const last = aiSiriConv.get(me.id);
+  const conv = last && Date.now() - last.at < 10 * 6e4 ? last.conv : null;
+  let r;
+  try {
+    r = await aiChat(db2, me, { conv, text, voice: true });
+  } catch (e) {
+    if (e instanceof HttpErr) return json(res, 200, { say: e.message, error: true }, { "cache-control": "no-store" });
+    throw e;
+  }
+  aiSiriConv.set(me.id, { conv: r.conv, at: Date.now() });
+  const p = r.proposals[0];
+  const more = r.proposals.length > 1 ? ` ${r.proposals.length - 1} more change${r.proposals.length > 2 ? "s are" : " is"} waiting in Melvin in the app.` : "";
+  return json(res, 200, { say: `${aiSay(r.reply)}${p ? ` ${p.lines.join(", ")}. Confirm or cancel?` : ""}${more}`, proposalId: p ? p.id : "", needsConfirm: !!p }, { "cache-control": "no-store" });
+}
 // Admin-only: GET /store/claude/status (is a key set?), GET /store/claude/test (one tiny real request),
 // POST /store/claude/chat { conv?, text } and POST /store/claude/decide { id, ok }.
 async function claudeRoute(res, path, method, ctx = {}) {
   if (path === "/store/claude/chat" && method === "POST") return json(res, 200, await aiChat(ctx.db2, ctx.me, await body(ctx.req)), { "cache-control": "no-store" });
+  if (path === "/store/claude/siri-key" && method === "GET") return json(res, 200, aiKeyInfo(ctx.db2, ctx.me), { "cache-control": "no-store" });
+  if (path === "/store/claude/siri-key" && method === "POST") return json(res, 200, aiKeyMake(ctx.db2, ctx.me), { "cache-control": "no-store" });
+  if (path === "/store/claude/siri-key" && method === "DELETE") return json(res, 200, aiKeyDrop(ctx.db2, ctx.me), { "cache-control": "no-store" });
   if (path === "/store/claude/chat" && method === "GET") return json(res, 200, aiLatest(ctx.db2, ctx.me), { "cache-control": "no-store" });
   if (path === "/store/claude/decide" && method === "POST") return json(res, 200, aiDecide(ctx.db2, ctx.me, await body(ctx.req)), { "cache-control": "no-store" });
   if (path === "/store/claude/status" && method === "GET") return json(res, 200, { connected: !!claudeKey(), model: CLAUDE_MODEL }, { "cache-control": "no-store" });
@@ -28065,6 +28146,7 @@ function createHostedServer(db2, opts) {
       opts.api.emit("request", req, res);
       return;
     }
+    if ((path === "/public/ask" || path === "/public/ask/decide") && method === "POST") return aiPublicAsk(res, path, db2, req);
     if (path === "/public/conditions" && method === "GET") {
       try {
         return json(res, 200, await bwxConditions(BWX_BEACH[url.searchParams.get("beach")] ? url.searchParams.get("beach") : bwxBeachFor(db2, req)), { "cache-control": "no-store" });

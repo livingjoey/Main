@@ -7218,13 +7218,15 @@ html.tor-lock{overflow:hidden}
 @media (max-width:760px){.ar{padding:16px 12px 30px}.ar-strip{display:grid;grid-template-columns:1fr;gap:8px}.ar-chip{min-width:0}.ar-meter{width:100%}.ar-sets{grid-template-columns:1fr}.ar-go{margin-left:0;width:100%;justify-content:center}.ar-seg{width:100%}.ar-seg button{flex:1;padding:8px 0}.ar-pick{width:100%}.ar-tbl .hm{display:none}.ar-tbl td .ar-ct{display:none}.ar-tbl td,.ar-tbl th{padding:9px 6px}.ar-tbl tr.yr td{white-space:normal}.ar-card{padding:16px 14px}}
 </style>
 <style id="ai-css">
-/* Ask Hub (Joey 2026-12-20; was "Ask Claude"): admin assistant drawer, opened from the rail. */
-.ai-navi svg{color:#f4b860}
+/* Melvin (Joey 2026-12-20; was "Ask Claude", then "Ask Hub"): admin assistant drawer, opened from the rail. */
+
 .ai-drawer{position:fixed;top:0;right:0;bottom:0;width:min(430px,100vw);z-index:60;display:flex;flex-direction:column;background:var(--surface);color:var(--ink);border-left:1px solid var(--line);box-shadow:var(--shadow);transform:translateX(105%);transition:transform .22s ease;font-family:inherit}
 .ai-drawer.open{transform:none}
 .ai-hd{display:flex;align-items:center;gap:10px;padding:14px 14px 12px 18px;border-bottom:1px solid var(--line)}
 .ai-hd h2{margin:0;font-size:17px;font-weight:700;flex:1;display:flex;align-items:center;gap:8px}
-.ai-hd h2 svg{color:#d97a1e}
+.ai-hd h2 img{border-radius:50%;background:var(--accent-soft)}
+.ai-navi img{border-radius:50%;background:#e6f0f7;margin-top:-2px}
+.ai-hero{display:block;margin:6px auto 10px}
 .ai-ib{border:1px solid var(--line);background:var(--surface);color:var(--muted);border-radius:9px;height:34px;padding:0 10px;font:600 13px inherit;font-family:inherit;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
 .ai-ib:hover{color:var(--ink);border-color:var(--line2)}
 .ai-log{flex:1;overflow-y:auto;padding:16px 16px 8px;display:flex;flex-direction:column;gap:10px}
@@ -7256,6 +7258,14 @@ html.tor-lock{overflow:hidden}
 .ai-send{width:44px;height:44px;border-radius:12px;border:0;background:var(--accent);color:#fff;cursor:pointer;display:grid;place-items:center;flex:none}
 .ai-send:disabled{opacity:.5;cursor:default}
 .ai-note{font-size:12px;color:var(--muted);padding:0 16px 8px}
+.ai-siri{position:absolute;inset:61px 0 0;background:var(--surface);overflow-y:auto;padding:16px 18px 24px;font-size:14px;line-height:1.45}
+.ai-siri h3{margin:0 0 6px;font-size:16px}.ai-siri p{margin:0 0 10px}.ai-siri ol{padding-left:20px;margin:6px 0 12px}.ai-siri li{margin:0 0 8px}
+.ai-siri code,.ai-key{font-family:var(--mono);font-size:12.5px;background:var(--surface2);border-radius:6px;padding:1px 5px;overflow-wrap:anywhere}
+.ai-key{display:block;padding:10px 12px;margin:6px 0;border:1px dashed var(--accent);user-select:all}
+.ai-siri .btns{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 14px}
+.ai-siri .btns button{height:38px;border-radius:10px;padding:0 14px;font:700 13.5px inherit;font-family:inherit;cursor:pointer;border:1px solid var(--line2);background:var(--surface);color:var(--ink)}
+.ai-siri .btns button.pri{background:var(--accent);border-color:var(--accent);color:#fff}
+.ai-siri .warn{color:var(--warn-ink);background:var(--warn-soft);border-radius:10px;padding:8px 10px}
 </style>
 <script id="ai-js">
 (() => {
@@ -7286,14 +7296,15 @@ html.tor-lock{overflow:hidden}
   }
   function build() {
     const d = document.createElement("aside");
-    d.className = "ai-drawer"; d.setAttribute("role", "dialog"); d.setAttribute("aria-label", "Ask Hub"); d.setAttribute("aria-hidden", "true");
-    d.innerHTML = `<div class="ai-hd"><h2>${SPARK}Ask Hub</h2><button type="button" class="ai-ib" id="ai-new" title="Start a new chat">New chat</button><button type="button" class="ai-ib" id="ai-x" aria-label="Close">\u2715</button></div>
+    d.className = "ai-drawer"; d.setAttribute("role", "dialog"); d.setAttribute("aria-label", "Melvin"); d.setAttribute("aria-hidden", "true");
+    d.innerHTML = `<div class="ai-hd"><h2><img src="/melvin-head-96.png" alt="" width="30" height="30">Ask Melvin</h2><button type="button" class="ai-ib" id="ai-siri-b" title="Talk to Melvin with Siri">Siri</button><button type="button" class="ai-ib" id="ai-new" title="Start a new chat">New chat</button><button type="button" class="ai-ib" id="ai-x" aria-label="Close">\u2715</button></div>
       <div class="ai-log" id="ai-log" aria-live="polite"></div>
-      <div class="ai-note">Only you see your chats. Changes are saved only when you tap Confirm.</div>
-      <form class="ai-ft" id="ai-form"><textarea id="ai-in" rows="1" placeholder="Ask about the schedule or fleet\u2026" aria-label="Message Ask Hub"></textarea><button class="ai-send" id="ai-go" aria-label="Send"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13M13 6l6 6-6 6"/></svg></button></form>`;
+      <div class="ai-note">Only you see your chats with Melvin. Changes are saved only when you tap Confirm.</div>
+      <form class="ai-ft" id="ai-form"><textarea id="ai-in" rows="1" placeholder="Ask about the schedule or fleet\u2026" aria-label="Message Melvin"></textarea><button class="ai-send" id="ai-go" aria-label="Send"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13M13 6l6 6-6 6"/></svg></button></form>`;
     document.body.appendChild(d);
     S.el = d;
     d.querySelector("#ai-x").onclick = close;
+    d.querySelector("#ai-siri-b").onclick = () => d.querySelector(".ai-siri") ? d.querySelector(".ai-siri").remove() : siri();
     d.querySelector("#ai-new").onclick = () => { S.conv = null; d.querySelector("#ai-log").innerHTML = ""; empty(); d.querySelector("#ai-in").focus(); };
     const inp = d.querySelector("#ai-in");
     inp.addEventListener("input", () => { inp.style.height = "auto"; inp.style.height = Math.min(140, inp.scrollHeight) + "px"; });
@@ -7303,10 +7314,42 @@ html.tor-lock{overflow:hidden}
     empty();
   }
   const log = () => S.el.querySelector("#ai-log");
+  // Siri setup: one personal key per admin + the Shortcut recipe.
+  async function siri(made) {
+    S.el.querySelector(".ai-siri")?.remove();
+    const p = document.createElement("div"); p.className = "ai-siri"; S.el.appendChild(p);
+    let info = { has: false };
+    try { info = made || await call("/store/claude/siri-key"); } catch (e) { p.innerHTML = `<p class="warn">${esc(e.message)}</p>`; return; }
+    const host = location.origin, key = made?.key;
+    const when = (t) => t ? new Date(t.replace(" ", "T") + "Z").toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "never";
+    p.innerHTML = `<h3>Melvin with Siri</h3>
+      <p>Say <strong>“Hey Siri, Ask Melvin”</strong>, ask your question out loud, and Melvin answers out loud. For a change, Siri reads it back and you say <strong>Confirm</strong> or <strong>Cancel</strong>.</p>
+      ${key ? `<p><strong>Your Siri key</strong> (shown only now, copy it into the Shortcut):</p><span class="ai-key">${esc(key)}</span><div class="btns"><button type="button" class="pri" id="ai-k-copy">Copy key</button></div>`
+        : `<p>${info.has ? `Your Siri key was made ${esc(when(info.created))}, last used ${esc(when(info.lastUsed))}.` : "You don't have a Siri key yet."}</p>`}
+      <div class="btns">${key ? "" : `<button type="button" class="pri" id="ai-k-make">${info.has ? "Make a new key" : "Make my Siri key"}</button>`}${info.has ? `<button type="button" id="ai-k-off">Turn off Siri</button>` : ""}<button type="button" id="ai-k-back">Back to chat</button></div>
+      <p class="muted small">The key works only for Melvin, as you. Anyone with it can ask questions as you, but changes still need Confirm. Making a new key or turning Siri off stops the old one right away.</p>
+      <h3>Set up the Shortcut (iPhone, about 5 minutes)</h3>
+      <ol>
+        <li>Open the <strong>Shortcuts</strong> app, tap <strong>+</strong>, and name the shortcut <strong>Ask Melvin</strong> (that name is what you say to Siri).</li>
+        <li>Add <strong>Dictate Text</strong>.</li>
+        <li>Add <strong>Get Contents of URL</strong> with <code>${esc(host)}/public/ask</code>. Tap the arrow: Method <strong>POST</strong>; Headers: <code>Authorization</code> = <code>Bearer YOUR-KEY</code>; Request Body <strong>JSON</strong>: Text field <code>text</code> = <strong>Dictated Text</strong>.</li>
+        <li>Add <strong>Get Dictionary Value</strong>: Value for <code>say</code> in <strong>Contents of URL</strong>. Then add <strong>Speak Text</strong> (Dictionary Value).</li>
+        <li>Add <strong>Get Dictionary Value</strong>: Value for <code>proposalId</code> in the same <strong>Contents of URL</strong>. Add <strong>If</strong> Dictionary Value <strong>has any value</strong>, and inside it:
+          <ol><li><strong>Dictate Text</strong> (you'll say Confirm or Cancel)</li>
+          <li><strong>Get Contents of URL</strong> with <code>${esc(host)}/public/ask/decide</code>: POST, the same Authorization header, JSON: <code>id</code> = the proposalId Dictionary Value, <code>answer</code> = the new Dictated Text</li>
+          <li><strong>Get Dictionary Value</strong> <code>say</code>, then <strong>Speak Text</strong></li></ol></li>
+        <li>Tap <strong>Done</strong>. Try “Hey Siri, Ask Melvin.” To put it on your home screen: press and hold the shortcut, <strong>Share</strong>, <strong>Add to Home Screen</strong>.</li>
+      </ol>
+      <p class="muted small">Follow-up questions within 10 minutes remember the conversation. Voice chats also show here, marked with a microphone.</p>`;
+    p.querySelector("#ai-k-back").onclick = () => p.remove();
+    p.querySelector("#ai-k-copy")?.addEventListener("click", async (e) => { try { await navigator.clipboard.writeText(key); e.target.textContent = "Copied"; } catch { e.target.textContent = "Select the key and copy it"; } });
+    p.querySelector("#ai-k-make")?.addEventListener("click", async () => { try { siri(await call("/store/claude/siri-key", {})); } catch (e) { p.insertAdjacentHTML("afterbegin", `<p class="warn">${esc(e.message)}</p>`); } });
+    p.querySelector("#ai-k-off")?.addEventListener("click", async () => { try { await fetch("/store/claude/siri-key", { method: "DELETE", headers: { "x-requested-with": "bps" } }); siri(); } catch {} });
+  }
   const scroll = () => { const l = log(); l.scrollTop = l.scrollHeight; };
   function add(cls, html) { const n = document.createElement("div"); n.className = cls; n.innerHTML = html; log().appendChild(n); scroll(); return n; }
   function empty() {
-    const n = add("ai-empty", `Ask about who's working, a guard's week, or the fleet. Ask Hub can also draft daily changes and fleet changes for you to confirm, and walk you through a Daily Log.<div class="ai-sugs">${SUGS.map((s) => `<button type="button">${esc(s)}</button>`).join("")}</div>`);
+    const n = add("ai-empty", `<img class="ai-hero" src="/melvin-160.png" alt="Melvin, the Beach Patrol dolphin" width="120" height="120">Hi, I'm Melvin! Ask me who's working, about a guard's week, or the fleet. I can also draft daily changes and fleet changes for you to confirm, and walk you through a Daily Log.<div class="ai-sugs">${SUGS.map((s) => `<button type="button">${esc(s)}</button>`).join("")}</div>`);
     n.querySelectorAll("button").forEach((b) => b.onclick = () => { S.el.querySelector("#ai-in").value = b.textContent; send(); });
   }
   const ST = { done: "\u2713 Saved", cancelled: "Cancelled. Nothing was saved.", failed: "Couldn't be saved.", expired: "Expired. Nothing was saved." };
@@ -7334,7 +7377,7 @@ html.tor-lock{overflow:hidden}
     add("ai-msg ai-me", esc(text).replace(/\n/g, "<br>"));
     inp.value = ""; inp.style.height = "";
     S.busy = true; S.el.querySelector("#ai-go").disabled = true;
-    const dots = add("ai-dots", "<i></i><i></i><i></i>"); dots.setAttribute("aria-label", "Ask Hub is thinking");
+    const dots = add("ai-dots", "<i></i><i></i><i></i>"); dots.setAttribute("aria-label", "Melvin is thinking");
     try {
       const r = await call("/store/claude/chat", { conv: S.conv, text });
       S.conv = r.conv; dots.remove();
@@ -7357,7 +7400,7 @@ html.tor-lock{overflow:hidden}
           for (const v of h.view) v.who === "me" ? add("ai-msg ai-me", esc(v.text).replace(/\n/g, "<br>")) : v.who === "bot" ? add("ai-msg ai-bot", md(v.text)) : card(v);
         }
       } catch {}
-      try { const st = await call("/store/claude/status"); if (!st.connected) add("ai-err", "Ask Hub isn't connected yet. Add ANTHROPIC_API_KEY in Render (Environment), then redeploy."); } catch {}
+      try { const st = await call("/store/claude/status"); if (!st.connected) add("ai-err", "Melvin isn't connected yet. Add ANTHROPIC_API_KEY in Render (Environment), then redeploy."); } catch {}
     }
   }
   function close() { S.el?.classList.remove("open"); S.el?.setAttribute("aria-hidden", "true"); document.querySelector(".ai-navi")?.classList.remove("on"); }
@@ -7367,8 +7410,8 @@ html.tor-lock{overflow:hidden}
     if (!foot) { if (S.el?.classList.contains("open")) close(); return; }
     if (foot.querySelector(".ai-navi")) return;
     const b = document.createElement("button");
-    b.type = "button"; b.className = "navi ai-navi"; b.title = "Ask Hub: questions about the schedule and fleet";
-    b.innerHTML = `${SPARK}<span>Ask Hub</span>`;
+    b.type = "button"; b.className = "navi ai-navi"; b.title = "Ask Melvin about the schedule and fleet";
+    b.innerHTML = `<img src="/melvin-head-96.png" alt="" width="30" height="30"><span>Melvin</span>`;
     b.onclick = () => S.el?.classList.contains("open") ? close() : open();
     foot.insertBefore(b, foot.firstChild);
     if (S.want) { S.want = false; open(); }
