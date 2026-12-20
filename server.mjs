@@ -27904,7 +27904,9 @@ async function torPublic(res, path, url, db2, req, method, gid) {
 // Uniform/Gear issuing (Joey 2026-12-20): admins issue items from the Uniform/Gear inventory (config/invuni) to one or
 // more guards at once. Stock comes off right away; each guard gets an alert and signs with their own PIN that they got it.
 // Rows live in gear_issues (one row per guard per issue); the admin log and each Personnel profile read from it.
-var GI_LISTS = { "tops-a": "Tops Type A (Men's)", "tops-b": "Tops Type B (Women's)", "bot-a": "Bottoms Type A (Men's)", "bot-b": "Bottoms Type B (Women's)", gear: "Gear" };
+var GI_LISTS = { "tops-a": "Tops Type A (Men's)", "tops-b": "Tops Type B (Women's)", "tops-u": "Tops Unisex", "bot-a": "Bottoms Type A (Men's)", "bot-b": "Bottoms Type B (Women's)", gear: "Gear", special: "Special items" };
+var GI_SPEC = ["Sunglasses", "Specialty Fins"];
+var GI_TOPS = ["Long Sleeves", "Short Sleeves", "Collared Shirt"], GI_TOPU = ["Blue Thin Hoodie", "Blue Thick Hoodie", "Rash Guard"];
 var GI_GEAR = ["Back Packs", "Sling/Action Packs", "Binoculars", "Wetsuits", "Goggles", "Mask/Snorkel", "Fins"];
 var giReady = /* @__PURE__ */ new WeakSet();
 function giTable(db2) {
@@ -27915,14 +27917,32 @@ function giTable(db2) {
 }
 var giUtc = (s) => s ? `${String(s).replace(" ", "T")}${/Z$/.test(String(s)) ? "" : "Z"}` : null;
 var giRow = (r) => ({ id: r.id, batch: r.batch, pid: r.pid, lg: r.guard, name: r.name ?? "", items: JSON.parse(r.items), note: r.note ?? "", by: r.by ?? "", at: giUtc(r.created_at), status: r.status, signedAt: giUtc(r.signed_at), cancelledBy: r.cancelled_by ?? "", cancelledAt: giUtc(r.cancelled_at) });
-var giText = (items) => items.map((x) => `${x.name}${x.qty > 1 ? ` \xD7${x.qty}` : ""}`).join(", ");
+var giText = (items) => items.map((x) => `${x.name}${x.desc ? ` (${x.desc})` : ""}${x.qty > 1 ? ` \xD7${x.qty}` : ""}`).join(", ");
+// Sizes (Joey 2026-12-20): tops, bottoms and Wetsuits count per size; qty = total. Same rules as uniNorm in index.html.
+var GI_SZ = ["S", "M", "L", "XL", "XXL", "XXXL"];
+var giSized = (k, n) => k !== "gear" && k !== "special" || /wet ?suit/i.test(String(n || ""));
+var giN = (v) => Math.max(0, Math.min(99999, Math.round(Number(v) || 0)));
+var giSum = (o) => Object.values(o).reduce((a, b) => a + b, 0);
+function giNorm(k, x) {
+  const o = { id: String(x.id), name: String(x.name).slice(0, 60), qty: giN(x.qty) };
+  if (!giSized(k, o.name)) return o;
+  const src = x.sizes && typeof x.sizes === "object" ? x.sizes : null, sz = {};
+  for (const z of GI_SZ) sz[z] = src ? giN(src[z]) : 0;
+  const ns = src ? giN(src.NS) : o.qty;
+  if (ns) sz.NS = ns;
+  o.sizes = sz;
+  o.qty = giSum(sz);
+  return o;
+}
 function giInv(db2) {
   const doc = readDoc(db2, "config", "invuni") ?? {};
   const raw = doc.lists && typeof doc.lists === "object" ? doc.lists : {};
   const lists = {};
-  for (const k of Object.keys(GI_LISTS)) lists[k] = (Array.isArray(raw[k]) ? raw[k] : []).filter((x) => x && x.id && x.name).map((x) => ({ id: String(x.id), name: String(x.name).slice(0, 60), qty: Math.max(0, Math.min(99999, Math.round(Number(x.qty) || 0))) }));
-  if (!Array.isArray(raw.gear)) lists.gear = GI_GEAR.map((n, i) => ({ id: `g${i}`, name: n, qty: 0 }));
-  return { doc, lists };
+  for (const k of Object.keys(GI_LISTS)) lists[k] = (Array.isArray(raw[k]) ? raw[k] : []).filter((x) => x && x.id && x.name).map((x) => giNorm(k, x));
+  if (!Array.isArray(raw.gear)) lists.gear = GI_GEAR.map((n, i) => giNorm("gear", { id: `g${i}`, name: n, qty: 0 }));
+  if (!Array.isArray(raw.special)) lists.special = GI_SPEC.map((n, i) => giNorm("special", { id: `sp${i}`, name: n, qty: 0 }));
+  if (!doc.topsSeed) for (const [k, pf, ns] of [["tops-a", "ta", GI_TOPS], ["tops-b", "tb", GI_TOPS], ["tops-u", "tu", GI_TOPU]]) ns.forEach((n, i) => { if (!lists[k].some((x) => x.name.toLowerCase() === n.toLowerCase())) lists[k].push(giNorm(k, { id: pf + i, name: n, qty: 0 })); });
+  return { doc: { ...doc, topsSeed: 1 }, lists };
 }
 async function giAdmin(res, path, url, db2, me, method, req) {
   giTable(db2);
@@ -27940,10 +27960,10 @@ async function giAdmin(res, path, url, db2, me, method, req) {
     if (guards.length !== pids.length) throw new HttpErr(409, "One of those guards isn't in Personnel anymore. Reload the page.");
     const want = new Map();
     for (const x of Array.isArray(b.items) ? b.items : []) {
-      const k = String(x?.list ?? ""), id = String(x?.id ?? ""), q = Math.round(Number(x?.qty) || 0);
+      const k = String(x?.list ?? ""), id = String(x?.id ?? ""), q = Math.round(Number(x?.qty) || 0), size = String(x?.size ?? ""), desc = String(x?.desc ?? "").replace(/\s+/g, " ").trim().slice(0, 120);
       if (!GI_LISTS[k] || !id || q <= 0) continue;
       if (q > 99) throw new HttpErr(400, "Up to 99 of one item per guard.");
-      want.set(`${k}|${id}`, { list: k, id, qty: q });
+      want.set(`${k}|${id}|${size}`, { list: k, id, qty: q, size, desc });
     }
     if (!want.size) throw new HttpErr(400, "Pick at least one item.");
     const note = String(b.note ?? "").replace(/\s+/g, " ").trim().slice(0, 200);
@@ -27956,12 +27976,15 @@ async function giAdmin(res, path, url, db2, me, method, req) {
         const it = lists[w.list].find((x) => x.id === w.id);
         if (!it) throw new HttpErr(409, "One of those items was removed from the inventory. Reload the page.");
         const need = w.qty * guards.length;
-        if (it.qty < need) short.push(`${it.name} (need ${need}, have ${it.qty})`);
-        items.push({ list: w.list, id: w.id, name: it.name, qty: w.qty, it, need });
+        if (it.sizes && !(w.size in it.sizes)) throw new HttpErr(400, `Pick a size for ${it.name}.`);
+        const size = it.sizes ? w.size : "", have = it.sizes ? it.sizes[size] : it.qty, label = size ? `${it.name} (${size === "NS" ? "no size" : size})` : it.name;
+        if (have < need) short.push(`${label} (need ${need}, have ${have})`);
+        if (w.list === "special" && !w.desc) throw new HttpErr(400, `Describe the ${it.name} you're issuing.`);
+        items.push({ list: w.list, id: w.id, name: label, size, qty: w.qty, it, need, desc: w.list === "special" ? w.desc : "" });
       }
       if (short.length) throw new HttpErr(409, `Not enough in stock: ${short.join(", ")}.`);
-      for (const x of items) x.it.qty -= x.need;
-      items = items.map(({ list, id, name, qty }) => ({ list, id, name, qty }));
+      for (const x of items) { if (x.size) { x.it.sizes[x.size] -= x.need; x.it.qty = giSum(x.it.sizes); } else x.it.qty -= x.need; }
+      items = items.map(({ list, id, name, size, qty, desc }) => ({ list, id, name, qty, ...(size ? { size } : {}), ...(desc ? { desc } : {}) }));
       writeDoc(db2, "config", "invuni", { ...doc, lists, updatedBy: who, updatedAt: (/* @__PURE__ */ new Date()).toISOString() });
       for (const p of guards) run(db2, "INSERT INTO gear_issues (batch, pid, guard, name, items, note, by) VALUES (?, ?, ?, ?, ?, ?, ?)", batch, String(p.id ?? p._id), String(p.lgNumber ?? "").toUpperCase(), String(p.name ?? "").slice(0, 80), JSON.stringify(items), note || null, who);
     });
@@ -27979,8 +28002,9 @@ async function giAdmin(res, path, url, db2, me, method, req) {
       for (const x of JSON.parse(r.items)) {
         const l = lists[x.list] ?? (lists[x.list] = []);
         const it = l.find((y) => y.id === x.id) ?? l.find((y) => y.name.toLowerCase() === String(x.name).toLowerCase());
-        if (it) it.qty = Math.min(99999, it.qty + x.qty);
-        else l.push({ id: x.id, name: x.name, qty: x.qty });
+        if (it && it.sizes && x.size) { it.sizes[x.size] = Math.min(99999, (it.sizes[x.size] ?? 0) + x.qty); it.qty = giSum(it.sizes); }
+        else if (it) it.qty = Math.min(99999, it.qty + x.qty);
+        else l.push(giNorm(x.list, { id: x.id, name: String(x.name).replace(/ \([^)]*\)$/, ""), qty: x.qty, ...(x.size ? { sizes: { [x.size]: x.qty } } : {}) }));
       }
       writeDoc(db2, "config", "invuni", { ...doc, lists, updatedBy: who, updatedAt: (/* @__PURE__ */ new Date()).toISOString() });
       run(db2, "UPDATE gear_issues SET status = 'cancelled', cancelled_by = ?, cancelled_at = datetime('now') WHERE id = ?", who, r.id);
