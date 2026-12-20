@@ -28532,10 +28532,14 @@ function createHostedServer(db2, opts) {
       const wLo = lo.toISOString().slice(0, 10);
       const local = (t) => beachToday(new Date(String(t).replace(" ", "T") + "Z"));
       const inRange = (r) => { const d = local(r.created_at); r.date = d; return d >= from && d <= to; };
-      const physical = all(db2, "SELECT id, guard, week, workout, points, created_at FROM training_logs WHERE week >= ? AND week <= ? ORDER BY created_at", wLo, to).filter(inRange);
+      // B units' logs go only to an admin who is a captain (Joey 2026-12-20): admin login = a Personnel ID with Captain Privileges on (BEACH2 counts as B2).
+      const aid = String(me?.identifier ?? "").toUpperCase(), aids = new Set([aid, aid.replace(/^BEACH\s*0*(\d+)$/, "B$1")]);
+      const capt = all(db2, "SELECT data FROM app_docs WHERE collection = 'personnel' AND data IS NOT NULL").map((r) => JSON.parse(r.data)).some((p) => p.active !== false && p.captain === true && aids.has(String(p.lgNumber ?? "").toUpperCase()));
+      const seeRow = (r) => capt || !/^B\d/i.test(String(r.guard ?? ""));
+      const physical = all(db2, "SELECT id, guard, week, workout, points, created_at FROM training_logs WHERE week >= ? AND week <= ? ORDER BY created_at", wLo, to).filter(inRange).filter(seeRow);
       let skills = [];
-      try { tsCols(db2); skills = all(db2, "SELECT id, guard, week, kind, options, note, instructor, start_min, end_min, created_at FROM training_skill_logs WHERE week >= ? AND week <= ? ORDER BY created_at", wLo, to).filter(inRange).map((r) => ({ ...r, options: (() => { try { return JSON.parse(r.options || "[]"); } catch { return []; } })() })); } catch {}
-      return json(res, 200, { from, to, physical, skills }, { "cache-control": "no-store" });
+      try { tsCols(db2); skills = all(db2, "SELECT id, guard, week, kind, options, note, instructor, start_min, end_min, created_at FROM training_skill_logs WHERE week >= ? AND week <= ? ORDER BY created_at", wLo, to).filter(inRange).filter(seeRow).map((r) => ({ ...r, options: (() => { try { return JSON.parse(r.options || "[]"); } catch { return []; } })() })); } catch {}
+      return json(res, 200, { from, to, physical, skills, captain: capt }, { "cache-control": "no-store" });
     }
     if (path === "/store/training-reports" && method === "GET") {
       const rows = all(db2, "SELECT month, kind, fmt, size, auto, created_by, created_at FROM training_reports ORDER BY month DESC, kind, fmt");
