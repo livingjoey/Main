@@ -25383,6 +25383,18 @@ function personalWeek(input) {
     weekNote: w?.weekNote?.trim() || null
   };
 }
+// Skill training start/end times (Joey 2026-12-20): beach day + minutes after midnight.
+var tsReady = /* @__PURE__ */ new WeakSet();
+function tsCols(db2) {
+  if (tsReady.has(db2)) return;
+  for (const c of ["day TEXT", "start_min INTEGER", "end_min INTEGER"]) try { db2.exec(`ALTER TABLE training_skill_logs ADD COLUMN ${c}`); } catch {}
+  tsReady.add(db2);
+}
+function tsHm(m) {
+  if (m == null || m === "") return "";
+  const h = Math.floor(m / 60), mm = m % 60;
+  return `${h % 12 || 12}:${String(mm).padStart(2, "0")} ${h < 12 || h === 24 ? "AM" : "PM"}`;
+}
 function beachToday(now = /* @__PURE__ */ new Date(), timeZone = "America/New_York") {
   return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
 }
@@ -27814,7 +27826,7 @@ function arCollect(db2, from, to) {
   const wName = new Map((Array.isArray(tcfg?.types) ? tcfg.types : []).map((t) => [String(t.id), t]));
   const lo = addDays(from, -7);
   D.trainingPhysical = arTry(() => all(db2, "SELECT guard, week, workout, points, created_at FROM training_logs WHERE week >= ? AND week <= ? ORDER BY created_at", lo, to), []).map((r) => ({ date: arLocal(r.created_at), at: arStr(r.created_at), week: r.week, guard: arStr(r.guard), name: lgName(r.guard), category: arStr(wName.get(String(r.workout))?.cat), workout: arStr(wName.get(String(r.workout))?.name || r.workout), points: r.points })).filter((r) => inR(r.date));
-  D.trainingSkills = arTry(() => all(db2, "SELECT guard, week, kind, options, note, instructor, created_at FROM training_skill_logs WHERE week >= ? AND week <= ? ORDER BY created_at", lo, to), []).map((r) => ({ date: arLocal(r.created_at), at: arStr(r.created_at), week: r.week, guard: arStr(r.guard), name: lgName(r.guard), skill: arStr(r.kind), options: arTry(() => JSON.parse(r.options || "[]").join(", "), ""), note: arStr(r.note), instructor: arStr(r.instructor) })).filter((r) => inR(r.date));
+  D.trainingSkills = arTry(() => { tsCols(db2); return all(db2, "SELECT guard, week, kind, options, note, instructor, start_min, end_min, created_at FROM training_skill_logs WHERE week >= ? AND week <= ? ORDER BY created_at", lo, to); }, []).map((r) => ({ date: arLocal(r.created_at), at: arStr(r.created_at), week: r.week, guard: arStr(r.guard), name: lgName(r.guard), skill: arStr(r.kind), options: arTry(() => JSON.parse(r.options || "[]").join(", "), ""), note: arStr(r.note), instructor: arStr(r.instructor), start: tsHm(r.start_min), end: tsHm(r.end_min), minutes: r.start_min != null && r.end_min != null ? r.end_min - r.start_min : "" })).filter((r) => inR(r.date));
   D.trainingNotes = notes("trainingnotes-");
   // Push alerts
   const plog = arTry(() => all(db2, "SELECT id, at, day, type, title, body, url, by FROM push_log WHERE day >= ? AND day <= ? ORDER BY id", from, to), []);
@@ -28218,6 +28230,16 @@ function createHostedServer(db2, opts) {
           const logId = get(db2, "SELECT last_insert_rowid() AS id").id;
           return json(res, 200, { ok: true, logId, added: t2.points, week, earned: earned() }, { "cache-control": "no-store" });
         }
+        tsCols(db2);
+        const skTime = () => {
+          const out = { day: beachToday(), today: {}, todayTotal: 0, week: 0 };
+          if (!gid) return out;
+          for (const r of all(db2, "SELECT day, kind, SUM(end_min - start_min) AS m FROM training_skill_logs WHERE guard = ? AND week = ? AND start_min IS NOT NULL AND end_min IS NOT NULL GROUP BY day, kind", gid, week)) {
+            out.week += r.m;
+            if (r.day === out.day) { out.today[r.kind] = r.m; out.todayTotal += r.m; }
+          }
+          return out;
+        };
         const skills = () => {
           const out = {};
           if (!gid) return out;
@@ -28235,17 +28257,22 @@ function createHostedServer(db2, opts) {
           const instructor = String(b2.instructor ?? "").trim().slice(0, 80);
           if (kind === "medical" && !note) throw new HttpErr(400, "Describe the medical training.");
           if (kind === "medical" && !instructor) throw new HttpErr(400, "Select the instructor.");
+          const hm = (v) => { const m = /^(\d{1,2}):(\d{2})$/.exec(String(v ?? "")); return m && +m[1] < 24 && +m[2] < 60 ? +m[1] * 60 + +m[2] : null; };
+          const sMin = hm(b2.start), eMin = hm(b2.end);
+          if (sMin == null || eMin == null) throw new HttpErr(400, "Set the start and end times.");
+          if (eMin <= sMin) throw new HttpErr(400, "The end time has to be after the start time.");
+          if (eMin - sMin > 720) throw new HttpErr(400, "That's longer than 12 hours. Check the times.");
           const n = get(db2, "SELECT COUNT(*) AS n FROM training_skill_logs WHERE guard = ? AND week = ?", gid, week).n;
           if (n >= 200) throw new HttpErr(429, "That's a lot of logs for one week. Ask a supervisor.");
-          run(db2, "INSERT INTO training_skill_logs (guard, week, kind, options, note, instructor) VALUES (?, ?, ?, ?, ?, ?)", gid, week, kind, JSON.stringify(opts), note || null, kind === "medical" ? instructor : null);
+          run(db2, "INSERT INTO training_skill_logs (guard, week, kind, options, note, instructor, day, start_min, end_min) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", gid, week, kind, JSON.stringify(opts), note || null, kind === "medical" ? instructor : null, beachToday(), sMin, eMin);
           const logId = get(db2, "SELECT last_insert_rowid() AS id").id;
-          return json(res, 200, { ok: true, logId, week, skills: skills() }, { "cache-control": "no-store" });
+          return json(res, 200, { ok: true, logId, week, skills: skills(), skTime: skTime() }, { "cache-control": "no-store" });
         }
         if (path === "/public/training/undo" && b2.skill) {
           const r = get(db2, "SELECT id FROM training_skill_logs WHERE id = ? AND guard = ? AND week = ? AND created_at >= datetime('now', '-15 minutes')", Number(b2.logId) || 0, gid, week);
           if (!r) throw new HttpErr(409, "That log can't be undone anymore.");
           run(db2, "DELETE FROM training_skill_logs WHERE id = ?", r.id);
-          return json(res, 200, { ok: true, week, skills: skills() }, { "cache-control": "no-store" });
+          return json(res, 200, { ok: true, week, skills: skills(), skTime: skTime() }, { "cache-control": "no-store" });
         }
         if (path === "/public/training/undo") {
           const r = get(db2, "SELECT id FROM training_logs WHERE id = ? AND guard = ? AND week = ? AND created_at >= datetime('now', '-15 minutes')", Number(b2.logId) || 0, gid, week);
@@ -28258,7 +28285,7 @@ function createHostedServer(db2, opts) {
         const required = (gid && reqOf(gr[gid])) ?? reqOf(tr.required) ?? 40;
         const minOf = (v, d) => { const n = Math.round(Number(v)); return v !== "" && v != null && Number.isFinite(n) && n >= 0 && n <= 1e3 ? n : d; };
         const instructors = all(db2, "SELECT data FROM app_docs WHERE collection = 'personnel' AND data IS NOT NULL").map((r) => JSON.parse(r.data)).filter((p) => p.active && /^B\d/i.test(String(p.lgNumber ?? ""))).map((p) => ({ id: String(p.lgNumber).toUpperCase(), name: String(p.name ?? "") })).sort((a, b) => a.id.localeCompare(b.id, void 0, { numeric: true }));
-        return json(res, 200, { types, required, landMin: minOf(tr.landMin, 12), aquaMin: minOf(tr.aquaMin, 18), week, earned: earned(), skills: skills(), instructors }, { "cache-control": "no-store" });
+        return json(res, 200, { types, required, landMin: minOf(tr.landMin, 12), aquaMin: minOf(tr.aquaMin, 18), week, earned: earned(), skills: skills(), skTime: skTime(), instructors }, { "cache-control": "no-store" });
       }
       const week = url.searchParams.get("week");
       if (week && !/^\d{4}-\d{2}-\d{2}$/.test(week)) throw new HttpErr(400, "Bad week.");
@@ -28400,7 +28427,7 @@ function createHostedServer(db2, opts) {
       const inRange = (r) => { const d = local(r.created_at); r.date = d; return d >= from && d <= to; };
       const physical = all(db2, "SELECT id, guard, week, workout, points, created_at FROM training_logs WHERE week >= ? AND week <= ? ORDER BY created_at", wLo, to).filter(inRange);
       let skills = [];
-      try { skills = all(db2, "SELECT id, guard, week, kind, options, note, instructor, created_at FROM training_skill_logs WHERE week >= ? AND week <= ? ORDER BY created_at", wLo, to).filter(inRange).map((r) => ({ ...r, options: (() => { try { return JSON.parse(r.options || "[]"); } catch { return []; } })() })); } catch {}
+      try { tsCols(db2); skills = all(db2, "SELECT id, guard, week, kind, options, note, instructor, start_min, end_min, created_at FROM training_skill_logs WHERE week >= ? AND week <= ? ORDER BY created_at", wLo, to).filter(inRange).map((r) => ({ ...r, options: (() => { try { return JSON.parse(r.options || "[]"); } catch { return []; } })() })); } catch {}
       return json(res, 200, { from, to, physical, skills }, { "cache-control": "no-store" });
     }
     if (path === "/store/training-reports" && method === "GET") {
