@@ -26255,6 +26255,138 @@ async function aiPublicAsk(res, path, db2, req) {
   const more = r.proposals.length > 1 ? ` ${r.proposals.length - 1} more change${r.proposals.length > 2 ? "s are" : " is"} waiting in Melvin in the app.` : "";
   return json(res, 200, { say: `${aiSay(r.reply)}${p ? ` ${p.lines.join(", ")}. Confirm or cancel?` : ""}${more}`, proposalId: p ? p.id : "", needsConfirm: !!p }, { "cache-control": "no-store" });
 }
+// ---- Projects (Joey 2026-12-20): each admin (supervisor) has a private task organizer + calendar.
+// A captain (admin login = a Personnel ID with Captain Privileges on) can assign a task to specific B units (other admins)
+// or make it a shared task for every B unit. Assigned people can comment and mark it complete; the captain confirms.
+// Table pj_items: one row per task/event. data = { kind task|event, title, due, time, label, pri h|m|l, notes, list[{t,done}],
+//   to: [admin ids] | "all" | null, done (owner's own tick for private items), prog { <adminId>|"*": {st sent|ok|back, at, note} },
+//   comments [{id, by, byName, at, text}], createdAt }.
+var PJ_LIMIT = { title: 200, notes: 4000, label: 40, comment: 2000, list: 40, comments: 300 };
+function pjTables(db2) {
+  db2.exec("CREATE TABLE IF NOT EXISTS pj_items (id TEXT PRIMARY KEY, owner TEXT NOT NULL, data TEXT NOT NULL, updated TEXT NOT NULL DEFAULT (datetime('now')))");
+}
+function pjIsCaptain(db2, me) {
+  const aid = String(me?.identifier ?? "").toUpperCase(), aids = new Set([aid, aid.replace(/^BEACH\s*0*(\d+)$/, "B$1")]);
+  return all(db2, "SELECT data FROM app_docs WHERE collection = 'personnel' AND data IS NOT NULL").map((r) => JSON.parse(r.data)).some((p) => p.active !== false && p.captain === true && aids.has(String(p.lgNumber ?? "").toUpperCase()));
+}
+var pjName = (a) => `${String(a.identifier ?? "")}${a.displayName ? " \xB7 " + String(a.displayName) : ""}`;
+function pjAll(db2) { return all(db2, "SELECT id, owner, data, updated FROM pj_items").map((r) => ({ ...JSON.parse(r.data), id: r.id, owner: r.owner, updated: r.updated })); }
+// Who may see an item: its owner, anyone it is assigned to, and every admin for a shared ("all") item.
+var pjSees = (it, me) => it.owner === String(me.id) || it.to === "all" || Array.isArray(it.to) && it.to.includes(String(me.id));
+var pjAssignee = (it, me) => it.owner !== String(me.id) && (it.to === "all" || Array.isArray(it.to) && it.to.includes(String(me.id)));
+function pjGet(db2, id) { const r = get(db2, "SELECT id, owner, data, updated FROM pj_items WHERE id = ?", String(id ?? "")); return r ? { ...JSON.parse(r.data), id: r.id, owner: r.owner, updated: r.updated } : null; }
+function pjPut(db2, it) { const { id, owner, updated, ...data } = it; run(db2, "INSERT INTO pj_items (id, owner, data) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data, updated = datetime('now')", id, owner, JSON.stringify(data)); }
+var pjStr = (v, n) => String(v ?? "").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").trim().slice(0, n);
+function pjState(db2, me) {
+  pjTables(db2);
+  const admins = liveAdmins(db2).filter((a) => a.active !== false).map((a) => ({ id: String(a.id), identifier: String(a.identifier ?? ""), name: String(a.displayName ?? "") })).sort((a, b) => a.identifier.localeCompare(b.identifier, void 0, { numeric: true }));
+  const items = pjAll(db2).filter((it) => pjSees(it, me));
+  return { me: { id: String(me.id), identifier: String(me.identifier ?? ""), name: String(me.displayName ?? ""), captain: pjIsCaptain(db2, me) }, admins, items };
+}
+async function pjRoute(res, path, url, db2, me, method, req) {
+  pjTables(db2);
+  const mine = String(me.id), nm = pjName(me);
+  const ns = { "cache-control": "no-store" };
+  const out = (extra = {}) => json(res, 200, { ...pjState(db2, me), ...extra }, ns);
+  if (path === "/store/projects" && method === "GET") return out();
+  if (path === "/store/projects/count" && method === "GET") {
+    // Badge on the rail: assigned to me and still open, plus (captain) completions waiting for my confirmation.
+    const its = pjAll(db2).filter((it) => pjSees(it, me) && it.kind !== "event");
+    let n = 0;
+    for (const it of its) {
+      const pg = it.prog || {};
+      if (pjAssignee(it, me)) { const st = (it.to === "all" ? pg["*"] : pg[mine])?.st; if (st !== "ok" && st !== "sent") n++; }
+      if (it.owner === mine && it.to) n += Object.values(pg).filter((p) => p && p.st === "sent").length;
+    }
+    return json(res, 200, { n }, ns);
+  }
+  const b2 = method === "GET" || method === "DELETE" ? {} : await body(req);
+  if (path === "/store/projects/item" && method === "POST") {
+    const x = b2.item || {};
+    const old = x.id ? pjGet(db2, x.id) : null;
+    if (x.id && !old) throw new HttpErr(404, "That task was deleted.");
+    if (old && old.owner !== mine) throw new HttpErr(403, "Only the person who made this task can change it.");
+    const title = pjStr(x.title, PJ_LIMIT.title);
+    if (!title) throw new HttpErr(400, "Give it a title.");
+    const due = /^\d{4}-\d{2}-\d{2}$/.test(String(x.due ?? "")) ? String(x.due) : "";
+    const time = /^\d{2}:\d{2}$/.test(String(x.time ?? "")) ? String(x.time) : "";
+    const kind = x.kind === "event" ? "event" : "task";
+    if (kind === "event" && !due) throw new HttpErr(400, "An event needs a date.");
+    let to = null;
+    if (x.to === "all") to = "all";
+    else if (Array.isArray(x.to) && x.to.length) {
+      const ids = new Set(liveAdmins(db2).filter((a) => a.active !== false).map((a) => String(a.id)));
+      to = [...new Set(x.to.map(String))].filter((i) => ids.has(i) && i !== mine);
+      if (!to.length) to = null;
+    }
+    const wasTo = old ? JSON.stringify(old.to ?? null) : "null";
+    if (to && JSON.stringify(to) !== wasTo && !pjIsCaptain(db2, me)) throw new HttpErr(403, "Only a captain can assign tasks to B units. Captain Privileges are turned on in Personnel.");
+    const list = Array.isArray(x.list) ? x.list.slice(0, PJ_LIMIT.list).map((c) => ({ t: pjStr(c?.t, 200), done: !!c?.done })).filter((c) => c.t) : [];
+    // Keep progress only for people still on the task.
+    let prog = { ...(old?.prog || {}) };
+    if (to === "all") prog = prog["*"] ? { "*": prog["*"] } : {};
+    else if (Array.isArray(to)) prog = Object.fromEntries(Object.entries(prog).filter(([k]) => to.includes(k)));
+    else prog = {};
+    const it = {
+      id: old ? old.id : "pj" + randomBytes3(9).toString("base64url"), owner: mine, ownerName: nm,
+      kind, title, due, time, label: pjStr(x.label, PJ_LIMIT.label), pri: ["h", "m", "l"].includes(x.pri) ? x.pri : "m",
+      notes: pjStr(x.notes, PJ_LIMIT.notes), list, to, done: kind === "task" && !to ? !!x.done : false, doneAt: old?.doneAt ?? null, prog,
+      comments: old?.comments ?? [], createdAt: old?.createdAt ?? (/* @__PURE__ */ new Date()).toISOString()
+    };
+    if (it.done && !old?.done) it.doneAt = (/* @__PURE__ */ new Date()).toISOString();
+    pjPut(db2, it);
+    return out({ id: it.id });
+  }
+  const it = pjGet(db2, b2.id ?? url.searchParams.get("id"));
+  if (!it || !pjSees(it, me)) throw new HttpErr(404, "That task was deleted or isn't shared with you.");
+  const now = (/* @__PURE__ */ new Date()).toISOString();
+  if (path === "/store/projects/item" && method === "DELETE") {
+    if (it.owner !== mine) throw new HttpErr(403, "Only the person who made this task can delete it.");
+    run(db2, "DELETE FROM pj_items WHERE id = ?", it.id);
+    return out();
+  }
+  if (path === "/store/projects/tick" && method === "POST") {
+    // Owner of a private task: done / not done. Owner of an assigned task: marks it done for everyone.
+    // Assignee: "sent" (waiting for the captain) or takes it back.
+    const on = b2.done === true;
+    if (it.owner === mine) {
+      if (it.to) { const keys = it.to === "all" ? ["*"] : it.to; for (const k of keys) it.prog[k] = on ? { ...(it.prog[k] || {}), st: "ok", at: now, by: nm } : { st: "open", at: now }; }
+      else { it.done = on; it.doneAt = on ? now : null; }
+    } else {
+      const k = it.to === "all" ? "*" : mine, cur = it.prog?.[k];
+      if (cur?.st === "ok") throw new HttpErr(409, "The captain already confirmed this one.");
+      it.prog = { ...(it.prog || {}), [k]: on ? { st: "sent", at: now, by: nm, byId: mine } : { st: "open", at: now } };
+    }
+    pjPut(db2, it);
+    return out();
+  }
+  if (path === "/store/projects/check" && method === "POST") {
+    // Tick one checklist line: the owner, or anyone the task is assigned to.
+    const i = Number(b2.i);
+    if (!Array.isArray(it.list) || !it.list[i]) throw new HttpErr(400, "No such checklist line.");
+    it.list[i].done = !!b2.done;
+    pjPut(db2, it);
+    return out();
+  }
+  if (path === "/store/projects/confirm" && method === "POST") {
+    if (it.owner !== mine) throw new HttpErr(403, "Only the captain who assigned this can confirm it.");
+    const k = String(b2.who ?? "");
+    if (!it.prog?.[k]) throw new HttpErr(400, "Nothing to confirm.");
+    const ok = b2.ok === true, note = pjStr(b2.note, 500);
+    it.prog[k] = ok ? { ...it.prog[k], st: "ok", okAt: now } : { st: "back", at: now, note, by: it.prog[k].by };
+    if (!ok && note) it.comments = [...(it.comments || []), { id: randomBytes3(6).toString("base64url"), by: mine, byName: nm, at: now, text: `Sent back: ${note}` }].slice(-PJ_LIMIT.comments);
+    pjPut(db2, it);
+    return out();
+  }
+  if (path === "/store/projects/comment" && method === "POST") {
+    const text = pjStr(b2.text, PJ_LIMIT.comment);
+    if (!text) throw new HttpErr(400, "Write a comment first.");
+    it.comments = [...(it.comments || []), { id: randomBytes3(6).toString("base64url"), by: mine, byName: nm, at: now, text }].slice(-PJ_LIMIT.comments);
+    pjPut(db2, it);
+    return out();
+  }
+  throw new HttpErr(404, "Not found.");
+}
 // Admin-only: GET /store/claude/status (is a key set?), GET /store/claude/test (one tiny real request),
 // POST /store/claude/chat { conv?, text } and POST /store/claude/decide { id, ok }.
 async function claudeRoute(res, path, method, ctx = {}) {
@@ -28494,6 +28626,7 @@ function createHostedServer(db2, opts) {
     if (!me) throw new HttpErr(401, "Sign in required.");
     if (path.startsWith("/store/watchtower/")) return watchtowerRoute(res, path, { db2, me, req, method });
     if (path.startsWith("/store/claude/")) return claudeRoute(res, path, method, { db2, me, req });
+    if (path === "/store/projects" || path.startsWith("/store/projects/")) return pjRoute(res, path, url, db2, me, method, req);
     if (path === "/store/guard-pins" || path.startsWith("/store/guard-pins/")) return gpAdminRoute(res, path, db2, me, method, req);
     if (path === "/store/tor" || path.startsWith("/store/tor/")) return torAdmin(res, path, url, db2, me, method, req);
     if (path.startsWith("/store/push/")) return pushAdmin(res, path, url, db2, me, method, req);
