@@ -5450,14 +5450,17 @@ function bpMe(ev){ev.preventDefault();let p=bpMeGuard();if(p)return bpMeGo(p);Ke
 /* ---------- Guard viewer: admin sign-in icon (green once signed in; opens the admin pages) ---------- */
 function bpAdmIn(){return wt==="hosted"?!!_e.status?.admin:!!Qe}
 function bpAdmBtn(){let on=bpAdmIn();return y`<button type="button" class="qa-adm${on?" on":""}" data-adm-pop title="${on?"Go to admin":"Admin login"}" aria-label="${on?"Signed in as admin. Go to the admin pages":"Admin login"}">${L("admins",20)}<span>${on?"Admin":"Admin login"}</span></button>`}
-function bpAdmPop(){if(bpAdmIn()){location.hash="#schedule";return}Ke(y`<form id="adm-pop" novalidate>
+// dest = admin page to open after signing in (Agency view links); no go = stay on the guard view.
+function bpAdmPop(dest){if(bpAdmIn()){location.hash=dest||"#schedule";return}Ke(y`<form id="adm-pop" novalidate>
       <h2 class="h2">Admin login</h2>
       <label class="field"><span>Username</span><input id="adm-id" class="input mono" autocomplete="username" autocapitalize="characters" spellcheck="false" autofocus></label>
       <label class="field"><span>Password</span><input id="adm-pw" class="input" type="password" autocomplete="current-password"></label>
       <p class="error" id="adm-err" role="alert" hidden></p>
       <div class="btn-row end"><button type="button" class="btn" data-close>Cancel</button><button type="submit" class="btn primary" id="adm-go">Log in</button></div>
-    </form>`,(d,close)=>{let f=D("#adm-pop",d),id=D("#adm-id",d),pw=D("#adm-pw",d),er=D("#adm-err",d),go=D("#adm-go",d);f.addEventListener("submit",async ev=>{ev.preventDefault();er.hidden=!0;if(!id.value.trim()||!pw.value){er.textContent="Enter your username and password.";er.hidden=!1;(id.value.trim()?pw:id).focus();return}go.disabled=!0;go.textContent="Signing in\u2026";try{await Kv(id.value,pw.value);close();Yn(!0)}catch(x){er.textContent=x?.message||"Could not sign in. Try again.";er.hidden=!1;go.disabled=!1;go.textContent="Log in";pw.select()}})})}
-document.addEventListener("click",ev=>{let b=ev.target?.closest?.("[data-adm-pop]");b&&(ev.preventDefault(),bpAdmPop())});
+    </form>`,(d,close)=>{let f=D("#adm-pop",d),id=D("#adm-id",d),pw=D("#adm-pw",d),er=D("#adm-err",d),go=D("#adm-go",d);f.addEventListener("submit",async ev=>{ev.preventDefault();er.hidden=!0;if(!id.value.trim()||!pw.value){er.textContent="Enter your username and password.";er.hidden=!1;(id.value.trim()?pw:id).focus();return}go.disabled=!0;go.textContent="Signing in\u2026";try{await Kv(id.value,pw.value);close();dest?location.hash=dest:Yn(!0)}catch(x){er.textContent=x?.message||"Could not sign in. Try again.";er.hidden=!1;go.disabled=!1;go.textContent="Log in";pw.select()}})})}
+document.addEventListener("click",ev=>{let b=ev.target?.closest?.("[data-adm-pop]");b&&(ev.preventDefault(),bpAdmPop(b.dataset.admGo||""))});
+// For the Agency view script: is an admin signed in here, and the in-place admin login.
+window.bpAdmIn=()=>bpAdmIn();window.bpAdmPop=dest=>bpAdmPop(dest);
 function u0(){let tlm=location.hash.match(/^#training\/([A-Za-z]{0,3}\d{1,4})(?:\/(land|swim|paddle|bunits))?$/);if(tlm&&(wt==="hosted"||Ic())){let id=tlm[1].toUpperCase();if(tlG.id!==id)tlG={state:"idle",types:null,earned:{},id,at:0,anim:!0,cat:null};let nc=tlm[2]??null;nc!==tlG.cat&&(tlG.cat=nc,tlG.anim=!0,setTimeout(()=>window.scrollTo(0,0),0));if(tlG.state==="idle"||tlG.state!=="loading"&&Date.now()-tlG.at>6e4){let first=tlG.state==="idle";tlG.state="loading";tlApi("",id).then(o=>{Object.assign(tlG,{state:"done",types:tlTypes(o),required:Number(o.required)||TL_REQ,landMin:tlMin(o.landMin,TL_LANDMIN),aquaMin:tlMin(o.aquaMin,TL_AQUAMIN),earned:o.earned||{},skills:o.skills||{},skTime:o.skTime||null,instructors:Array.isArray(o.instructors)?o.instructors:[],captain:o.captain===!0,at:Date.now(),anim:first}),Yn(!0)},er=>{if(er instanceof Xn){tlG.state="idle";location.hash=`#my/${id}`;return}Object.assign(tlG,{state:"error",message:er.message,at:Date.now()}),Yn(!0)})}Nr().innerHTML=tlPage(id).value,document.title=`Training Log \xB7 ${id}`;Nr().querySelector("[data-tl-retry]")?.addEventListener("click",ev=>{ev.preventDefault(),tlG.state="idle",Yn(!0)});tlBind(Nr());tlCapBind(Nr());return}let e=a0(location.hash);if(e&&(wt==="hosted"||Ic())){Nr().innerHTML=o0(e.id,e.week,()=>Yn(!0)).value,document.title=`${e.id} \xB7 Beach Patrol Schedule`,i0(Nr(),e.id,e.week);return}if(document.title="Beach Patrol Scheduler",!Ic()){Nr().innerHTML='<div class="center-screen"><div class="spinner" aria-hidden="true"></div><p>Loading the scheduler\u2026</p></div>';return}if(wt==="hosted"){let r=_e.status;if(r.setupNeeded)return d0();if(!r.admin)return Au();if(!_e.synced){Nr().innerHTML='<div class="center-screen"><div class="spinner" aria-hidden="true"></div><p>Loading the scheduler\u2026</p></div>';return}if(Bc(),!Qe)return Au()}else{if(!P.certs||P.admins.size===0)return d0();if(Bc(),!Qe)return Au()}ug().then(r=>r&&X("Updated to the new Squads, Jet Skis and Boats layout. Your schedules and people are unchanged."),()=>{});let t=Ok();Nr().innerHTML=y`
     <div class="shell">
       <nav class="rail" aria-label="Main">
@@ -8143,6 +8146,8 @@ html.tor-lock{overflow:hidden}
 @keyframes agLv{50%{box-shadow:0 0 0 5px rgba(34,164,71,.08)}}
 @media (prefers-reduced-motion:reduce){.ag-btn .ag-lv{animation:none}}
 .ag{position:fixed;inset:0;z-index:60;overflow:auto;background:linear-gradient(#fafbfc,#f1f4f8);color:#0e1a2b;font-family:'Public Sans',system-ui,sans-serif;color-scheme:light;-webkit-overflow-scrolling:touch}
+/* the admin login popup (and other dialogs) sit above the Agency view */
+body:has(.ag) #modal{z-index:70}
 .ag *{box-sizing:border-box}
 .ag-in{max-width:1400px;margin:0 auto;padding:22px 32px 120px;position:relative}
 .ag-waves{position:fixed;left:0;right:0;bottom:0;height:80px;pointer-events:none;z-index:-1;background:radial-gradient(120% 70px at 30% 100%,#9fb2c8 60%,transparent 61%),radial-gradient(140% 90px at 80% 110%,#bccadb 60%,transparent 61%),radial-gradient(160% 110px at 10% 120%,#dbe3ec 60%,transparent 61%);opacity:.7}
@@ -8284,13 +8289,18 @@ const fmtShort=d=>new Date(d+"T12:00:00Z").toLocaleDateString("en-US",{month:"sh
 const span=(a,b)=>a===b?fmtShort(a):`${fmtShort(a)}–${a.slice(0,7)===b.slice(0,7)?Number(b.slice(8)):fmtShort(b)}`;
 const num=id=>String(id).replace(/^LG/,"");
 const chip=g=>`<span class="ag-c${/^B/.test(g.id)?" b":""}${g.sick?" sick":g.out?" out":""}${g.moved?" mv":""}" title="${esc(g.id+(g.sick?" · sick":g.out?" · "+g.out:"")+(g.moved?" · moved today":""))}">${esc(num(g.id))}</span>`;
-function adminGo(h){location.hash=h}
+// Guard-side routes open straight away. Admin pages (Fleet, Time Off, Daily changes...) need an admin sign-in:
+// a guard (or an admin whose 12-hour admin sign-in ran out) gets the admin login popup on top of the Agency view,
+// not the full sign-in page (Joey, 2026-12-20: tapping in the Agency view kept taking him back to signing in).
+const guardRoute=h=>/^#(my\/|agency\/|training\/|day\b|week\b)/.test(h);
+const admOn=()=>{try{return !!(window.bpAdmIn&&window.bpAdmIn())}catch{return false}};
+function adminGo(h){if(guardRoute(h)||admOn()||!window.bpAdmPop){location.hash=h;return}window.bpAdmPop(h)}
 function render(id,d,w,err){
   if(!page)return;
   const me=d?.me||{id,captain:false};
   const top=`<div class="ag-top"><button class="ag-back" data-go="#my/${esc(id)}">${ic("back")} Back</button><span class="ag-sp"></span>
     <button class="ag-pill" data-go="#my/${esc(id)}">${ic("id",15)}<span class="t">My schedule</span></button>
-    <button class="ag-adm${document.querySelector(".rail, .navi")?" on":""}" data-go="#schedule">${ic("shield",15)}Admin</button></div>`;
+    <button class="ag-adm${admOn()?" on":""}" data-go="#schedule">${ic("shield",15)}Admin</button></div>`;
   if(!d){page.querySelector(".ag-in").innerHTML=top+`<div class="ag-msg"><b>${err?esc(err):"Loading the agency view…"}</b>${err?`<span>Your number and PIN are needed, like on My schedule.</span><br><button data-retry>Try again</button>`:""}</div>`;return}
   const missN=d.logs.missing.reduce((s,m)=>s+m.n,0);
   const rip=w?.surfZone?.rip||"";
