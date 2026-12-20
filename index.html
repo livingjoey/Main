@@ -2571,7 +2571,7 @@ function dcTime(iso){let d=new Date(iso);return isNaN(+d)?"":d.toLocaleTimeStrin
 function dcDayLabel(d){return`${Ne[qt(d)]}, ${we(d)}`}
 function dcShortDay(d){return`${yt[qt(d)]} ${we(d)}`}
 function dcWho(pid,fb){let p=P.personnel.get(pid);return p?`${p.lgNumber} ${p.name??""}`.trim():fb||"Unknown"}
-function dcReasonText(c){if(c.kind==="extra")return`${c.reason||"Extra time"}${c.from&&c.to?`, ${dcTo12(c.from)}\u2013${dcTo12(c.to)}`:""}, +${c.hours} h${c.details?`. ${c.details}`:""}`;return c.kind!=="out"?"":`${c.reason||"Other"}${c.time?`, ${c.time}`:""}${c.details?`. ${c.details}`:""}`}
+function dcReasonText(c){if(c.kind==="extra")return`${tcXtR(c.reason)||"Extra time"}${c.from&&c.to?`, ${dcTo12(c.from)}\u2013${dcTo12(c.to)}`:""}, +${c.hours} h${c.details?`. ${c.details}`:""}`;return c.kind!=="out"?"":`${c.reason||"Other"}${c.time?`, ${c.time}`:""}${c.details?`. ${c.details}`:""}`}
 var dcNum=h=>Math.round((Number(h)||0)*100)/100;
 function dcBtn(ws){let n=dcAll(ws).length;return y`<button type="button" class="btn tiny dc-btn" id="daily-changes" title="Log guards who are sick or out each day. This does not change the schedule.">${L("schedule",16)} Daily changes${n?y`<span class="dc-count" aria-label="${n} logged this week">${n}</span>`:""}</button>`}
 function dcCloseMenus(t){document.querySelectorAll("details.dc-pop[open]").forEach(d=>{t&&d.contains(t)||d.removeAttribute("open")})}
@@ -2585,7 +2585,7 @@ function dcBox(kind,title,list,sel){let verb=kind==="sick"?"mark sick":kind==="e
   ${list.map(c=>y`<div class="dc-entry" draggable="true" data-dc-id="${c.id}">
     <div class="dc-entry-main"><strong>${dcWho(c.personnelId,c.who)}</strong><span class="muted small">${c.where||""}</span>
     ${kind==="out"?y`<span class="dc-reason-text"><strong>${c.reason||"Other"}</strong>${c.time?` \xB7 ${c.time}`:""}${c.details?`. ${c.details}`:""}</span>`:""}
-    ${kind==="extra"?y`<span class="dc-reason-text"><strong>${c.reason||"Extra time"}</strong>${c.from&&c.to?` \xB7 ${dcTo12(c.from)}\u2013${dcTo12(c.to)}`:""} \xB7 <strong class="dc-xt-h">+${c.hours} h</strong>${c.details?`. ${c.details}`:""}</span>`:""}
+    ${kind==="extra"?y`<span class="dc-reason-text"><strong>${tcXtR(c.reason)||"Extra time"}</strong>${c.from&&c.to?` \xB7 ${dcTo12(c.from)}\u2013${dcTo12(c.to)}`:""} \xB7 <strong class="dc-xt-h">+${c.hours} h</strong>${c.details?`. ${c.details}`:""}</span>`:""}
     <span class="dc-by">Logged by ${c.by||"\u2014"} \xB7 ${dcTime(c.at)}${kind!=="sick"?y` \xB7 <button type="button" class="linkish" data-dc-edit="${c.id}">${kind==="extra"?"Edit":"Edit reason"}</button>`:""}${kind==="extra"?"":y` \xB7 <button type="button" class="linkish" data-dc-move="${c.id}" data-dc-to="${kind==="sick"?"out":"sick"}">Move to ${kind==="sick"?"Out / Other":"Sick"}</button>`}</span></div>
     <button type="button" class="icon-btn" data-dc-clear="${c.id}" aria-label="Clear ${lbl} for ${dcWho(c.personnelId,c.who)}">${L("x",14)}</button></div>`)}
   <button type="button" class="dc-drop" data-dc-place="${kind}">${sel?y`<span><span class="dc-mouse">Click</span><span class="dc-touch">Tap</span> to ${verb}: ${sel.label}</span>`:`Drop a guard here to ${verb}`}</button></div>`}
@@ -2893,17 +2893,17 @@ Ke(y`<div class="dlg-head">${L("file",20)}<div><h2 class="h2">Personnel report</
 Y("input,select",n).forEach(i=>i.addEventListener("change",draw));draw();
 D("#pr-go",n).onclick=async()=>{let err=D("#pr-err",n),go=D("#pr-go",n);err.hidden=!0;let r=range(),ks=Y('input[name="pr-inc"]:checked',n).map(i=>i.value),inc={summary:ks.includes("summary"),daily:ks.includes("daily"),pay:ks.includes("pay"),training:ks.includes("training")},f=val("pr-fmt")??"pdf";if(!r){err.textContent="Pick a start date on or before the end date.",err.hidden=!1;return}if(!inc.summary&&!inc.daily&&!inc.training){err.textContent="Pick Summary, Daily record or Training.",err.hidden=!1;return}yv("bps-pers",JSON.stringify({who:val("pr-who"),period:val("pr-period"),fmt:f,inc}));go.disabled=!0,go.textContent="Building…";try{let one=val("pr-who")==="one",nm=`personnel-report-${one?p.lgNumber+"-":""}${r[0]}${r[1]!==r[0]?`-to-${r[1]}`:""}`,secs=bpoSections(r[0],r[1],ids(),inc,{pdf:f==="pdf"});inc.training&&secs.push(...await bpoTrainSecs(r[0],r[1],ids()));if(f==="pdf")await dcDownload(`${nm}.pdf`,await dcBuildPdf(et(r[0]),`Personnel report \xB7 ${one?`${p.lgNumber} \xB7 `:""}${ol(r[0],r[1])}`,secs,null,{week:{weekStart:r[0],weekEnd:r[1],status:bpoStatus(r[0],r[1])}}),"application/pdf");else{let s2=secs.filter(s=>s.cols);f==="xlsx"?await dcDownload(`${nm}.xlsx`,dcXlsx(s2),"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"):await dcDownload(`${nm}.zip`,dcZip(s2.map(s=>({name:`${s.key}.csv`,data:dcCsv([s.cols.map(c=>c.t),...s.rows,...s.total?[s.total]:[]])}))),"application/zip")}close(),X("Personnel report downloaded.")}catch(e){go.disabled=!1,go.textContent="Download";if(e?.code==="declined")return;err.textContent=e?.code==="rate_limited"?"A download is already waiting for you to confirm.":"Could not build the report. Try again.",err.hidden=!1,console.error(e)}}})}
 /* Daily changes: Extra time form */
-var dcXtReasons=["Stayed late","Came in early","Called in","Other"];
+var dcXtReasons=["Early In","Late Out","Called in","Other"];
 function dcXtHours(a,b){if(!/^\d{2}:\d{2}$/.test(a||"")||!/^\d{2}:\d{2}$/.test(b||""))return null;let m=Ys(b)-Ys(a);m<=0&&(m+=1440);return Math.round(m/15)/4}
 function dcXtHtml(){let p=dcState.pending;return y`<div class="dc-reason-wrap"><form class="dc-reason dc-xt" id="dc-xt-form" aria-labelledby="dc-x-title">
   <h3 class="h2" id="dc-x-title">Extra time for ${p.label}</h3><p class="muted small">${dcDayLabel(p.date)} \xB7 ${p.where}</p>
-  <fieldset class="fs"><legend class="eyebrow">Why</legend><div class="chips-row">${dcXtReasons.map(r=>y`<label class="toggle-chip"><input type="radio" name="dc-xt-reason" value="${r}" ${p.reason===r?$("checked"):""}><span>${r}</span></label>`)}</div></fieldset>
+  <fieldset class="fs"><legend class="eyebrow">Why</legend><div class="chips-row">${dcXtReasons.map(r=>y`<label class="toggle-chip"><input type="radio" name="dc-xt-reason" value="${r}" ${tcXtR(p.reason)===r?$("checked"):""}><span>${r}</span></label>`)}</div></fieldset>
   <div class="dc-xt-row"><label class="field"><span>From</span><input class="input" type="time" id="dc-xt-from" value="${p.from||""}"></label><label class="field"><span>To</span><input class="input" type="time" id="dc-xt-to" value="${p.to||""}"></label><label class="field"><span>Hours</span><input class="input mono" type="number" id="dc-xt-hours" min="0.25" max="16" step="0.25" inputmode="decimal" value="${p.hours??""}"></label></div>
   <label class="field"><span>Details <span class="muted">(required for Other)</span></span><textarea class="input" id="dc-xt-details" rows="2" maxlength="200">${p.details||""}</textarea></label>
   <p class="muted small">Counts as overtime on ${p.label}'s Salary card and in the Personnel report. The schedule is not changed.</p>
   <p class="error" id="dc-x-err" role="alert" hidden></p>
   <div class="btn-row end"><button type="button" class="btn" id="dc-x-cancel">Cancel</button><button type="submit" class="btn primary dc-xt-go">${p.id?"Save":"Submit"}</button></div></form></div>`}
-function dcXtBind(n){let f=D("#dc-xt-form",n);if(!f)return;let ws=dcState.ws,fr=D("#dc-xt-from",n),to=D("#dc-xt-to",n),hr=D("#dc-xt-hours",n),auto=()=>{let h=dcXtHours(fr.value,to.value);h!=null&&(hr.value=String(h))};fr.oninput=auto,to.oninput=auto;D("#dc-x-cancel",n).onclick=()=>{dcState.pending=null,dcRender()};f.onsubmit=e=>{e.preventDefault();let p=dcState.pending,r=D('input[name="dc-xt-reason"]:checked',n)?.value,h=Math.round((Number(hr.value)||0)*4)/4,d=D("#dc-xt-details",n).value.trim().slice(0,200),err=D("#dc-x-err",n);if(!r||r==="Other"&&!d){err.textContent=r?"Add details when the reason is Other.":"Pick why.",err.hidden=!1;return}if(!(h>0&&h<=16)){err.textContent="Enter the extra hours (up to 16), or a From and To time.",err.hidden=!1,hr.focus();return}let old=p.id?dcAll(ws).find(x=>x.id===p.id):null,c={...old??{},id:p.id??String(De()),date:p.date,personnelId:p.pid,who:p.label,where:p.where,kind:"extra",reason:r,from:fr.value||null,to:to.value||null,hours:h,time:null,details:d||null,by:Q(),at:new Date().toISOString()};dcState.pending=null,dcRun(async()=>{await dcSave(ws,c.id,c),ne(Q(),"Logged extra time",`${c.date} \xB7 ${p.label} \xB7 ${dcReasonText(c)}`),X(`${p.label}: +${h} h extra time logged.`)})}}
+function dcXtBind(n){let f=D("#dc-xt-form",n);if(!f)return;let ws=dcState.ws,fr=D("#dc-xt-from",n),to=D("#dc-xt-to",n),hr=D("#dc-xt-hours",n),auto=()=>{let h=dcXtHours(fr.value,to.value);h!=null&&(hr.value=String(h))};fr.oninput=auto,to.oninput=auto;Y('input[name="dc-xt-reason"]',n).forEach(x=>x.onchange=()=>{let sh=Nt(P.personnel.get(dcState.pending?.pid)?.lgNumber??"");x.value==="Early In"&&!to.value&&(to.value=sh.start,auto());x.value==="Late Out"&&!fr.value&&(fr.value=sh.end,auto())});D("#dc-x-cancel",n).onclick=()=>{dcState.pending=null,dcRender()};f.onsubmit=e=>{e.preventDefault();let p=dcState.pending,r=D('input[name="dc-xt-reason"]:checked',n)?.value,h=Math.round((Number(hr.value)||0)*4)/4,d=D("#dc-xt-details",n).value.trim().slice(0,200),err=D("#dc-x-err",n);if(!r||r==="Other"&&!d){err.textContent=r?"Add details when the reason is Other.":"Pick why.",err.hidden=!1;return}if(!(h>0&&h<=16)){err.textContent="Enter the extra hours (up to 16), or a From and To time.",err.hidden=!1,hr.focus();return}let old=p.id?dcAll(ws).find(x=>x.id===p.id):null,c={...old??{},id:p.id??String(De()),date:p.date,personnelId:p.pid,who:p.label,where:p.where,kind:"extra",reason:r,from:fr.value||null,to:to.value||null,hours:h,time:null,details:d||null,by:Q(),at:new Date().toISOString()};dcState.pending=null,dcRun(async()=>{await dcSave(ws,c.id,c),ne(Q(),"Logged extra time",`${c.date} \xB7 ${p.label} \xB7 ${dcReasonText(c)}`),X(`${p.label}: +${h} h extra time logged.`)})}}
 /* ---------- Training Log (Joey, 2026-12-16). Admins set the weekly workouts (config/training doc {types:[{id,name,points,max}]}):
    points = points a guard earns per log, max = points that fill the bar for the week. Guards see them on #training/<id>.
    Placeholder defaults until an admin saves. ---------- */
@@ -4191,7 +4191,7 @@ var AX_IC={dl:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" strok
  clk:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
  disk:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg>',
  zip:'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/><path d="M10 7h1M10 10h1M10 13h1"/><rect x="9" y="15" width="3" height="3" rx=".6"/></svg>'};
-var AX_DESC={schedules:"Every week: who worked where, publish history, week PDFs",daily:"Sick, Out/Other, Late In, Early Out, Extra time",timeoff:"Time off entries and guard requests with answers",swaps:"Who swapped with who, overrides, pay-back",overtime:"Hours per guard (regular days off + extra time)",fleet:"Every unit, the change log and Fleet notes",watchtower:"Daily Logs and Squad Check-outs sent",cleaning:"Who sent it each day",training:"Physical points + Skills logs, saved reports",push:"Every alert sent, who got it, who opened it",personnel:"Roster, certs, days off, status"};
+var AX_DESC={schedules:"Every week: who worked where, publish history, week PDFs",daily:"Sick, Out/Other, Late In, Early Out, Extra time",timeoff:"Time off entries and guard requests with answers",swaps:"Who swapped with who, overrides, pay-back",overtime:"Hours per guard (regular days off + extra time)",fleet:"Every unit, the change log and Fleet notes",watchtower:"Daily Logs and Squad Check-outs sent",cleaning:"Who sent it each day",training:"Physical points + Skills logs, saved reports",push:"Every alert sent, who got it, who opened it",personnel:"Roster, certs, days off, status",timecard:"Per guard per week: late/early in and out, OT, sick, vacation, audited by"};
 var AX_MON=["January","February","March","April","May","June","July","August","September","October","November","December"];
 var axMonth=m=>`${AX_MON[Number(m.slice(5,7))-1]} ${m.slice(0,4)}`;
 var axShort=d=>new Date(d+"T12:00:00Z").toLocaleDateString("en-US",{month:"short",day:"numeric",timeZone:"UTC"});
@@ -4265,6 +4265,55 @@ document.addEventListener("change",ev=>{let t=ev.target;if(!t.closest?.("#ar-adm
 
 var INV_PANELS=[["uniform","Uniform/Gear","Uniforms, rescue gear and equipment issued to guards.",'<path d="M8.5 3 3 6l2 4.5 3-1.2V21h8V9.3l3 1.2L21 6l-5.5-3c-.6 1.6-2 2.6-3.5 2.6S9.1 4.6 8.5 3z"/>'],["medical","Medical Supplies","Trauma, Airway, Medications and Kit Assignments",'<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5.2c0-.7.5-1.2 1.2-1.2h3.6c.7 0 1.2.5 1.2 1.2V7M12 10.5v6M9 13.5h6"/>']];
 var invAdmin={render(){return y`<div class="st-home inv-home"><h1>${L("inventory",26)}<span>Inventory</span></h1><p class="st-sub">Track uniforms, gear and medical supplies.</p><div class="inv-panels">${$(INV_PANELS.map(([id,lb,d,ic])=>`<section class="inv-panel inv-${id}" aria-disabled="true" aria-labelledby="inv-h-${id}"><div class="inv-ph"><span class="inv-ic"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ic}</svg></span><h2 id="inv-h-${id}">${lb}</h2><span class="inv-soon">Coming soon</span></div><p class="inv-d">${d}</p></section>`).join(""))}</div></div>`},bind(){document.title="Inventory \xB7 Beach Patrol"}};
+/* ---------- Timecard audit (Joey, 2026-12-20) ----------
+   Personnel profile card: one week per guard. Late in / Early out come from Daily changes "Out" (time vs the shift),
+   Early in / Late out from Daily changes "Extra time", Sick from Daily changes, Vacation / Personal holiday from Time Off,
+   Overtime from bpoDay (same as the Overtime counter). "Timecard audit" sign-off is saved on the personnel doc: tcAudit[weekStart] = {by, at}. */
+var tcWs=null,tcXtOld={"Stayed late":"Late Out","Came in early":"Early In"};
+function tcXtR(r){return tcXtOld[r]??r}
+function tcHm(t){let v=dcTo24(t||"");return v?v.replace(":",""):t||""}
+function tcMin(t){let v=dcTo24(t||"");return v?Ys(v):null}
+function tcDur(m){m=Math.round(m);if(!(m>0))return"0m";let h=Math.floor(m/60),r=m%60;return h?`${h}h${r?String(r).padStart(2,"0"):""}`:`${r}m`}
+function tcWeek(p,ws){let ctx=bpoCtx(),sh=Nt(p.lgNumber,p.shiftsPerWeek),s0=Ys(sh.start),s1=Ys(sh.end),hp=sh.hoursPerShift,rng=bpoRange(ctx,p,ws,ze(ws,6)),
+T={li:[0,0],ei:[0,0],eo:[0,0],lo:[0,0],sk:[0,0],va:[0,0],ph:[0,0],nc:[0,0]},add=(k,m)=>{T[k][0]++,T[k][1]+=m};
+let rp=ctx.rules.get(p.id),days=rng.days.map(d=>{let tags=[],g=rp?Gt(rp,d.date):{reason:null};
+g.reason==="vacation"?(add("va",hp),tags.push({k:"va",t:`Vacation \xB7 ${hp} h`})):g.reason==="leave"?(add("ph",hp),tags.push({k:"ph",t:`Personal holiday \xB7 ${hp} h`})):g.reason==="training"?tags.push({k:"off",t:"Training"}):g.reason==="other"&&tags.push({k:"off",t:"Time off"});
+for(let c of d.changes){if(c.kind==="sick"){add("sk",hp),tags.push({k:"sk",t:`Sick \xB7 ${hp} h`});continue}
+if(c.kind==="out"){let r=c.reason||"Other",m=tcMin(c.time);
+if(r==="Late In"){let x=m==null?0:Math.max(0,m-s0);add("li",x),tags.push({k:"li",t:`Late in ${tcHm(c.time)}${x?` \xB7 +${tcDur(x)}`:""}`})}
+else if(r==="Early Out"){let x=m==null?0:Math.max(0,s1-m);add("eo",x),tags.push({k:"eo",t:`Early out ${tcHm(c.time)}${x?` \xB7 \u2212${tcDur(x)}`:""}`})}
+else if(r==="No call / No show")add("nc",0),tags.push({k:"nc",t:"No call / No show"});
+else tags.push({k:"off",t:`Out \xB7 ${r}`});continue}
+if(c.kind==="extra"){let r=tcXtR(c.reason),mins=Math.round((Number(c.hours)||0)*60),fr=/^\d{2}:\d{2}$/.test(c.from||"")?Ys(c.from):null,
+ei=r==="Early In"||r!=="Late Out"&&fr!=null&&fr<s0,lo=!ei&&(r==="Late Out"||fr!=null&&fr>=s1);
+ei?(add("ei",mins),tags.push({k:"ei",t:`Early in${c.from?` ${tcHm(c.from)}`:""} \xB7 +${tcDur(mins)}`})):lo?(add("lo",mins),tags.push({k:"lo",t:`Late out${c.to?` ${tcHm(c.to)}`:""} \xB7 +${tcDur(mins)}`})):tags.push({k:"xt",t:`${r||"Extra time"} \xB7 +${dcNum(c.hours)} h`})}}
+d.ot>0&&tags.push({k:"ot",t:`OT ${d.ot} h`,why:d.why.join(". ")});
+let top=["nc","li","eo","sk","va","ph","ei","lo","xt","ot"].find(k=>tags.some(x=>x.k===k))??"";
+return{...d,tags,top,toff:["vacation","leave","training","other","swap_off"].includes(g.reason)?g.reason:""}});
+return{sh,rng,days,T}}
+function tcAuditOf(p,ws){let a=p?.tcAudit?.[ws];return a&&a.by?a:null}
+function tcWhen(iso){let d=new Date(iso);return isNaN(+d)?"":d.toLocaleString("en-US",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})}
+function tcCard(e){if(!e)return"";let cur=Z.weekStart,ws=tcWs&&tcWs.pid===e.id?tcWs.ws:cur,W=tcWeek(e,ws),T=W.T,au=tcAuditOf(e,ws),r=W.rng,
+st=(k,lbl,n,sub)=>y`<div class="tc-st tc-${k}${n?"":" zero"}"><span class="k">${lbl}</span><span class="n">${n}</span><span class="s">${n?sub:"\u2014"}</span></div>`,
+dy=n=>`${n} day${n===1?"":"s"}`;
+return y`<section class="card tc-card" aria-label="Timecard" data-tc-ws="${ws}">
+<div class="tc-head"><h3 class="h3">Timecard</h3><span class="sal-pill">${L("lock",12)} Admins only</span>
+<div class="tc-wk"><button type="button" class="icon-btn tc-arr" data-tc-wk="-7" aria-label="Previous week">${L("left",16)}</button><strong>Week of ${we(ws)} \u2013 ${we(ze(ws,6))}</strong><button type="button" class="icon-btn tc-arr" data-tc-wk="7" aria-label="Next week">${L("right",16)}</button>${ws!==cur?y`<button type="button" class="btn small" data-tc-wk="0">Back to ${we(cur)}</button>`:""}</div></div>
+<div class="tc-stats">${st("li","Late in",T.li[0],tcDur(T.li[1]))}${st("ei","Early in",T.ei[0],tcDur(T.ei[1]))}${st("eo","Early out",T.eo[0],tcDur(T.eo[1]))}${st("lo","Late out",T.lo[0],tcDur(T.lo[1]))}
+<div class="tc-st tc-ot${r.ot?"":" zero"}"><span class="k">Overtime</span><span class="n">${r.ot} h</span><span class="s">${e.partTime?"Part time":r.ot?r.rate==null?"Set an hourly rate":bpoMoney(r.paid):"\u2014"}</span></div>
+${st("sk","Sick",T.sk[0],`${dy(T.sk[0])} \xB7 ${T.sk[1]} h`)}${st("va","Vacation",T.va[0],`${dy(T.va[0])} \xB7 ${T.va[1]} h`)}${st("ph","Pers. holiday",T.ph[0],`${dy(T.ph[0])} \xB7 ${T.ph[1]} h`)}${st("nc","No show",T.nc[0],dy(T.nc[0]))}</div>
+<div class="tc-days">${W.days.map(d=>{let regOff=d.off&&!d.shift&&!d.toff;return y`<div class="tc-day${d.top?` tc-t-${d.top}`:""}${regOff||d.toff&&!d.shift?" off":""}">
+<div class="tc-dn"><strong>${yt[qt(d.date)]}</strong><span>${Number(d.date.slice(5,7))}/${Number(d.date.slice(8,10))}</span></div>
+<div class="tc-body"><span class="tc-sh">${d.shift||d.posts.length?`${W.sh.start.replace(":","")}\u2013${W.sh.end.replace(":","")}${d.posts.length?` \xB7 ${d.posts.join(", ")}`:""}`:regOff?"Regular day off":d.toff?"Time off":"Not scheduled"}</span>
+<span class="tc-tags">${d.tags.map(x=>y`<span class="tc-pill tc-${x.k}" title="${x.why||""}">${x.t}</span>`)}</span></div>
+<div class="tc-hrs"><span>Hours</span><span>${d.worked} h</span></div></div>`})}</div>
+<div class="tc-foot"><span class="muted small">On the schedule <strong class="mono">${r.worked} h</strong> of ${r.sched} h${T.va[1]+T.ph[1]?` \xB7 paid leave ${T.va[1]+T.ph[1]} h`:""}. Late in / Early out come from Daily changes and don't change hours.</span>
+<span class="tc-au-by muted small">${au?`Audited by ${au.by} \xB7 ${tcWhen(au.at)}`:""}</span>
+<button type="button" class="btn tc-audit${au?" on":""}" id="tc-audit" aria-pressed="${!!au}">${L("check",15)} ${au?"Timecard audited":"Timecard audit"}</button></div>
+</section>`}
+function tcBind(root,p,save){Y("[data-tc-wk]",root).forEach(b=>b.onclick=()=>{let n=Number(b.dataset.tcWk),cur=Z.weekStart,ws=tcWs&&tcWs.pid===p.id?tcWs.ws:cur;tcWs={pid:p.id,ws:n?ze(ws,n):cur},We(!0)});
+let a=D("#tc-audit",root);a&&(a.onclick=()=>{let ws=D(".tc-card",root)?.dataset.tcWs;if(!ws)return;let m={...p.tcAudit??{}},was=!!tcAuditOf(p,ws);was?delete m[ws]:m[ws]={by:Q(),at:new Date().toISOString()};a.disabled=!0;Promise.resolve(save({tcAudit:m},was?`Timecard audit cleared for the week of ${we(ws)}.`:`${p.lgNumber}: timecard audited for the week of ${we(ws)}.`)).then(()=>We(!0));ne(Q(),was?"Cleared timecard audit":"Timecard audited",`${p.lgNumber} \xB7 week of ${ws}`)})}
+
 var Og={render(){bpeSync();let E=!!P.weeks.get(Z.weekStart)?._edit,e=Ta(Z.weekStart),t=e.totals,r=t.openSlots?Math.round(t.filled/t.openSlots*100):0,n=e.status==="published";return n&&(_.selected=null),y`
       <header class="topbar${Z.weekStart===et(ll())?" is-current":""}">
         <div class="weeknav">
@@ -4377,6 +4426,7 @@ ${pk(e)}
       </section>
     </div>
     <section class="card gp-card" id="p-gpin" aria-label="Guard PIN" data-pid="${e.id}" data-lg="${e.lgNumber}" data-name="${e.name}"></section>
+    ${tcCard(e)}
     <section class="card sal-card" aria-label="Salary">
       <div class="card-head"><h3 class="h3">Salary</h3><span class="sal-pill">${L("lock",12)} Admins only</span></div>
       <div class="sal-row">
@@ -4400,7 +4450,7 @@ ${pk(e)}
       <div class="table-wrap"><table class="tbl"><tbody>${o.map(s=>y`<tr><th scope="row">${Ne[lt[s.i]]}</th><td>${s.mine.length?s.mine.map(({a:d,s:l})=>y`<div>${d.displayName} · ${l.name} ${l.entry?.locked?L("lock",11,"Locked"):""}</div>`):s.av.available?y`<span class="muted">Unassigned</span>`:y`<span class="muted">${s.av.reason==="regular_day_off"?"Regular day off":String(s.av.reason).replace("_"," ")}</span>`}</td><td class="muted small">${s.mine.map(({s:d})=>d.criteria).join(", ")}</td></tr>`)}</tbody></table></div>
     </section>
     <div class="danger-row"><button type="button" class="btn small ghost danger" id="p-del">${L("trash",13)} Delete ${e.lgNumber}</button><span class="muted small">To keep history, mark inactive instead.</span></div>
-  </section>`}var Lg={render(){nt.selected!=null&&P.personnel.get(nt.selected)||(nt.selected=Ra().find(r=>r.active)?.id??Ra()[0]?.id??null);let t=nt.selected!=null?P.personnel.get(nt.selected):void 0;return y`<div class="master">${ck()}${t?uk(t):y`<section class="detail"><div class="empty-state"><p>Add your first lifeguard to start building schedules.</p></div></section>`}</div>`},bind(e){D("#add-person",e).onclick=fk;let t=D("#p-q",e);t.oninput=()=>{nt.q=t.value;let a=t.value.trim().toLowerCase();Y(".pitem",e).forEach(o=>{let i=P.personnel.get(Number(o.dataset.pid));o.hidden=!!a&&!(i.lgNumber.toLowerCase().includes(a)||i.name.toLowerCase().includes(a))})},Y("[data-f]",e).forEach(a=>a.onclick=()=>(nt.filter=a.dataset.f,We(!0))),D("#p-cert",e).onchange=a=>(nt.cert=a.target.value,We(!0)),Y(".pitem",e).forEach(a=>a.onclick=()=>(nt.selected=Number(a.dataset.pid),We(!0)));let r=nt.selected!=null?P.personnel.get(nt.selected):void 0;if(!r)return;let n=(a,o)=>mu({...r,...a},o);D("#p-active",e).onchange=a=>{let o=a.target.checked;n({active:o},o?`${r.lgNumber} is active.`:`${r.lgNumber} marked inactive.`),ne(Q(),o?"Activated":"Deactivated",r.lgNumber)},D("#p-pt",e).onchange=a=>{let o=a.target.checked;Promise.resolve(n({partTime:o},o?`${r.lgNumber} is part time. Their hours won't count as overtime.`:`${r.lgNumber} is full time. Overtime counts again.`)).then(()=>We(!0)),ne(Q(),o?"Set part time":"Set full time",r.lgNumber)},D("#p-shifts",e).onchange=a=>{let o=a.target.value.trim(),i=o===""?null:Math.max(0,Math.min(7,Math.round(Number(o))));n({shiftsPerWeek:i},i===null?`${r.lgNumber} uses the default weekly shifts.`:`${r.lgNumber}: ${i} shifts per week.`)},bpsBind(e,r,n),D("#p-newhire",e)&&(D("#p-newhire",e).onchange=a=>{let o=a.target.checked;n({newHire:o},o?`${r.lgNumber} marked as a New Hire.`:`${r.lgNumber} is no longer a New Hire.`),ne(Q(),o?"Marked New Hire":"Cleared New Hire",r.lgNumber)}),D("#p-name",e).onchange=a=>{let o=a.target.value.trim();o&&n({name:o},"Name saved.")},D("#p-wtid",e).onchange=a=>{let o=a.target.value.trim()||null;n({wtId:o},o?`${r.lgNumber} linked to Watchtower: ${o}.`:`${r.lgNumber}: Watchtower link removed.`),ne(Q(),"Changed Watchtower ID",`${r.lgNumber} \u2192 ${o??"none"}`)},D("#p-wtid",e).onfocus=()=>wtUserList(D("#p-wtid-list",e)),D("#p-radio",e).onchange=a=>{let o=a.target.value.trim()||null;n({radio:o},o?`${r.lgNumber}: radio ${o}.`:`${r.lgNumber}: no assigned radio.`),ne(Q(),"Changed assigned radio",`${r.lgNumber} \u2192 ${o??"none"}`)},D("#p-lg",e).onchange=a=>{let o=a.target.value.trim().toUpperCase(),i=D("#p-lg-err",e);if(!Mg.test(o)){i.textContent=Bg,i.hidden=!1;return}if([...P.personnel.values()].some(s=>s.id!==r.id&&s.lgNumber.toUpperCase()===o)){i.textContent=`${o} is already used by another lifeguard.`,i.hidden=!1;return}i.hidden=!0,n({lgNumber:o},`ID changed to ${o}.`),ne(Q(),"Changed ID",`${r.lgNumber} \u2192 ${o}`)},Y("[data-color]",e).forEach(a=>a.onclick=()=>n({labelColor:a.dataset.color})),hk(e,r),Y("[data-cert]",e).forEach(a=>a.onclick=()=>{let o=a.dataset.cert,i=r.certs.includes(o);n({certs:i?r.certs.filter(s=>s!==o):[...r.certs,o]},`${i?"Removed":"Added"} ${o} for ${r.lgNumber}.`),ne(Q(),i?"Removed certification":"Added certification",`${o} \xB7 ${r.lgNumber}`)}),D("#p-del",e).onclick=()=>Ke(y`<h2 class="h2">Delete ${r.lgNumber} · ${r.name}?</h2><p>This removes the profile. Their past assignments will show as empty. To keep history, mark them inactive instead.</p><div class="btn-row end"><button type="button" class="btn" data-close>Cancel</button><button type="button" class="btn danger" id="pd-go">Delete</button></div>`,(a,o)=>{D("#pd-go",a).onclick=async()=>{o();try{await Av(r.id),ne(Q(),"Deleted lifeguard",r.lgNumber),nt.selected=null,X(`${r.lgNumber} deleted.`)}catch(i){X(i instanceof xe?i.message:"Could not delete.","error")}}})}};function fk(){let e=Math.max(0,...[...P.personnel.values()].filter(t=>/^LG\d/i.test(t.lgNumber)).map(t=>Number(t.lgNumber.replace(/\D/g,""))||0))+1;Ke(y`<h2 class="h2">Add lifeguard</h2>
+  </section>`}var Lg={render(){nt.selected!=null&&P.personnel.get(nt.selected)||(nt.selected=Ra().find(r=>r.active)?.id??Ra()[0]?.id??null);let t=nt.selected!=null?P.personnel.get(nt.selected):void 0;return y`<div class="master">${ck()}${t?uk(t):y`<section class="detail"><div class="empty-state"><p>Add your first lifeguard to start building schedules.</p></div></section>`}</div>`},bind(e){D("#add-person",e).onclick=fk;let t=D("#p-q",e);t.oninput=()=>{nt.q=t.value;let a=t.value.trim().toLowerCase();Y(".pitem",e).forEach(o=>{let i=P.personnel.get(Number(o.dataset.pid));o.hidden=!!a&&!(i.lgNumber.toLowerCase().includes(a)||i.name.toLowerCase().includes(a))})},Y("[data-f]",e).forEach(a=>a.onclick=()=>(nt.filter=a.dataset.f,We(!0))),D("#p-cert",e).onchange=a=>(nt.cert=a.target.value,We(!0)),Y(".pitem",e).forEach(a=>a.onclick=()=>(nt.selected=Number(a.dataset.pid),We(!0)));let r=nt.selected!=null?P.personnel.get(nt.selected):void 0;if(!r)return;let n=(a,o)=>mu({...r,...a},o);D("#p-active",e).onchange=a=>{let o=a.target.checked;n({active:o},o?`${r.lgNumber} is active.`:`${r.lgNumber} marked inactive.`),ne(Q(),o?"Activated":"Deactivated",r.lgNumber)},D("#p-pt",e).onchange=a=>{let o=a.target.checked;Promise.resolve(n({partTime:o},o?`${r.lgNumber} is part time. Their hours won't count as overtime.`:`${r.lgNumber} is full time. Overtime counts again.`)).then(()=>We(!0)),ne(Q(),o?"Set part time":"Set full time",r.lgNumber)},D("#p-shifts",e).onchange=a=>{let o=a.target.value.trim(),i=o===""?null:Math.max(0,Math.min(7,Math.round(Number(o))));n({shiftsPerWeek:i},i===null?`${r.lgNumber} uses the default weekly shifts.`:`${r.lgNumber}: ${i} shifts per week.`)},bpsBind(e,r,n),tcBind(e,r,n),D("#p-newhire",e)&&(D("#p-newhire",e).onchange=a=>{let o=a.target.checked;n({newHire:o},o?`${r.lgNumber} marked as a New Hire.`:`${r.lgNumber} is no longer a New Hire.`),ne(Q(),o?"Marked New Hire":"Cleared New Hire",r.lgNumber)}),D("#p-name",e).onchange=a=>{let o=a.target.value.trim();o&&n({name:o},"Name saved.")},D("#p-wtid",e).onchange=a=>{let o=a.target.value.trim()||null;n({wtId:o},o?`${r.lgNumber} linked to Watchtower: ${o}.`:`${r.lgNumber}: Watchtower link removed.`),ne(Q(),"Changed Watchtower ID",`${r.lgNumber} \u2192 ${o??"none"}`)},D("#p-wtid",e).onfocus=()=>wtUserList(D("#p-wtid-list",e)),D("#p-radio",e).onchange=a=>{let o=a.target.value.trim()||null;n({radio:o},o?`${r.lgNumber}: radio ${o}.`:`${r.lgNumber}: no assigned radio.`),ne(Q(),"Changed assigned radio",`${r.lgNumber} \u2192 ${o??"none"}`)},D("#p-lg",e).onchange=a=>{let o=a.target.value.trim().toUpperCase(),i=D("#p-lg-err",e);if(!Mg.test(o)){i.textContent=Bg,i.hidden=!1;return}if([...P.personnel.values()].some(s=>s.id!==r.id&&s.lgNumber.toUpperCase()===o)){i.textContent=`${o} is already used by another lifeguard.`,i.hidden=!1;return}i.hidden=!0,n({lgNumber:o},`ID changed to ${o}.`),ne(Q(),"Changed ID",`${r.lgNumber} \u2192 ${o}`)},Y("[data-color]",e).forEach(a=>a.onclick=()=>n({labelColor:a.dataset.color})),hk(e,r),Y("[data-cert]",e).forEach(a=>a.onclick=()=>{let o=a.dataset.cert,i=r.certs.includes(o);n({certs:i?r.certs.filter(s=>s!==o):[...r.certs,o]},`${i?"Removed":"Added"} ${o} for ${r.lgNumber}.`),ne(Q(),i?"Removed certification":"Added certification",`${o} \xB7 ${r.lgNumber}`)}),D("#p-del",e).onclick=()=>Ke(y`<h2 class="h2">Delete ${r.lgNumber} · ${r.name}?</h2><p>This removes the profile. Their past assignments will show as empty. To keep history, mark them inactive instead.</p><div class="btn-row end"><button type="button" class="btn" data-close>Cancel</button><button type="button" class="btn danger" id="pd-go">Delete</button></div>`,(a,o)=>{D("#pd-go",a).onclick=async()=>{o();try{await Av(r.id),ne(Q(),"Deleted lifeguard",r.lgNumber),nt.selected=null,X(`${r.lgNumber} deleted.`)}catch(i){X(i instanceof xe?i.message:"Could not delete.","error")}}})}};function fk(){let e=Math.max(0,...[...P.personnel.values()].filter(t=>/^LG\d/i.test(t.lgNumber)).map(t=>Number(t.lgNumber.replace(/\D/g,""))||0))+1;Ke(y`<h2 class="h2">Add lifeguard</h2>
       <div class="row2 fixed"><label class="field"><span>Name</span><input id="np-name" class="input" maxlength="120" autofocus></label><label class="field"><span>ID</span><input id="np-lg" class="input mono" value="LG${e}" maxlength="7"></label></div>
       <p class="muted small">Lifeguards use LG and a number (LG20). Supervisors use B and a number (B5).</p>
       <p class="muted small">You can add certifications and days off on the profile next.</p>
@@ -7496,5 +7546,64 @@ html.tor-lock{overflow:hidden}
   mount();
 })();
 </script>
+<style id="tc-css">
+/* Timecard audit card (Personnel profile) */
+.tc-card{--tc-red:#c8372d;--tc-redbg:#fdecea;--tc-sky:#1d6fb8;--tc-skybg:#e8f1fb;--tc-amb:#a65b00;--tc-ambbg:#fff4e2;--tc-ambln:#f0c27a;--tc-pur:#7a3fb0;--tc-purbg:#f3ebfb;--tc-grn:#1f7a3f;--tc-grnbg:#e6f5ea;--tc-teal:#0f766e;--tc-tealbg:#e2f4f1;--tc-blk:#7a1010;--tc-blkbg:#f8dcdc;display:flex;flex-direction:column;gap:14px}
+:root[data-theme="dark"] .tc-card{--tc-redbg:#3a1d1b;--tc-red:#ff8a80;--tc-skybg:#13263b;--tc-sky:#7db8f0;--tc-ambbg:#3a2a12;--tc-amb:#f4b860;--tc-ambln:#7a5a22;--tc-purbg:#2b1f3a;--tc-pur:#c9a2f0;--tc-grnbg:#14301f;--tc-grn:#7fd69b;--tc-tealbg:#0f2e2b;--tc-teal:#6fd3c6;--tc-blkbg:#3d1414;--tc-blk:#ff9c9c}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .tc-card{--tc-redbg:#3a1d1b;--tc-red:#ff8a80;--tc-skybg:#13263b;--tc-sky:#7db8f0;--tc-ambbg:#3a2a12;--tc-amb:#f4b860;--tc-ambln:#7a5a22;--tc-purbg:#2b1f3a;--tc-pur:#c9a2f0;--tc-grnbg:#14301f;--tc-grn:#7fd69b;--tc-tealbg:#0f2e2b;--tc-teal:#6fd3c6;--tc-blkbg:#3d1414;--tc-blk:#ff9c9c}}
+.tc-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.tc-wk{display:flex;align-items:center;gap:6px;margin-left:auto;font-size:14px}
+.tc-wk strong{padding:0 4px;white-space:nowrap}
+.tc-arr{border:1px solid var(--line);border-radius:8px}
+.tc-stats{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:8px}
+.tc-st{display:flex;flex-direction:column;gap:2px;padding:9px 10px;border:1px solid var(--line);border-radius:10px;min-width:0}
+.tc-st .k{font-size:10.5px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);line-height:1.25}
+.tc-st .n{font-family:var(--mono,"IBM Plex Mono",monospace);font-weight:600;font-size:20px}
+.tc-st .s{font-size:11.5px;color:var(--muted)}
+.tc-st.zero{opacity:.55}.tc-st.zero .n{color:var(--muted)}
+.tc-st.tc-li:not(.zero),.tc-st.tc-eo:not(.zero){border-color:var(--tc-red)}.tc-st.tc-li .n,.tc-st.tc-eo .n{color:var(--tc-red)}
+.tc-st.tc-ei:not(.zero),.tc-st.tc-lo:not(.zero){border-color:var(--tc-sky)}.tc-st.tc-ei .n,.tc-st.tc-lo .n{color:var(--tc-sky)}
+.tc-st.tc-ot{background:var(--tc-ambbg);border-color:var(--tc-ambln)}.tc-st.tc-ot .n{color:var(--tc-amb)}
+.tc-st.tc-sk:not(.zero){border-color:var(--tc-pur)}.tc-st.tc-sk .n{color:var(--tc-pur)}
+.tc-st.tc-va:not(.zero){border-color:var(--tc-grn)}.tc-st.tc-va .n{color:var(--tc-grn)}
+.tc-st.tc-ph:not(.zero){border-color:var(--tc-teal)}.tc-st.tc-ph .n{color:var(--tc-teal)}
+.tc-st.tc-nc:not(.zero){border-color:var(--tc-blk);background:var(--tc-blkbg)}.tc-st.tc-nc .n{color:var(--tc-blk)}
+.tc-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px}
+.tc-day{display:flex;flex-direction:column;gap:6px;min-height:150px;padding:10px;border:1px solid var(--line);border-radius:11px;background:var(--surface);min-width:0}
+.tc-day.off{background:repeating-linear-gradient(135deg,var(--surface2) 0 8px,var(--bg) 8px 16px)}
+.tc-dn{display:flex;justify-content:space-between;align-items:baseline;font-size:14px}.tc-dn span{font-size:12px;color:var(--muted)}
+.tc-body{display:flex;flex-direction:column;gap:6px;min-width:0}
+.tc-sh{font-size:12px;color:var(--muted);font-family:var(--mono,"IBM Plex Mono",monospace)}
+.tc-tags{display:flex;flex-direction:column;align-items:flex-start;gap:5px}
+.tc-pill{display:inline-block;max-width:100%;border-radius:999px;padding:3px 9px;font-size:11.5px;font-weight:600;line-height:1.3;background:var(--surface2);color:var(--muted)}
+.tc-pill.tc-li,.tc-pill.tc-eo{background:var(--tc-redbg);color:var(--tc-red)}
+.tc-pill.tc-ei,.tc-pill.tc-lo,.tc-pill.tc-xt{background:var(--tc-skybg);color:var(--tc-sky)}
+.tc-pill.tc-ot{background:var(--tc-ambbg);color:var(--tc-amb);box-shadow:inset 0 0 0 1px var(--tc-ambln)}
+.tc-pill.tc-sk{background:var(--tc-purbg);color:var(--tc-pur)}.tc-pill.tc-va{background:var(--tc-grnbg);color:var(--tc-grn)}
+.tc-pill.tc-ph{background:var(--tc-tealbg);color:var(--tc-teal)}.tc-pill.tc-nc{background:var(--tc-blkbg);color:var(--tc-blk)}
+.tc-day.tc-t-li,.tc-day.tc-t-eo,.tc-day.tc-t-nc{box-shadow:inset 0 3px 0 var(--tc-red)}
+.tc-day.tc-t-ei,.tc-day.tc-t-lo,.tc-day.tc-t-xt{box-shadow:inset 0 3px 0 var(--tc-sky)}
+.tc-day.tc-t-ot{box-shadow:inset 0 3px 0 #e59a1f}.tc-day.tc-t-sk{box-shadow:inset 0 3px 0 var(--tc-pur)}
+.tc-day.tc-t-va{box-shadow:inset 0 3px 0 var(--tc-grn)}.tc-day.tc-t-ph{box-shadow:inset 0 3px 0 var(--tc-teal)}
+.tc-hrs{margin-top:auto;display:flex;justify-content:space-between;padding-top:6px;border-top:1px dashed var(--line);font-family:var(--mono,"IBM Plex Mono",monospace);font-size:12px;font-weight:600}
+.tc-foot{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
+.tc-foot>.muted:first-child{flex-basis:100%}.tc-au-by{margin-left:auto}
+.tc-audit.on{background:var(--tc-grnbg);color:var(--tc-grn);border-color:var(--tc-grn)}
+@media (max-width:1100px){.tc-stats{grid-template-columns:repeat(5,minmax(0,1fr))}}
+@media (max-width:760px){
+ .tc-wk{margin-left:0;width:100%;justify-content:space-between}
+ .tc-stats{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+ .tc-st{padding:7px 8px}.tc-st .n{font-size:17px}
+ .tc-days{grid-template-columns:1fr;gap:6px}
+ .tc-day{min-height:0;flex-direction:row;align-items:flex-start;gap:10px;padding:9px 11px}
+ .tc-day[class*="tc-t-"]{box-shadow:none;border-left-width:4px}
+ .tc-day.tc-t-li,.tc-day.tc-t-eo,.tc-day.tc-t-nc{border-left-color:var(--tc-red)}.tc-day.tc-t-ei,.tc-day.tc-t-lo,.tc-day.tc-t-xt{border-left-color:var(--tc-sky)}
+ .tc-day.tc-t-ot{border-left-color:#e59a1f}.tc-day.tc-t-sk{border-left-color:var(--tc-pur)}.tc-day.tc-t-va{border-left-color:var(--tc-grn)}.tc-day.tc-t-ph{border-left-color:var(--tc-teal)}
+ .tc-dn{flex-direction:column;width:44px;flex:none;gap:0}
+ .tc-body{flex:1}.tc-tags{flex-direction:row;flex-wrap:wrap}
+ .tc-hrs{margin:0;border:0;padding:0;flex:none}.tc-hrs span:first-child{display:none}
+ .tc-au-by{margin-left:0}.tc-audit{width:100%;justify-content:center}
+}
+</style>
 </body>
 </html>
