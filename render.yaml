@@ -27,3 +27,6 @@ services:
         sync: false
       - key: WATCHTOWER_CLIENT_SECRET
         sync: false
+      # Claude (Anthropic API) key from platform.claude.com > API keys. Set the value in the Render dashboard.
+      - key: ANTHROPIC_API_KEY
+        sync: false

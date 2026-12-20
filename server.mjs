@@ -25759,6 +25759,60 @@ var PAGE_CSP = [
   "base-uri 'none'",
   "form-action 'self'"
 ].join("; ");
+// Claude (Anthropic API), server side only (Joey, 2026-12-20).
+// The key lives in the host's environment (ANTHROPIC_API_KEY in Render) and never reaches the browser.
+// Use claudeAsk({ system, prompt }) from any route; it returns Claude's text or throws an HttpErr with a plain message.
+var CLAUDE_MODEL = (process.env.CLAUDE_MODEL || "claude-opus-5-5").trim();
+var claudeKey = () => (process.env.ANTHROPIC_API_KEY ?? "").trim();
+var claudeSdk = null;
+var claudeClientFor = null;
+async function claudeClient() {
+  const key = claudeKey();
+  if (!key) throw new HttpErr(503, "Claude isn't connected yet. Add ANTHROPIC_API_KEY in Render (Environment), then redeploy.");
+  if (!claudeSdk) {
+    try { claudeSdk = await import("@anthropic-ai/sdk"); } catch { throw new HttpErr(503, "The Claude library isn't installed on the server. Redeploy so Render runs npm install."); }
+  }
+  if (!claudeClientFor || claudeClientFor.key !== key) claudeClientFor = { key, client: new claudeSdk.default({ apiKey: key, timeout: 9e4, maxRetries: 2 }) };
+  return claudeClientFor.client;
+}
+async function claudeAsk({ system, prompt, maxTokens = 8e3, effort = "low" } = {}) {
+  const client = await claudeClient();
+  const A = claudeSdk.default;
+  let r;
+  try {
+    r = await client.beta.messages.create({
+      model: CLAUDE_MODEL,
+      max_tokens: maxTokens,
+      output_config: { effort },
+      // If Claude declines on safety grounds, the API retries on a fallback model in the same call.
+      betas: ["server-side-fallback-2026-07-01"],
+      fallbacks: "default",
+      ...(system ? { system } : {}),
+      messages: [{ role: "user", content: String(prompt ?? "") }]
+    });
+  } catch (e) {
+    if (e instanceof A.AuthenticationError) throw new HttpErr(502, "Anthropic didn't accept the API key. Check ANTHROPIC_API_KEY in Render (it starts with sk-ant-).");
+    if (e instanceof A.PermissionDeniedError) throw new HttpErr(502, "This API key isn't allowed to use that model. Check the key's workspace in the Claude Console.");
+    if (e instanceof A.RateLimitError) throw new HttpErr(429, "Claude is getting too many requests right now. Wait a minute and try again.");
+    if (e instanceof A.APIConnectionError) throw new HttpErr(502, "Couldn't reach Claude. Try again in a minute.");
+    if (e instanceof A.APIError && /credit balance|billing/i.test(String(e.message))) throw new HttpErr(402, "The Anthropic account is out of credit. Add credit under Billing in the Claude Console.");
+    if (e instanceof A.APIError) throw new HttpErr(502, `Claude answered with an error (${e.status ?? "?"}).`);
+    throw e;
+  }
+  if (r.stop_reason === "refusal") throw new HttpErr(422, "Claude declined to answer that request.");
+  const text = r.content.filter((b) => b.type === "text").map((b) => b.text).join("").trim();
+  return { text, model: r.model, stop: r.stop_reason, usage: { input: r.usage?.input_tokens ?? 0, output: r.usage?.output_tokens ?? 0 } };
+}
+// Admin-only: GET /store/claude/status (is a key set?) and GET /store/claude/test (one tiny real request).
+async function claudeRoute(res, path, method) {
+  if (path === "/store/claude/status" && method === "GET") return json(res, 200, { connected: !!claudeKey(), model: CLAUDE_MODEL }, { "cache-control": "no-store" });
+  if (path === "/store/claude/test" && method === "GET") {
+    const t0 = Date.now();
+    const r = await claudeAsk({ prompt: "Reply with one short friendly sentence confirming you are connected to the Manatee County Beach Patrol Hub.", maxTokens: 2e3 });
+    return json(res, 200, { ok: true, reply: r.text, model: r.model, ms: Date.now() - t0, usage: r.usage }, { "cache-control": "no-store" });
+  }
+  return json(res, 404, { error: "Not found." });
+}
 // Watchtower (app.yourwatchtower.com) API, read-only for now: list forms and their fields.
 // Keys live in the host's environment (WATCHTOWER_CLIENT_ID / WATCHTOWER_CLIENT_SECRET) and never reach the browser.
 var WT_BASE = (process.env.WATCHTOWER_API_BASE || "https://api.yourwatchtower.com/api").replace(/\/+$/, "");
@@ -27858,6 +27912,7 @@ function createHostedServer(db2, opts) {
     const me = currentAdmin(req);
     if (!me) throw new HttpErr(401, "Sign in required.");
     if (path.startsWith("/store/watchtower/")) return watchtowerRoute(res, path, { db2, me, req, method });
+    if (path.startsWith("/store/claude/")) return claudeRoute(res, path, method);
     if (path === "/store/guard-pins" || path.startsWith("/store/guard-pins/")) return gpAdminRoute(res, path, db2, me, method, req);
     if (path === "/store/tor" || path.startsWith("/store/tor/")) return torAdmin(res, path, url, db2, me, method, req);
     if (path.startsWith("/store/push/")) return pushAdmin(res, path, url, db2, me, method, req);
