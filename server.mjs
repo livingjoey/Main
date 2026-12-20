@@ -25824,7 +25824,8 @@ async function claudeAsk({ system, prompt, maxTokens = 8e3, effort = "low" } = {
 // re-checks it and applies it then (same doc shapes as the page writes, so the page and logs update live).
 var AI_DAYS = ["Saturday", "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday"];
 var AI_DC_OUT = ["Late In", "Early Out", "No call / No show", "Other"];
-var AI_DC_XT = ["Stayed late", "Came in early", "Called in", "Other"];
+var AI_DC_XT = ["Early In", "Late Out", "Called in", "Other"];
+var AI_DC_XT_OLD = { "stayed late": "Late Out", "came in early": "Early In" };
 var AI_FL_ST = { ok: "In Service", due: "Maintenance Due", out: "Out of Service", shop: "In the Shop" };
 var AI_FL_F = { status: "Status", unit: "Unit", assetNo: "Asset number", type: "Type", model: "Make / model", assigned: "Assigned to", lastService: "Last service", usage: "Miles / hours", desc: "Description" };
 // Chats are saved per admin in SQLite (ai_chats) and cleared after 30 days without use; proposals live in ai_props.
@@ -25986,7 +25987,7 @@ function aiDcBuild(db2, input, by) {
     if (r === "Late In" || r === "Early Out") { c.time = t24(input.time); if (!c.time) throw new Error(`${r} needs a time (like 9:30 AM).`); }
   }
   if (kind === "extra") {
-    const r = AI_DC_XT.find((x) => x.toLowerCase() === String(input.reason ?? "").trim().toLowerCase());
+    const rq = String(input.reason ?? "").trim().toLowerCase(), r = AI_DC_XT.find((x) => x.toLowerCase() === (AI_DC_XT_OLD[rq]?.toLowerCase() ?? rq));
     if (!r) throw new Error(`For extra time, reason must be one of: ${AI_DC_XT.join(", ")}.`);
     if (r === "Other" && !det) throw new Error("Extra time with reason Other needs details.");
     const fr = t24(input.from), to = t24(input.to);
@@ -26056,7 +26057,7 @@ var AI_TOOLS = [
   { name: "get_guard", description: "Look up one guard by LG number (LG45 or 45) or name: certifications, regular days off, time off, their shifts this week and next, and their daily changes.", input_schema: { type: "object", properties: { guard: { type: "string" } }, required: ["guard"] } },
   { name: "get_fleet", description: "Read the fleet (vehicles, ATVs, boats, jet skis, trailers): status, assigned location, last service, miles/hours, notes, and the 15 latest fleet changes.", input_schema: { type: "object", properties: { type: { type: "string", enum: ["truck", "atv", "boat", "ski", "trailer"] }, status: { type: "string", enum: ["ok", "due", "shop", "out"] } } } },
   { name: "get_log_form", description: "List the Daily Logs forms, or read one form's sections and fields (labels, required, options) to walk the admin through filling it in.", input_schema: { type: "object", properties: { form: { type: "string", description: "Part of the form name, e.g. 'squad', 'stand', 'clean'. Leave out to list forms." } } } },
-  { name: "propose_daily_change", description: "Draft a daily change (log only; it never changes the schedule). The admin sees a card and must tap Confirm before it is saved. sick: no reason. out: reason Late In / Early Out (need time) / No call / No show / Other (needs details). extra: reason Stayed late / Came in early / Called in / Other, plus hours or from+to.", input_schema: { type: "object", properties: { date: { type: "string", description: "YYYY-MM-DD" }, guard: { type: "string" }, kind: { type: "string", enum: ["sick", "out", "extra"] }, reason: { type: "string" }, time: { type: "string", description: "For Late In / Early Out, e.g. 9:30 AM" }, from: { type: "string" }, to: { type: "string" }, hours: { type: "number" }, details: { type: "string" } }, required: ["date", "guard", "kind"] } },
+  { name: "propose_daily_change", description: "Draft a daily change (log only; it never changes the schedule). The admin sees a card and must tap Confirm before it is saved. sick: no reason. out: reason Late In / Early Out (need time) / No call / No show / Other (needs details). extra: reason Early In (came in before the shift) / Late Out (stayed after the shift) / Called in / Other, plus hours or from+to.", input_schema: { type: "object", properties: { date: { type: "string", description: "YYYY-MM-DD" }, guard: { type: "string" }, kind: { type: "string", enum: ["sick", "out", "extra"] }, reason: { type: "string" }, time: { type: "string", description: "For Late In / Early Out, e.g. 9:30 AM" }, from: { type: "string" }, to: { type: "string" }, hours: { type: "number" }, details: { type: "string" } }, required: ["date", "guard", "kind"] } },
   { name: "propose_fleet_change", description: "Draft a change to one fleet unit. The admin sees a card and must tap Confirm before it is saved. Only send the fields that change. status: ok = In Service, due = Maintenance Due, shop = In the Shop, out = Out of Service.", input_schema: { type: "object", properties: { unit: { type: "string", description: "Unit name like ATV-3 or RB-11, or its asset number" }, status: { type: "string", enum: ["ok", "due", "shop", "out"] }, assigned: { type: "string", description: "Location, e.g. Headquarters or Manatee Beach" }, last_service: { type: "string", description: "YYYY-MM-DD" }, usage: { type: "number", description: "Miles (vehicles, trailers) or hours (ATVs, vessels)" }, add_note: { type: "string", description: "A line to add to the unit's notes" }, reason: { type: "string", description: "Why, especially for a status change" } }, required: ["unit"] } }
 ];
 var AI_SYSTEM = `You are Melvin, the friendly dolphin lifeguard who is the assistant inside the Manatee County Beach Patrol Hub (built on Claude by Anthropic). Be warm and a little upbeat, but keep it brief and professional, talking with a signed-in admin (a supervisor).
@@ -27738,7 +27739,7 @@ var AR_SAVE_HOUR = 2;
 var AR_SETS = [
   ["schedules", "Schedules"], ["daily", "Daily changes"], ["timeoff", "Time off + requests"], ["swaps", "Shift swaps"],
   ["overtime", "Overtime"], ["fleet", "Fleet + change log"], ["watchtower", "Watchtower sends"], ["cleaning", "Cleaning log"],
-  ["training", "Training"], ["push", "Push alerts"], ["personnel", "Personnel"]
+  ["training", "Training"], ["push", "Push alerts"], ["personnel", "Personnel"], ["timecard", "Timecard audit"]
 ];
 var arReady = /* @__PURE__ */ new WeakSet();
 function arTable(db2) {
@@ -27795,6 +27796,91 @@ function arDaysOff(p, d) {
   }
   if (cyc) return new Set(cyc[0] ?? []);
   return new Set(Array.isArray(p.daysOff) ? p.daysOff : []);
+}
+// ---------- Timecard audit (Joey, 2026-12-20) ----------
+// Per guard per day: Late in / Early out (Daily changes "out", minutes vs the shift), Early in / Late out (Daily changes "extra"),
+// Sick, Vacation / Personal holiday (Time off), No call / No show, overtime (same rules as D.overtime). Weekly rows add the
+// admin's "Timecard audit" sign-off (personnel doc tcAudit[weekStart] = { by, at }). Always read live when a zip is built.
+var AR_TC_OLD = { "Stayed late": "Late Out", "Came in early": "Early In" };
+function arTcMin(t) {
+  const m = /^\s*(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m?\.?\s*$/i.exec(t || "");
+  if (m) return (+m[1] % 12 + (m[3].toLowerCase() === "p" ? 12 : 0)) * 60 + Number(m[2] ?? 0);
+  return /^\d{1,2}:\d{2}$/.test(t || "") ? arMin(t) : null;
+}
+function arTimecard(db2, from, to) {
+  const people = arDocs(db2, "personnel").filter((p) => p.lgNumber);
+  const slotInfo = new Map();
+  for (const a of arDocs(db2, "assignments")) for (const sl of Array.isArray(a.slots) ? a.slots : []) slotInfo.set(String(sl.id), a);
+  const allToff = arDocs(db2, "timeoff").filter((t) => t.startDate <= to && t.endDate >= from);
+  const wmap = new Map();
+  for (let ws = weekStartOf(from); ws <= to; ws = addDays(ws, 7)) { const w = readDoc(db2, "weeks", ws); if (w) wmap.set(ws, w); }
+  const days = [], weeks = new Map();
+  for (const p of people) {
+    const lg = String(p.lgNumber), sh = arShift(lg, p.shiftsPerWeek), s0 = arMin(sh.start), s1 = arMin(sh.end), hp = sh.hoursPerShift;
+    const mine = allToff.filter((t) => String(t.personnelId) === String(p.id));
+    for (let d = from; d <= to; d = addDays(d, 1)) {
+      const ws = weekStartOf(d), w = wmap.get(ws);
+      const uniq = [...new Map((w ? Object.values(w.entries ?? {}) : []).filter((e) => e && e.date === d && String(e.personnelId) === String(p.id)).map((e) => slotInfo.get(String(e.slotId))).filter(Boolean).map((a) => [String(a.id), a])).values()];
+      const chg = w ? Object.values(w.dailyChanges ?? {}).filter((c) => c && c.id && c.date === d && String(c.personnelId) === String(p.id)) : [];
+      const tod = mine.filter((t) => t.startDate <= d && t.endDate >= d);
+      const toff = tod.find((t) => t.type !== "extra_workday" && t.type !== "swap_in")?.type ?? "";
+      const off = tod.some((t) => t.type === "swap_in") ? false : tod.some((t) => t.type === "swap_off") ? true : arDaysOff(p, d).has(arDow(d));
+      const r = { date: d, week: ws, guard: lg, name: arStr(p.name), posts: uniq.map((a) => arStr(a.displayName)).join(", "), lateIn: "", lateInMin: "", earlyIn: "", earlyInMin: "", earlyOut: "", earlyOutMin: "", lateOut: "", lateOutMin: "", otH: 0, sickH: "", vacationH: "", personalHolidayH: "", noCallNoShow: "", other: [] };
+      if (toff === "vacation") r.vacationH = hp; else if (toff === "leave") r.personalHolidayH = hp; else if (toff === "training") r.other.push("Training"); else if (toff === "other") r.other.push("Time off");
+      let xt = 0;
+      for (const c of chg) {
+        if (c.kind === "sick") r.sickH = hp;
+        else if (c.kind === "out") {
+          const why = arStr(c.reason) || "Other", m = arTcMin(c.time);
+          if (why === "Late In") { r.lateIn = arStr(c.time); r.lateInMin = m == null ? "" : Math.max(0, m - s0); }
+          else if (why === "Early Out") { r.earlyOut = arStr(c.time); r.earlyOutMin = m == null ? "" : Math.max(0, s1 - m); }
+          else if (why === "No call / No show") r.noCallNoShow = "yes";
+          else r.other.push(`Out: ${why}${c.details ? ` (${c.details})` : ""}`);
+        } else if (c.kind === "extra") {
+          const why = AR_TC_OLD[c.reason] ?? arStr(c.reason), mins = Math.round((Number(c.hours) || 0) * 60), fr = /^\d{2}:\d{2}$/.test(c.from || "") ? arMin(c.from) : null;
+          xt += Number(c.hours) || 0;
+          const ei = why === "Early In" || why !== "Late Out" && fr != null && fr < s0, lo = !ei && (why === "Late Out" || fr != null && fr >= s1);
+          if (ei) { r.earlyIn = arStr(c.from); r.earlyInMin = (Number(r.earlyInMin) || 0) + mins; }
+          else if (lo) { r.lateOut = arStr(c.to); r.lateOutMin = (Number(r.lateOutMin) || 0) + mins; }
+          else r.other.push(`Extra time: ${why || "Other"} +${arNum(c.hours)} h`);
+        }
+      }
+      xt = arNum(xt);
+      const ev = uniq.filter((a) => a.kind === "extra").map((a) => w?.eventTimes?.[`${a.id}|${d}`]);
+      const onShift = uniq.some((a) => a.kind !== "extra") || ev.some((e) => e?.whole);
+      const s = uniq.length ? arHours(sh, onShift, ev) : { hours: 0, extra: 0 };
+      let ot = 0;
+      if (off && s.hours > 0) ot += s.hours; else if (onShift && s.extra > 0) ot += s.extra;
+      ot += xt;
+      if (p.partTime) ot = 0;
+      r.otH = arNum(ot);
+      r.scheduledH = off || p.active === false ? 0 : hp;
+      r.workedH = arNum(s.hours + xt);
+      r.other = r.other.join("; ");
+      const any = r.lateIn || r.earlyIn || r.earlyOut || r.lateOut || r.otH || r.sickH || r.vacationH || r.personalHolidayH || r.noCallNoShow || r.other;
+      const k = `${lg}|${ws}`;
+      if (!weeks.has(k)) weeks.set(k, { week: ws, from: ws, to: addDays(ws, 6), guard: lg, name: arStr(p.name), daysInRange: 0, scheduledH: 0, workedH: 0, lateIn: 0, lateInMin: 0, earlyIn: 0, earlyInMin: 0, earlyOut: 0, earlyOutMin: 0, lateOut: 0, lateOutMin: 0, otH: 0, sickDays: 0, sickH: 0, vacationDays: 0, vacationH: 0, personalHolidayDays: 0, personalHolidayH: 0, noCallNoShow: 0, audited: "no", auditedBy: "", auditedAt: "", _act: p.active !== false });
+      const W = weeks.get(k);
+      W.daysInRange++; W.scheduledH = arNum(W.scheduledH + r.scheduledH); W.workedH = arNum(W.workedH + r.workedH); W.otH = arNum(W.otH + r.otH);
+      if (r.lateIn !== "") { W.lateIn++; W.lateInMin += Number(r.lateInMin) || 0; }
+      if (r.earlyIn !== "" || r.earlyInMin !== "") { W.earlyIn++; W.earlyInMin += Number(r.earlyInMin) || 0; }
+      if (r.earlyOut !== "") { W.earlyOut++; W.earlyOutMin += Number(r.earlyOutMin) || 0; }
+      if (r.lateOut !== "" || r.lateOutMin !== "") { W.lateOut++; W.lateOutMin += Number(r.lateOutMin) || 0; }
+      if (r.sickH !== "") { W.sickDays++; W.sickH += hp; }
+      if (r.vacationH !== "") { W.vacationDays++; W.vacationH += hp; }
+      if (r.personalHolidayH !== "") { W.personalHolidayDays++; W.personalHolidayH += hp; }
+      if (r.noCallNoShow) W.noCallNoShow++;
+      if (W.workedH || any) W._act = true;
+      if (any) days.push(r);
+    }
+    for (const W of weeks.values()) if (W.guard === lg) {
+      const a = p.tcAudit?.[W.week];
+      if (a && a.by) { W.audited = "yes"; W.auditedBy = arStr(a.by); W.auditedAt = arStr(a.at); }
+    }
+  }
+  const timecardWeeks = [...weeks.values()].filter((W) => W._act || W.audited === "yes").map(({ _act, ...W }) => W).sort((a, b) => a.week.localeCompare(b.week) || a.guard.localeCompare(b.guard, void 0, { numeric: true }));
+  days.sort((a, b) => a.date.localeCompare(b.date) || a.guard.localeCompare(b.guard, void 0, { numeric: true }));
+  return { timecardWeeks, timecardDays: days };
 }
 // Everything for one date range, as plain rows. Dated rows carry `date` (or `from`/`to`) so a week can be cut out of a month.
 function arCollect(db2, from, to) {
@@ -27902,8 +27988,10 @@ function arCollect(db2, from, to) {
   for (const d of deliv) { if (!dBy.has(d.log_id)) dBy.set(d.log_id, []); dBy.get(d.log_id).push(d); }
   D.pushAlerts = plog.map((r) => { const ds = dBy.get(r.id) ?? []; return { date: r.day, at: arStr(r.at), type: arStr(r.type), title: arStr(r.title), message: arStr(r.body), by: arStr(r.by), guards: new Set(ds.map((x) => x.guard)).size, delivered: ds.filter((x) => x.status === "sent").length, opened: ds.filter((x) => x.opened_at).length }; });
   D.pushDeliveries = plog.flatMap((r) => (dBy.get(r.id) ?? []).map((x) => ({ date: r.day, alertAt: arStr(r.at), title: arStr(r.title), guard: arStr(x.guard), name: lgName(x.guard), status: arStr(x.status), opened: arStr(x.opened_at) })));
+  // Timecard audit (same rules as the Personnel profile Timecard card)
+  Object.assign(D, arTimecard(db2, from, to));
   // Personnel (state when saved)
-  D.personnel = people.slice().sort((a, b) => arStr(a.lgNumber).localeCompare(arStr(b.lgNumber), void 0, { numeric: true })).map((p) => ({ id: arStr(p.lgNumber), name: arStr(p.name), active: p.active === false ? "no" : "yes", certs: (p.certs || []).join(" "), daysOff: [...arDaysOff(p, to)].sort().map((i) => AR_DOW[i]).join(" "), shiftsPerWeek: p.shiftsPerWeek ?? "", partTime: p.partTime ? "yes" : "", newHire: p.newHire ? "yes" : "", watchtowerId: arStr(p.wtId), $hourly: arRateOn(p, to) ?? "", $otRate: arRateOn(p, to) == null ? "" : arOt(arRateOn(p, to)), $rateHistory: Array.isArray(p.rateHistory) ? p.rateHistory.map((x) => `${x.from} ${x.rate}`).join("; ") : "" }));
+  D.personnel = people.slice().sort((a, b) => arStr(a.lgNumber).localeCompare(arStr(b.lgNumber), void 0, { numeric: true })).map((p) => ({ id: arStr(p.lgNumber), name: arStr(p.name), active: p.active === false ? "no" : "yes", certs: (p.certs || []).join(" "), daysOff: [...arDaysOff(p, to)].sort().map((i) => AR_DOW[i]).join(" "), shiftsPerWeek: p.shiftsPerWeek ?? "", partTime: p.partTime ? "yes" : "", newHire: p.newHire ? "yes" : "", captain: p.captain ? "yes" : "", watchtowerId: arStr(p.wtId), $hourly: arRateOn(p, to) ?? "", $otRate: arRateOn(p, to) == null ? "" : arOt(arRateOn(p, to)), $rateHistory: Array.isArray(p.rateHistory) ? p.rateHistory.map((x) => `${x.from} ${x.rate}`).join("; ") : "" }));
   // Raw docs for restoring (pay fields are stripped on download unless asked for)
   const raw = {
     weeks: Object.fromEntries(weeks),
@@ -27922,7 +28010,8 @@ var AR_FILES = [
   ["overtime", "overtime", "overtime.csv"], ["fleet", "fleetAssets", "fleet/assets.csv"], ["fleet", "fleetLog", "fleet/change-log.csv"], ["fleet", "fleetNotes", "fleet/notes.csv"],
   ["watchtower", "wtSends", "watchtower-sends.csv"], ["cleaning", "cleaning", "cleaning-log.csv"],
   ["training", "trainingPhysical", "training/physical.csv"], ["training", "trainingSkills", "training/skills.csv"], ["training", "trainingNotes", "training/notes.csv"],
-  ["push", "pushAlerts", "push-alerts.csv"], ["push", "pushDeliveries", "push-deliveries.csv"], ["personnel", "personnel", "personnel.csv"]
+  ["push", "pushAlerts", "push-alerts.csv"], ["push", "pushDeliveries", "push-deliveries.csv"], ["personnel", "personnel", "personnel.csv"],
+  ["timecard", "timecardWeeks", "timecard-audit/weeks.csv"], ["timecard", "timecardDays", "timecard-audit/days.csv"]
 ];
 var AR_STATE = /* @__PURE__ */ new Set(["fleetAssets", "personnel"]);
 // Columns that start with $ are pay: left out unless the admin ticks "Include pay rates".
@@ -28100,6 +28189,7 @@ function arBuild(db2, from, to, sets, pay, title, perMonth) {
   const files = [];
   const filesFor = (part, lo, hi, prefix) => {
     const D = arSlice(part.snap, lo, hi, sets);
+    if (sets.has("timecard")) Object.assign(D, arTry(() => arTimecard(db2, lo, hi), {}));
     for (const [set, key, name] of AR_FILES) if (sets.has(set)) files.push({ name: prefix + name, data: arCsv(D[key] ?? [], pay) });
     files.push({ name: prefix + "data.json", data: JSON.stringify({ app: "beach-patrol-hub", from: lo, to: hi, savedAt: part.savedAt || null, live: !part.saved, sets: [...sets], data: pay ? D : Object.fromEntries(Object.entries(D).map(([k, rows]) => [k, rows.map((r) => Object.fromEntries(Object.entries(r).filter(([c]) => !c.startsWith("$"))))])), raw: pay ? part.snap.raw : arStripPay(part.snap.raw ?? {}) }, null, 1) });
     files.push(...arPdfs(db2, lo, hi, sets, prefix));
@@ -28233,7 +28323,7 @@ function createHostedServer(db2, opts) {
         return json(res, 502, { error: "Conditions are unavailable right now." }, { "cache-control": "no-store" });
       }
     }
-    if ((path === "/public/schedule" || path === "/public/week" || path === "/public/training" || path === "/public/watchtower/form" || path === "/public/watchtower/options" || path === "/public/watchtower/crew" || path === "/public/watchtower/last" || path === "/public/watchtower/fleet" || path === "/public/watchtower/me") && method === "GET" || path === "/public/pin" && method === "GET" || path.startsWith("/public/push/") && (method === "GET" || method === "POST") || (path === "/public/tor" || path === "/public/tor/new" || path === "/public/tor/cancel") && (method === "GET" || method === "POST") || (path === "/public/training/log" || path === "/public/training/skill" || path === "/public/training/undo" || path === "/public/watchtower/send" || path === "/public/watchtower/dispute" || path === "/public/pin/setup") && method === "POST") {
+    if ((path === "/public/schedule" || path === "/public/week" || path === "/public/training" || path === "/public/training/captain" || path === "/public/watchtower/form" || path === "/public/watchtower/options" || path === "/public/watchtower/crew" || path === "/public/watchtower/last" || path === "/public/watchtower/fleet" || path === "/public/watchtower/me") && method === "GET" || path === "/public/pin" && method === "GET" || path.startsWith("/public/push/") && (method === "GET" || method === "POST") || (path === "/public/tor" || path === "/public/tor/new" || path === "/public/tor/cancel") && (method === "GET" || method === "POST") || (path === "/public/training/log" || path === "/public/training/skill" || path === "/public/training/undo" || path === "/public/watchtower/send" || path === "/public/watchtower/dispute" || path === "/public/pin/setup") && method === "POST") {
       if (method === "POST" && req.headers["x-requested-with"] !== "bps") throw new HttpErr(403, "Request refused.");
       const ip = String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "").split(",").pop().trim();
       const now = Date.now();
@@ -28285,6 +28375,23 @@ function createHostedServer(db2, opts) {
         if (gid || method === "POST") {
           const people = all(db2, "SELECT data FROM app_docs WHERE collection = 'personnel' AND data IS NOT NULL").map((r) => JSON.parse(r.data));
           if (!gid || !people.some((p) => p.active && String(p.lgNumber ?? "").toUpperCase() === gid)) return json(res, 404, { error: "We couldn't find that ID.", found: false }, { "cache-control": "no-store" });
+        }
+        const meP = gid ? all(db2, "SELECT data FROM app_docs WHERE collection = 'personnel' AND data IS NOT NULL").map((r) => JSON.parse(r.data)).find((p) => p.active && String(p.lgNumber ?? "").toUpperCase() === gid) : null;
+        const captain = !!(meP && meP.captain === true);
+        if (path === "/public/training/captain") {
+          // Captain Privileges (Joey 2026-12-20): a guard with the Personnel toggle on can see the B units' training logs (read only).
+          if (!captain) return json(res, 403, { error: "You don't have Captain Privileges. Ask an admin to turn them on in Personnel." }, { "cache-control": "no-store" });
+          const wq = String(url.searchParams.get("week") ?? "");
+          const wk = /^\d{4}-\d{2}-\d{2}$/.test(wq) ? weekStartOf(wq) : week;
+          const grq = tr.guardRequired && typeof tr.guardRequired === "object" ? tr.guardRequired : {};
+          const rq = (v) => { const n = Math.round(Number(v)); return n >= 1 && n <= 1e3 ? n : null; };
+          const units = all(db2, "SELECT data FROM app_docs WHERE collection = 'personnel' AND data IS NOT NULL").map((r) => JSON.parse(r.data)).filter((p) => p.active && /^B\d/i.test(String(p.lgNumber ?? ""))).map((p) => { const id = String(p.lgNumber).toUpperCase(); return { id, name: String(p.name ?? ""), required: rq(grq[id]) ?? rq(tr.required) ?? 40 }; }).sort((a, b) => a.id.localeCompare(b.id, void 0, { numeric: true }));
+          const ids = new Set(units.map((u) => u.id));
+          const local = (t) => beachToday(new Date(String(t).replace(" ", "T") + "Z"));
+          const physical = all(db2, "SELECT guard, workout, points, created_at FROM training_logs WHERE week = ? ORDER BY created_at", wk).filter((r) => ids.has(String(r.guard).toUpperCase())).map((r) => ({ guard: String(r.guard).toUpperCase(), workout: r.workout, points: r.points, date: local(r.created_at) }));
+          let skills = [];
+          try { tsCols(db2); skills = all(db2, "SELECT guard, kind, options, note, instructor, day, start_min, end_min, created_at FROM training_skill_logs WHERE week = ? ORDER BY created_at", wk).filter((r) => ids.has(String(r.guard).toUpperCase())).map((r) => ({ guard: String(r.guard).toUpperCase(), kind: r.kind, options: (() => { try { return JSON.parse(r.options || "[]"); } catch { return []; } })(), note: r.note, instructor: r.instructor, start_min: r.start_min, end_min: r.end_min, date: r.day || local(r.created_at) })); } catch {}
+          return json(res, 200, { week: wk, thisWeek: week, units, physical, skills }, { "cache-control": "no-store" });
         }
         if (path === "/public/training/log") {
           const wid = String(b2.workout ?? "");
@@ -28352,7 +28459,7 @@ function createHostedServer(db2, opts) {
         const required = (gid && reqOf(gr[gid])) ?? reqOf(tr.required) ?? 40;
         const minOf = (v, d) => { const n = Math.round(Number(v)); return v !== "" && v != null && Number.isFinite(n) && n >= 0 && n <= 1e3 ? n : d; };
         const instructors = all(db2, "SELECT data FROM app_docs WHERE collection = 'personnel' AND data IS NOT NULL").map((r) => JSON.parse(r.data)).filter((p) => p.active && /^B\d/i.test(String(p.lgNumber ?? ""))).map((p) => ({ id: String(p.lgNumber).toUpperCase(), name: String(p.name ?? "") })).sort((a, b) => a.id.localeCompare(b.id, void 0, { numeric: true }));
-        return json(res, 200, { types, required, landMin: minOf(tr.landMin, 12), aquaMin: minOf(tr.aquaMin, 18), week, earned: earned(), skills: skills(), skTime: skTime(), instructors }, { "cache-control": "no-store" });
+        return json(res, 200, { types, required, landMin: minOf(tr.landMin, 12), aquaMin: minOf(tr.aquaMin, 18), week, earned: earned(), skills: skills(), skTime: skTime(), instructors, captain }, { "cache-control": "no-store" });
       }
       const week = url.searchParams.get("week");
       if (week && !/^\d{4}-\d{2}-\d{2}$/.test(week)) throw new HttpErr(400, "Bad week.");
@@ -28492,10 +28599,14 @@ function createHostedServer(db2, opts) {
       const wLo = lo.toISOString().slice(0, 10);
       const local = (t) => beachToday(new Date(String(t).replace(" ", "T") + "Z"));
       const inRange = (r) => { const d = local(r.created_at); r.date = d; return d >= from && d <= to; };
-      const physical = all(db2, "SELECT id, guard, week, workout, points, created_at FROM training_logs WHERE week >= ? AND week <= ? ORDER BY created_at", wLo, to).filter(inRange);
+      // B units' logs go only to an admin who is a captain (Joey 2026-12-20): admin login = a Personnel ID with Captain Privileges on (BEACH2 counts as B2).
+      const aid = String(me?.identifier ?? "").toUpperCase(), aids = new Set([aid, aid.replace(/^BEACH\s*0*(\d+)$/, "B$1")]);
+      const capt = all(db2, "SELECT data FROM app_docs WHERE collection = 'personnel' AND data IS NOT NULL").map((r) => JSON.parse(r.data)).some((p) => p.active !== false && p.captain === true && aids.has(String(p.lgNumber ?? "").toUpperCase()));
+      const seeRow = (r) => capt || !/^B\d/i.test(String(r.guard ?? ""));
+      const physical = all(db2, "SELECT id, guard, week, workout, points, created_at FROM training_logs WHERE week >= ? AND week <= ? ORDER BY created_at", wLo, to).filter(inRange).filter(seeRow);
       let skills = [];
-      try { tsCols(db2); skills = all(db2, "SELECT id, guard, week, kind, options, note, instructor, start_min, end_min, created_at FROM training_skill_logs WHERE week >= ? AND week <= ? ORDER BY created_at", wLo, to).filter(inRange).map((r) => ({ ...r, options: (() => { try { return JSON.parse(r.options || "[]"); } catch { return []; } })() })); } catch {}
-      return json(res, 200, { from, to, physical, skills }, { "cache-control": "no-store" });
+      try { tsCols(db2); skills = all(db2, "SELECT id, guard, week, kind, options, note, instructor, start_min, end_min, created_at FROM training_skill_logs WHERE week >= ? AND week <= ? ORDER BY created_at", wLo, to).filter(inRange).filter(seeRow).map((r) => ({ ...r, options: (() => { try { return JSON.parse(r.options || "[]"); } catch { return []; } })() })); } catch {}
+      return json(res, 200, { from, to, physical, skills, captain: capt }, { "cache-control": "no-store" });
     }
     if (path === "/store/training-reports" && method === "GET") {
       const rows = all(db2, "SELECT month, kind, fmt, size, auto, created_by, created_at FROM training_reports ORDER BY month DESC, kind, fmt");
