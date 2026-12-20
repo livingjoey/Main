@@ -7217,5 +7217,164 @@ html.tor-lock{overflow:hidden}
 @media (max-width:1000px){.ar-two{grid-template-columns:1fr}.ar-sets{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:760px){.ar{padding:16px 12px 30px}.ar-strip{display:grid;grid-template-columns:1fr;gap:8px}.ar-chip{min-width:0}.ar-meter{width:100%}.ar-sets{grid-template-columns:1fr}.ar-go{margin-left:0;width:100%;justify-content:center}.ar-seg{width:100%}.ar-seg button{flex:1;padding:8px 0}.ar-pick{width:100%}.ar-tbl .hm{display:none}.ar-tbl td .ar-ct{display:none}.ar-tbl td,.ar-tbl th{padding:9px 6px}.ar-tbl tr.yr td{white-space:normal}.ar-card{padding:16px 14px}}
 </style>
+<style id="ai-css">
+/* Ask Claude (Joey 2026-12-20): admin assistant drawer, opened from the rail. */
+.ai-navi svg{color:#f4b860}
+.ai-drawer{position:fixed;top:0;right:0;bottom:0;width:min(430px,100vw);z-index:60;display:flex;flex-direction:column;background:var(--surface);color:var(--ink);border-left:1px solid var(--line);box-shadow:var(--shadow);transform:translateX(105%);transition:transform .22s ease;font-family:inherit}
+.ai-drawer.open{transform:none}
+.ai-hd{display:flex;align-items:center;gap:10px;padding:14px 14px 12px 18px;border-bottom:1px solid var(--line)}
+.ai-hd h2{margin:0;font-size:17px;font-weight:700;flex:1;display:flex;align-items:center;gap:8px}
+.ai-hd h2 svg{color:#d97a1e}
+.ai-ib{border:1px solid var(--line);background:var(--surface);color:var(--muted);border-radius:9px;height:34px;padding:0 10px;font:600 13px inherit;font-family:inherit;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.ai-ib:hover{color:var(--ink);border-color:var(--line2)}
+.ai-log{flex:1;overflow-y:auto;padding:16px 16px 8px;display:flex;flex-direction:column;gap:10px}
+.ai-msg{max-width:88%;padding:10px 13px;border-radius:14px;font-size:14.5px;line-height:1.45;white-space:normal;overflow-wrap:anywhere}
+.ai-me{align-self:flex-end;background:var(--accent);color:#fff;border-bottom-right-radius:4px}
+.ai-bot{align-self:flex-start;background:var(--surface2);border-bottom-left-radius:4px}
+.ai-bot ul{margin:4px 0;padding-left:18px}.ai-bot p{margin:0 0 6px}.ai-bot p:last-child{margin:0}
+.ai-err{align-self:flex-start;background:var(--warn-soft);color:var(--warn-ink);border-radius:12px;padding:9px 12px;font-size:14px}
+.ai-card{align-self:stretch;border:1.5px solid var(--accent);border-radius:14px;padding:12px 14px;background:var(--accent-soft)}
+.ai-card .eb{font:700 11px/1 inherit;font-family:inherit;letter-spacing:.08em;text-transform:uppercase;color:var(--accent-ink);margin-bottom:7px}
+.ai-card .ln{font-size:14.5px;margin:2px 0}.ai-card .ln:first-of-type{font-weight:700}
+.ai-card .acts{display:flex;gap:8px;margin-top:11px}
+.ai-card button{height:38px;border-radius:10px;font:700 14px inherit;font-family:inherit;padding:0 16px;cursor:pointer;border:1px solid var(--line2);background:var(--surface);color:var(--ink)}
+.ai-card button.go{background:#2e7d32;border-color:#2e7d32;color:#fff;flex:1}
+.ai-card button:disabled{opacity:.6;cursor:default}
+.ai-card .st{margin-top:9px;font-size:13.5px;font-weight:600}
+.ai-card.done{border-color:#7cc48a;background:var(--pub-bg,#e7f5e9)}.ai-card.done .st{color:var(--pub-strong,#2e7d32)}
+.ai-card.cancelled{border-color:var(--line2);background:var(--surface2)}.ai-card.cancelled .st{color:var(--muted)}
+.ai-dots{align-self:flex-start;display:flex;gap:5px;padding:12px 14px;background:var(--surface2);border-radius:14px}
+.ai-dots i{width:7px;height:7px;border-radius:50%;background:var(--muted);animation:ai-b 1s infinite ease-in-out}.ai-dots i:nth-child(2){animation-delay:.15s}.ai-dots i:nth-child(3){animation-delay:.3s}
+@keyframes ai-b{0%,80%,100%{opacity:.25;transform:translateY(0)}40%{opacity:1;transform:translateY(-3px)}}
+.ai-empty{color:var(--muted);font-size:14px;line-height:1.45;margin:4px 2px 2px}
+.ai-sugs{display:flex;flex-wrap:wrap;gap:7px;margin-top:4px}
+.ai-sugs button{border:1px solid var(--line2);background:var(--surface);color:var(--ink);border-radius:999px;padding:7px 12px;font:500 13.5px inherit;font-family:inherit;cursor:pointer;text-align:left}
+.ai-sugs button:hover{border-color:var(--accent);color:var(--accent-ink)}
+.ai-ft{border-top:1px solid var(--line);padding:10px 12px calc(10px + env(safe-area-inset-bottom));display:flex;gap:8px;align-items:flex-end}
+.ai-ft textarea{flex:1;resize:none;border:1px solid var(--line2);border-radius:12px;padding:10px 12px;font:15px/1.35 inherit;font-family:inherit;background:var(--surface);color:var(--ink);max-height:140px;min-height:44px}
+.ai-ft textarea:focus{outline:2px solid var(--accent);outline-offset:-1px}
+.ai-send{width:44px;height:44px;border-radius:12px;border:0;background:var(--accent);color:#fff;cursor:pointer;display:grid;place-items:center;flex:none}
+.ai-send:disabled{opacity:.5;cursor:default}
+.ai-note{font-size:12px;color:var(--muted);padding:0 16px 8px}
+</style>
+<script id="ai-js">
+(() => {
+  const SPARK = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>';
+  const SUGS = ["Who's on Stand 1 today?", "Which ATVs aren't in service?", "Log LG45 sick today", "Walk me through the Squad Check-out log"];
+  const S = { conv: null, busy: false, el: null, opened: false };
+  const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  // Small, safe markdown: escape first, then **bold**, bullet lists, paragraphs.
+  function md(t) {
+    const lines = esc(t).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/^#{1,4}\s+(.*)$/gm, "<strong>$1</strong>").split("\n");
+    let out = "", list = false, para = [];
+    const flush = () => { if (para.length) out += `<p>${para.join("<br>")}</p>`; para = []; };
+    for (const l of lines) {
+      const m = /^\s*(?:[-*\u2022]|\d+\.)\s+(.*)$/.exec(l);
+      if (m) { flush(); if (!list) { out += "<ul>"; list = true; } out += `<li>${m[1]}</li>`; continue; }
+      if (list) { out += "</ul>"; list = false; }
+      if (!l.trim()) flush(); else para.push(l);
+    }
+    if (list) out += "</ul>";
+    flush();
+    return out;
+  }
+  async function call(path, body) {
+    const r = await fetch(path, body ? { method: "POST", headers: { "content-type": "application/json", "x-requested-with": "bps" }, body: JSON.stringify(body) } : {});
+    let j = null; try { j = await r.json(); } catch {}
+    if (!r.ok) throw new Error(j?.error || `Something went wrong (${r.status}).`);
+    return j;
+  }
+  function build() {
+    const d = document.createElement("aside");
+    d.className = "ai-drawer"; d.setAttribute("role", "dialog"); d.setAttribute("aria-label", "Ask Claude"); d.setAttribute("aria-hidden", "true");
+    d.innerHTML = `<div class="ai-hd"><h2>${SPARK}Ask Claude</h2><button type="button" class="ai-ib" id="ai-new" title="Start a new chat">New chat</button><button type="button" class="ai-ib" id="ai-x" aria-label="Close">\u2715</button></div>
+      <div class="ai-log" id="ai-log" aria-live="polite"></div>
+      <div class="ai-note">Only you see your chats. Changes are saved only when you tap Confirm.</div>
+      <form class="ai-ft" id="ai-form"><textarea id="ai-in" rows="1" placeholder="Ask about the schedule or fleet\u2026" aria-label="Message Claude"></textarea><button class="ai-send" id="ai-go" aria-label="Send"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13M13 6l6 6-6 6"/></svg></button></form>`;
+    document.body.appendChild(d);
+    S.el = d;
+    d.querySelector("#ai-x").onclick = close;
+    d.querySelector("#ai-new").onclick = () => { S.conv = null; d.querySelector("#ai-log").innerHTML = ""; empty(); d.querySelector("#ai-in").focus(); };
+    const inp = d.querySelector("#ai-in");
+    inp.addEventListener("input", () => { inp.style.height = "auto"; inp.style.height = Math.min(140, inp.scrollHeight) + "px"; });
+    inp.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } });
+    d.querySelector("#ai-form").onsubmit = (e) => { e.preventDefault(); send(); };
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && d.classList.contains("open") && !document.querySelector("#modal:not([hidden]) .dialog")) close(); });
+    empty();
+  }
+  const log = () => S.el.querySelector("#ai-log");
+  const scroll = () => { const l = log(); l.scrollTop = l.scrollHeight; };
+  function add(cls, html) { const n = document.createElement("div"); n.className = cls; n.innerHTML = html; log().appendChild(n); scroll(); return n; }
+  function empty() {
+    const n = add("ai-empty", `Ask about who's working, a guard's week, or the fleet. Claude can also draft daily changes and fleet changes for you to confirm, and walk you through a Daily Log.<div class="ai-sugs">${SUGS.map((s) => `<button type="button">${esc(s)}</button>`).join("")}</div>`);
+    n.querySelectorAll("button").forEach((b) => b.onclick = () => { S.el.querySelector("#ai-in").value = b.textContent; send(); });
+  }
+  const ST = { done: "\u2713 Saved", cancelled: "Cancelled. Nothing was saved.", failed: "Couldn't be saved.", expired: "Expired. Nothing was saved." };
+  function card(p) {
+    if (p.status && p.status !== "pending") { const n = add(`ai-card ${p.status === "done" ? "done" : "cancelled"}`, `<div class="eb">${esc(p.title)}</div>${p.lines.map((l) => `<div class="ln">${esc(l)}</div>`).join("")}<div class="st">${ST[p.status] ?? ""}</div>`); return n; }
+    const n = add("ai-card", `<div class="eb">${esc(p.title)}</div>${p.lines.map((l) => `<div class="ln">${esc(l)}</div>`).join("")}<div class="acts"><button type="button" class="go">Confirm</button><button type="button" class="no">Cancel</button></div>`);
+    const go = n.querySelector(".go"), no = n.querySelector(".no");
+    const decide = async (ok) => {
+      go.disabled = no.disabled = true;
+      try {
+        const r = await call("/store/claude/decide", { id: p.id, ok });
+        n.classList.add(r.status); n.querySelector(".acts").outerHTML = `<div class="st">${ok ? "\u2713 Saved" : "Cancelled. Nothing was saved."}</div>`;
+      } catch (e) {
+        go.disabled = no.disabled = false;
+        let st = n.querySelector(".st") || n.appendChild(Object.assign(document.createElement("div"), { className: "st" }));
+        st.textContent = e.message;
+      }
+    };
+    go.onclick = () => decide(true); no.onclick = () => decide(false);
+  }
+  async function send() {
+    const inp = S.el.querySelector("#ai-in"), text = inp.value.trim();
+    if (!text || S.busy) return;
+    S.el.querySelector(".ai-empty")?.remove();
+    add("ai-msg ai-me", esc(text).replace(/\n/g, "<br>"));
+    inp.value = ""; inp.style.height = "";
+    S.busy = true; S.el.querySelector("#ai-go").disabled = true;
+    const dots = add("ai-dots", "<i></i><i></i><i></i>"); dots.setAttribute("aria-label", "Claude is thinking");
+    try {
+      const r = await call("/store/claude/chat", { conv: S.conv, text });
+      S.conv = r.conv; dots.remove();
+      if (r.reply) add("ai-msg ai-bot", md(r.reply));
+      for (const p of r.proposals || []) card(p);
+    } catch (e) { dots.remove(); add("ai-err", esc(e.message)); }
+    finally { S.busy = false; S.el.querySelector("#ai-go").disabled = false; inp.focus(); }
+  }
+  async function open() {
+    if (!S.el) build();
+    S.el.classList.add("open"); S.el.setAttribute("aria-hidden", "false");
+    document.querySelector(".ai-navi")?.classList.add("on");
+    setTimeout(() => S.el.querySelector("#ai-in").focus(), 60);
+    if (!S.opened) {
+      S.opened = true;
+      try {
+        const h = await call("/store/claude/chat");
+        if (h.conv && h.view.length && !S.conv) {
+          S.conv = h.conv; log().innerHTML = "";
+          for (const v of h.view) v.who === "me" ? add("ai-msg ai-me", esc(v.text).replace(/\n/g, "<br>")) : v.who === "bot" ? add("ai-msg ai-bot", md(v.text)) : card(v);
+        }
+      } catch {}
+      try { const st = await call("/store/claude/status"); if (!st.connected) add("ai-err", "Claude isn't connected yet. Add ANTHROPIC_API_KEY in Render (Environment), then redeploy."); } catch {}
+    }
+  }
+  function close() { S.el?.classList.remove("open"); S.el?.setAttribute("aria-hidden", "true"); document.querySelector(".ai-navi")?.classList.remove("on"); }
+  // Put the button in the rail (above the admin's ID) whenever the admin rail is on screen.
+  function mount() {
+    const foot = document.querySelector("nav.rail ~ .rail-foot, .rail-foot");
+    if (!foot) { if (S.el?.classList.contains("open")) close(); return; }
+    if (foot.querySelector(".ai-navi")) return;
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "navi ai-navi"; b.title = "Ask Claude about the schedule and fleet";
+    b.innerHTML = `${SPARK}<span>Claude</span>`;
+    b.onclick = () => S.el?.classList.contains("open") ? close() : open();
+    foot.insertBefore(b, foot.firstChild);
+  }
+  new MutationObserver(mount).observe(document.getElementById("app") || document.body, { childList: true, subtree: true });
+  mount();
+})();
+</script>
 </body>
 </html>

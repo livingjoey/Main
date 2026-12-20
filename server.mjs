@@ -25803,8 +25803,373 @@ async function claudeAsk({ system, prompt, maxTokens = 8e3, effort = "low" } = {
   const text = r.content.filter((b) => b.type === "text").map((b) => b.text).join("").trim();
   return { text, model: r.model, stop: r.stop_reason, usage: { input: r.usage?.input_tokens ?? 0, output: r.usage?.output_tokens ?? 0 } };
 }
-// Admin-only: GET /store/claude/status (is a key set?) and GET /store/claude/test (one tiny real request).
-async function claudeRoute(res, path, method) {
+// ----- Ask Claude: admin assistant (Joey, 2026-12-20) -----
+// Answers schedule and fleet questions, drafts daily changes and fleet changes, and walks an admin through a Daily Log form.
+// Claude only READS through its tools. Every change is a proposal the admin must Confirm in the chat panel; the server
+// re-checks it and applies it then (same doc shapes as the page writes, so the page and logs update live).
+var AI_DAYS = ["Saturday", "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday"];
+var AI_DC_OUT = ["Late In", "Early Out", "No call / No show", "Other"];
+var AI_DC_XT = ["Stayed late", "Came in early", "Called in", "Other"];
+var AI_FL_ST = { ok: "In Service", due: "Maintenance Due", out: "Out of Service", shop: "In the Shop" };
+var AI_FL_F = { status: "Status", unit: "Unit", assetNo: "Asset number", type: "Type", model: "Make / model", assigned: "Assigned to", lastService: "Last service", usage: "Miles / hours", desc: "Description" };
+// Chats are saved per admin in SQLite (ai_chats) and cleared after 30 days without use; proposals live in ai_props.
+var aiBusy = new Set();
+var aiCounter = 0;
+var aiId = () => (aiCounter = (aiCounter + 1) % 1e3, String(Math.floor(Date.now() / 1e3) * 1e6 + Math.floor(Math.random() * 1e3) * 1e3 + aiCounter));
+var aiDocs = (db2, c) => all(db2, "SELECT id, data FROM app_docs WHERE collection = ? AND data IS NOT NULL", c).map((r) => ({ ...JSON.parse(r.data), _docId: r.id }));
+var aiIso = (v) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v + "T00:00:00Z"));
+var aiDay = (iso) => `${AI_DAYS[(new Date(iso + "T00:00:00Z").getUTCDay() + 1) % 7]} ${iso}`;
+var AI_MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+var aiNice = (iso) => `${AI_DAYS[(new Date(iso + "T00:00:00Z").getUTCDay() + 1) % 7]}, ${AI_MON[+iso.slice(5, 7) - 1]} ${+iso.slice(8, 10)}`;
+var ai12 = (t) => { const m = /^(\d{2}):(\d{2})$/.exec(t || ""); if (!m) return t || ""; const h = +m[1]; return `${h % 12 || 12}:${m[2]} ${h < 12 ? "AM" : "PM"}`; };
+var aiLg = (p) => `${String(p?.lgNumber ?? "?")} ${String(p?.name ?? "")}`.trim();
+function aiTables(db2) {
+  db2.exec("CREATE TABLE IF NOT EXISTS ai_chats (id TEXT PRIMARY KEY, admin TEXT NOT NULL, created TEXT NOT NULL DEFAULT (datetime('now')), updated TEXT NOT NULL DEFAULT (datetime('now')), messages TEXT NOT NULL, view TEXT NOT NULL, notes TEXT NOT NULL)");
+  db2.exec("CREATE TABLE IF NOT EXISTS ai_props (id TEXT PRIMARY KEY, conv TEXT NOT NULL, admin TEXT NOT NULL, kind TEXT NOT NULL, data TEXT NOT NULL, title TEXT NOT NULL, lines TEXT NOT NULL, status TEXT NOT NULL, at TEXT NOT NULL DEFAULT (datetime('now')))");
+  run(db2, "DELETE FROM ai_chats WHERE updated < datetime('now', '-30 days')");
+  run(db2, "DELETE FROM ai_props WHERE at < datetime('now', '-30 days')");
+}
+function aiConvGet(db2, id, admin) {
+  const r = id ? get(db2, "SELECT * FROM ai_chats WHERE id = ? AND admin = ?", String(id), String(admin)) : null;
+  return r ? { id: r.id, by: r.admin, messages: JSON.parse(r.messages), view: JSON.parse(r.view), notes: JSON.parse(r.notes) } : null;
+}
+function aiConvPut(db2, c) {
+  run(db2, "INSERT INTO ai_chats (id, admin, messages, view, notes) VALUES (?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET messages = excluded.messages, view = excluded.view, notes = excluded.notes, updated = datetime('now')", c.id, c.by, JSON.stringify(c.messages), JSON.stringify(c.view), JSON.stringify(c.notes));
+}
+function aiPropGet(db2, id) {
+  const r = get(db2, "SELECT * FROM ai_props WHERE id = ?", String(id ?? ""));
+  return r ? { id: r.id, conv: r.conv, by: r.admin, kind: r.kind, data: JSON.parse(r.data), title: r.title, lines: JSON.parse(r.lines), status: r.status } : null;
+}
+function aiCtx(db2) {
+  const people = aiDocs(db2, "personnel");
+  const asgs = aiDocs(db2, "assignments").filter((a) => a.active !== false).sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
+  const byId = new Map(people.map((p) => [String(p.id), p]));
+  const slotAsg = new Map();
+  for (const a of asgs) for (const sl of Array.isArray(a.slots) ? a.slots : []) slotAsg.set(String(sl.id), { a, sl });
+  return { people, asgs, byId, slotAsg };
+}
+function aiFindGuard(ctx, q) {
+  const s = String(q ?? "").trim();
+  if (!s) return { err: "Say which guard (LG number or name)." };
+  const num = s.match(/^(?:lg)?\s*(\d{1,4})$/i);
+  if (num) {
+    const p = ctx.people.find((x) => String(x.lgNumber ?? "").toUpperCase() === `LG${num[1]}`);
+    return p ? { p } : { err: `No guard LG${num[1]}.` };
+  }
+  const exact = ctx.people.find((x) => String(x.lgNumber ?? "").toUpperCase() === s.toUpperCase());
+  if (exact) return { p: exact };
+  const low = s.toLowerCase();
+  const hits = ctx.people.filter((x) => String(x.name ?? "").toLowerCase().includes(low));
+  if (hits.length === 1) return { p: hits[0] };
+  if (!hits.length) return { err: `No guard matches "${s}".` };
+  return { err: `"${s}" matches ${hits.length} guards: ${hits.slice(0, 12).map(aiLg).join(", ")}. Ask which one.` };
+}
+// Where a guard works on a date: [{ where, kind }] from the week's entries.
+function aiPosts(db2, ctx, pid, date) {
+  const w = readDoc(db2, "weeks", weekStartOf(date));
+  if (!w?.entries) return [];
+  return Object.values(w.entries).filter((e) => e && e.date === date && String(e.personnelId) === String(pid)).map((e) => ctx.slotAsg.get(String(e.slotId))).filter(Boolean).map(({ a, sl }) => ({ where: `${a.displayName}${sl.name ? ` \xB7 ${sl.name}` : ""}`, kind: a.kind }));
+}
+function aiDcText(c, ctx) {
+  const who = ctx.byId.get(String(c.personnelId)) ? aiLg(ctx.byId.get(String(c.personnelId))) : c.who || "Unknown";
+  const kind = c.kind === "sick" ? "Sick" : c.kind === "extra" ? "Extra time" : "Out";
+  const why = c.kind === "extra" ? `${c.reason || ""}${c.from && c.to ? `, ${c.from}-${c.to}` : ""}, +${c.hours} h` : c.kind === "out" ? `${c.reason || "Other"}${c.time ? `, ${c.time}` : ""}` : "";
+  return `${who} (${c.where || "no post"}): ${kind}${why ? ` \u2014 ${why}` : ""}${c.details ? `. ${c.details}` : ""} [logged by ${c.by || "?"}]`;
+}
+function aiSchedule(db2, input) {
+  const start = aiIso(input.start_date) ? input.start_date : beachToday();
+  let end = aiIso(input.end_date) ? input.end_date : start;
+  if (end < start) end = start;
+  if (end > addDays(start, 6)) end = addDays(start, 6);
+  const ctx = aiCtx(db2), filt = String(input.assignment ?? "").trim().toLowerCase();
+  const out = [];
+  for (let d = start; d <= end; d = addDays(d, 1)) {
+    const w = readDoc(db2, "weeks", weekStartOf(d));
+    out.push(`## ${aiDay(d)} \u2014 week ${weekStartOf(d)} is ${w ? w.status === "published" ? "PUBLISHED" : "a DRAFT (guards can't see it)" : "not started"}`);
+    if (!w) continue;
+    const byKey = new Map();
+    for (const e of Object.values(w.entries ?? {})) if (e && e.date === d) byKey.set(String(e.slotId), e);
+    for (const a of ctx.asgs) {
+      if (filt && !`${a.displayName} ${a.code} ${a.kind}`.toLowerCase().includes(filt)) continue;
+      const st = w.dayStatus?.[`${a.id}|${d}`];
+      const open = st == null ? a.openByDefault !== false : st;
+      const slots = Array.isArray(a.slots) ? a.slots : [];
+      const cnt = w.slotCounts?.[`${a.id}|${d}`] ?? slots.length;
+      const filled = slots.map((sl) => ({ sl, e: byKey.get(String(sl.id)) })).filter((x) => x.e);
+      if (!open && !filled.length) continue;
+      if (a.kind === "extra" && !filled.length) continue;
+      const names = filled.map(({ sl, e }) => `${sl.name || "slot"}: ${aiLg(ctx.byId.get(String(e.personnelId)))}`);
+      out.push(`- ${a.displayName} [${a.kind}]${open ? "" : " (closed)"}: ${names.join("; ") || "nobody"}${open && filled.length < cnt ? ` (${cnt - filled.length} open slot${cnt - filled.length === 1 ? "" : "s"})` : ""}`);
+    }
+    const dcs = Object.values(w.dailyChanges ?? {}).filter((c) => c && c.date === d);
+    out.push(dcs.length ? `Daily changes: ${dcs.map((c) => aiDcText(c, ctx)).join(" | ")}` : "Daily changes: none");
+  }
+  return out.join("\n");
+}
+function aiGuard(db2, input) {
+  const ctx = aiCtx(db2), f = aiFindGuard(ctx, input.guard);
+  if (f.err) return f.err;
+  const p = f.p, today = beachToday(), ws = weekStartOf(today);
+  const lines = [`${aiLg(p)}${p.active === false ? " (inactive)" : ""}`, `Certifications: ${(p.certs ?? []).join(", ") || "none"}`, `Regular days off: ${(p.daysOff ?? []).map((i) => AI_DAYS[i]).filter(Boolean).join(", ") || "none"}`];
+  const to = aiDocs(db2, "timeoff").filter((t) => String(t.personnelId) === String(p.id) && String(t.endDate ?? "") >= addDays(today, -7)).sort((a, b) => String(a.startDate).localeCompare(String(b.startDate)));
+  lines.push(`Time off (recent and upcoming): ${to.map((t) => `${t.startDate}${t.endDate !== t.startDate ? ` to ${t.endDate}` : ""} ${t.type ?? ""}${t.note ? ` (${t.note})` : ""}`).join("; ") || "none"}`);
+  for (const base of [ws, addDays(ws, 7)]) {
+    const w = readDoc(db2, "weeks", base);
+    const days = Array.from({ length: 7 }, (_, i) => addDays(base, i)).map((d) => ({ d, posts: aiPosts(db2, ctx, p.id, d) })).filter((x) => x.posts.length);
+    lines.push(`Week of ${base} (${w ? w.status === "published" ? "published" : "draft" : "not started"}): ${days.map((x) => `${aiDay(x.d)}: ${x.posts.map((q) => q.where).join(" + ")}`).join("; ") || "not scheduled"}`);
+    const dcs = Object.values(w?.dailyChanges ?? {}).filter((c) => c && String(c.personnelId) === String(p.id));
+    if (dcs.length) lines.push(`Daily changes that week: ${dcs.map((c) => `${c.date} ${aiDcText(c, ctx)}`).join(" | ")}`);
+  }
+  return lines.join("\n");
+}
+function aiFleetRaw(db2) {
+  const c = readDoc(db2, "config", "fleet");
+  return c && Array.isArray(c.assets) ? c : null;
+}
+function aiFleet(db2, input) {
+  const raw = aiFleetRaw(db2);
+  const list = raw ? raw.assets : wtFleetList(db2);
+  const t = String(input.type ?? "").toLowerCase(), s = String(input.status ?? "").toLowerCase();
+  const rows = list.filter((x) => (!t || x.type === t) && (!s || x.status === s)).map((x) => `- ${x.unit}${x.assetNo ? ` (#${x.assetNo})` : ""} [${x.type}] ${AI_FL_ST[x.status] ?? x.status}${x.assigned ? `, assigned to ${x.assigned}` : ""}${x.model ? `, ${x.model}` : ""}${x.lastService ? `, last service ${x.lastService}` : ""}${x.usage ? `, ${x.usage} ${x.type === "truck" || x.type === "trailer" ? "mi" : "hrs"}` : ""}${x.desc ? `. Notes: ${String(x.desc).slice(0, 300)}` : ""}`);
+  const m = beachToday().slice(0, 7), pm = addDays(m + "-01", -1).slice(0, 7);
+  const log = [m, pm].flatMap((k) => Object.values(readDoc(db2, "config", `fleetlog-${k}`)?.entries ?? {})).sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 15);
+  return `${raw ? "" : "(The Fleet tab has never been saved, so these are the starting defaults.)\n"}${rows.join("\n") || "No matching units."}\n\nRecent fleet changes:\n${log.map((e) => `- ${String(e.at).slice(0, 16)} ${e.unit}: ${e.action === "edited" ? (e.changes ?? []).map((c) => `${AI_FL_F[c.f] ?? c.f} ${c.from || "-"} -> ${c.to || "-"}`).join("; ") : e.action}${e.reason ? ` (${e.reason})` : ""} by ${e.by}`).join("\n") || "none"}`;
+}
+async function aiLogForm(db2, input) {
+  const forms = wtGuardForms(db2);
+  if (!forms.length) return "No Daily Logs forms are set up in the hub (Watchtower tab).";
+  const q = String(input.form ?? "").trim().toLowerCase();
+  const f = q ? forms.find((x) => x.name.toLowerCase().includes(q)) : null;
+  if (!f) return `Daily Logs forms: ${forms.map((x) => x.name).join("; ")}. Call again with one of these names.`;
+  if (!wtKeys().id || !wtKeys().secret) return `The form "${f.name}" exists, but Watchtower isn't connected, so its fields can't be read.`;
+  const d = await wtFormDetail(f.id);
+  const out = [`Form: ${d.name || f.name}`];
+  for (const s of d.fields) {
+    out.push(`## ${s.title || "Section"}${s.repeatable ? " (repeatable)" : ""}`);
+    for (const i of s.items) if (i.submittable !== false) out.push(`- ${i.label || "(untitled)"} [${i.type}${i.format ? `/${i.format}` : ""}${i.required ? ", required" : ""}${i.multiple ? ", pick several" : ""}]${i.options.length ? ` options: ${i.options.slice(0, 40).join(" | ")}` : ""}`);
+  }
+  return out.join("\n");
+}
+// Proposals: validated now, re-validated and applied on Confirm.
+function aiDcBuild(db2, input, by) {
+  const ctx = aiCtx(db2);
+  if (!aiIso(input.date)) throw new Error("date must be YYYY-MM-DD.");
+  const f = aiFindGuard(ctx, input.guard);
+  if (f.err) throw new Error(f.err);
+  const p = f.p, kind = String(input.kind ?? "");
+  if (!["sick", "out", "extra"].includes(kind)) throw new Error("kind must be sick, out or extra.");
+  const posts = aiPosts(db2, ctx, p.id, input.date);
+  if (kind !== "extra" && !posts.length) throw new Error(`${aiLg(p)} isn't scheduled on ${aiDay(input.date)}, so they can't be logged ${kind}.`);
+  const det = String(input.details ?? "").trim().slice(0, 200) || null;
+  const t24 = (v) => { const m = /^\s*(\d{1,2})(?::(\d{2}))?\s*([ap])?\.?m?\.?\s*$/i.exec(String(v ?? "")); if (!m) return ""; let h = +m[1]; if (m[3]) h = h % 12 + (m[3].toLowerCase() === "p" ? 12 : 0); return h < 24 && +(m[2] ?? 0) < 60 ? `${String(h).padStart(2, "0")}:${m[2] ?? "00"}` : ""; };
+  const c = { id: aiId(), date: input.date, personnelId: p.id, who: aiLg(p), where: posts.map((x) => x.where).join(" + "), kind, reason: null, time: null, details: det, by, at: "" };
+  if (kind === "out") {
+    const r = AI_DC_OUT.find((x) => x.toLowerCase() === String(input.reason ?? "").trim().toLowerCase());
+    if (!r) throw new Error(`For out, reason must be one of: ${AI_DC_OUT.join(", ")}.`);
+    if (r === "Other" && !det) throw new Error("Out with reason Other needs details.");
+    c.reason = r;
+    if (r === "Late In" || r === "Early Out") { c.time = t24(input.time); if (!c.time) throw new Error(`${r} needs a time (like 9:30 AM).`); }
+  }
+  if (kind === "extra") {
+    const r = AI_DC_XT.find((x) => x.toLowerCase() === String(input.reason ?? "").trim().toLowerCase());
+    if (!r) throw new Error(`For extra time, reason must be one of: ${AI_DC_XT.join(", ")}.`);
+    if (r === "Other" && !det) throw new Error("Extra time with reason Other needs details.");
+    const fr = t24(input.from), to = t24(input.to);
+    let h = Math.round((Number(input.hours) || 0) * 4) / 4;
+    if (!h && fr && to) { let m = (+to.slice(0, 2) * 60 + +to.slice(3)) - (+fr.slice(0, 2) * 60 + +fr.slice(3)); if (m <= 0) m += 1440; h = Math.round(m / 15) / 4; }
+    if (!(h > 0 && h <= 16)) throw new Error("Extra time needs the hours (up to 16), or a from and to time.");
+    Object.assign(c, { reason: r, from: fr || null, to: to || null, hours: h });
+  }
+  const w = readDoc(db2, "weeks", weekStartOf(input.date));
+  const dup = Object.values(w?.dailyChanges ?? {}).find((x) => x && x.date === c.date && String(x.personnelId) === String(p.id) && (x.kind === "extra") === (kind === "extra"));
+  if (dup) throw new Error(`${aiLg(p)} already has a daily change that day: ${aiDcText(dup, ctx)}. To change it, an admin edits it in Daily changes.`);
+  const lines = [`${c.who}${c.where ? ` \xB7 ${c.where}` : ""}`, aiNice(c.date), kind === "sick" ? "Sick" : kind === "extra" ? `Extra time: ${c.reason}${c.from && c.to ? `, ${ai12(c.from)}\u2013${ai12(c.to)}` : ""}, +${c.hours} h` : `Out: ${c.reason}${c.time ? `, ${ai12(c.time)}` : ""}`];
+  if (det) lines.push(det);
+  return { kind: "daily", data: c, title: "Log a daily change", lines };
+}
+function aiFlBuild(db2, input) {
+  const raw = aiFleetRaw(db2) ?? { assets: wtFleetList(db2).map((a) => ({ ...a, model: "", lastService: "", usage: "", desc: "" })) };
+  const q = String(input.unit ?? "").trim().toLowerCase().replace(/\s+/g, "");
+  const x = raw.assets.find((a) => String(a.unit ?? "").toLowerCase().replace(/\s+/g, "") === q) || raw.assets.find((a) => a.assetNo && String(a.assetNo).toLowerCase() === q);
+  if (!x) throw new Error(`No fleet unit "${input.unit}". Units: ${raw.assets.map((a) => a.unit).join(", ")}.`);
+  const next = { ...x };
+  if (input.status != null && input.status !== "") { if (!AI_FL_ST[input.status]) throw new Error("status must be ok, due, shop or out."); next.status = input.status; }
+  if (input.assigned != null) next.assigned = String(input.assigned).trim().slice(0, 40);
+  if (input.last_service != null && input.last_service !== "") { if (!aiIso(input.last_service)) throw new Error("last_service must be YYYY-MM-DD."); next.lastService = input.last_service; }
+  if (input.usage != null && input.usage !== "") { const u = Math.round(Number(String(input.usage).replace(/[^\d.]/g, ""))); if (!Number.isFinite(u)) throw new Error("usage must be a number."); next.usage = String(u); }
+  if (input.add_note) next.desc = `${String(x.desc ?? "").trim()}${x.desc ? "\n" : ""}${String(input.add_note).trim()}`.slice(0, 1e3);
+  const changes = Object.keys(AI_FL_F).filter((f) => String(x[f] ?? "") !== String(next[f] ?? "")).map((f) => ({ f, from: String(x[f] ?? ""), to: String(next[f] ?? "") }));
+  if (!changes.length) throw new Error("Nothing would change for that unit.");
+  const reason = String(input.reason ?? "").trim().slice(0, 200);
+  const fv = (f, v) => v === "" ? "\u2014" : f === "status" ? AI_FL_ST[v] ?? v : f === "desc" ? v.slice(-120) : v;
+  return { kind: "fleet", data: { assetId: x.id, base: x, next, changes, reason }, title: `Change ${x.unit}`, lines: [...changes.map((c) => c.f === "desc" ? `Note: ${String(input.add_note).trim()}` : `${AI_FL_F[c.f]}: ${fv(c.f, c.from)} \u2192 ${fv(c.f, c.to)}`), ...reason ? [`Reason: ${reason}`] : []] };
+}
+function aiAudit(db2, admin, action, detail) {
+  const day = beachToday(), id = aiId(), d = readDoc(db2, "audit", day) ?? {};
+  writeDoc(db2, "audit", day, { ...d, events: { ...d.events ?? {}, [id]: { id: Number(id), at: (/* @__PURE__ */ new Date()).toISOString(), admin, action, detail: String(detail).slice(0, 300) } } });
+}
+function aiApply(db2, pr, me) {
+  const by = String(me?.identifier ?? "?");
+  if (pr.kind === "daily") {
+    const c = { ...pr.data, by, at: (/* @__PURE__ */ new Date()).toISOString() };
+    aiDcBuild(db2, { date: c.date, guard: String(aiCtx(db2).byId.get(String(c.personnelId))?.lgNumber ?? ""), kind: c.kind, reason: c.reason, time: c.time, from: c.from, to: c.to, hours: c.hours, details: c.details }, by); // re-check against current data
+    tx(db2, () => {
+      const ws = weekStartOf(c.date), w = readDoc(db2, "weeks", ws) ?? { status: "draft", publishedAt: null, publishedBy: null, entries: {}, dayStatus: {}, slotCounts: {} };
+      writeDoc(db2, "weeks", ws, { ...w, dailyChanges: { ...w.dailyChanges ?? {}, [c.id]: c } });
+    });
+    aiAudit(db2, by, c.kind === "sick" ? "Logged sick" : c.kind === "extra" ? "Logged extra time" : "Logged out", `${c.date} \xB7 ${c.who} \xB7 ${c.where || ""} (via Claude)`);
+    return `Logged: ${pr.lines.join(", ")}.`;
+  }
+  if (pr.kind === "fleet") {
+    const raw = aiFleetRaw(db2) ?? { assets: wtFleetList(db2).map((a) => ({ ...a, model: "", lastService: "", usage: "", desc: "" })) }, cur = raw.assets.find((a) => a.id === pr.data.assetId);
+    if (!cur) throw new HttpErr(409, "That unit is no longer in the Fleet list.");
+    if (JSON.stringify(cur) !== JSON.stringify(pr.data.base)) throw new HttpErr(409, `${cur.unit} was changed by someone else since Claude drafted this. Ask again.`);
+    const now = (/* @__PURE__ */ new Date()).toISOString(), date = beachToday(), lid = aiId();
+    const admin = readDoc(db2, "admins", String(me?.id ?? "")) ?? {};
+    tx(db2, () => {
+      writeDoc(db2, "config", "fleet", { ...raw, assets: raw.assets.map((a) => a.id === cur.id ? pr.data.next : a), updatedBy: by, updatedAt: now });
+      const lk = `fleetlog-${date.slice(0, 7)}`, lg = readDoc(db2, "config", lk) ?? {};
+      writeDoc(db2, "config", lk, { ...lg, entries: { ...lg.entries ?? {}, [lid]: { id: lid, at: now, date, by, byName: String(admin.displayName ?? ""), assetId: cur.id, unit: cur.unit, type: cur.type, action: "edited", changes: pr.data.changes, reason: pr.data.changes.some((c) => c.f === "status") ? pr.data.reason : "" } } });
+    });
+    aiAudit(db2, by, "Updated fleet", `${cur.unit}: ${pr.lines.join("; ")} (via Claude)`);
+    return `Saved: ${cur.unit} \u2014 ${pr.lines.join("; ")}.`;
+  }
+  throw new HttpErr(400, "Unknown change.");
+}
+var AI_TOOLS = [
+  { name: "get_schedule", description: "Read who works where for a date or a range of up to 7 days, with each day's daily changes (sick, out, extra time) and whether the week is published. Use for any question about the schedule, stands, squads, boats, jet skis or events.", input_schema: { type: "object", properties: { start_date: { type: "string", description: "YYYY-MM-DD. Defaults to today." }, end_date: { type: "string", description: "YYYY-MM-DD, at most 6 days after start_date." }, assignment: { type: "string", description: "Optional filter, e.g. 'Stand 3', 'Squad', 'RB-11'." } } } },
+  { name: "get_guard", description: "Look up one guard by LG number (LG45 or 45) or name: certifications, regular days off, time off, their shifts this week and next, and their daily changes.", input_schema: { type: "object", properties: { guard: { type: "string" } }, required: ["guard"] } },
+  { name: "get_fleet", description: "Read the fleet (vehicles, ATVs, boats, jet skis, trailers): status, assigned location, last service, miles/hours, notes, and the 15 latest fleet changes.", input_schema: { type: "object", properties: { type: { type: "string", enum: ["truck", "atv", "boat", "ski", "trailer"] }, status: { type: "string", enum: ["ok", "due", "shop", "out"] } } } },
+  { name: "get_log_form", description: "List the Daily Logs forms, or read one form's sections and fields (labels, required, options) to walk the admin through filling it in.", input_schema: { type: "object", properties: { form: { type: "string", description: "Part of the form name, e.g. 'squad', 'stand', 'clean'. Leave out to list forms." } } } },
+  { name: "propose_daily_change", description: "Draft a daily change (log only; it never changes the schedule). The admin sees a card and must tap Confirm before it is saved. sick: no reason. out: reason Late In / Early Out (need time) / No call / No show / Other (needs details). extra: reason Stayed late / Came in early / Called in / Other, plus hours or from+to.", input_schema: { type: "object", properties: { date: { type: "string", description: "YYYY-MM-DD" }, guard: { type: "string" }, kind: { type: "string", enum: ["sick", "out", "extra"] }, reason: { type: "string" }, time: { type: "string", description: "For Late In / Early Out, e.g. 9:30 AM" }, from: { type: "string" }, to: { type: "string" }, hours: { type: "number" }, details: { type: "string" } }, required: ["date", "guard", "kind"] } },
+  { name: "propose_fleet_change", description: "Draft a change to one fleet unit. The admin sees a card and must tap Confirm before it is saved. Only send the fields that change. status: ok = In Service, due = Maintenance Due, shop = In the Shop, out = Out of Service.", input_schema: { type: "object", properties: { unit: { type: "string", description: "Unit name like ATV-3 or RB-11, or its asset number" }, status: { type: "string", enum: ["ok", "due", "shop", "out"] }, assigned: { type: "string", description: "Location, e.g. Headquarters or Manatee Beach" }, last_service: { type: "string", description: "YYYY-MM-DD" }, usage: { type: "number", description: "Miles (vehicles, trailers) or hours (ATVs, vessels)" }, add_note: { type: "string", description: "A line to add to the unit's notes" }, reason: { type: "string", description: "Why, especially for a status change" } }, required: ["unit"] } }
+];
+var AI_SYSTEM = `You are Claude, the assistant inside the Manatee County Beach Patrol Hub, talking with a signed-in admin (a supervisor).
+
+What you can do:
+- Answer questions about the schedule, guards, time off, daily changes and the fleet. Always read with the tools first; never guess names, posts or statuses.
+- Draft daily changes (sick, out, extra time) and fleet changes with the propose_ tools. A proposal is NOT saved: the admin sees a card and taps Confirm or Cancel. Never say a change is done until a later message tells you it was confirmed.
+- Walk the admin through filling in a Daily Logs form: read it with get_log_form, then go one section at a time, say what each field wants and which are required, and ask for answers. You can't send logs: guards send their own from their guard view, and admins use the Watchtower tab.
+
+How to answer:
+- Short, plain sentences for a busy supervisor on a phone. Use guard numbers and names like "LG45 Demo Lifeguard 45". Use day names with dates.
+- The week runs Saturday to Friday. "Today" is in the first user message of the chat.
+- If a request is unclear (which guard, which day), ask one short question instead of guessing.
+- If one message asks for several changes, propose each one.
+- You can't edit the schedule grid itself, admins, PINs, time off or settings; say so and point to the right tab.`;
+async function aiRunTool(db2, conv, me, name, input) {
+  try {
+    if (name === "get_schedule") return aiSchedule(db2, input);
+    if (name === "get_guard") return aiGuard(db2, input);
+    if (name === "get_fleet") return aiFleet(db2, input);
+    if (name === "get_log_form") return await aiLogForm(db2, input);
+    if (name === "propose_daily_change" || name === "propose_fleet_change") {
+      const pr = name === "propose_daily_change" ? aiDcBuild(db2, input, String(me?.identifier ?? "?")) : aiFlBuild(db2, input);
+      const id = aiId();
+      conv.newProps.push({ ...pr, id, status: "pending" });
+      return `Proposal ${id} is shown to the admin as a card: ${pr.lines.join(" / ")}. It is saved only if they tap Confirm.`;
+    }
+    return { error: true, text: `Unknown tool ${name}.` };
+  } catch (e) {
+    return { error: true, text: e instanceof HttpErr ? e.message : String(e?.message ?? e) };
+  }
+}
+async function aiChat(db2, me, b2) {
+  aiTables(db2);
+  const text = String(b2.text ?? "").trim().slice(0, 4e3);
+  if (!text) throw new HttpErr(400, "Type a question.");
+  let conv = aiConvGet(db2, b2.conv, me?.id);
+  if (!conv) conv = { id: aiId(), by: String(me?.id), messages: [], view: [], notes: [] };
+  if (aiBusy.has(conv.id)) throw new HttpErr(409, "Claude is still answering your last message.");
+  if (conv.messages.length > 80) throw new HttpErr(413, "This chat is long. Start a new chat.");
+  const today = beachToday();
+  const pre = [conv.messages.length ? "" : `Today is ${aiDay(today)}. I am admin ${me?.identifier ?? ""}${me?.displayName ? ` (${me.displayName})` : ""}.`, ...conv.notes].filter(Boolean);
+  const snapshot = conv.messages.length, notes = conv.notes;
+  conv.notes = [];
+  conv.messages.push({ role: "user", content: pre.length ? `${pre.join("\n")}\n\n${text}` : text });
+  aiBusy.add(conv.id); conv.newProps = []; conv.text = text;
+  const client = await claudeClient();
+  const A = claudeSdk.default;
+  try {
+    for (let i = 0; i < 10; i++) {
+      let r;
+      try {
+        r = await client.beta.messages.create({ model: CLAUDE_MODEL, max_tokens: 16e3, output_config: { effort: "medium" }, betas: ["server-side-fallback-2026-07-01"], fallbacks: "default", cache_control: { type: "ephemeral" }, system: AI_SYSTEM, tools: AI_TOOLS, messages: conv.messages });
+      } catch (e) {
+        if (e instanceof A.AuthenticationError) throw new HttpErr(502, "Anthropic didn't accept the API key. Check ANTHROPIC_API_KEY in Render.");
+        if (e instanceof A.RateLimitError) throw new HttpErr(429, "Claude is busy right now. Wait a minute and try again.");
+        if (e instanceof A.APIConnectionError) throw new HttpErr(502, "Couldn't reach Claude. Try again in a minute.");
+        if (e instanceof A.APIError && /credit balance|billing/i.test(String(e.message))) throw new HttpErr(402, "The Anthropic account is out of credit. Add credit under Billing in the Claude Console.");
+        if (e instanceof A.APIError) throw new HttpErr(502, `Claude answered with an error (${e.status ?? "?"}).`);
+        throw e;
+      }
+      conv.messages.push({ role: "assistant", content: r.content });
+      if (r.stop_reason === "refusal") return aiReply(db2, conv, "Claude can't help with that request.");
+      const uses = r.content.filter((b) => b.type === "tool_use");
+      if (r.stop_reason !== "tool_use" || !uses.length) return aiReply(db2, conv, r.content.filter((b) => b.type === "text").map((b) => b.text).join("\n").trim() || "(No answer.)");
+      const results = [];
+      for (const u of uses) {
+        const out = await aiRunTool(db2, conv, me, u.name, u.input ?? {});
+        results.push(typeof out === "string" ? { type: "tool_result", tool_use_id: u.id, content: out } : { type: "tool_result", tool_use_id: u.id, content: out.text, is_error: true });
+      }
+      conv.messages.push({ role: "user", content: results });
+    }
+    return aiReply(db2, conv, "That took too many steps. Try asking a narrower question.");
+  } catch (e) {
+    conv.messages.length = snapshot; // drop the failed turn so the chat can continue
+    conv.notes = notes;
+    throw e;
+  } finally {
+    aiBusy.delete(conv.id);
+  }
+}
+function aiReply(db2, conv, text) {
+  const proposals = conv.newProps.map((p) => ({ id: p.id, kind: p.kind, title: p.title, lines: p.lines, status: "pending" }));
+  conv.view.push({ who: "me", text: conv.text }, { who: "bot", text }, ...proposals.map((p) => ({ who: "card", ...p })));
+  tx(db2, () => {
+    for (const p of conv.newProps) run(db2, "INSERT INTO ai_props (id, conv, admin, kind, data, title, lines, status) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending')", p.id, conv.id, conv.by, p.kind, JSON.stringify(p.data), p.title, JSON.stringify(p.lines));
+    aiConvPut(db2, conv);
+  });
+  return { conv: conv.id, reply: text, proposals };
+}
+// The admin's latest chat (to show again when they reopen the panel).
+function aiLatest(db2, me) {
+  aiTables(db2);
+  const r = get(db2, "SELECT id FROM ai_chats WHERE admin = ? ORDER BY updated DESC LIMIT 1", String(me?.id));
+  const c = r ? aiConvGet(db2, r.id, me?.id) : null;
+  if (!c) return { conv: null, view: [] };
+  const st = new Map(all(db2, "SELECT id, status FROM ai_props WHERE conv = ?", c.id).map((x) => [x.id, x.status]));
+  return { conv: c.id, view: c.view.slice(-60).map((v) => v.who === "card" ? { ...v, status: st.get(v.id) ?? "expired" } : v) };
+}
+function aiDecide(db2, me, b2) {
+  aiTables(db2);
+  const pr = aiPropGet(db2, b2.id);
+  if (!pr || pr.by !== String(me?.id)) throw new HttpErr(404, "That change expired. Ask Claude again.");
+  if (pr.status !== "pending") throw new HttpErr(409, pr.status === "done" ? "Already saved." : pr.status === "failed" ? "This change couldn't be saved. Ask Claude again." : "Already cancelled.");
+  const conv = aiConvGet(db2, pr.conv, me?.id);
+  const fin = (status) => { run(db2, "UPDATE ai_props SET status = ? WHERE id = ?", status, pr.id); if (conv) aiConvPut(db2, conv); };
+  if (b2.ok !== true) {
+    conv?.notes.push(`[The admin cancelled proposal ${pr.id}: ${pr.lines.join(" / ")}. It was not saved.]`);
+    fin("cancelled");
+    return { ok: true, status: "cancelled", message: "Cancelled. Nothing was saved." };
+  }
+  let msg;
+  try { msg = aiApply(db2, pr, me); } catch (e) {
+    const m = e instanceof HttpErr ? e.message : String(e?.message ?? e);
+    conv?.notes.push(`[Proposal ${pr.id} could not be saved: ${m}]`);
+    if (!(e instanceof HttpErr) || e.status === 409) fin("failed");
+    throw new HttpErr(e instanceof HttpErr ? e.status : 409, m);
+  }
+  conv?.notes.push(`[The admin confirmed proposal ${pr.id}. It is saved: ${pr.lines.join(" / ")}.]`);
+  fin("done");
+  return { ok: true, status: "done", message: msg };
+}
+// Admin-only: GET /store/claude/status (is a key set?), GET /store/claude/test (one tiny real request),
+// POST /store/claude/chat { conv?, text } and POST /store/claude/decide { id, ok }.
+async function claudeRoute(res, path, method, ctx = {}) {
+  if (path === "/store/claude/chat" && method === "POST") return json(res, 200, await aiChat(ctx.db2, ctx.me, await body(ctx.req)), { "cache-control": "no-store" });
+  if (path === "/store/claude/chat" && method === "GET") return json(res, 200, aiLatest(ctx.db2, ctx.me), { "cache-control": "no-store" });
+  if (path === "/store/claude/decide" && method === "POST") return json(res, 200, aiDecide(ctx.db2, ctx.me, await body(ctx.req)), { "cache-control": "no-store" });
   if (path === "/store/claude/status" && method === "GET") return json(res, 200, { connected: !!claudeKey(), model: CLAUDE_MODEL }, { "cache-control": "no-store" });
   if (path === "/store/claude/test" && method === "GET") {
     const t0 = Date.now();
@@ -27912,7 +28277,7 @@ function createHostedServer(db2, opts) {
     const me = currentAdmin(req);
     if (!me) throw new HttpErr(401, "Sign in required.");
     if (path.startsWith("/store/watchtower/")) return watchtowerRoute(res, path, { db2, me, req, method });
-    if (path.startsWith("/store/claude/")) return claudeRoute(res, path, method);
+    if (path.startsWith("/store/claude/")) return claudeRoute(res, path, method, { db2, me, req });
     if (path === "/store/guard-pins" || path.startsWith("/store/guard-pins/")) return gpAdminRoute(res, path, db2, me, method, req);
     if (path === "/store/tor" || path.startsWith("/store/tor/")) return torAdmin(res, path, url, db2, me, method, req);
     if (path.startsWith("/store/push/")) return pushAdmin(res, path, url, db2, me, method, req);
