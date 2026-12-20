@@ -26283,6 +26283,15 @@ function pjState(db2, me) {
   const items = pjAll(db2).filter((it) => pjSees(it, me));
   return { me: { id: String(me.id), identifier: String(me.identifier ?? ""), name: String(me.displayName ?? ""), captain: pjIsCaptain(db2, me) }, admins, items };
 }
+// Projects push (Joey 2026-12-20): captain assignments notify supervisors on their phones (their B number's push sign-up).
+var pjB = (a) => { const i = String(a?.identifier ?? "").toUpperCase(); return i.replace(/^BEACH\s*0*(\d+)$/, "B$1"); };
+function pjNotify(db2, ids, title, text, by) {
+  const ads = liveAdmins(db2).filter((a) => a.active !== false), want = ids === "all" ? ads : ads.filter((a) => ids.includes(String(a.id)));
+  const guards = want.map(pjB).filter(Boolean);
+  if (!guards.length) return;
+  Promise.resolve().then(() => pushSend(db2, { type: "proj", guards, title, body: text, url: "/#projects", by })).catch((e) => console.error("projects push", e));
+}
+var pjDueTxt = (d) => d ? ` \xB7 due ${new Date(d + "T12:00:00Z").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" })}` : "";
 async function pjRoute(res, path, url, db2, me, method, req) {
   pjTables(db2);
   const mine = String(me.id), nm = pjName(me);
@@ -26335,6 +26344,9 @@ async function pjRoute(res, path, url, db2, me, method, req) {
     };
     if (it.done && !old?.done) it.doneAt = (/* @__PURE__ */ new Date()).toISOString();
     pjPut(db2, it);
+    const who = String(me.identifier ?? "Captain"), what = kind === "event" ? "event" : "task";
+    if (to === "all" && old?.to !== "all") pjNotify(db2, liveAdmins(db2).filter((a) => a.active !== false && String(a.id) !== mine).map((a) => String(a.id)), `New general ${what} from ${who}`, `${title}${pjDueTxt(due)}${kind === "task" ? " \u2014 any supervisor can take it" : ""}`, nm);
+    else if (Array.isArray(to)) { const fresh = to.filter((i) => !(Array.isArray(old?.to) && old.to.includes(i))); fresh.length && pjNotify(db2, fresh, `${who} assigned you a ${what}`, `${title}${pjDueTxt(due)}`, nm); }
     return out({ id: it.id });
   }
   const it = pjGet(db2, b2.id ?? url.searchParams.get("id"));
@@ -26361,6 +26373,7 @@ async function pjRoute(res, path, url, db2, me, method, req) {
         if (on && !it.claim) it.claim = { id: mine, name: nm, at: now };
       }
       it.prog = { ...(it.prog || {}), [k]: on ? { st: "sent", at: now, by: nm, byId: mine } : { st: "open", at: now } };
+      if (on) pjNotify(db2, [it.owner], `${String(me.identifier ?? "")} finished a task`, `${it.title} \u2014 tap to confirm`, nm);
     }
     pjPut(db2, it);
     return out();
@@ -26392,7 +26405,9 @@ async function pjRoute(res, path, url, db2, me, method, req) {
     const k = String(b2.who ?? "");
     if (!it.prog?.[k]) throw new HttpErr(400, "Nothing to confirm.");
     const ok = b2.ok === true, note = pjStr(b2.note, 500);
+    const doer = k === "*" ? it.prog[k].byId || it.claim?.id : k;
     it.prog[k] = ok ? { ...it.prog[k], st: "ok", okAt: now } : { st: "back", at: now, note, by: it.prog[k].by };
+    doer && pjNotify(db2, [String(doer)], ok ? `${String(me.identifier ?? "Captain")} confirmed your task` : `${String(me.identifier ?? "Captain")} sent a task back`, `${it.title}${!ok && note ? ` \u2014 ${note}` : ""}`, nm);
     if (!ok && note) it.comments = [...(it.comments || []), { id: randomBytes3(6).toString("base64url"), by: mine, byName: nm, at: now, text: `Sent back: ${note}` }].slice(-PJ_LIMIT.comments);
     pjPut(db2, it);
     return out();
@@ -27332,7 +27347,7 @@ var pushForget = (db2, g) => run(db2, "DELETE FROM push_state WHERE k LIKE ? OR 
 // Watch-friendly extras (Joey picked style B, 2026-12-19): today/tomorrow alerts replace their older card, one action chip
 // on Android/Wear OS (iPhone ignores it), high urgency for overdue and same-day changes.
 var PUSH_TAG = { today: "today", sched: "tmrw", sv_overdue: "sv_overdue" };
-var PUSH_ACT = { logs: "Open log", overdue: "Open log", clean: "Open log", today: "My schedule", sched: "My schedule", timeoff: "My schedule", sv_fleet: "Open Fleet", sv_daily: "Open schedule", sv_sched: "Open schedule", sv_overdue: "Open Watchtower", sv_tor: "Open requests", sv_dispute: "Open Watchtower", gear: "Sign for it" };
+var PUSH_ACT = { logs: "Open log", overdue: "Open log", clean: "Open log", today: "My schedule", sched: "My schedule", timeoff: "My schedule", sv_fleet: "Open Fleet", sv_daily: "Open schedule", sv_sched: "Open schedule", sv_overdue: "Open Watchtower", sv_tor: "Open requests", sv_dispute: "Open Watchtower", gear: "Sign for it", proj: "Open Projects" };
 var PUSH_HIGH = /* @__PURE__ */ new Set(["overdue", "message", "today", "sv_overdue"]);
 async function pushSend(db2, { type, guards, title, body: text, url = "/", by = "", tag = "", act = "" }) {
   tag = tag || PUSH_TAG[type] || "", act = act || PUSH_ACT[type] || "";
