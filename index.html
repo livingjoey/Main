@@ -7218,7 +7218,7 @@ html.tor-lock{overflow:hidden}
 @media (max-width:760px){.ar{padding:16px 12px 30px}.ar-strip{display:grid;grid-template-columns:1fr;gap:8px}.ar-chip{min-width:0}.ar-meter{width:100%}.ar-sets{grid-template-columns:1fr}.ar-go{margin-left:0;width:100%;justify-content:center}.ar-seg{width:100%}.ar-seg button{flex:1;padding:8px 0}.ar-pick{width:100%}.ar-tbl .hm{display:none}.ar-tbl td .ar-ct{display:none}.ar-tbl td,.ar-tbl th{padding:9px 6px}.ar-tbl tr.yr td{white-space:normal}.ar-card{padding:16px 14px}}
 </style>
 <style id="ai-css">
-/* Ask Claude (Joey 2026-12-20): admin assistant drawer, opened from the rail. */
+/* Ask Hub (Joey 2026-12-20; was "Ask Claude"): admin assistant drawer, opened from the rail. */
 .ai-navi svg{color:#f4b860}
 .ai-drawer{position:fixed;top:0;right:0;bottom:0;width:min(430px,100vw);z-index:60;display:flex;flex-direction:column;background:var(--surface);color:var(--ink);border-left:1px solid var(--line);box-shadow:var(--shadow);transform:translateX(105%);transition:transform .22s ease;font-family:inherit}
 .ai-drawer.open{transform:none}
@@ -7286,11 +7286,11 @@ html.tor-lock{overflow:hidden}
   }
   function build() {
     const d = document.createElement("aside");
-    d.className = "ai-drawer"; d.setAttribute("role", "dialog"); d.setAttribute("aria-label", "Ask Claude"); d.setAttribute("aria-hidden", "true");
-    d.innerHTML = `<div class="ai-hd"><h2>${SPARK}Ask Claude</h2><button type="button" class="ai-ib" id="ai-new" title="Start a new chat">New chat</button><button type="button" class="ai-ib" id="ai-x" aria-label="Close">\u2715</button></div>
+    d.className = "ai-drawer"; d.setAttribute("role", "dialog"); d.setAttribute("aria-label", "Ask Hub"); d.setAttribute("aria-hidden", "true");
+    d.innerHTML = `<div class="ai-hd"><h2>${SPARK}Ask Hub</h2><button type="button" class="ai-ib" id="ai-new" title="Start a new chat">New chat</button><button type="button" class="ai-ib" id="ai-x" aria-label="Close">\u2715</button></div>
       <div class="ai-log" id="ai-log" aria-live="polite"></div>
       <div class="ai-note">Only you see your chats. Changes are saved only when you tap Confirm.</div>
-      <form class="ai-ft" id="ai-form"><textarea id="ai-in" rows="1" placeholder="Ask about the schedule or fleet\u2026" aria-label="Message Claude"></textarea><button class="ai-send" id="ai-go" aria-label="Send"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13M13 6l6 6-6 6"/></svg></button></form>`;
+      <form class="ai-ft" id="ai-form"><textarea id="ai-in" rows="1" placeholder="Ask about the schedule or fleet\u2026" aria-label="Message Ask Hub"></textarea><button class="ai-send" id="ai-go" aria-label="Send"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13M13 6l6 6-6 6"/></svg></button></form>`;
     document.body.appendChild(d);
     S.el = d;
     d.querySelector("#ai-x").onclick = close;
@@ -7306,7 +7306,7 @@ html.tor-lock{overflow:hidden}
   const scroll = () => { const l = log(); l.scrollTop = l.scrollHeight; };
   function add(cls, html) { const n = document.createElement("div"); n.className = cls; n.innerHTML = html; log().appendChild(n); scroll(); return n; }
   function empty() {
-    const n = add("ai-empty", `Ask about who's working, a guard's week, or the fleet. Claude can also draft daily changes and fleet changes for you to confirm, and walk you through a Daily Log.<div class="ai-sugs">${SUGS.map((s) => `<button type="button">${esc(s)}</button>`).join("")}</div>`);
+    const n = add("ai-empty", `Ask about who's working, a guard's week, or the fleet. Ask Hub can also draft daily changes and fleet changes for you to confirm, and walk you through a Daily Log.<div class="ai-sugs">${SUGS.map((s) => `<button type="button">${esc(s)}</button>`).join("")}</div>`);
     n.querySelectorAll("button").forEach((b) => b.onclick = () => { S.el.querySelector("#ai-in").value = b.textContent; send(); });
   }
   const ST = { done: "\u2713 Saved", cancelled: "Cancelled. Nothing was saved.", failed: "Couldn't be saved.", expired: "Expired. Nothing was saved." };
@@ -7334,7 +7334,7 @@ html.tor-lock{overflow:hidden}
     add("ai-msg ai-me", esc(text).replace(/\n/g, "<br>"));
     inp.value = ""; inp.style.height = "";
     S.busy = true; S.el.querySelector("#ai-go").disabled = true;
-    const dots = add("ai-dots", "<i></i><i></i><i></i>"); dots.setAttribute("aria-label", "Claude is thinking");
+    const dots = add("ai-dots", "<i></i><i></i><i></i>"); dots.setAttribute("aria-label", "Ask Hub is thinking");
     try {
       const r = await call("/store/claude/chat", { conv: S.conv, text });
       S.conv = r.conv; dots.remove();
@@ -7357,7 +7357,7 @@ html.tor-lock{overflow:hidden}
           for (const v of h.view) v.who === "me" ? add("ai-msg ai-me", esc(v.text).replace(/\n/g, "<br>")) : v.who === "bot" ? add("ai-msg ai-bot", md(v.text)) : card(v);
         }
       } catch {}
-      try { const st = await call("/store/claude/status"); if (!st.connected) add("ai-err", "Claude isn't connected yet. Add ANTHROPIC_API_KEY in Render (Environment), then redeploy."); } catch {}
+      try { const st = await call("/store/claude/status"); if (!st.connected) add("ai-err", "Ask Hub isn't connected yet. Add ANTHROPIC_API_KEY in Render (Environment), then redeploy."); } catch {}
     }
   }
   function close() { S.el?.classList.remove("open"); S.el?.setAttribute("aria-hidden", "true"); document.querySelector(".ai-navi")?.classList.remove("on"); }
@@ -7367,11 +7367,16 @@ html.tor-lock{overflow:hidden}
     if (!foot) { if (S.el?.classList.contains("open")) close(); return; }
     if (foot.querySelector(".ai-navi")) return;
     const b = document.createElement("button");
-    b.type = "button"; b.className = "navi ai-navi"; b.title = "Ask Claude about the schedule and fleet";
-    b.innerHTML = `${SPARK}<span>Claude</span>`;
+    b.type = "button"; b.className = "navi ai-navi"; b.title = "Ask Hub: questions about the schedule and fleet";
+    b.innerHTML = `${SPARK}<span>Ask Hub</span>`;
     b.onclick = () => S.el?.classList.contains("open") ? close() : open();
     foot.insertBefore(b, foot.firstChild);
+    if (S.want) { S.want = false; open(); }
   }
+  // Deep link (home-screen shortcut / Siri): /#ask opens the chat once the admin is signed in.
+  S.want = location.hash === "#ask";
+  if (S.want) history.replaceState(null, "", location.pathname + location.search);
+  addEventListener("hashchange", () => { if (location.hash === "#ask") { history.replaceState(null, "", location.pathname + location.search + "#schedule"); dispatchEvent(new HashChangeEvent("hashchange")); open(); } });
   new MutationObserver(mount).observe(document.getElementById("app") || document.body, { childList: true, subtree: true });
   mount();
 })();

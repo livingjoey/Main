@@ -26044,7 +26044,7 @@ var AI_TOOLS = [
   { name: "propose_daily_change", description: "Draft a daily change (log only; it never changes the schedule). The admin sees a card and must tap Confirm before it is saved. sick: no reason. out: reason Late In / Early Out (need time) / No call / No show / Other (needs details). extra: reason Stayed late / Came in early / Called in / Other, plus hours or from+to.", input_schema: { type: "object", properties: { date: { type: "string", description: "YYYY-MM-DD" }, guard: { type: "string" }, kind: { type: "string", enum: ["sick", "out", "extra"] }, reason: { type: "string" }, time: { type: "string", description: "For Late In / Early Out, e.g. 9:30 AM" }, from: { type: "string" }, to: { type: "string" }, hours: { type: "number" }, details: { type: "string" } }, required: ["date", "guard", "kind"] } },
   { name: "propose_fleet_change", description: "Draft a change to one fleet unit. The admin sees a card and must tap Confirm before it is saved. Only send the fields that change. status: ok = In Service, due = Maintenance Due, shop = In the Shop, out = Out of Service.", input_schema: { type: "object", properties: { unit: { type: "string", description: "Unit name like ATV-3 or RB-11, or its asset number" }, status: { type: "string", enum: ["ok", "due", "shop", "out"] }, assigned: { type: "string", description: "Location, e.g. Headquarters or Manatee Beach" }, last_service: { type: "string", description: "YYYY-MM-DD" }, usage: { type: "number", description: "Miles (vehicles, trailers) or hours (ATVs, vessels)" }, add_note: { type: "string", description: "A line to add to the unit's notes" }, reason: { type: "string", description: "Why, especially for a status change" } }, required: ["unit"] } }
 ];
-var AI_SYSTEM = `You are Claude, the assistant inside the Manatee County Beach Patrol Hub, talking with a signed-in admin (a supervisor).
+var AI_SYSTEM = `You are Ask Hub, the assistant inside the Manatee County Beach Patrol Hub (built on Claude by Anthropic), talking with a signed-in admin (a supervisor).
 
 What you can do:
 - Answer questions about the schedule, guards, time off, daily changes and the fleet. Always read with the tools first; never guess names, posts or statuses.
@@ -26104,7 +26104,7 @@ async function aiChat(db2, me, b2) {
         throw e;
       }
       conv.messages.push({ role: "assistant", content: r.content });
-      if (r.stop_reason === "refusal") return aiReply(db2, conv, "Claude can't help with that request.");
+      if (r.stop_reason === "refusal") return aiReply(db2, conv, "Ask Hub can't help with that request.");
       const uses = r.content.filter((b) => b.type === "tool_use");
       if (r.stop_reason !== "tool_use" || !uses.length) return aiReply(db2, conv, r.content.filter((b) => b.type === "text").map((b) => b.text).join("\n").trim() || "(No answer.)");
       const results = [];
