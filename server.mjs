@@ -26708,14 +26708,29 @@ function wtGuardToday(db2, gid) {
   const asg = id ? wtGuardAsg(db2, id, today) : [];
   const stand = wtStandToday(db2, id, asg);
   const sq = id ? wtSquadCrew(db2, today).find((s) => WT_CHECKOUT_SQUADS.includes(String(s.squad || s.code).match(/\d+/)?.[0] ?? "") && s.crew.some((g) => g.lg.toUpperCase() === id)) : null;
-  if (!sq) return { squad: null, due: false, formId: form?.id ?? "", clean, stand, asg };
+  const missed = id ? wtMissedDays(db2, id, form, today) : [];
+  if (!sq) return { date: today, squad: null, due: false, formId: form?.id ?? "", clean, stand, asg, missed };
   let done = false;
   const sqNum = String(sq.squad || sq.code).match(/\d+/)?.[0] ?? "";
   const since = wtMovedOnto(db2, id, today, (a) => a.kind === "medical" && (String(a.code || a.label).match(/\d+/)?.[0] ?? "") === sqNum);
   if (form) {
     done = wtLogRows(db2, form.id).some((r) => r.by === id && r.day === today && (!since || String(r.at) >= since));
   }
-  return { squad: sq.squad || sq.code, code: sq.code, formId: form?.id ?? "", due: !!form && !done, done, clean, stand, asg };
+  return { date: today, squad: sq.squad || sq.code, code: sq.code, formId: form?.id ?? "", due: !!form && !done, done, clean, stand, asg, missed };
+}
+// Joey (2026-12-20): a log that stayed due all day is no longer "due" the next day. Instead the guard gets a one-time
+// reminder (client keeps track of what was shown) to back-log it in Watchtower. Looks back 7 days, own logs only.
+var WT_MISSED_FROM = "2026-12-19"; // first day the reminder counts (feature start), so older gaps don't pile up
+function wtMissedDays(db2, id, sqForm, today) {
+  const stForm = wtStandForm(db2), from = addDays(today, -7), out = [];
+  const sqRows = sqForm ? wtLogRows(db2, sqForm.id, from) : [], stRows = stForm ? wtLogRows(db2, stForm.id, from) : [];
+  for (let i = 7; i >= 1; i--) {
+    const day = addDays(today, -i);
+    if (day < WT_MISSED_FROM) continue;
+    if (sqForm && wtSquadCrew(db2, day).some((s) => WT_CHECKOUT_SQUADS.includes(String(s.squad || s.code).match(/\d+/)?.[0] ?? "") && s.crew.some((g) => g.lg.toUpperCase() === id)) && !sqRows.some((r) => r.by === id && r.day === day)) out.push({ date: day, kind: "checkout" });
+    if (stForm && wtGuardAsg(db2, id, day).some(wtAsgStand) && !stRows.some((r) => r.by === id && r.day === day)) out.push({ date: day, kind: "stand" });
+  }
+  return out;
 }
 async function watchtowerPublic(res, path, url, db2, req, method) {
   wtTable(db2);
