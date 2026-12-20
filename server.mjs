@@ -27924,7 +27924,7 @@ function arCollect(db2, from, to) {
   // Timecard audit (same rules as the Personnel profile Timecard card)
   Object.assign(D, arTimecard(db2, from, to));
   // Personnel (state when saved)
-  D.personnel = people.slice().sort((a, b) => arStr(a.lgNumber).localeCompare(arStr(b.lgNumber), void 0, { numeric: true })).map((p) => ({ id: arStr(p.lgNumber), name: arStr(p.name), active: p.active === false ? "no" : "yes", certs: (p.certs || []).join(" "), daysOff: [...arDaysOff(p, to)].sort().map((i) => AR_DOW[i]).join(" "), shiftsPerWeek: p.shiftsPerWeek ?? "", partTime: p.partTime ? "yes" : "", newHire: p.newHire ? "yes" : "", watchtowerId: arStr(p.wtId), $hourly: arRateOn(p, to) ?? "", $otRate: arRateOn(p, to) == null ? "" : arOt(arRateOn(p, to)), $rateHistory: Array.isArray(p.rateHistory) ? p.rateHistory.map((x) => `${x.from} ${x.rate}`).join("; ") : "" }));
+  D.personnel = people.slice().sort((a, b) => arStr(a.lgNumber).localeCompare(arStr(b.lgNumber), void 0, { numeric: true })).map((p) => ({ id: arStr(p.lgNumber), name: arStr(p.name), active: p.active === false ? "no" : "yes", certs: (p.certs || []).join(" "), daysOff: [...arDaysOff(p, to)].sort().map((i) => AR_DOW[i]).join(" "), shiftsPerWeek: p.shiftsPerWeek ?? "", partTime: p.partTime ? "yes" : "", newHire: p.newHire ? "yes" : "", captain: p.captain ? "yes" : "", watchtowerId: arStr(p.wtId), $hourly: arRateOn(p, to) ?? "", $otRate: arRateOn(p, to) == null ? "" : arOt(arRateOn(p, to)), $rateHistory: Array.isArray(p.rateHistory) ? p.rateHistory.map((x) => `${x.from} ${x.rate}`).join("; ") : "" }));
   // Raw docs for restoring (pay fields are stripped on download unless asked for)
   const raw = {
     weeks: Object.fromEntries(weeks),
@@ -28256,7 +28256,7 @@ function createHostedServer(db2, opts) {
         return json(res, 502, { error: "Conditions are unavailable right now." }, { "cache-control": "no-store" });
       }
     }
-    if ((path === "/public/schedule" || path === "/public/week" || path === "/public/training" || path === "/public/watchtower/form" || path === "/public/watchtower/options" || path === "/public/watchtower/crew" || path === "/public/watchtower/last" || path === "/public/watchtower/fleet" || path === "/public/watchtower/me") && method === "GET" || path === "/public/pin" && method === "GET" || path.startsWith("/public/push/") && (method === "GET" || method === "POST") || (path === "/public/tor" || path === "/public/tor/new" || path === "/public/tor/cancel") && (method === "GET" || method === "POST") || (path === "/public/training/log" || path === "/public/training/skill" || path === "/public/training/undo" || path === "/public/watchtower/send" || path === "/public/pin/setup") && method === "POST") {
+    if ((path === "/public/schedule" || path === "/public/week" || path === "/public/training" || path === "/public/training/captain" || path === "/public/watchtower/form" || path === "/public/watchtower/options" || path === "/public/watchtower/crew" || path === "/public/watchtower/last" || path === "/public/watchtower/fleet" || path === "/public/watchtower/me") && method === "GET" || path === "/public/pin" && method === "GET" || path.startsWith("/public/push/") && (method === "GET" || method === "POST") || (path === "/public/tor" || path === "/public/tor/new" || path === "/public/tor/cancel") && (method === "GET" || method === "POST") || (path === "/public/training/log" || path === "/public/training/skill" || path === "/public/training/undo" || path === "/public/watchtower/send" || path === "/public/pin/setup") && method === "POST") {
       if (method === "POST" && req.headers["x-requested-with"] !== "bps") throw new HttpErr(403, "Request refused.");
       const ip = String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "").split(",").pop().trim();
       const now = Date.now();
@@ -28308,6 +28308,23 @@ function createHostedServer(db2, opts) {
         if (gid || method === "POST") {
           const people = all(db2, "SELECT data FROM app_docs WHERE collection = 'personnel' AND data IS NOT NULL").map((r) => JSON.parse(r.data));
           if (!gid || !people.some((p) => p.active && String(p.lgNumber ?? "").toUpperCase() === gid)) return json(res, 404, { error: "We couldn't find that ID.", found: false }, { "cache-control": "no-store" });
+        }
+        const meP = gid ? all(db2, "SELECT data FROM app_docs WHERE collection = 'personnel' AND data IS NOT NULL").map((r) => JSON.parse(r.data)).find((p) => p.active && String(p.lgNumber ?? "").toUpperCase() === gid) : null;
+        const captain = !!(meP && meP.captain === true);
+        if (path === "/public/training/captain") {
+          // Captain Privileges (Joey 2026-12-20): a guard with the Personnel toggle on can see the B units' training logs (read only).
+          if (!captain) return json(res, 403, { error: "You don't have Captain Privileges. Ask an admin to turn them on in Personnel." }, { "cache-control": "no-store" });
+          const wq = String(url.searchParams.get("week") ?? "");
+          const wk = /^\d{4}-\d{2}-\d{2}$/.test(wq) ? weekStartOf(wq) : week;
+          const grq = tr.guardRequired && typeof tr.guardRequired === "object" ? tr.guardRequired : {};
+          const rq = (v) => { const n = Math.round(Number(v)); return n >= 1 && n <= 1e3 ? n : null; };
+          const units = all(db2, "SELECT data FROM app_docs WHERE collection = 'personnel' AND data IS NOT NULL").map((r) => JSON.parse(r.data)).filter((p) => p.active && /^B\d/i.test(String(p.lgNumber ?? ""))).map((p) => { const id = String(p.lgNumber).toUpperCase(); return { id, name: String(p.name ?? ""), required: rq(grq[id]) ?? rq(tr.required) ?? 40 }; }).sort((a, b) => a.id.localeCompare(b.id, void 0, { numeric: true }));
+          const ids = new Set(units.map((u) => u.id));
+          const local = (t) => beachToday(new Date(String(t).replace(" ", "T") + "Z"));
+          const physical = all(db2, "SELECT guard, workout, points, created_at FROM training_logs WHERE week = ? ORDER BY created_at", wk).filter((r) => ids.has(String(r.guard).toUpperCase())).map((r) => ({ guard: String(r.guard).toUpperCase(), workout: r.workout, points: r.points, date: local(r.created_at) }));
+          let skills = [];
+          try { tsCols(db2); skills = all(db2, "SELECT guard, kind, options, note, instructor, day, start_min, end_min, created_at FROM training_skill_logs WHERE week = ? ORDER BY created_at", wk).filter((r) => ids.has(String(r.guard).toUpperCase())).map((r) => ({ guard: String(r.guard).toUpperCase(), kind: r.kind, options: (() => { try { return JSON.parse(r.options || "[]"); } catch { return []; } })(), note: r.note, instructor: r.instructor, start_min: r.start_min, end_min: r.end_min, date: r.day || local(r.created_at) })); } catch {}
+          return json(res, 200, { week: wk, thisWeek: week, units, physical, skills }, { "cache-control": "no-store" });
         }
         if (path === "/public/training/log") {
           const wid = String(b2.workout ?? "");
@@ -28375,7 +28392,7 @@ function createHostedServer(db2, opts) {
         const required = (gid && reqOf(gr[gid])) ?? reqOf(tr.required) ?? 40;
         const minOf = (v, d) => { const n = Math.round(Number(v)); return v !== "" && v != null && Number.isFinite(n) && n >= 0 && n <= 1e3 ? n : d; };
         const instructors = all(db2, "SELECT data FROM app_docs WHERE collection = 'personnel' AND data IS NOT NULL").map((r) => JSON.parse(r.data)).filter((p) => p.active && /^B\d/i.test(String(p.lgNumber ?? ""))).map((p) => ({ id: String(p.lgNumber).toUpperCase(), name: String(p.name ?? "") })).sort((a, b) => a.id.localeCompare(b.id, void 0, { numeric: true }));
-        return json(res, 200, { types, required, landMin: minOf(tr.landMin, 12), aquaMin: minOf(tr.aquaMin, 18), week, earned: earned(), skills: skills(), skTime: skTime(), instructors }, { "cache-control": "no-store" });
+        return json(res, 200, { types, required, landMin: minOf(tr.landMin, 12), aquaMin: minOf(tr.aquaMin, 18), week, earned: earned(), skills: skills(), skTime: skTime(), instructors, captain }, { "cache-control": "no-store" });
       }
       const week = url.searchParams.get("week");
       if (week && !/^\d{4}-\d{2}-\d{2}$/.test(week)) throw new HttpErr(400, "Bad week.");
@@ -28515,10 +28532,14 @@ function createHostedServer(db2, opts) {
       const wLo = lo.toISOString().slice(0, 10);
       const local = (t) => beachToday(new Date(String(t).replace(" ", "T") + "Z"));
       const inRange = (r) => { const d = local(r.created_at); r.date = d; return d >= from && d <= to; };
-      const physical = all(db2, "SELECT id, guard, week, workout, points, created_at FROM training_logs WHERE week >= ? AND week <= ? ORDER BY created_at", wLo, to).filter(inRange);
+      // B units' logs go only to an admin who is a captain (Joey 2026-12-20): admin login = a Personnel ID with Captain Privileges on (BEACH2 counts as B2).
+      const aid = String(me?.identifier ?? "").toUpperCase(), aids = new Set([aid, aid.replace(/^BEACH\s*0*(\d+)$/, "B$1")]);
+      const capt = all(db2, "SELECT data FROM app_docs WHERE collection = 'personnel' AND data IS NOT NULL").map((r) => JSON.parse(r.data)).some((p) => p.active !== false && p.captain === true && aids.has(String(p.lgNumber ?? "").toUpperCase()));
+      const seeRow = (r) => capt || !/^B\d/i.test(String(r.guard ?? ""));
+      const physical = all(db2, "SELECT id, guard, week, workout, points, created_at FROM training_logs WHERE week >= ? AND week <= ? ORDER BY created_at", wLo, to).filter(inRange).filter(seeRow);
       let skills = [];
-      try { tsCols(db2); skills = all(db2, "SELECT id, guard, week, kind, options, note, instructor, start_min, end_min, created_at FROM training_skill_logs WHERE week >= ? AND week <= ? ORDER BY created_at", wLo, to).filter(inRange).map((r) => ({ ...r, options: (() => { try { return JSON.parse(r.options || "[]"); } catch { return []; } })() })); } catch {}
-      return json(res, 200, { from, to, physical, skills }, { "cache-control": "no-store" });
+      try { tsCols(db2); skills = all(db2, "SELECT id, guard, week, kind, options, note, instructor, start_min, end_min, created_at FROM training_skill_logs WHERE week >= ? AND week <= ? ORDER BY created_at", wLo, to).filter(inRange).filter(seeRow).map((r) => ({ ...r, options: (() => { try { return JSON.parse(r.options || "[]"); } catch { return []; } })() })); } catch {}
+      return json(res, 200, { from, to, physical, skills, captain: capt }, { "cache-control": "no-store" });
     }
     if (path === "/store/training-reports" && method === "GET") {
       const rows = all(db2, "SELECT month, kind, fmt, size, auto, created_by, created_at FROM training_reports ORDER BY month DESC, kind, fmt");
