@@ -133,3 +133,15 @@ It prints a new temporary password for that identifier. Sign in with it and chan
   - Failed sign-ins are rate-limited.
   - Pages carry a strict Content-Security-Policy and `noindex`.
 - **Limits:** one instance only, because a disk can't be shared between instances.
+
+---
+
+## Connect Claude (optional)
+
+The hub can call Claude from the server. The key stays on Render and never reaches the browser.
+
+1. Go to **platform.claude.com** (the Claude Console, separate from a claude.ai login), sign in, add a little credit under **Billing**, then open **API keys** → **Create key**. Copy it (it starts with `sk-ant-`).
+2. In Render, open **beach-patrol-scheduler** → **Environment** → **Add environment variable**: key `ANTHROPIC_API_KEY`, value the key → **Save, rebuild, and deploy**.
+3. Signed in as an admin, open `/store/claude/status` on your hub's address (it should say `"connected": true`), then `/store/claude/test` for a one-line reply from Claude.
+
+Optional: `CLAUDE_MODEL` picks a different model (default `claude-opus-5-5`).

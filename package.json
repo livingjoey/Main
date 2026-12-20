@@ -4,9 +4,14 @@
   "private": true,
   "description": "Manatee County Beach Patrol Scheduler: deploy package (server and page in single files).",
   "type": "module",
-  "engines": { "node": ">=22.13" },
+  "engines": {
+    "node": ">=22.13"
+  },
   "scripts": {
     "start": "node --disable-warning=ExperimentalWarning server.mjs",
     "reset-admin": "node --disable-warning=ExperimentalWarning reset-admin.mjs"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.23.0"
   }
 }
