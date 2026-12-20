@@ -7696,5 +7696,217 @@ html.tor-lock{overflow:hidden}
  .tc-au-by{margin-left:0}.tc-audit{width:100%;justify-content:center}
 }
 </style>
+
+<!-- Agency view (Joey 2026-12-20): read-only "agency today" snapshot for B units. Route #agency/<id>.
+     The captain (Personnel captain toggle) opens to it once per visit instead of My schedule; other B units use the
+     Agency button left of their ID pill (style C: white tile, live dot, red count of things that need attention). -->
+<style id="ag-css">
+.ag-btn{all:unset;box-sizing:border-box;position:relative;display:inline-flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:6px 14px;border-radius:12px;background:#fff;color:#0b2346;font:700 13.5px 'Public Sans',system-ui,sans-serif;border:1.5px solid #c9d3df;box-shadow:0 4px 14px rgba(11,35,70,.08);cursor:pointer;-webkit-tap-highlight-color:transparent;transition:transform .1s}
+.ag-btn:active{transform:scale(.97)}.ag-btn:hover{border-color:#9fb3c8}.ag-btn:focus-visible{outline:3px solid rgba(10,92,143,.4);outline-offset:2px}
+.ag-btn svg{width:20px;height:20px;color:#0a5c8f;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.ag-btn .ag-lv{position:absolute;top:7px;right:7px;width:8px;height:8px;border-radius:50%;background:#22a447;box-shadow:0 0 0 3px rgba(34,164,71,.25);animation:agLv 2s ease-in-out infinite}
+.ag-btn .ag-nb{position:absolute;top:-8px;left:-8px;min-width:22px;height:22px;padding:0 6px;box-sizing:border-box;border-radius:999px;background:#dc2626;color:#fff;font-size:12px;font-weight:800;display:grid;place-items:center;border:2px solid #fff;box-shadow:0 2px 6px rgba(220,38,38,.35)}
+@keyframes agLv{50%{box-shadow:0 0 0 5px rgba(34,164,71,.08)}}
+@media (prefers-reduced-motion:reduce){.ag-btn .ag-lv{animation:none}}
+.ag{position:fixed;inset:0;z-index:60;overflow:auto;background:linear-gradient(#fafbfc,#f1f4f8);color:#0e1a2b;font-family:'Public Sans',system-ui,sans-serif;color-scheme:light;-webkit-overflow-scrolling:touch}
+.ag *{box-sizing:border-box}
+.ag-in{max-width:1400px;margin:0 auto;padding:22px 32px 120px;position:relative}
+.ag-waves{position:fixed;left:0;right:0;bottom:0;height:80px;pointer-events:none;z-index:-1;background:radial-gradient(120% 70px at 30% 100%,#9fb2c8 60%,transparent 61%),radial-gradient(140% 90px at 80% 110%,#bccadb 60%,transparent 61%),radial-gradient(160% 110px at 10% 120%,#dbe3ec 60%,transparent 61%);opacity:.7}
+.ag-top{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.ag-back,.ag-pill,.ag-adm{all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:7px;font-size:14px;font-weight:600}
+.ag-back{color:#4f5d6d}.ag-back:hover{color:#0e1a2b}
+.ag-sp{flex:1}
+.ag-pill{color:#0a5c8f;background:#fff;border:1px solid #dde3ea;border-radius:999px;padding:7px 13px}
+.ag-adm{color:#4f5d6d;background:#fff;border:1px solid #d6dde6;border-radius:999px;padding:7px 13px}
+.ag-adm.on{background:#16a34a;border-color:#16a34a;color:#fff}
+.ag svg.i{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.ag-hero{display:flex;align-items:flex-end;gap:18px;margin:16px 0 16px;flex-wrap:wrap}
+.ag-id{display:inline-flex;align-items:center;gap:10px;border:1.5px solid #dde3ea;background:#eef2f6;border-radius:14px;padding:8px 16px}
+.ag-id b{font-family:var(--ld-display,'Montserrat'),sans-serif;font-size:24px;font-weight:700;letter-spacing:.04em}
+.ag-cap{background:#fff4cc;color:#8a6a00;border:1px solid #ecd27a;font-size:11px;font-weight:800;letter-spacing:.08em;border-radius:999px;padding:3px 8px}
+.ag-live{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:#2e7d32;letter-spacing:.06em;text-transform:uppercase}
+.ag-live i{width:8px;height:8px;border-radius:50%;background:#2fb24a;box-shadow:0 0 0 4px rgba(47,178,74,.2)}
+.ag-live.stale{color:#b7791f}.ag-live.stale i{background:#e0a21b;box-shadow:0 0 0 4px rgba(224,162,27,.2)}
+.ag h1{font:700 30px var(--ld-display,'Montserrat'),sans-serif;margin:2px 0 0;letter-spacing:.01em}
+.ag-sub{color:#4f5d6d;font-size:15px;margin-top:4px}
+.ag-kpis{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px;margin-bottom:14px}
+.ag-kpi{all:unset;box-sizing:border-box;cursor:pointer;background:#fff;border:1px solid #dde3ea;border-radius:14px;padding:12px 14px;min-width:0}
+.ag-kpi:hover{border-color:#b9c6d4}
+.ag-kpi .l{font-size:11.5px;font-weight:700;letter-spacing:.08em;color:#4f5d6d;text-transform:uppercase;display:flex;gap:6px;align-items:center}
+.ag-kpi .v{font:700 28px var(--ld-display,'Montserrat'),sans-serif;margin-top:4px;white-space:nowrap}.ag-kpi .v small{font-size:15px;color:#7a8796;font-weight:600}
+.ag-kpi .s{font-size:12.5px;color:#4f5d6d;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ag-kpi.bad{border-color:#f3b4bf;background:linear-gradient(#fff,#fff6f7)}.ag-kpi.bad .v{color:#c8102e}
+.ag-kpi.warn{border-color:#f1d48a;background:linear-gradient(#fff,#fffaf0)}.ag-kpi.warn .v{color:#b7791f}
+.ag-kpi.ok .v{color:#2e7d32}
+.ag-grid{display:grid;grid-template-columns:1.55fr 1fr 1fr;gap:14px;align-items:start}
+.ag-col{display:flex;flex-direction:column;gap:14px;min-width:0}
+.ag-card{background:#fff;border:1px solid #dde3ea;border-radius:16px;padding:16px 18px;box-shadow:0 1px 2px rgba(11,35,70,.04)}
+.ag-ch{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:700;letter-spacing:.09em;color:#4f5d6d;text-transform:uppercase;margin-bottom:10px}
+.ag-ch a{all:unset;cursor:pointer;margin-left:auto;font-size:12.5px;letter-spacing:0;text-transform:none;color:#0a5c8f;font-weight:600}
+.ag-ch a:hover{text-decoration:underline}
+.ag-beach{font-size:12.5px;font-weight:700;color:#0a5c8f;margin:8px 0 5px;display:flex;gap:6px;align-items:center}
+.ag-beach:first-of-type{margin-top:0}
+.ag-sr{display:grid;grid-template-columns:78px 1fr auto;align-items:center;gap:8px;padding:6px 8px;border-radius:9px}
+.ag-sr:nth-child(even){background:#f6f8fb}
+.ag-sr .sn{font-weight:700;font-size:14px}
+.ag-gs{display:flex;gap:5px;flex-wrap:wrap}
+.ag-c{display:inline-flex;align-items:center;justify-content:center;font-family:var(--mono,'JetBrains Mono'),monospace;font-weight:700;font-size:12.5px;border-radius:7px;padding:3px 6px;border:1.5px solid #b9c6d4;color:#0b2346;background:#fff;min-width:30px}
+.ag-c.b{border-color:#8fb3d3;background:#e6f0f7}
+.ag-c.sick{border-color:#f3b4bf;background:#fde8eb;color:#c8102e;text-decoration:line-through}
+.ag-c.out{border-color:#f1d48a;background:#fff6dd;color:#8a5a00}
+.ag-c.mv{box-shadow:0 0 0 2px #3b82f6}
+.ag-tag{font-size:11.5px;font-weight:700;border-radius:999px;padding:2px 8px;white-space:nowrap;display:inline-flex;align-items:center;gap:3px}
+.ag-tag.bad{background:#fde8eb;color:#c8102e}.ag-tag.warn{background:#fff6dd;color:#b7791f}.ag-tag.ok{background:#e7f5e9;color:#2e7d32}.ag-tag.mut{background:#eef2f6;color:#4f5d6d}
+.ag-tag svg.i{width:11px;height:11px}
+.ag-u{font-size:11.5px;font-weight:700;border-radius:6px;padding:2px 7px;border:1px solid;min-width:54px;text-align:center}
+.ag-u.medical{background:#f2eefb;color:#4c2e9e;border-color:#b8a6e6}.ag-u.boat{background:#fde68a;color:#7a5200;border-color:#f2c94c}.ag-u.pwc{background:#E2F5F2;color:#0F766E;border-color:#9FD8CF}
+.ag-ur{display:flex;align-items:center;gap:10px;padding:6px 0}
+.ag-ur .r{margin-left:auto}
+.ag-li{display:flex;gap:10px;align-items:flex-start;font-size:14px;line-height:1.35;padding:4px 0}
+.ag-li small{display:block;color:#4f5d6d;font-size:12.5px}
+.ag-dot{width:8px;height:8px;border-radius:50%;flex:none;margin-top:6px;background:#9aa8b8}
+.ag-dot.bad{background:#c8102e}.ag-dot.warn{background:#e0a21b}.ag-dot.mv{background:#3b82f6}.ag-dot.ok{background:#2fb24a}
+.ag-none{color:#7a8796;font-size:13.5px;display:flex;gap:6px;align-items:center}
+.ag-tr{display:grid;grid-template-columns:38px 1fr 56px;gap:8px;align-items:center;margin-bottom:6px;font-size:13px}
+.ag-bar{height:8px;border-radius:5px;background:#e8edf2;overflow:hidden}.ag-bar i{display:block;height:100%;border-radius:5px}
+.ag-foot{font-size:12.5px;color:#4f5d6d;margin-top:6px}
+.ag-msg{max-width:520px;margin:60px auto;text-align:center;background:#fff;border:1px solid #dde3ea;border-radius:16px;padding:28px}
+.ag-msg b{display:block;font-size:17px;margin-bottom:6px}
+.ag-msg button{all:unset;cursor:pointer;margin-top:14px;background:#0b2346;color:#fff;font-weight:700;border-radius:10px;padding:9px 16px}
+@media (max-width:1100px){.ag-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}.ag-grid{grid-template-columns:1fr 1fr}.ag-col.c3{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr}}
+@media (max-width:760px){
+ .ag-in{padding:14px 14px 110px}
+ .ag-hero{flex-direction:column;align-items:center;text-align:center;gap:8px;margin:10px 0 12px}
+ .ag-hero .ag-live{justify-content:center}
+ .ag h1{font-size:22px}.ag-sub{font-size:13px}
+ .ag-kpis{gap:8px}.ag-kpi{padding:9px 10px}.ag-kpi .v{font-size:22px}.ag-kpi .v small{font-size:13px}.ag-kpi .l{font-size:10px;letter-spacing:.06em}.ag-kpi .s{font-size:11px}
+ .ag-grid{display:flex;flex-direction:column;align-items:stretch;gap:10px}.ag-col{display:contents}.ag-col.c3{display:contents}
+ .ag-card{padding:13px 14px;border-radius:14px}
+ .ag-sr{grid-template-columns:62px 1fr auto;padding:5px 6px}
+ .ag-o1{order:1}.ag-o2{order:2}.ag-o3{order:3}.ag-o4{order:4}.ag-o5{order:5}.ag-o6{order:6}
+}
+</style>
+<script>
+(()=>{
+const SV={
+grid:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+bino:'<circle cx="6" cy="16" r="4"/><circle cx="18" cy="16" r="4"/><path d="M10 16h4"/><path d="M3 14 6 5h3l1 7M21 14l-3-9h-3l-1 7"/>',
+users:'<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+tower:'<path d="M5 9h14"/><path d="M7 9V5h10v4"/><path d="M8 9l-2 12M16 9l2 12M7 15h10"/>',
+flag:'<path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><path d="M4 22v-7"/>',
+log:'<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/>',
+wrench:'<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/>',
+dumb:'<path d="M6 6v12M18 6v12M3 9v6M21 9v6M6 12h12"/>',
+cal:'<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
+check:'<path d="m5 12 5 5L20 7"/>',
+pulse:'<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>',
+truck:'<rect x="1" y="7" width="13" height="9"/><path d="M14 10h4l3 3v3h-7"/><circle cx="5.5" cy="18" r="1.8"/><circle cx="17.5" cy="18" r="1.8"/>',
+back:'<path d="M19 12H5M12 19l-7-7 7-7"/>',
+id:'<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="12" r="2"/><path d="M14 10h4M14 14h3"/>',
+shield:'<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>'};
+const ic=(n,s)=>`<svg class="i" viewBox="0 0 24 24"${s?` style="width:${s}px;height:${s}px"`:""} aria-hidden="true">${SV[n]}</svg>`;
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const ls=k=>{try{return localStorage.getItem(k)||""}catch{return""}};
+const ss=(k,v)=>{try{if(v===void 0)return sessionStorage.getItem(k);sessionStorage.setItem(k,v)}catch{return null}};
+const isB=id=>/^B\d{1,4}$/i.test(id||"");
+const TZ="America/New_York";
+const cache=new Map();
+async function load(id,force){
+  id=String(id).toUpperCase();let c=cache.get(id);
+  if(!force&&c&&(c.busy||Date.now()-c.at<6e4))return c.busy||c.data;
+  const pin=ls("bps-quick-pin");
+  const busy=fetch("/public/agency?id="+encodeURIComponent(id),{cache:"no-store",credentials:"omit",headers:{"x-guard-id":id,"x-access-pin":pin}}).then(async r=>{const o=await r.json().catch(()=>null);if(!r.ok||!o)throw Object.assign(new Error(o?.error||"Couldn't reach the server. Try again."),{status:r.status});return o});
+  cache.set(id,{at:c?.at||0,data:c?.data,busy});
+  try{const d=await busy;cache.set(id,{at:Date.now(),data:d});return d}catch(e){cache.set(id,{at:c?.at||0,data:c?.data});throw e}
+}
+let wx=null,wxAt=0;
+function conditions(){if(wx&&Date.now()-wxAt<3e5)return Promise.resolve(wx);const id=ls("bps-quick-last-id"),pin=ls("bps-quick-pin");return fetch("/public/conditions",{cache:"no-store",credentials:"omit",headers:id&&pin?{"x-guard-id":id,"x-access-pin":pin}:{}}).then(r=>r.ok?r.json():null).then(d=>{if(d){wx=d;wxAt=Date.now()}return wx}).catch(()=>wx)}
+// Things that need attention (the red count on the button): stands/squads with a log not sent, fleet down, time off waiting.
+const attention=d=>d.logs.missing.length+d.fleet.down.length+d.requests.length;
+
+/* ---------- Agency button left of the ID pill (B units only) ---------- */
+function curLg(){let b=document.querySelector(".qa .qa-idrow [data-lg]");if(b&&b.dataset.lg)return b.dataset.lg.toUpperCase();let m=location.hash.match(/^#my\/([A-Za-z]{0,3}\d{1,4})/);return m?m[1].toUpperCase():null}
+let btnBusy=false;
+function decorate(){
+  if(/^#agency\//.test(location.hash))return;
+  const row=document.querySelector(".qa .qa-idrow");if(!row)return;
+  if(row.closest(".tl-page, .tl"))return;
+  const lg=curLg();if(!isB(lg)){row.querySelector(".ag-btn")?.remove();return}
+  let b=row.querySelector(".ag-btn");
+  if(!b||b.dataset.lg!==lg){b?.remove();b=document.createElement("button");b.type="button";b.className="ag-btn";b.dataset.lg=lg;b.setAttribute("aria-label","Agency view: today across the whole patrol");b.innerHTML=`<i class="ag-lv"></i>${ic("bino")}<span>Agency</span>`;b.addEventListener("click",()=>{location.hash="#agency/"+lg});row.prepend(b)}
+  const c=cache.get(lg);
+  if(c?.data)paintBtn(b,c.data);
+  if(!btnBusy&&(!c||Date.now()-c.at>6e4)){btnBusy=true;load(lg).then(d=>{paintBtn(b,d);captainOpen(lg,d)}).catch(()=>{}).finally(()=>{btnBusy=false})}
+}
+function paintBtn(b,d){let n=attention(d),nb=b.querySelector(".ag-nb");if(n>0){if(!nb){nb=document.createElement("b");nb.className="ag-nb";b.prepend(nb)}const t=n>99?"99+":String(n);if(nb.textContent!==t)nb.textContent=t;b.setAttribute("aria-label",`Agency view: ${n} thing${n===1?"":"s"} need attention`)}else nb?.remove()}
+// The captain's schedule is fixed: open to the Agency view once per visit; "My schedule" from there stays put.
+function captainOpen(lg,d){if(!d.me.captain||!/^#my\//.test(location.hash))return;const k="ag.cap."+lg;if(ss(k))return;ss(k,"1");location.hash="#agency/"+lg}
+
+/* ---------- The Agency page ---------- */
+let page=null,timer=null,prevTheme=null;
+const fmtT=iso=>{if(!iso)return"";try{return new Date(iso).toLocaleTimeString("en-US",{timeZone:TZ,hour:"numeric",minute:"2-digit"})}catch{return""}};
+const fmtDay=d=>new Date(d+"T12:00:00Z").toLocaleDateString("en-US",{weekday:"long",month:"short",day:"numeric",timeZone:"UTC"});
+const fmtShort=d=>new Date(d+"T12:00:00Z").toLocaleDateString("en-US",{month:"short",day:"numeric",timeZone:"UTC"});
+const span=(a,b)=>a===b?fmtShort(a):`${fmtShort(a)}–${a.slice(0,7)===b.slice(0,7)?Number(b.slice(8)):fmtShort(b)}`;
+const num=id=>String(id).replace(/^LG/,"");
+const chip=g=>`<span class="ag-c${/^B/.test(g.id)?" b":""}${g.sick?" sick":g.out?" out":""}${g.moved?" mv":""}" title="${esc(g.id+(g.sick?" · sick":g.out?" · "+g.out:"")+(g.moved?" · moved today":""))}">${esc(num(g.id))}</span>`;
+function adminGo(h){location.hash=h}
+function render(id,d,w,err){
+  if(!page)return;
+  const me=d?.me||{id,captain:false};
+  const top=`<div class="ag-top"><button class="ag-back" data-go="#my/${esc(id)}">${ic("back")} Back</button><span class="ag-sp"></span>
+    <button class="ag-pill" data-go="#my/${esc(id)}">${ic("id",15)}<span class="t">My schedule</span></button>
+    <button class="ag-adm${document.querySelector(".rail, .navi")?" on":""}" data-go="#schedule">${ic("shield",15)}Admin</button></div>`;
+  if(!d){page.querySelector(".ag-in").innerHTML=top+`<div class="ag-msg"><b>${err?esc(err):"Loading the agency view…"}</b>${err?`<span>Your number and PIN are needed, like on My schedule.</span><br><button data-retry>Try again</button>`:""}</div>`;return}
+  const missN=d.logs.missing.reduce((s,m)=>s+m.n,0);
+  const rip=w?.surfZone?.rip||"";
+  const bMet=d.training.bunits.filter(b=>b.pts>=b.req).length;
+  const kp=[
+    ["users","On duty",`${d.staff.onDuty}<small>/${d.staff.scheduled}</small>`,[d.staff.sick&&`${d.staff.sick} sick`,d.staff.out&&`${d.staff.out} out`].filter(Boolean).join(" · ")||"no changes",d.staff.sick||d.staff.out?"":"","#day"],
+    ["tower","Stands open",`${d.stands.open}<small>/${d.stands.total}</small>`,d.stands.staffed===d.stands.open?"all staffed":`${d.stands.open-d.stands.staffed} unstaffed`,d.stands.staffed===d.stands.open?"ok":"bad","#day"],
+    ["log","Logs due",d.logs.built?String(missN):"–",!d.logs.built?"not set up":missN?d.logs.missing.slice(0,3).map(m=>m.where).join(", "):"all sent",!d.logs.built?"":missN?(d.late?"bad":"warn"):"ok","#watchtower"],
+    ["flag","Rip current",rip?rip.toUpperCase():"–",w?[w.airNow!=null&&`${w.airNow}° air`,w.water?.f!=null&&`${w.water.f}° water`].filter(Boolean).join(" · ")||"":"conditions",rip==="high"?"bad":rip==="moderate"?"warn":rip?"ok":"",null],
+    ["wrench","Fleet down",String(d.fleet.down.length),d.fleet.down.length?d.fleet.down.slice(0,3).map(f=>f.unit).join(" · "):`${d.fleet.total} in service`,d.fleet.down.length?"warn":"ok","#fleet"],
+    ["dumb","B units training",`${bMet}<small>/${d.training.bunits.length}</small>`,"met goal this week","","#training"]];
+  const kpis=`<div class="ag-kpis">${kp.map(k=>`<button class="ag-kpi ${k[4]}"${k[5]?` data-go="${k[5]}"`:""}><div class="l">${ic(k[0],13)}${k[1]}</div><div class="v">${k[2]}</div><div class="s">${esc(k[3])}</div></button>`).join("")}</div>`;
+  const stTag=s=>{if(!s.open)return`<span class="ag-tag mut">Closed</span>`;if(!s.guards.some(g=>!g.sick))return`<span class="ag-tag bad">Unstaffed</span>`;const o=s.guards.find(g=>g.out);if(s.logs.need>s.logs.sent)return`<span class="ag-tag ${d.late?"bad":"warn"}">Log ${d.late?"overdue":"due"}</span>`;if(o)return`<span class="ag-tag warn">${esc(o.out)}</span>`;return s.logs.need?`<span class="ag-tag ok">${ic("check")} logs</span>`:""};
+  const stands=`<div class="ag-card ag-o2"><div class="ag-ch">${ic("tower",14)}Stands today<a data-go="#day">Whole day ›</a></div>${d.beaches.length?d.beaches.map(b=>`<div class="ag-beach">${ic("tower",13)}${esc(b.name)}</div><div>${b.stands.map(s=>`<div class="ag-sr"><span class="sn">${esc(s.label)}</span><span class="ag-gs">${s.guards.map(chip).join("")||(s.open?'<span class="ag-none">—</span>':"")}</span><span>${stTag(s)}</span></div>`).join("")}</div>`).join(""):'<div class="ag-none">No stands set up.</div>'}</div>`;
+  const units=`<div class="ag-card ag-o3"><div class="ag-ch">${ic("truck",14)}Units<a data-go="#day">Whole day ›</a></div>${d.units.length?d.units.map(u=>`<div class="ag-ur"><span class="ag-u ${esc(u.kind)}">${esc(u.label)}</span><span class="ag-gs">${u.guards.map(chip).join("")}</span><span class="r">${u.logs.need>u.logs.sent?`<span class="ag-tag ${d.late?"bad":"warn"}">Check-out not sent</span>`:u.logs.need?`<span class="ag-tag ok">${ic("check")} checked out</span>`:""}</span></div>`).join(""):'<div class="ag-none">No units on today.</div>'}</div>`;
+  const chg=[...d.changes.map(c=>({at:c.at,html:`<span class="ag-dot ${c.kind==="sick"?"bad":c.kind==="out"?"warn":"ok"}"></span><div><b>${esc(c.who)} ${c.kind==="sick"?"sick":c.kind==="out"?esc(c.reason||"out")+(c.time?" "+esc(c.time):""):"extra time"+(c.hours?` ${esc(c.hours)} h`:"")}</b>${c.where?` · ${esc(c.where.split(" · ")[0])}`:""}<small>logged ${fmtT(c.at)}${c.by?" by "+esc(c.by):""}</small></div>`})),...d.moves.map(m=>({at:m.at,html:`<span class="ag-dot mv"></span><div><b>${esc(m.text)}</b><small>stand change ${fmtT(m.at)}</small></div>`}))].sort((a,b)=>String(a.at).localeCompare(String(b.at)));
+  const changes=`<div class="ag-card ag-o1"><div class="ag-ch">${ic("pulse",14)}Daily changes<a data-go="#schedule">Open ›</a></div>${chg.length?chg.map(x=>`<div class="ag-li">${x.html}</div>`).join(""):`<div class="ag-none">${ic("check",14)} No sick, out or moves today.</div>`}</div>`;
+  const logs=`<div class="ag-card ag-o4"><div class="ag-ch">${ic("log",14)}Logs today<a data-go="#watchtower">Watchtower ›</a></div>${!d.logs.built?'<div class="ag-none">Logs aren\'t set up in Watchtower yet.</div>':d.logs.missing.length?d.logs.missing.map(m=>`<div class="ag-li"><span class="ag-dot ${d.late?"bad":"warn"}"></span><div><b>${esc(m.where)}</b> · ${m.kind==="checkout"?"squad check-out":"stand log"} ${d.late?"overdue":"not sent yet"}<small>${m.who.map(esc).join(", ")}${d.late?` · due by ${esc(d.overdueAt)}`:""}</small></div></div>`).join(""):`<div class="ag-none">${ic("check",14)} Every log due so far is in.</div>`}</div>`;
+  const req=`<div class="ag-card ag-o5"><div class="ag-ch">${ic("cal",14)}Requests<a data-go="#timeoff">Time Off ›</a></div>${d.requests.length?d.requests.slice(0,6).map(r=>`<div class="ag-li"><span class="ag-dot warn"></span><div><b>${esc(r.guard)}</b> · ${esc(r.type)}<small>${esc(span(r.start,r.end))}</small></div></div>`).join("")+(d.requests.length>6?`<div class="ag-foot">+${d.requests.length-6} more waiting</div>`:""):`<div class="ag-none">${ic("check",14)} Nothing waiting.</div>`}</div>`;
+  const fleet=`<div class="ag-card ag-o4"><div class="ag-ch">${ic("wrench",14)}Fleet<a data-go="#fleet">Fleet ›</a></div>${d.fleet.down.map(f=>`<div class="ag-li"><span class="ag-dot bad"></span><div><b>${esc(f.unit)}</b> ${f.status==="shop"?"in the shop":"out of service"}</div></div>`).join("")}${d.fleet.due.map(f=>`<div class="ag-li"><span class="ag-dot warn"></span><div><b>${esc(f.unit)}</b> service due</div></div>`).join("")}<div class="ag-none" style="margin-top:4px">${ic("check",14)} ${d.fleet.total-d.fleet.down.length-d.fleet.due.length} ${d.fleet.down.length||d.fleet.due.length?"other ":""}units in service</div></div>`;
+  const tr=d.training;
+  const train=`<div class="ag-card ag-o6"><div class="ag-ch">${ic("dumb",14)}Training this week<a data-go="#training">Training ›</a></div>${!tr.on?'<div class="ag-none">The Training Log is switched off.</div>':tr.bunits.map(b=>{const p=b.pts/b.req;return`<div class="ag-tr"><span class="ag-c b">${esc(b.id)}</span><div class="ag-bar"><i style="width:${Math.min(100,Math.round(p*100))}%;background:${p>=1?"#2fb24a":p<.6?"#e0a21b":"#5b9bd5"}"></i></div><span style="text-align:right;color:#4f5d6d"><b style="color:#0e1a2b">${b.pts}</b>/${b.req}</span></div>`}).join("")+`<div class="ag-foot">LG guards: avg ${tr.lg.avg}/${tr.lg.req} · ${tr.lg.met} of ${tr.lg.n} met</div>`}</div>`;
+  const sup=d.staff.supervisors;
+  const stale=Date.now()-Date.parse(d.at)>3e5;
+  const hero=`<div class="ag-hero"><span class="ag-id">${ic("id",20)}<b>${esc(me.id)}</b>${me.captain?'<span class="ag-cap">CAPTAIN</span>':""}</span><div><div class="ag-live${stale?" stale":""}"><i></i>${stale?"Offline · ":"Live · "}updated ${fmtT(d.at)}</div><h1>Agency today</h1><div class="ag-sub">${fmtDay(d.today)} · ${d.beaches.length} beaches · ${d.stands.total} stands · ${d.units.length} units${sup.length?` · ${sup.length} supervisor${sup.length===1?"":"s"} on (${sup.map(esc).join(", ")})`:""}</div></div></div>`;
+  const body=d.published?`${kpis}<div class="ag-grid"><div class="ag-col">${stands}${units}</div><div class="ag-col">${changes}${logs}${req}</div><div class="ag-col c3">${fleet}${train}</div></div>`:`<div class="ag-msg"><b>This week's schedule isn't posted yet.</b>Stands and units show here once it's published.</div><div class="ag-grid" style="margin-top:14px"><div class="ag-col">${req}</div><div class="ag-col">${fleet}</div><div class="ag-col c3">${train}</div></div>`;
+  const sc=page.scrollTop;
+  page.querySelector(".ag-in").innerHTML=top+hero+body;
+  page.scrollTop=sc;
+}
+function open(id){
+  id=id.toUpperCase();
+  if(!page){page=document.createElement("div");page.className="ag";page.setAttribute("role","main");page.innerHTML='<div class="ag-in"></div><div class="ag-waves"></div>';document.body.append(page);
+    page.addEventListener("click",e=>{const g=e.target.closest("[data-go]");if(g){e.preventDefault();adminGo(g.dataset.go);return}if(e.target.closest("[data-retry]"))refresh(id,true)});
+    prevTheme=document.documentElement.getAttribute("data-theme");document.documentElement.setAttribute("data-theme","light");document.documentElement.setAttribute("data-bp-ld","")}
+  page.dataset.id=id;
+  if(!isB(id)){render(id,null,null,"The Agency view is for B units only.");return}
+  ss("ag.cap."+id,"1");
+  const c=cache.get(id);render(id,c?.data,wx);
+  refresh(id);clearInterval(timer);timer=setInterval(()=>{if(!document.hidden)refresh(id,true)},6e4);
+}
+function refresh(id,force){Promise.all([load(id,force),conditions()]).then(([d,w])=>{if(page&&page.dataset.id===id)render(id,d,w)}).catch(e=>{if(!page||page.dataset.id!==id)return;const c=cache.get(id);c?.data?render(id,c.data,wx):render(id,null,null,e.message)})}
+function close(){if(!page)return;page.remove();page=null;clearInterval(timer);timer=null;if(prevTheme==null)document.documentElement.removeAttribute("data-theme");else document.documentElement.setAttribute("data-theme",prevTheme)}
+function route(){const m=location.hash.match(/^#agency\/([A-Za-z]{0,3}\d{1,4})$/);if(m)open(m[1]);else close();decorate()}
+addEventListener("hashchange",route);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden&&page)refresh(page.dataset.id,true)});
+new MutationObserver(()=>{if(!page)decorate()}).observe(document.body,{childList:true,subtree:true});
+route();
+})();
+</script>
+
 </body>
 </html>

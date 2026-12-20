@@ -26769,6 +26769,110 @@ function wtCleanRange(db2, from, to) {
 // Watchtower Overview (admin): each active guard's assignments for a week and which daily logs were due / sent.
 // Due rules (Joey 2026-12-18): Squad Check-out = on Squad 4/11; Stand/ATV log = on a stand or ATV; Training = every working day.
 // Training comes from the hub's own Training Log tables.
+// ---------- Agency view (Joey 2026-12-20): read-only "agency today" snapshot for B units ----------
+// The captain (Personnel captain toggle, e.g. B2) opens to it instead of My schedule; every other active B unit
+// reaches it from the Agency button left of their ID pill. Read only: tapping through goes to Admin.
+var AG_BEACH = (n) => n === 1 ? "Manatee Beach" : n >= 2 && n <= 4 ? "Cortez Beach" : "Coquina Beach";
+function agencySnap(db2, gid) {
+  const today = beachToday();
+  const ws = weekStartOf(today);
+  const docs = (c) => all(db2, "SELECT data FROM app_docs WHERE collection = ? AND data IS NOT NULL", c).map((r) => JSON.parse(r.data));
+  const people = docs("personnel");
+  const me = people.find((p) => p.active && String(p.lgNumber ?? "").toUpperCase() === gid);
+  if (!me || !/^B\d/i.test(gid)) return null;
+  const byId = new Map(people.map((p) => [p.id, p]));
+  const lgOf = (pid) => String(byId.get(pid)?.lgNumber ?? "").toUpperCase();
+  const asgs = docs("assignments").filter((a) => a.active).sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
+  const slotAsg = new Map();
+  for (const a of asgs) for (const s of Array.isArray(a.slots) ? a.slots : []) slotAsg.set(s.id, a);
+  const w = readDoc(db2, "weeks", ws);
+  const published = !!(w && w.status === "published");
+  const entries = published && w.entries ? Object.values(w.entries).filter((e) => e && e.date === today && slotAsg.has(e.slotId)) : [];
+  const isOpen = (a) => { const v = w?.dayStatus?.[`${a.id}|${today}`]; return typeof v === "boolean" ? v : a.openByDefault !== false; };
+  // Daily changes (log only) and stand changes for today
+  const dc = Object.values(w?.dailyChanges ?? {}).filter((c) => c && c.date === today).sort((a, b) => String(a.at).localeCompare(String(b.at)));
+  const sick = new Set(dc.filter((c) => c.kind === "sick").map((c) => c.personnelId));
+  const out = new Map(dc.filter((c) => c.kind === "out").map((c) => [c.personnelId, c]));
+  const dm = w?.dayMoves?.[today];
+  const moved = new Set();
+  const moves = [];
+  for (const m of Object.values(dm?.moves ?? {})) {
+    if (!m) continue;
+    for (const k of Object.values(m.keys ?? {})) if (k?.a?.personnelId != null) moved.add(k.a.personnelId);
+    if (m.text) moves.push({ text: String(m.text).slice(0, 160), at: String(m.at ?? m.savedAt ?? "") });
+  }
+  // Logs from the Watchtower overview (stand/vehicle + squad check-out) for today
+  let ov = null;
+  try { ov = wtOverview(db2, today); } catch { ov = null; }
+  const ti = ov ? ov.days.indexOf(today) : -1;
+  const logOf = new Map();
+  if (ov && ti >= 0) for (const g of ov.guards) {
+    const d = g.days[ti];
+    if (!d) continue;
+    logOf.set(g.lg, { stand: ov.built.stand && d.due.stand ? !!d.sent.stand : null, checkout: ov.built.checkout && d.due.checkout ? !!d.sent.checkout : null });
+  }
+  let overdueAt = "12:00";
+  try { overdueAt = pushRules(db2).overdueAt || "12:00"; } catch {}
+  const nowHm = new Intl.DateTimeFormat("en-GB", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date());
+  const late = nowHm >= overdueAt;
+  const chip = (pid) => ({ id: lgOf(pid), sick: sick.has(pid), out: out.has(pid) ? [String(out.get(pid).reason || "Out"), out.get(pid).time ? String(out.get(pid).time) : ""].filter(Boolean).join(" ") : "", moved: moved.has(pid) });
+  const crewOf = (a) => {
+    const ids = [];
+    for (const s of a.slots) for (const e of entries) if (e.slotId === s.id && !ids.includes(e.personnelId) && byId.has(e.personnelId)) ids.push(e.personnelId);
+    return ids;
+  };
+  const logsFor = (ids, key) => {
+    let need = 0, sent = 0;
+    for (const pid of ids) { if (sick.has(pid)) continue; const l = logOf.get(lgOf(pid)); if (l && l[key] !== null && l[key] !== undefined) { need++; if (l[key]) sent++; } }
+    return { need, sent };
+  };
+  const stands = asgs.filter((a) => a.kind === "stand").map((a) => {
+    const n = Number(String(a.displayName ?? a.code).match(/(\d+)\s*$/)?.[1] ?? 0);
+    const ids = crewOf(a);
+    return { n, label: String(a.displayName ?? a.code), beach: AG_BEACH(n), open: isOpen(a), guards: ids.map(chip), logs: logsFor(ids, "stand") };
+  });
+  const beaches = [];
+  for (const s of stands) { let b = beaches.find((x) => x.name === s.beach); if (!b) beaches.push(b = { name: s.beach, stands: [] }); b.stands.push(s); }
+  const units = asgs.filter((a) => a.kind === "medical" || a.kind === "boat" || a.kind === "pwc").map((a) => {
+    const ids = crewOf(a);
+    return { kind: a.kind, label: String(a.short ?? a.displayName ?? a.code), open: isOpen(a), guards: ids.map(chip), logs: a.kind === "medical" ? logsFor(ids, "checkout") : { need: 0, sent: 0 } };
+  }).filter((u) => u.guards.length);
+  const onIds = new Set(entries.map((e) => e.personnelId).filter((pid) => byId.has(pid)));
+  const openStands = stands.filter((s) => s.open);
+  const missing = [];
+  for (const s of stands) if (s.logs.need > s.logs.sent) missing.push({ where: s.label, kind: "stand", n: s.logs.need - s.logs.sent, who: s.guards.filter((g) => !g.sick && logOf.get(g.id)?.stand === false).map((g) => g.id) });
+  for (const u of units) if (u.logs.need > u.logs.sent) missing.push({ where: u.label, kind: "checkout", n: u.logs.need - u.logs.sent, who: u.guards.filter((g) => !g.sick && logOf.get(g.id)?.checkout === false).map((g) => g.id) });
+  // Fleet
+  let fleet = [];
+  try { fleet = wtFleetList(db2); } catch {}
+  const fleetDown = fleet.filter((x) => x.status === "out" || x.status === "shop").map((x) => ({ unit: x.unit, status: x.status }));
+  const fleetDue = fleet.filter((x) => x.status === "due").map((x) => ({ unit: x.unit, status: x.status }));
+  // Training this week: B units + LG average against each guard's required points
+  const tr = readDoc(db2, "config", "training") ?? {};
+  const req = Math.round(Number(tr.required)) >= 1 ? Math.round(Number(tr.required)) : 40;
+  const greq = tr.guardRequired && typeof tr.guardRequired === "object" ? tr.guardRequired : {};
+  const pts = new Map();
+  try { for (const r of all(db2, "SELECT guard, SUM(points) AS p FROM training_logs WHERE week = ? GROUP BY guard", ws)) pts.set(String(r.guard).toUpperCase(), r.p); } catch {}
+  const active = people.filter((p) => p.active && p.lgNumber);
+  const need = (id) => { const n = Math.round(Number(greq[id])); return n >= 1 && n <= 1e3 ? n : req; };
+  const bunits = active.filter((p) => /^B\d/i.test(p.lgNumber)).map((p) => { const id = String(p.lgNumber).toUpperCase(); return { id, pts: pts.get(id) ?? 0, req: need(id) }; }).sort((a, b) => a.id.localeCompare(b.id, void 0, { numeric: true }));
+  const lgs = active.filter((p) => !/^B\d/i.test(p.lgNumber)).map((p) => { const id = String(p.lgNumber).toUpperCase(); return { pts: pts.get(id) ?? 0, req: need(id) }; });
+  const training = { on: tr.enabled === true, week: ws, bunits, lg: { n: lgs.length, met: lgs.filter((x) => x.pts >= x.req).length, avg: lgs.length ? Math.round(lgs.reduce((s, x) => s + x.pts, 0) / lgs.length) : 0, req } };
+  // Time off / swap requests waiting
+  let requests = [];
+  try { torTable(db2); requests = all(db2, "SELECT guard, type, start, end FROM time_off_requests WHERE status = 'pending' ORDER BY start LIMIT 50").map((r) => ({ guard: String(r.guard).toUpperCase(), type: PUSH_TOFF[r.type] ?? "Time off", start: r.start, end: r.end })); } catch {}
+  const changes = dc.map((c) => ({ kind: String(c.kind), who: lgOf(c.personnelId) || String(c.who ?? ""), where: String(c.where ?? ""), reason: c.reason ? String(c.reason) : "", time: c.time ? String(c.time) : "", hours: c.hours ?? null, by: String(c.by ?? ""), at: String(c.at ?? "") }));
+  return {
+    today, weekStart: ws, at: new Date().toISOString(), published, late, overdueAt,
+    me: { id: gid, name: String(me.name ?? ""), captain: me.captain === true },
+    staff: { onDuty: [...onIds].filter((pid) => !sick.has(pid)).length, scheduled: onIds.size, sick: [...onIds].filter((pid) => sick.has(pid)).length, out: changes.filter((c) => c.kind === "out").length, supervisors: [...onIds].map(lgOf).filter((x) => /^B\d/.test(x)).sort((a, b) => a.localeCompare(b, void 0, { numeric: true })) },
+    stands: { open: openStands.length, total: stands.length, staffed: openStands.filter((s) => s.guards.some((g) => !g.sick)).length },
+    beaches, units, changes, moves,
+    logs: { built: !!(ov && (ov.built.stand || ov.built.checkout)), missing },
+    fleet: { total: fleet.length, down: fleetDown, due: fleetDue },
+    training, requests
+  };
+}
 function wtOverview(db2, weekQ) {
   const today = beachToday();
   const ws = weekStartOf(/^\d{4}-\d{2}-\d{2}$/.test(weekQ ?? "") ? weekQ : today);
@@ -28256,7 +28360,7 @@ function createHostedServer(db2, opts) {
         return json(res, 502, { error: "Conditions are unavailable right now." }, { "cache-control": "no-store" });
       }
     }
-    if ((path === "/public/schedule" || path === "/public/week" || path === "/public/training" || path === "/public/training/captain" || path === "/public/watchtower/form" || path === "/public/watchtower/options" || path === "/public/watchtower/crew" || path === "/public/watchtower/last" || path === "/public/watchtower/fleet" || path === "/public/watchtower/me") && method === "GET" || path === "/public/pin" && method === "GET" || path.startsWith("/public/push/") && (method === "GET" || method === "POST") || (path === "/public/tor" || path === "/public/tor/new" || path === "/public/tor/cancel") && (method === "GET" || method === "POST") || (path === "/public/training/log" || path === "/public/training/skill" || path === "/public/training/undo" || path === "/public/watchtower/send" || path === "/public/pin/setup") && method === "POST") {
+    if ((path === "/public/schedule" || path === "/public/agency" || path === "/public/week" || path === "/public/training" || path === "/public/training/captain" || path === "/public/watchtower/form" || path === "/public/watchtower/options" || path === "/public/watchtower/crew" || path === "/public/watchtower/last" || path === "/public/watchtower/fleet" || path === "/public/watchtower/me") && method === "GET" || path === "/public/pin" && method === "GET" || path.startsWith("/public/push/") && (method === "GET" || method === "POST") || (path === "/public/tor" || path === "/public/tor/new" || path === "/public/tor/cancel") && (method === "GET" || method === "POST") || (path === "/public/training/log" || path === "/public/training/skill" || path === "/public/training/undo" || path === "/public/watchtower/send" || path === "/public/pin/setup") && method === "POST") {
       if (method === "POST" && req.headers["x-requested-with"] !== "bps") throw new HttpErr(403, "Request refused.");
       const ip = String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "").split(",").pop().trim();
       const now = Date.now();
@@ -28287,6 +28391,11 @@ function createHostedServer(db2, opts) {
         }
         const b2 = await body(req);
         return json(res, 200, gpSetup(db2, normaliseId(String(b2.id ?? "").slice(0, 12)), b2.temp, b2.pin), { "cache-control": "no-store" });
+      }
+      if (path === "/public/agency") {
+        const snap = agencySnap(db2, normaliseId(String(req.headers["x-guard-id"] ?? url.searchParams.get("id") ?? "").slice(0, 12)));
+        if (!snap) return json(res, 403, { error: "The Agency view is for B units only." }, { "cache-control": "no-store" });
+        return json(res, 200, snap, { "cache-control": "no-store" });
       }
       if (path.startsWith("/public/watchtower/")) return watchtowerPublic(res, path, url, db2, req, method);
       if (path === "/public/tor" || path.startsWith("/public/tor/")) return torPublic(res, path, url, db2, req, method, normaliseId(String(req.headers["x-guard-id"] ?? url.searchParams.get("id") ?? "").slice(0, 12)));
