@@ -344,6 +344,21 @@ button.pj-grp{border:0;background:none;cursor:pointer;width:100%;padding:0}butto
 .pj-t.k-mine{border-left-color:#94a3b8}.pj-t.k-tome{border-left-color:#7c3aed}.pj-t.k-shared{border-left-color:#0891b2}.pj-t.k-byme{border-left-color:#0e7490}
 .pj-priv{background:var(--surface2);border-radius:6px;padding:1px 7px;font-weight:700;opacity:1!important;color:var(--muted)}
 @media (max-width:760px){.pj-tabs{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:6px;margin-bottom:12px}.pj-tab{flex-direction:column;gap:4px;padding:8px 4px;text-align:center;justify-content:flex-start}.pj-tab .tl{align-items:center}.pj-tab .ti{width:28px;height:28px}.pj-tab b{font-size:12px;line-height:1.2}.pj-tab small{display:none}.pj-tab em{top:-6px;right:-4px}}
+/* Calendar themed per view (Joey 2026-12-20) */
+.pj-calc{--k:#0f2340;--ks:#eef2f7;border-top:5px solid var(--k)}
+.pj-calc.f-mine{--k:#475569;--ks:#f1f3f6}.pj-calc.f-tome{--k:#7c3aed;--ks:#f5efff}.pj-calc.f-byme{--k:#0e7490;--ks:#e9f6fb}
+.pj-calf{display:flex;align-items:center;gap:8px;background:var(--k);color:#fff;padding:7px 14px;font-size:13px}
+.pj-calf b{font-size:13.5px;letter-spacing:.01em}.pj-calf small{opacity:.8;font-size:12px}
+.pj-calc .pj-mh{background:var(--ks)}.pj-calc .pj-mh h2{color:var(--k)}
+.pj-calc .pj-dh{background:var(--ks);color:var(--k)}
+.pj-calc .pj-d.today .n{background:var(--k)}
+.pj-calc.f-mine .pj-mg{background-image:repeating-linear-gradient(135deg,transparent 0 14px,rgba(71,85,105,.07) 14px 28px)}
+.pj-calc.f-mine .pj-d.out{background:rgba(71,85,105,.07)}
+.pj-ch.k-mine{border-left:3px solid #94a3b8}.pj-ch.k-tome{border-left:3px solid #7c3aed}.pj-ch.k-shared{border-left:3px solid #0891b2}.pj-ch.k-byme{border-left:3px solid #0e7490}
+.pj-ch.ev.k-tome,.pj-ch.ev.k-shared{background:#efe7ff;color:#5b21b6}.pj-ch.ev.k-tome.all,.pj-ch.ev.k-shared.all{background:#7c3aed;color:#fff}
+.pj-ch.ev.k-byme{background:#dff3f9;color:#0e5a70}.pj-ch.ev.k-byme.all{background:#0e7490;color:#fff}
+[data-theme="dark"] .pj-calc{--ks:#1b2a3d}[data-theme="dark"] .pj-calc.f-all{--k:#3b6ea5}[data-theme="dark"] .pj-calc .pj-mh h2,[data-theme="dark"] .pj-calc .pj-dh{color:var(--ink)}
+@media (max-width:760px){.pj-calf{padding:6px 12px}.pj-calc .pj-d{background:none}.pj-calc .pj-dots i{background:var(--k)}}
 html.pj-has .navi[href="#projects"]{position:relative}
 html.pj-has .navi[href="#projects"]::after{content:var(--pjn);position:absolute;top:4px;right:8px;background:#e11d48;color:#fff;font-size:10.5px;font-weight:800;line-height:16px;min-width:16px;padding:0 4px;border-radius:9px;text-align:center;box-sizing:border-box}
 [data-theme="dark"] .pj-ch.ev{background:#1d3a58;color:#cfe3f7}[data-theme="dark"] .pj-ch.task.od{background:#3b1420;border-color:#6b2333;color:#fecdd6}
@@ -4820,14 +4835,16 @@ function pjList(){let gs=pjGroups();
   for(let g of gs){if(g.done&&!PJ.showDone){h+=`<button type="button" class="pj-grp pj-dtog" data-pj-showdone>Done <i>${g.items.length}</i> <span>Show</span></button>`;continue}
     h+=`<div class="pj-grp ${g.cls||""}">${g.color?`<b class="pj-gdot" style="background:${g.color}"></b>`:""}${pjE(g.name)} <i>${g.items.length}</i>${g.done?' <button type="button" class="pj-dtog2" data-pj-showdone>Hide</button>':""}</div>${(g.done?g.items.slice(0,30):g.items).map(pjRow).join("")}`}
   return h}
-function pjChip(it,od){let st=pjSt(it);if(it.kind==="event")return`<button type="button" class="pj-ch ev${it.time?"":" all"}" data-pj-open="${pjE(it.id)}">${it.time?`<span class="tm">${pj12(it.time)}</span>`:""}${pjE(it.title)}</button>`;
-  return`<button type="button" class="pj-ch task p-${it.pri}${st==="done"?" done":""}${od&&st!=="done"?" od":""}${st==="sent"?" sent":""}" data-pj-open="${pjE(it.id)}"><span class="c"></span>${pjE(it.title)}</button>`}
-function pjOnDay(iso){let its=PJ.d.items.filter(i=>i.due===iso&&(i.kind==="event"||pjVisible().includes(i)));return its.sort((a,b)=>(a.kind==="event"?0:1)-(b.kind==="event"?0:1)||(a.time||"").localeCompare(b.time||"")||pjByDue(a,b))}
+function pjChip(it,od){let st=pjSt(it);if(it.kind==="event")return`<button type="button" class="pj-ch ev k-${pjKind(it)}${it.time?"":" all"}" data-pj-open="${pjE(it.id)}">${it.time?`<span class="tm">${pj12(it.time)}</span>`:""}${pjE(it.title)}</button>`;
+  return`<button type="button" class="pj-ch task k-${pjKind(it)} p-${it.pri}${st==="done"?" done":""}${od&&st!=="done"?" od":""}${st==="sent"?" sent":""}" data-pj-open="${pjE(it.id)}"><span class="c"></span>${pjE(it.title)}</button>`}
+var pjEvIn=i=>PJ.filter==="mine"?pjOwn(i)&&!i.to:PJ.filter==="tome"?pjAsg(i):PJ.filter==="byme"?pjOwn(i)&&!!i.to:!0;
+function pjOnDay(iso){let its=PJ.d.items.filter(i=>i.due===iso&&(i.kind==="event"?pjEvIn(i):pjVisible().includes(i)));return its.sort((a,b)=>(a.kind==="event"?0:1)-(b.kind==="event"?0:1)||(a.time||"").localeCompare(b.time||"")||pjByDue(a,b))}
 function pjCalStart(ph){let a=PJ.anchor||pjToday();if(PJ.cal==="week"&&!ph)return pjAdd(a,-pjDow(a));let f=a.slice(0,8)+"01";return pjAdd(f,-pjDow(f))}
 function pjCal(phone){let t=pjToday(),a=PJ.anchor||t,st=pjCalStart(phone),n=PJ.cal==="week"&&!phone?7:42;
   if(PJ.cal==="month"||phone){let f=a.slice(0,8)+"01",dim=new Date(Date.UTC(+a.slice(0,4),+a.slice(5,7),0)).getUTCDate();n=Math.ceil((pjDow(f)+dim)/7)*7}
   let title=PJ.cal==="week"&&!phone?`${pjNice(st)} – ${pjNice(pjAdd(st,6))}`:`${PJ_MN[+a.slice(5,7)-1]}${phone?"":" "+a.slice(0,4)}`;
-  let h=`<div class="pj-mh"><h2>${title}</h2><div class="pj-nav"><button type="button" data-pj-nav="-1" aria-label="Previous">${pjSvg(PJI.l,16,2.4)}</button><button type="button" data-pj-nav="1" aria-label="Next">${pjSvg(PJI.r,16,2.4)}</button></div><button type="button" class="pj-today" data-pj-nav="0">Today</button><span class="pj-sp"></span>${phone?"":`<div class="pj-seg" role="tablist"><button type="button" class="${PJ.cal==="month"?"on":""}" data-pj-cal="month">Month</button><button type="button" class="${PJ.cal==="week"?"on":""}" data-pj-cal="week">Week</button></div>`}</div>`;
+  let FT={all:["All tasks","Everything you can see",PJI.list],mine:["Private calendar","Only you see this",PJI.lock],tome:["Assigned to me","From your captain",PJI.arr],byme:["Assigned by me","Tasks you gave B units",PJI.ppl]}[PJ.filter]||["All tasks","",PJI.list];
+  let h=`<div class="pj-calf">${pjSvg(FT[2],15,2.4)}<b>${FT[0]}</b>${FT[1]?`<small>${FT[1]}</small>`:""}</div><div class="pj-mh"><h2>${title}</h2><div class="pj-nav"><button type="button" data-pj-nav="-1" aria-label="Previous">${pjSvg(PJI.l,16,2.4)}</button><button type="button" data-pj-nav="1" aria-label="Next">${pjSvg(PJI.r,16,2.4)}</button></div><button type="button" class="pj-today" data-pj-nav="0">Today</button><span class="pj-sp"></span>${phone?"":`<div class="pj-seg" role="tablist"><button type="button" class="${PJ.cal==="month"?"on":""}" data-pj-cal="month">Month</button><button type="button" class="${PJ.cal==="week"?"on":""}" data-pj-cal="week">Week</button></div>`}</div>`;
   h+=`<div class="pj-mg${PJ.cal==="week"&&!phone?" wk":""}">${PJ_DN.map(d=>`<div class="pj-dh">${phone?d[0]:d}</div>`).join("")}`;
   let mo=a.slice(0,7);
   for(let i=0;i<n;i++){let d=pjAdd(st,i),out=PJ.cal==="month"||phone?d.slice(0,7)!==mo:!1,its=pjOnDay(d),we=i%7===0||i%7===6;
@@ -4854,8 +4871,8 @@ function pjHtml(){
    <button type="button" class="pj-add" data-pj-new="">${pjSvg(PJI.plus,16,2.6)} New task</button><button type="button" class="pj-add alt" data-pj-new="" data-pj-ev="1">${pjSvg(PJI.plus,16,2.6)} Event</button></div>`;
   let sort=`<div class="pj-sortbar"><span>Sort</span><div class="pj-seg sm">${[["due","Due date"],["label","Label"],["pri","Priority"]].map(([k,n])=>`<button type="button" class="${PJ.sort===k?"on":""}" data-pj-sort="${k}">${n}</button>`).join("")}</div></div>`;
   if(ph)return`${head}${pjTabs(byme)}<div class="pj-seg pj-ph" role="tablist"><button type="button" class="${PJ.phone==="tasks"?"on":""}" data-pj-phone="tasks">Tasks</button><button type="button" class="${PJ.phone==="cal"?"on":""}" data-pj-phone="cal">Calendar</button></div>
-   ${PJ.phone==="cal"?`<div class="pj-card pj-calc">${pjCal(!0)}</div>${pjDayList()}`:`<div class="pj-card pj-lst">${sort}${pjList()}</div>`}<button type="button" class="pj-fab" data-pj-new="${PJ.phone==="cal"?PJ.sel||"":""}" aria-label="New task">${pjSvg(PJI.plus,24,2.6)}</button>`;
-  return`${head}${pjTabs(byme)}<div class="pj-grid"><div class="pj-card pj-lst">${sort}${pjList()}</div><div class="pj-card pj-calc">${pjCal(!1)}</div></div>`}
+   ${PJ.phone==="cal"?`<div class="pj-card pj-calc f-${PJ.filter}">${pjCal(!0)}</div>${pjDayList()}`:`<div class="pj-card pj-lst">${sort}${pjList()}</div>`}<button type="button" class="pj-fab" data-pj-new="${PJ.phone==="cal"?PJ.sel||"":""}" aria-label="New task">${pjSvg(PJI.plus,24,2.6)}</button>`;
+  return`${head}${pjTabs(byme)}<div class="pj-grid"><div class="pj-card pj-lst">${sort}${pjList()}</div><div class="pj-card pj-calc f-${PJ.filter}">${pjCal(!1)}</div></div>`}
 function pjDraw(){let r=document.getElementById("pj-root");if(!r)return;let l=r.querySelector(".pj-lst"),s=l?l.scrollTop:0;r.innerHTML=pjHtml();let l2=r.querySelector(".pj-lst");l2&&(l2.scrollTop=s);pjBadge()}
 async function pjLoad(){try{PJ.d=await pjApi("/store/projects");PJ.err=""}catch(e){PJ.err=e.message}pjDraw();PJ.open&&pjDlgParts()}
 async function pjDo(path,body,method){try{let o=await pjApi(path,body,method);PJ.d=o;pjDraw();return o}catch(e){X(e.message,"error");return null}}
