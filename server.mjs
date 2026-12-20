@@ -27313,7 +27313,7 @@ var pushForget = (db2, g) => run(db2, "DELETE FROM push_state WHERE k LIKE ? OR 
 // Watch-friendly extras (Joey picked style B, 2026-12-19): today/tomorrow alerts replace their older card, one action chip
 // on Android/Wear OS (iPhone ignores it), high urgency for overdue and same-day changes.
 var PUSH_TAG = { today: "today", sched: "tmrw", sv_overdue: "sv_overdue" };
-var PUSH_ACT = { logs: "Open log", overdue: "Open log", clean: "Open log", today: "My schedule", sched: "My schedule", timeoff: "My schedule", sv_fleet: "Open Fleet", sv_daily: "Open schedule", sv_sched: "Open schedule", sv_overdue: "Open Watchtower", sv_tor: "Open requests", sv_dispute: "Open Watchtower" };
+var PUSH_ACT = { logs: "Open log", overdue: "Open log", clean: "Open log", today: "My schedule", sched: "My schedule", timeoff: "My schedule", sv_fleet: "Open Fleet", sv_daily: "Open schedule", sv_sched: "Open schedule", sv_overdue: "Open Watchtower", sv_tor: "Open requests", sv_dispute: "Open Watchtower", gear: "Sign for it" };
 var PUSH_HIGH = /* @__PURE__ */ new Set(["overdue", "message", "today", "sv_overdue"]);
 async function pushSend(db2, { type, guards, title, body: text, url = "/", by = "", tag = "", act = "" }) {
   tag = tag || PUSH_TAG[type] || "", act = act || PUSH_ACT[type] || "";
@@ -27900,6 +27900,111 @@ async function torPublic(res, path, url, db2, req, method, gid) {
     if (sups.length) await pushSend(db2, { type: "sv_tor", guards: sups, url: "/?pa=tor#timeoff", title: `${gid} asks for ${TOR_TYPES[type].toLowerCase()}`, body: `${torWhen(s, e)}. ${shifts ? `${shifts} shift${shifts === 1 ? "" : "s"}.` : "No shifts."}${note ? ` "${pushClip(note, 80)}"` : ""}`, by: gid });
   } catch (err) { console.error(err); }
   return json(res, 200, { ok: true, id, mine: mine() }, nc);
+}
+// Uniform/Gear issuing (Joey 2026-12-20): admins issue items from the Uniform/Gear inventory (config/invuni) to one or
+// more guards at once. Stock comes off right away; each guard gets an alert and signs with their own PIN that they got it.
+// Rows live in gear_issues (one row per guard per issue); the admin log and each Personnel profile read from it.
+var GI_LISTS = { "tops-a": "Tops Type A (Men's)", "tops-b": "Tops Type B (Women's)", "bot-a": "Bottoms Type A (Men's)", "bot-b": "Bottoms Type B (Women's)", gear: "Gear" };
+var GI_GEAR = ["Back Packs", "Sling/Action Packs", "Binoculars", "Wetsuits", "Goggles", "Mask/Snorkel", "Fins"];
+var giReady = /* @__PURE__ */ new WeakSet();
+function giTable(db2) {
+  if (giReady.has(db2)) return;
+  db2.exec("CREATE TABLE IF NOT EXISTS gear_issues (id INTEGER PRIMARY KEY AUTOINCREMENT, batch TEXT NOT NULL, pid TEXT NOT NULL, guard TEXT NOT NULL, name TEXT, items TEXT NOT NULL, note TEXT, by TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')), status TEXT NOT NULL DEFAULT 'pending', signed_at TEXT, cancelled_by TEXT, cancelled_at TEXT)");
+  db2.exec("CREATE INDEX IF NOT EXISTS gi_guard ON gear_issues (guard, status)");
+  giReady.add(db2);
+}
+var giUtc = (s) => s ? `${String(s).replace(" ", "T")}${/Z$/.test(String(s)) ? "" : "Z"}` : null;
+var giRow = (r) => ({ id: r.id, batch: r.batch, pid: r.pid, lg: r.guard, name: r.name ?? "", items: JSON.parse(r.items), note: r.note ?? "", by: r.by ?? "", at: giUtc(r.created_at), status: r.status, signedAt: giUtc(r.signed_at), cancelledBy: r.cancelled_by ?? "", cancelledAt: giUtc(r.cancelled_at) });
+var giText = (items) => items.map((x) => `${x.name}${x.qty > 1 ? ` \xD7${x.qty}` : ""}`).join(", ");
+function giInv(db2) {
+  const doc = readDoc(db2, "config", "invuni") ?? {};
+  const raw = doc.lists && typeof doc.lists === "object" ? doc.lists : {};
+  const lists = {};
+  for (const k of Object.keys(GI_LISTS)) lists[k] = (Array.isArray(raw[k]) ? raw[k] : []).filter((x) => x && x.id && x.name).map((x) => ({ id: String(x.id), name: String(x.name).slice(0, 60), qty: Math.max(0, Math.min(99999, Math.round(Number(x.qty) || 0))) }));
+  if (!Array.isArray(raw.gear)) lists.gear = GI_GEAR.map((n, i) => ({ id: `g${i}`, name: n, qty: 0 }));
+  return { doc, lists };
+}
+async function giAdmin(res, path, url, db2, me, method, req) {
+  giTable(db2);
+  const nc = { "cache-control": "no-store" };
+  const who = String(me.identifier ?? me.displayName ?? "").slice(0, 40);
+  const list = () => all(db2, "SELECT * FROM gear_issues ORDER BY id DESC LIMIT 5000").map(giRow);
+  if (path === "/store/gear" && method === "GET") return json(res, 200, { issues: list() }, nc);
+  if (method !== "POST") throw new HttpErr(405, "Method not allowed.");
+  const b = await body(req);
+  if (path === "/store/gear/issue") {
+    const people = gpPeople(db2).filter((p) => p.active !== false);
+    const pids = [...new Set((Array.isArray(b.guards) ? b.guards : []).map(String))].slice(0, 300);
+    const guards = pids.map((id) => people.find((p) => String(p.id ?? p._id) === id)).filter(Boolean);
+    if (!guards.length) throw new HttpErr(400, "Pick at least one guard.");
+    if (guards.length !== pids.length) throw new HttpErr(409, "One of those guards isn't in Personnel anymore. Reload the page.");
+    const want = new Map();
+    for (const x of Array.isArray(b.items) ? b.items : []) {
+      const k = String(x?.list ?? ""), id = String(x?.id ?? ""), q = Math.round(Number(x?.qty) || 0);
+      if (!GI_LISTS[k] || !id || q <= 0) continue;
+      if (q > 99) throw new HttpErr(400, "Up to 99 of one item per guard.");
+      want.set(`${k}|${id}`, { list: k, id, qty: q });
+    }
+    if (!want.size) throw new HttpErr(400, "Pick at least one item.");
+    const note = String(b.note ?? "").replace(/\s+/g, " ").trim().slice(0, 200);
+    const batch = `${Date.now().toString(36)}${randomBytes3(3).toString("hex")}`;
+    let items = [];
+    tx(db2, () => {
+      const { doc, lists } = giInv(db2);
+      const short = [];
+      for (const w of want.values()) {
+        const it = lists[w.list].find((x) => x.id === w.id);
+        if (!it) throw new HttpErr(409, "One of those items was removed from the inventory. Reload the page.");
+        const need = w.qty * guards.length;
+        if (it.qty < need) short.push(`${it.name} (need ${need}, have ${it.qty})`);
+        items.push({ list: w.list, id: w.id, name: it.name, qty: w.qty, it, need });
+      }
+      if (short.length) throw new HttpErr(409, `Not enough in stock: ${short.join(", ")}.`);
+      for (const x of items) x.it.qty -= x.need;
+      items = items.map(({ list, id, name, qty }) => ({ list, id, name, qty }));
+      writeDoc(db2, "config", "invuni", { ...doc, lists, updatedBy: who, updatedAt: (/* @__PURE__ */ new Date()).toISOString() });
+      for (const p of guards) run(db2, "INSERT INTO gear_issues (batch, pid, guard, name, items, note, by) VALUES (?, ?, ?, ?, ?, ?, ?)", batch, String(p.id ?? p._id), String(p.lgNumber ?? "").toUpperCase(), String(p.name ?? "").slice(0, 80), JSON.stringify(items), note || null, who);
+    });
+    try {
+      for (const p of guards) { const lg = String(p.lgNumber ?? "").toUpperCase(); await pushSend(db2, { type: "gear", guards: [lg], url: `/?gear=1#my/${lg}`, title: "Gear issued to you", body: `${pushClip(giText(items), 160)}. Sign for it with your PIN.`, by: who, act: "Sign for it" }); }
+    } catch (err) { console.error(err); }
+    return json(res, 200, { ok: true, batch, inv: giInv(db2).lists, issues: list() }, nc);
+  }
+  if (path === "/store/gear/cancel") {
+    const r = get(db2, "SELECT * FROM gear_issues WHERE id = ?", Number(b.id) || 0);
+    if (!r) throw new HttpErr(404, "That issue wasn't found. Reload the page.");
+    if (r.status !== "pending") throw new HttpErr(409, r.status === "signed" ? `${r.guard} already signed for it.` : "That issue was already cancelled.");
+    tx(db2, () => {
+      const { doc, lists } = giInv(db2);
+      for (const x of JSON.parse(r.items)) {
+        const l = lists[x.list] ?? (lists[x.list] = []);
+        const it = l.find((y) => y.id === x.id) ?? l.find((y) => y.name.toLowerCase() === String(x.name).toLowerCase());
+        if (it) it.qty = Math.min(99999, it.qty + x.qty);
+        else l.push({ id: x.id, name: x.name, qty: x.qty });
+      }
+      writeDoc(db2, "config", "invuni", { ...doc, lists, updatedBy: who, updatedAt: (/* @__PURE__ */ new Date()).toISOString() });
+      run(db2, "UPDATE gear_issues SET status = 'cancelled', cancelled_by = ?, cancelled_at = datetime('now') WHERE id = ?", who, r.id);
+    });
+    return json(res, 200, { ok: true, inv: giInv(db2).lists, issues: list() }, nc);
+  }
+  throw new HttpErr(404, "Not found.");
+}
+async function giPublic(res, path, url, db2, req, method, gid) {
+  giTable(db2);
+  const nc = { "cache-control": "no-store" };
+  const person = gpPersonByLg(db2, gid);
+  if (!person) return json(res, 404, { error: "We couldn't find that ID." }, nc);
+  const mine = () => all(db2, "SELECT * FROM gear_issues WHERE guard = ? AND status != 'cancelled' ORDER BY id DESC LIMIT 300", gid).map(giRow).map(({ pid, ...r }) => r);
+  if (path === "/public/gear" && method === "GET") return json(res, 200, { issues: mine() }, nc);
+  if (path !== "/public/gear/sign" || method !== "POST") throw new HttpErr(404, "Not found.");
+  const b = await body(req);
+  gpVerify(db2, gid, b.pin);
+  const ids = (Array.isArray(b.ids) ? b.ids : []).map((x) => Number(x) || 0).filter(Boolean).slice(0, 100);
+  if (!ids.length) throw new HttpErr(400, "Nothing to sign.");
+  const rows = all(db2, `SELECT id, status FROM gear_issues WHERE guard = ? AND id IN (${ids.map(() => "?").join(",")})`, gid, ...ids);
+  if (rows.length !== ids.length || rows.some((r) => r.status === "cancelled")) throw new HttpErr(409, "A supervisor changed this gear. Close and open it again.");
+  run(db2, `UPDATE gear_issues SET status = 'signed', signed_at = datetime('now') WHERE guard = ? AND status = 'pending' AND id IN (${ids.map(() => "?").join(",")})`, gid, ...ids);
+  return json(res, 200, { ok: true, issues: mine() }, nc);
 }
 // Keep the Time Off alert from also firing for an approval we already told the guard about.
 function torSnapAdd(db2, g, x) {
@@ -28559,7 +28664,7 @@ function createHostedServer(db2, opts) {
         return json(res, 502, { error: "Conditions are unavailable right now." }, { "cache-control": "no-store" });
       }
     }
-    if ((path === "/public/schedule" || path === "/public/agency" || path === "/public/week" || path === "/public/training" || path === "/public/training/captain" || path === "/public/watchtower/form" || path === "/public/watchtower/options" || path === "/public/watchtower/crew" || path === "/public/watchtower/last" || path === "/public/watchtower/fleet" || path === "/public/watchtower/me") && method === "GET" || path === "/public/pin" && method === "GET" || path.startsWith("/public/push/") && (method === "GET" || method === "POST") || (path === "/public/tor" || path === "/public/tor/new" || path === "/public/tor/cancel") && (method === "GET" || method === "POST") || (path === "/public/training/log" || path === "/public/training/skill" || path === "/public/training/undo" || path === "/public/watchtower/send" || path === "/public/watchtower/dispute" || path === "/public/pin/setup") && method === "POST") {
+    if ((path === "/public/schedule" || path === "/public/agency" || path === "/public/week" || path === "/public/training" || path === "/public/training/captain" || path === "/public/watchtower/form" || path === "/public/watchtower/options" || path === "/public/watchtower/crew" || path === "/public/watchtower/last" || path === "/public/watchtower/fleet" || path === "/public/watchtower/me") && method === "GET" || path === "/public/pin" && method === "GET" || path.startsWith("/public/push/") && (method === "GET" || method === "POST") || (path === "/public/tor" || path === "/public/tor/new" || path === "/public/tor/cancel") && (method === "GET" || method === "POST") || path === "/public/gear" && method === "GET" || path === "/public/gear/sign" && method === "POST" || (path === "/public/training/log" || path === "/public/training/skill" || path === "/public/training/undo" || path === "/public/watchtower/send" || path === "/public/watchtower/dispute" || path === "/public/pin/setup") && method === "POST") {
       if (method === "POST" && req.headers["x-requested-with"] !== "bps") throw new HttpErr(403, "Request refused.");
       const ip = String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "").split(",").pop().trim();
       const now = Date.now();
@@ -28597,6 +28702,7 @@ function createHostedServer(db2, opts) {
         return json(res, 200, snap, { "cache-control": "no-store" });
       }
       if (path.startsWith("/public/watchtower/")) return watchtowerPublic(res, path, url, db2, req, method);
+      if (path === "/public/gear" || path.startsWith("/public/gear/")) return giPublic(res, path, url, db2, req, method, normaliseId(String(req.headers["x-guard-id"] ?? url.searchParams.get("id") ?? "").slice(0, 12)));
       if (path === "/public/tor" || path.startsWith("/public/tor/")) return torPublic(res, path, url, db2, req, method, normaliseId(String(req.headers["x-guard-id"] ?? url.searchParams.get("id") ?? "").slice(0, 12)));
       if (path.startsWith("/public/push/")) return pushPublic(res, path, url, db2, req, method, normaliseId(String(req.headers["x-guard-id"] ?? url.searchParams.get("id") ?? "").slice(0, 12)));
       if (path.startsWith("/public/training")) {
@@ -28804,6 +28910,7 @@ function createHostedServer(db2, opts) {
     if (path.startsWith("/store/claude/")) return claudeRoute(res, path, method, { db2, me, req });
     if (path === "/store/projects" || path.startsWith("/store/projects/")) return pjRoute(res, path, url, db2, me, method, req);
     if (path === "/store/guard-pins" || path.startsWith("/store/guard-pins/")) return gpAdminRoute(res, path, db2, me, method, req);
+    if (path === "/store/gear" || path.startsWith("/store/gear/")) return giAdmin(res, path, url, db2, me, method, req);
     if (path === "/store/tor" || path.startsWith("/store/tor/")) return torAdmin(res, path, url, db2, me, method, req);
     if (path.startsWith("/store/push/")) return pushAdmin(res, path, url, db2, me, method, req);
     if (path === "/store/archive" || path.startsWith("/store/archive/")) return arRoute(res, path, url, db2, me, method);

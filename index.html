@@ -134,6 +134,46 @@ body:has(.wdc-bar,.wdc-warn) #toasts{bottom:150px!important}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .med-cat{border-color:#3a4a5e;background:#152233}:root:not([data-theme="light"]) .med-q{border-color:#3a4a5e}:root:not([data-theme="light"]) .med-it.out{background:#3a1f24}:root:not([data-theme="light"]) .med-n{background:#1e2d40;color:#a9b8c9}:root:not([data-theme="light"]) .med-n-out,:root:not([data-theme="light"]) .med-ic{background:#3a1f24;color:#ff9b8f}}
 @media (max-width:760px){.med-cats{grid-template-columns:1fr}.med-out{display:none}.inv-live{padding:12px}.med-cat{padding:10px}.med-b{width:34px;height:34px}.med-x{width:32px;height:32px}}
 .uni-ic{background:#e3eefb;color:#1d5fb8}
+.gi-issue{margin-left:8px}
+.gi-inv{margin-top:16px;border-top:1px solid #dde4ec;padding-top:14px}
+.gi-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}.gi-bar h3{margin:0;font-size:15px}
+.gi-wn{background:#fff4dc;color:#8a5600}
+.gi-seg{display:inline-flex;background:rgba(127,140,160,.14);border-radius:9px;padding:3px;gap:2px;margin-left:auto}
+.gi-seg button{border:0;background:none;padding:6px 14px;border-radius:7px;font-weight:600;font-size:13px;cursor:pointer;color:inherit;opacity:.75}
+.gi-seg button.on{background:#0f2340;color:#fff;opacity:1}
+.gi-bar .gi-who-sel{width:auto;min-width:160px;height:34px;padding:4px 8px}
+.gi-tbl{width:100%;border-collapse:collapse;font-size:14px}
+.gi-tbl th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.06em;opacity:.6;padding:6px 8px;border-bottom:1px solid #dde4ec}
+.gi-tbl td{padding:6px 8px;border-bottom:1px solid #eef1f4}.gi-tbl .n{text-align:right;width:80px}.gi-tbl td.w{color:#8a5600;font-weight:700}
+.gi-tbl tr.gi-grp td{font-size:12px;font-weight:700;opacity:.7;padding-top:12px;border-bottom:0}
+.gi-log{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.gi-li{border:1px solid #dde4ec;border-radius:10px;padding:8px 10px;background:var(--surface)}
+.gi-li.gi-pending{border-color:#f0d9a8;background:#fffbf2}.gi-li.gi-cancelled{opacity:.55}
+.gi-lt{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.gi-who{font-family:var(--mono,monospace)}.gi-nm{opacity:.75;font-size:13px}.gi-dt{font-size:12.5px;opacity:.65}
+.gi-lt .gi-st{margin-left:auto}
+.gi-st{font-size:11.5px;font-weight:700;border-radius:99px;padding:2px 9px;white-space:nowrap}.gi-st.ok{background:#e3f4e6;color:#1f6a35}.gi-st.wait{background:#fff4dc;color:#8a5600}.gi-st.cx{background:#eef1f4;color:#5b6b7d}
+.gi-lb{font-size:14px;margin-top:3px}.gi-lm{font-size:12.5px;opacity:.7;margin-top:2px}
+.gi-cx{border:0;background:none;color:#c0392b;font-weight:700;font-size:12.5px;cursor:pointer;padding:0 0 0 6px}
+.gi-pcard .card-head{display:flex;align-items:center;gap:10px}.gi-pcard .card-head h3{flex:1}
+.gi-pgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:16px}.gi-h4{margin:0 0 6px;font-size:13px;opacity:.75}
+.gi-dh p{margin:4px 0 12px}
+.gi-dlg{display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1.15fr);gap:16px}
+.gi-col{display:flex;flex-direction:column;gap:8px;min-width:0}
+.gi-ch{display:flex;align-items:center;gap:8px}.gi-ch h3{margin:0;font-size:15px;flex:1}.gi-ch small{font-weight:500;opacity:.6}
+.gi-qk{display:flex;gap:6px;flex-wrap:wrap}
+.gi-ppl{border:1px solid #dde4ec;border-radius:10px;max-height:46vh;overflow:auto;padding:4px}
+.gi-pp{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:7px;cursor:pointer;font-size:14px}.gi-pp:hover{background:#f2f5f8}.gi-pp b{font-family:var(--mono,monospace);min-width:48px}.gi-pp span{opacity:.75;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gi-pp[hidden]{display:none}
+.gi-pp input{width:18px;height:18px;margin:0}
+.gi-its{border:1px solid #dde4ec;border-radius:10px;max-height:52vh;overflow:auto;padding:6px 10px}
+.gi-ig h4{margin:10px 0 4px;font-size:12.5px;opacity:.7}
+.gi-it{display:flex;align-items:center;gap:8px;padding:3px 4px;border-radius:8px}.gi-it.on{background:#e8f0fb}.gi-it.bad{background:#fdf0f0}.gi-it.none{opacity:.5}
+.gi-in{flex:1;min-width:0;font-size:14px}.gi-stk{font-size:12px;opacity:.65;white-space:nowrap}.gi-it.bad .gi-stk{color:#c0392b;opacity:1;font-weight:700}
+.gi-note{margin-top:12px}
+.gi-sum{margin-top:10px;font-size:14px}.gi-short{display:block;color:#c0392b;font-weight:700;margin-top:4px}
+.gi-err{color:#b3261e;background:#fde8e6;border-radius:8px;padding:8px 10px;font-size:13.5px}
+[data-theme="dark"] .gi-li{border-color:#3a4a5e}[data-theme="dark"] .gi-li.gi-pending{background:#3a3220}[data-theme="dark"] .gi-ppl,[data-theme="dark"] .gi-its{border-color:#3a4a5e}[data-theme="dark"] .gi-it.on{background:#1b2f4a}[data-theme="dark"] .gi-pp:hover{background:#1b2a3c}
+@media (max-width:760px){.gi-dlg,.gi-pgrid{grid-template-columns:1fr}.gi-seg{margin-left:0}.gi-issue{margin-left:0}.gi-ppl{max-height:30vh}.gi-its{max-height:none}}
 .uni-c-tops{border-top:4px solid #1d5fb8}.uni-c-bot{border-top:4px solid #0f766e}.uni-c-gear{border-top:4px solid #b98900}
 .uni-sub{display:flex;flex-direction:column;gap:6px}.uni-sub+.uni-sub{border-top:1px dashed #d3d9e0;padding-top:10px;margin-top:4px}
 .uni-sh{display:flex;align-items:center;gap:6px}.uni-sh h4{margin:0;font-size:13px;font-weight:700;flex:1;opacity:.85}
@@ -4495,14 +4535,75 @@ function uniSub(k,label,l,ph){let o=l.filter(x=>x.qty===0).length,tot=l.reduce((
   ${l.length?y`<ul class="med-list">${l.map(x=>uniRow(k,x))}</ul>`:y`<p class="med-empty">No items yet.</p>`}
   <form class="med-add" data-uniadd="${k}" autocomplete="off"><input class="input med-an" name="n" maxlength="60" placeholder="${ph}" aria-label="New ${uniName(k)} item"><input class="input med-aq mono" name="q" type="number" inputmode="numeric" min="0" max="99999" placeholder="Qty" aria-label="Quantity"><button type="submit" class="btn small" aria-label="Add to ${uniName(k)}">${L("plus",13)}</button></form></div>`}
 function uniPanel(){let L2=uniLists(),all=Object.values(L2).flat(),outN=all.filter(x=>x.qty===0).length,ic=INV_PANELS.find(p=>p[0]==="uniform")[3];
-  return y`<section class="inv-panel inv-uniform inv-live" aria-labelledby="inv-h-uniform"><div class="inv-ph"><span class="inv-ic uni-ic"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${$(ic)}</svg></span><h2 id="inv-h-uniform">Uniform/Gear</h2><span class="med-sum">${all.length} item${all.length===1?"":"s"}${outN?y` · <b class="med-sum-out">${outN} out</b>`:""}</span></div>
+  return y`<section class="inv-panel inv-uniform inv-live" aria-labelledby="inv-h-uniform"><div class="inv-ph"><span class="inv-ic uni-ic"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${$(ic)}</svg></span><h2 id="inv-h-uniform">Uniform/Gear</h2><span class="med-sum">${all.length} item${all.length===1?"":"s"}${outN?y` · <b class="med-sum-out">${outN} out</b>`:""}</span><button type="button" class="btn primary small gi-issue" data-giissue="">${L("plus",13)} Issue gear</button></div>
   <div class="med-cats">${UNI_GROUPS.map(([g,nm,subs])=>{let tot=subs.reduce((s,[k])=>s+L2[k].reduce((a,x)=>a+x.qty,0),0);return y`<div class="med-cat uni-c-${g}"><div class="med-ch"><h3>${nm}</h3><span class="med-n" title="Total on hand">${tot}</span></div>
-    ${subs.map(([k,sl])=>uniSub(k,sl,L2[k],g==="gear"?"Add gear":"Add item or size"))}</div>`})}</div></section>`}
+    ${subs.map(([k,sl])=>uniSub(k,sl,L2[k],g==="gear"?"Add gear":"Add item or size"))}</div>`})}</div><div class="gi-inv" id="gi-inv">${$(giInvHtml())}</div></section>`}
 function uniBind(e){let get=(k,id)=>{let c=uniLists();return[c,c[k]?.find(x=>x.id===id)]};
   Y("[data-unistep]",e).forEach(b=>b.onclick=()=>{let[c,x]=get(b.dataset.cat,b.dataset.id);if(!x)return;x.qty=Math.max(0,x.qty+Number(b.dataset.unistep));P.invUni={...(P.invUni??{}),lists:c};Yn(!0);clearTimeout(uniTimer);uniTimer=setTimeout(()=>{uniTimer=null;uniWrite(uniLists())},700)});
   Y("[data-uniq]",e).forEach(inp=>{inp.onchange=()=>{let[c,x]=get(inp.dataset.cat,inp.dataset.id);if(!x)return;let v=Math.max(0,Math.min(99999,Math.round(Number(inp.value)||0)));if(v===x.qty){inp.value=v;return}let was=x.qty;x.qty=v;uniSave(c,"",`${uniName(inp.dataset.cat)}: ${x.name} ${was} \u2192 ${v}`)};inp.onkeydown=ev=>{ev.key==="Enter"&&(ev.preventDefault(),inp.blur())}});
   Y("[data-unirm]",e).forEach(b=>b.onclick=()=>{let k=b.dataset.cat,[,x]=get(k,b.dataset.id);if(!x)return;So("Remove item?",`Remove ${x.name} from ${uniName(k)}?`,"Remove",()=>{let c2=uniLists();c2[k]=c2[k].filter(z=>z.id!==x.id);uniSave(c2,`${x.name} removed.`,`Removed ${x.name} from ${uniName(k)}`)})});
   Y("[data-uniadd]",e).forEach(f=>f.onsubmit=ev=>{ev.preventDefault();let k=f.dataset.uniadd,n=f.elements.n.value.trim().replace(/\s+/g," ").slice(0,60),q=Math.max(0,Math.min(99999,Math.round(Number(f.elements.q.value)||0)));if(!n){f.elements.n.focus();return}let c=uniLists();if(c[k].some(x=>x.name.toLowerCase()===n.toLowerCase())){X(`${n} is already in ${uniName(k)}.`,"error");return}c[k].push({id:"u"+Date.now().toString(36)+Math.random().toString(36).slice(2,5),name:n,qty:q});uniSave(c,`${n} added to ${uniName(k)}.`,`Added ${n} (${q}) to ${uniName(k)}`);let nf=D(`[data-uniadd="${k}"] .med-an`,D("#view"));nf&&nf.focus()})}
+/* ---- Uniform/Gear issuing (Joey 2026-12-20): "Issue gear" takes items out of Uniform/Gear stock for one or more guards.
+   Each guard gets an alert and signs with their PIN. Log in total + per guard (Inventory) and on each Personnel profile.
+   Server: /store/gear (list), /store/gear/issue, /store/gear/cancel; table gear_issues. */
+var GI={list:null,at:0,busy:null,who:"",view:"totals"};
+function giLoad(force){if(GI.busy)return GI.busy;if(GI.list&&!force&&Date.now()-GI.at<3e4)return Promise.resolve(GI.list);
+  GI.busy=paApi("/store/gear").then(o=>{GI.list=o.issues||[];GI.at=Date.now();return GI.list}).catch(()=>{GI.list=GI.list||[];return GI.list}).finally(()=>{GI.busy=null;giPaint()});return GI.busy}
+var giWhen=iso=>{if(!iso)return"";let d=new Date(iso);return isNaN(+d)?"":d.toLocaleDateString("en-US",{month:"short",day:"numeric",timeZone:"America/New_York"})};
+var giWhenT=iso=>{if(!iso)return"";let d=new Date(iso);return isNaN(+d)?"":d.toLocaleString("en-US",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",timeZone:"America/New_York"})};
+var giItems=items=>items.map(x=>`${pjE(x.name)}${x.qty>1?` <b>\xD7${x.qty}</b>`:""}`).join(", ");
+var giSt=r=>r.status==="signed"?`<span class="gi-st ok" title="Signed ${giWhenT(r.signedAt)}">Signed ${giWhen(r.signedAt)}</span>`:r.status==="pending"?`<span class="gi-st wait">Waiting to sign</span>`:`<span class="gi-st cx" title="Cancelled by ${pjE(r.cancelledBy)}">Cancelled</span>`;
+/* Totals per item: issued (signed + waiting) */
+function giTotals(rows){let m=new Map();for(let r of rows){if(r.status==="cancelled")continue;for(let x of r.items){let k=x.list+"|"+x.name.toLowerCase(),t=m.get(k)??{list:x.list,name:x.name,signed:0,wait:0};r.status==="signed"?t.signed+=x.qty:t.wait+=x.qty;m.set(k,t)}}
+  let ord=UNI_GROUPS.flatMap(g=>g[2].map(s=>s[0]));return[...m.values()].sort((a,b)=>ord.indexOf(a.list)-ord.indexOf(b.list)||a.name.localeCompare(b.name,void 0,{numeric:!0}))}
+function giTotalsHtml(rows,empty){let t=giTotals(rows);if(!t.length)return`<p class="med-empty">${empty}</p>`;let last="";
+  return`<table class="gi-tbl"><thead><tr><th>Item</th><th class="n">Issued</th><th class="n">Signed</th><th class="n">Waiting</th></tr></thead><tbody>${t.map(x=>{let h=x.list!==last?`<tr class="gi-grp"><td colspan="4">${pjE(uniName(x.list))}</td></tr>`:"";last=x.list;return h+`<tr><td>${pjE(x.name)}</td><td class="n"><b>${x.signed+x.wait}</b></td><td class="n">${x.signed||"\u2014"}</td><td class="n${x.wait?" w":""}">${x.wait||"\u2014"}</td></tr>`}).join("")}</tbody></table>`}
+function giLogHtml(rows,showWho,empty){if(!rows.length)return`<p class="med-empty">${empty}</p>`;
+  return`<ul class="gi-log">${rows.map(r=>`<li class="gi-li gi-${r.status}"><div class="gi-lt">${showWho?`<b class="gi-who">${pjE(r.lg)}</b>${r.name?`<span class="gi-nm">${pjE(r.name)}</span>`:""}`:""}<span class="gi-dt">${giWhen(r.at)}</span>${giSt(r)}</div><div class="gi-lb">${giItems(r.items)}</div><div class="gi-lm">Issued by ${pjE(r.by)}${r.note?` \xB7 \u201C${pjE(r.note)}\u201D`:""}${r.status==="pending"?` <button type="button" class="gi-cx" data-gicx="${r.id}">Cancel and restock</button>`:""}</div></li>`).join("")}</ul>`}
+/* Inventory: Issued gear block (inside the Uniform/Gear panel) */
+function giInvHtml(){if(!GI.list)return`<p class="med-empty">Loading issued gear\u2026</p>`;let all=GI.list,ppl=[...new Map(all.map(r=>[r.lg,r.name])).entries()].sort((a,b)=>a[0].localeCompare(b[0],void 0,{numeric:!0})),
+  rows=GI.who?all.filter(r=>r.lg===GI.who):all,wait=rows.filter(r=>r.status==="pending").length;
+  return`<div class="gi-bar"><h3>Issued gear</h3>${wait?`<span class="med-n gi-wn">${wait} waiting to sign</span>`:""}<div class="gi-seg" role="tablist"><button type="button" role="tab" aria-selected="${GI.view==="totals"}" class="${GI.view==="totals"?"on":""}" data-giview="totals">Totals</button><button type="button" role="tab" aria-selected="${GI.view==="log"}" class="${GI.view==="log"?"on":""}" data-giview="log">Log</button></div>
+  <select class="input gi-who-sel" data-giwho aria-label="Guard"><option value="">All guards</option>${ppl.map(([lg,nm])=>`<option value="${pjE(lg)}" ${GI.who===lg?"selected":""}>${pjE(lg)}${nm?` \xB7 ${pjE(nm)}`:""}</option>`).join("")}</select></div>
+  ${GI.view==="totals"?giTotalsHtml(rows,GI.who?`Nothing issued to ${pjE(GI.who)} yet.`:"Nothing issued yet. Use Issue gear to hand out items."):giLogHtml(rows,!GI.who,GI.who?`Nothing issued to ${pjE(GI.who)} yet.`:"Nothing issued yet.")}`}
+/* Personnel profile card */
+function giCard(e){if(!e)return"";return y`<section class="card gi-pcard" id="p-gear" aria-label="Uniform/Gear" data-pid="${e.id}" data-lg="${e.lgNumber}">${$(giCardHtml(e.id,e.lgNumber))}</section>`}
+function giCardHtml(pid,lg){let rows=(GI.list||[]).filter(r=>String(r.pid)===String(pid)),wait=rows.filter(r=>r.status==="pending").length;
+  return`<div class="card-head"><h3 class="h3">Uniform/Gear</h3>${wait?`<span class="gi-st wait">${wait} waiting to sign</span>`:""}<button type="button" class="btn small" data-giissue="${pjE(pid)}">${L("plus",13).value??""} Issue gear</button></div>
+  ${GI.list?`<div class="gi-pgrid"><div><h4 class="gi-h4">All issued gear</h4>${giTotalsHtml(rows,`Nothing issued to ${pjE(lg)} yet.`)}</div><div><h4 class="gi-h4">Log</h4>${giLogHtml(rows,!1,"No gear issued yet.")}</div></div>`:`<p class="med-empty">Loading\u2026</p>`}`}
+function giPaint(){let b=document.getElementById("gi-inv");b&&(b.innerHTML=giInvHtml());let c=document.getElementById("p-gear");c&&(c.innerHTML=giCardHtml(c.dataset.pid,c.dataset.lg))}
+new MutationObserver(()=>{let b=document.getElementById("gi-inv"),c=document.getElementById("p-gear");if(!b&&!c)return;if(!GI.list||Date.now()-GI.at>3e4){giLoad();return}if(b&&!b.firstChild)b.innerHTML=giInvHtml()}).observe(document.body,{childList:!0,subtree:!0});
+/* Issue dialog */
+function giPeople(){return[...P.personnel.values()].filter(p=>p.active!==!1&&p.lgNumber).sort((a,b)=>String(a.lgNumber).localeCompare(String(b.lgNumber),void 0,{numeric:!0}))}
+async function giOpen(pre){if(uniTimer){clearTimeout(uniTimer);uniTimer=null;try{await uniWrite(uniLists())}catch{}}
+  let L2=uniLists(),ppl=giPeople(),sel=new Set(pre?[String(pre)]:[]),qty={};
+  let html=`<div class="gi-dh"><h2 class="h2">Issue gear</h2><p class="muted small">Each guard picked gets every item below. Stock comes off now; each guard gets an alert and signs for it with their PIN.</p></div>
+  <div class="gi-dlg"><div class="gi-col"><div class="gi-ch"><h3>Guards</h3><span class="med-n" id="gi-gn">0</span></div><input class="input" id="gi-q" placeholder="Search LG # or name" autocomplete="off"><div class="gi-qk"><button type="button" class="btn small" data-gisel="all">Select shown</button><button type="button" class="btn small" data-gisel="lg">All LG</button><button type="button" class="btn small" data-gisel="b">All B</button><button type="button" class="btn small ghost" data-gisel="none">Clear</button></div>
+  <div class="gi-ppl" id="gi-ppl">${ppl.map(p=>`<label class="gi-pp" data-q="${pjE((p.lgNumber+" "+(p.name||"")).toLowerCase())}"><input type="checkbox" value="${pjE(p.id)}" ${sel.has(String(p.id))?"checked":""}><b>${pjE(p.lgNumber)}</b><span>${pjE(p.name||"")}</span></label>`).join("")||`<p class="med-empty">No guards in Personnel.</p>`}</div></div>
+  <div class="gi-col"><div class="gi-ch"><h3>Items <small>per guard</small></h3><span class="med-n" id="gi-in">0</span></div><div class="gi-its">${UNI_GROUPS.flatMap(([g,nm,subs])=>subs.map(([k,sl])=>{let l=L2[k];return`<div class="gi-ig"><h4>${pjE(sl?`${nm} \xB7 ${sl}`:nm)}</h4>${l.length?l.map(x=>`<div class="gi-it${x.qty?"":" none"}" data-k="${k}" data-id="${pjE(x.id)}"><span class="gi-in">${pjE(x.name)}</span><span class="gi-stk" data-stk>${x.qty} in stock</span><span class="med-q"><button type="button" class="med-b" data-gistep="-1" aria-label="One less ${pjE(x.name)}">\u2212</button><input class="med-qi mono" type="number" inputmode="numeric" min="0" max="99" value="0" data-giq aria-label="${pjE(x.name)} per guard"><button type="button" class="med-b" data-gistep="1" aria-label="One more ${pjE(x.name)}">+</button></span></div>`).join(""):`<p class="med-empty">No items.</p>`}</div>`})).join("")}</div></div></div>
+  <label class="field gi-note"><span>Note (optional)</span><input class="input" id="gi-note" maxlength="200" placeholder="e.g. Start of season issue"></label>
+  <div class="gi-sum" id="gi-sum" aria-live="polite"></div><p class="gi-err" id="gi-err" hidden></p>
+  <div class="btn-row end"><button type="button" class="btn" data-close>Cancel</button><button type="button" class="btn primary" id="gi-go" disabled>Issue gear</button></div>`;
+  Ke($(html),(root,close)=>{let ppl=D("#gi-ppl",root),sum=D("#gi-sum",root),go=D("#gi-go",root),err=D("#gi-err",root);
+    let upd=()=>{let n=sel.size,its=Object.entries(qty).filter(([,q])=>q>0),pcs=its.reduce((s,[,q])=>s+q,0),short=[];
+      Y(".gi-it",root).forEach(r=>{let key=r.dataset.k+"|"+r.dataset.id,x=L2[r.dataset.k].find(z=>z.id===r.dataset.id),need=(qty[key]||0)*n,bad=need>x.qty;r.classList.toggle("on",(qty[key]||0)>0);r.classList.toggle("bad",bad);D("[data-stk]",r).textContent=need?bad?`need ${need}, ${x.qty} in stock`:`${need} of ${x.qty} in stock`:`${x.qty} in stock`;bad&&short.push(x.name)});
+      D("#gi-gn",root).textContent=n;D("#gi-in",root).textContent=its.length;
+      sum.innerHTML=n&&pcs?`<b>${n} guard${n===1?"":"s"}</b> \xD7 <b>${pcs} piece${pcs===1?"":"s"}</b> = <b>${n*pcs}</b> out of stock${short.length?`<span class="gi-short">Not enough: ${pjE(short.join(", "))}</span>`:""}`:`<span class="muted">Pick guards and items.</span>`;
+      go.disabled=!n||!pcs||short.length>0;go.textContent=n&&pcs?`Issue to ${n} guard${n===1?"":"s"}`:"Issue gear"};
+    ppl.addEventListener("change",e=>{let c=e.target;if(c.type!=="checkbox")return;c.checked?sel.add(c.value):sel.delete(c.value);upd()});
+    D("#gi-q",root).addEventListener("input",e=>{let q=e.target.value.trim().toLowerCase();Y(".gi-pp",root).forEach(l=>l.hidden=!!q&&!l.dataset.q.includes(q))});
+    Y("[data-gisel]",root).forEach(b=>b.onclick=()=>{let k=b.dataset.gisel;Y(".gi-pp",root).forEach(l=>{let c=D("input",l),lg=D("b",l).textContent.toUpperCase(),on=k==="none"?!1:k==="all"?l.hidden?c.checked:!0:k==="lg"?lg.startsWith("LG")||c.checked:lg.startsWith("B")||c.checked;c.checked=on;on?sel.add(c.value):sel.delete(c.value)});upd()});
+    let setQ=(r,v)=>{v=Math.max(0,Math.min(99,Math.round(Number(v)||0)));qty[r.dataset.k+"|"+r.dataset.id]=v;D("[data-giq]",r).value=v;upd()};
+    Y(".gi-it",root).forEach(r=>{Y("[data-gistep]",r).forEach(b=>b.onclick=()=>setQ(r,(qty[r.dataset.k+"|"+r.dataset.id]||0)+Number(b.dataset.gistep)));D("[data-giq]",r).onchange=e=>setQ(r,e.target.value)});
+    go.onclick=async()=>{err.hidden=!0;go.disabled=!0;let items=Object.entries(qty).filter(([,q])=>q>0).map(([k,q])=>{let[l,...id]=k.split("|");return{list:l,id:id.join("|"),qty:q}});
+      try{let o=await paApi("/store/gear/issue",{guards:[...sel],items,note:D("#gi-note",root).value});P.invUni={...(P.invUni??{}),lists:o.inv};GI.list=o.issues;GI.at=Date.now();close();Yn(!0);giPaint();X(`Gear issued to ${sel.size} guard${sel.size===1?"":"s"}. They'll sign for it with their PIN.`)}
+      catch(e){err.textContent=e.message;err.hidden=!1;go.disabled=!1}};
+    upd();setTimeout(()=>D("#gi-q",root)?.focus(),30)},!0)}
+document.addEventListener("click",ev=>{let t=ev.target;
+  let is=t.closest?.("[data-giissue]");if(is){ev.preventDefault();giOpen(is.dataset.giissue||null);return}
+  let v=t.closest?.("[data-giview]");if(v){GI.view=v.dataset.giview;giPaint();return}
+  let cx=t.closest?.("[data-gicx]");if(cx){let r=(GI.list||[]).find(x=>x.id===Number(cx.dataset.gicx));if(!r)return;So("Cancel this issue?",`${r.lg} hasn't signed for it yet. The items go back into stock.`,"Cancel and restock",async()=>{let o=await paApi("/store/gear/cancel",{id:r.id});P.invUni={...(P.invUni??{}),lists:o.inv};GI.list=o.issues;GI.at=Date.now();Yn(!0);giPaint();X("Issue cancelled. Items are back in stock.")})}});
+document.addEventListener("change",ev=>{let t=ev.target;if(t.matches?.("[data-giwho]")){GI.who=t.value;giPaint()}});
 var invAdmin={render(){return y`<div class="st-home inv-home"><h1>${L("inventory",26)}<span>Inventory</span></h1><p class="st-sub">Track uniforms, gear and medical supplies.</p><div class="inv-panels">${uniPanel()}${medPanel()}</div></div>`},bind(e){document.title="Inventory \xB7 Beach Patrol";uniBind(e);medBind(e)}};
 /* ---------- Timecard audit (Joey, 2026-12-20) ----------
    Personnel profile card: one week per guard. Late in / Early out come from Daily changes "Out" (time vs the shift),
@@ -4859,6 +4960,7 @@ ${pk(e)}
       </section>
     </div>
     <section class="card gp-card" id="p-gpin" aria-label="Guard PIN" data-pid="${e.id}" data-lg="${e.lgNumber}" data-name="${e.name}"></section>
+    ${giCard(e)}
     ${tcCard(e)}
     <section class="card sal-card" aria-label="Salary">
       <div class="card-head"><h3 class="h3">Salary</h3><span class="sal-pill">${L("lock",12)} Admins only</span></div>
@@ -5132,7 +5234,7 @@ function r0(e,t,r){let n=r?Zn(r,t):null,cur={mine:"mine",day:"day",all:"all"}[e]
     ${it("mine",QV_LB.mine,n?y`<a class="qa-vi" role="menuitem" href="${n}">${$(QV_IC.mine)}<span>${QV_LB.mine}</span><span class="qa-sw-id">${r}</span></a>`:y`<button type="button" class="qa-vi" role="menuitem" data-ask-id aria-expanded="false" aria-controls="qa-myid">${$(QV_IC.mine)}<span>${QV_LB.mine}</span></button>`)}
     ${it("day",QV_LB.day,y`<a class="qa-vi" role="menuitem" href="${wdHref(t)}">${$(QV_IC.day)}<span>${QV_LB.day}</span></a>`)}
     ${it("all",QV_LB.all,y`<a class="qa-vi" role="menuitem" href="${Zn("",t)}">${$(QV_IC.all)}<span>${QV_LB.all}</span></a>`)}
-    ${r&&/^[A-Z]{0,3}\d{1,4}$/i.test(r)?$(`<div class="qa-vsep" role="separator"></div><button type="button" class="qa-vi tor-mine" role="menuitem" data-tor="mine" data-tor-lg="${r}" hidden><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg><span>My requests</span><span class="tor-cnt" hidden></span></button><button type="button" class="qa-vi tor-new" role="menuitem" data-tor="new" data-tor-lg="${r}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M12 13v5M9.5 15.5h5"/></svg><span>Request time off</span></button>`):""}
+    ${r&&/^[A-Z]{0,3}\d{1,4}$/i.test(r)?$(`<div class="qa-vsep" role="separator"></div><button type="button" class="qa-vi gi-menu" role="menuitem" data-gi-lg="${r}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.5 3 3 6l2 4.5 3-1.2V21h8V9.3l3 1.2L21 6l-5.5-3c-.6 1.6-2 2.6-3.5 2.6S9.1 4.6 8.5 3z"/></svg><span>My gear</span><span class="tor-cnt" hidden></span></button><button type="button" class="qa-vi tor-mine" role="menuitem" data-tor="mine" data-tor-lg="${r}" hidden><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg><span>My requests</span><span class="tor-cnt" hidden></span></button><button type="button" class="qa-vi tor-new" role="menuitem" data-tor="new" data-tor-lg="${r}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M12 13v5M9.5 15.5h5"/></svg><span>Request time off</span></button>`):""}
     </div>
   </nav>
   ${e==="all"?y`<form class="qa-myid" id="qa-myid" hidden novalidate>
@@ -8370,6 +8472,74 @@ new MutationObserver(()=>{if(!page)decorate()}).observe(document.body,{childList
 route();
 })();
 </script>
+
+<script>
+/* Uniform/Gear, guard side (Joey 2026-12-20). Gear an admin issues shows as a card on My schedule; the guard signs with
+   their own PIN that they got it. "My gear" in the View menu lists everything they have. Reuses the Time Off sheet look. */
+(()=>{
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const pin=()=>{try{return localStorage.getItem("bps-quick-pin")||""}catch{return""}};
+const X='<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+const SHIRT='<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.5 3 3 6l2 4.5 3-1.2V21h8V9.3l3 1.2L21 6l-5.5-3c-.6 1.6-2 2.6-3.5 2.6S9.1 4.6 8.5 3z"/></svg>';
+const OK='<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+const LN={"tops-a":"Tops · Type A (Men's)","tops-b":"Tops · Type B (Women's)","bot-a":"Bottoms · Type A (Men's)","bot-b":"Bottoms · Type B (Women's)",gear:"Gear"},ORD=Object.keys(LN);
+const S={lg:null,list:null,at:0,busy:false,pin:"",err:"",sending:false,toast:""};
+const day=iso=>{let d=new Date(iso);return isNaN(+d)?"":d.toLocaleDateString("en-US",{month:"short",day:"numeric",timeZone:"America/New_York"})};
+const its=items=>items.map(x=>`${esc(x.name)}${x.qty>1?` ×${x.qty}`:""}`).join(", ");
+function lgNow(){if(!/^#my\//.test(location.hash))return null;let b=document.querySelector(".qa .qa-idrow [data-lg]");if(b&&b.dataset.lg)return b.dataset.lg.toUpperCase();let m=location.hash.match(/^#my\/([A-Za-z]{0,3}\d{1,4})/);return m?m[1].toUpperCase():null}
+async function api(path,body){let r=await fetch(path,{method:body?"POST":"GET",credentials:"omit",headers:{"x-requested-with":"bps","content-type":"application/json","x-access-pin":pin(),"x-guard-id":S.lg||""},body:body?JSON.stringify(body):void 0}),o=await r.json().catch(()=>null);if(!r.ok||!o)throw new Error(o?.error??"Couldn't reach the server. Try again.");return o}
+const pend=()=>(S.list||[]).filter(r=>r.status==="pending");
+async function refresh(force){let lg=lgNow();if(!lg||!pin()){S.lg=null;S.list=null;card();return}if(S.lg!==lg){S.lg=lg;S.list=null}
+  if(S.busy||!force&&S.list&&Date.now()-S.at<6e4)return card();S.busy=true;try{S.list=(await api("/public/gear")).issues;S.at=Date.now()}catch{}finally{S.busy=false}card();menu()}
+function card(){let row=document.querySelector(".qa .qa-idrow"),c=document.querySelector(".gi-card"),p=pend();
+  if(!row||!S.lg||!p.length){c&&c.remove();return}let n=p.reduce((s,r)=>s+r.items.reduce((a,x)=>a+x.qty,0),0),key=p.map(r=>r.id).join(",");
+  if(c&&c.dataset.k===key)return;c&&c.remove();c=document.createElement("button");c.type="button";c.className="gi-card";c.dataset.k=key;
+  c.innerHTML=`<span class="gi-ic">${SHIRT}</span><span class="gi-tx"><b>New gear for you · ${n} piece${n===1?"":"s"}</b><small>${its(p.flatMap(r=>r.items)).slice(0,120)}</small></span><span class="gi-sg">Sign for it</span>`;
+  c.addEventListener("click",()=>open());let after=row.parentNode.querySelector(".gp-setup")||row;after.after(c)}
+function menu(){let p=pend().length;document.querySelectorAll(".gi-menu .tor-cnt").forEach(c=>{let t=p?`${p} to sign`:"";c.textContent!==t&&(c.textContent=t);c.hidden!==!p&&(c.hidden=!p)})}
+let ov;
+function shell(){if(ov)return ov;ov=document.createElement("div");ov.className="tor-ov gi-ov";ov.hidden=true;ov.innerHTML='<div class="tor-sh" role="dialog" aria-modal="true" aria-labelledby="gi-h"><div class="tor-grab"></div><div class="tor-in"></div></div>';document.body.appendChild(ov);
+  ov.addEventListener("click",e=>{if(e.target===ov)return close();let t=e.target.closest("[data-g]");if(!t)return;t.dataset.g==="x"?close():t.dataset.g==="sign"&&sign()});
+  ov.addEventListener("input",e=>{if(e.target.id!=="gi-pin")return;let i=e.target;i.value=i.value.replace(/\D/g,"").slice(0,4);S.pin=i.value;S.err="";let b=ov.querySelector('[data-g="sign"]');b&&(b.disabled=S.pin.length!==4||S.sending);ov.querySelectorAll(".gi-box i").forEach((x,k)=>{x.textContent=k<S.pin.length?"•":"";x.classList.toggle("f",k<S.pin.length)});let er=ov.querySelector(".tor-err");er&&er.remove()});
+  ov.addEventListener("keydown",e=>{if(e.target.id==="gi-pin"&&e.key==="Enter"&&S.pin.length===4)sign()});
+  document.addEventListener("keydown",e=>{if(e.key==="Escape"&&ov&&!ov.hidden)close()});return ov}
+function open(){S.lg=lgNow()||S.lg;if(!S.lg)return;shell();S.pin="";S.err="";S.toast="";ov.hidden=false;document.documentElement.classList.add("tor-lock");draw();refresh(true).then(draw);setTimeout(()=>(ov.querySelector("#gi-pin")||ov.querySelector(".tor-x"))?.focus(),40)}
+function close(){if(!ov)return;ov.hidden=true;document.documentElement.classList.remove("tor-lock")}
+function totals(){let m=new Map();for(let r of S.list||[])if(r.status==="signed")for(let x of r.items){let k=x.list+"|"+x.name.toLowerCase(),t=m.get(k)??{list:x.list,name:x.name,q:0};t.q+=x.qty;m.set(k,t)}return[...m.values()].sort((a,b)=>ORD.indexOf(a.list)-ORD.indexOf(b.list)||a.name.localeCompare(b.name,void 0,{numeric:true}))}
+function draw(){if(!ov||ov.hidden)return;let p=pend(),t=totals(),h=`${S.toast?`<div class="tor-toast" role="status">${OK}<span>${esc(S.toast)}</span></div>`:""}<div class="tor-hd"><h3 id="gi-h">${p.length?"Sign for your gear":"My gear"}</h3><button type="button" class="tor-x" data-g="x" aria-label="Close">${X}</button></div>`;
+  if(!S.list)h+=`<p class="tor-hint">Loading…</p>`;
+  if(p.length){h+=p.map(r=>`<div class="tor-ri gi-pend"><div class="tor-rt">Issued ${day(r.at)}<span class="tor-pill am">To sign</span></div><ul class="gi-ul">${r.items.map(x=>`<li><span>${esc(x.name)}<small>${esc(LN[x.list]||"")}</small></span><b>×${x.qty}</b></li>`).join("")}</ul><div class="tor-rm">From ${esc(r.by)}${r.note?` · “${esc(r.note)}”`:""}</div></div>`).join("");
+    h+=`<label class="tor-lb" for="gi-pin">Your PIN</label><div class="gi-pinw"><input id="gi-pin" type="password" inputmode="numeric" autocomplete="off" maxlength="4" value="${esc(S.pin)}" aria-label="Your 4-digit PIN"><div class="gi-box" aria-hidden="true">${[0,1,2,3].map(k=>`<i class="${k<S.pin.length?"f":""}">${k<S.pin.length?"•":""}</i>`).join("")}</div></div>
+    <p class="gi-stmt">By signing, I confirm I received the gear listed above.</p>${S.err?`<p class="tor-err" role="alert">${esc(S.err)}</p>`:""}<button type="button" class="tor-go" data-g="sign" ${S.pin.length!==4||S.sending?"disabled":""}>${S.sending?"Signing…":"Sign · I received it"}</button>`}
+  if(S.list){h+=`<div class="tor-lb">${p.length?"Gear you already have":"Everything issued to you"}</div>`+(t.length?`<ul class="gi-ul gi-tot">${t.map(x=>`<li><span>${esc(x.name)}<small>${esc(LN[x.list]||"")}</small></span><b>×${x.q}</b></li>`).join("")}</ul>`:`<p class="tor-hint">No gear signed for yet.</p>`);
+    let done=(S.list||[]).filter(r=>r.status==="signed");done.length&&(h+=`<div class="tor-lb">History</div>`+done.slice(0,30).map(r=>`<div class="tor-ri"><div class="tor-rt">${day(r.at)}<span class="tor-pill g">Signed ${day(r.signedAt)}</span></div><div class="tor-rm">${its(r.items)} · from ${esc(r.by)}</div></div>`).join(""))}
+  let f=document.activeElement&&document.activeElement.id==="gi-pin";ov.querySelector(".tor-in").innerHTML=h;if(f){let i=ov.querySelector("#gi-pin");i&&i.focus()}}
+async function sign(){let p=pend();if(!p.length||S.pin.length!==4||S.sending)return;S.sending=true;S.err="";draw();
+  try{let o=await api("/public/gear/sign",{ids:p.map(r=>r.id),pin:S.pin});S.list=o.issues;S.at=Date.now();S.toast="Signed. Thanks, your supervisor can see it.";S.pin="";navigator.vibrate?.(12)}
+  catch(er){S.err=er.message;S.pin=""}finally{S.sending=false;draw();card();menu();let i=ov.querySelector("#gi-pin");i&&i.focus()}}
+document.addEventListener("click",e=>{let b=e.target.closest&&e.target.closest("[data-gi-lg]");if(!b)return;setTimeout(open,0)});
+let q=0;new MutationObserver(()=>{if(q)return;q=requestAnimationFrame(()=>{q=0;if(document.querySelector(".qa .qa-idrow")){let lg=lgNow();if(lg!==S.lg||!S.list||Date.now()-S.at>6e4)refresh();else{card();menu()}}else card()})}).observe(document.body,{childList:true,subtree:true});
+(()=>{let u=new URLSearchParams(location.search);if(u.get("gear")!=="1")return;history.replaceState(null,"",location.pathname+location.hash);let n=0,t=setInterval(()=>{if(!document.querySelector(".qa .qa-idrow")){++n>240&&clearInterval(t);return}clearInterval(t);open()},250)})();
+})();
+</script>
+<style id="gi-css">
+.gi-card{display:flex;gap:12px;align-items:center;width:calc(100% - 0px);max-width:420px;margin:14px auto 0;padding:12px 14px;border-radius:16px;border:1.5px solid #f0d9a8;background:linear-gradient(180deg,#fff8e8,#fff);color:#0b2346;text-align:left;cursor:pointer;font-family:var(--sans,'Public Sans',system-ui,sans-serif);box-sizing:border-box}
+.gi-card .gi-ic{flex:none;width:40px;height:40px;border-radius:12px;background:#1d5fb8;color:#fff;display:grid;place-items:center}
+.gi-card .gi-tx{flex:1;min-width:0}.gi-card b{display:block;font-size:15px}.gi-card small{display:block;color:#5b6b80;font-size:12.5px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gi-card .gi-sg{flex:none;background:#0b2346;color:#fff;border-radius:999px;padding:8px 12px;font:700 13px/1 var(--sans)}
+.gi-ul{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:4px}
+.gi-ul li{display:flex;align-items:center;gap:8px;background:#f4f7fb;border-radius:9px;padding:8px 10px;font-size:14px}
+.gi-ul li span{flex:1;min-width:0}.gi-ul li small{display:block;color:#5b6b80;font-size:11.5px}.gi-ul li b{font-size:15px}
+.gi-pend{border-color:#f0d9a8;background:#fffbf2}
+.gi-pinw{position:relative;width:220px;margin:0 auto}
+.gi-pinw input{position:absolute;inset:0;width:100%;height:100%;opacity:0;font-size:16px;border:0}
+.gi-box{display:flex;gap:10px;justify-content:center;pointer-events:none}
+.gi-box i{width:46px;height:54px;border-radius:12px;border:1.5px solid #c3ccd7;display:grid;place-items:center;font:800 24px/1 var(--sans);font-style:normal;color:#0b2346;background:#fff}
+.gi-box i.f{border-color:#0b2346}
+.gi-pinw:focus-within .gi-box i:not(.f){border-color:#9db3cf}
+.gi-stmt{font-size:13px;color:#5b6b80;text-align:center;margin:12px 0 0}
+.qa-vi.gi-menu .tor-cnt{margin-left:auto}
+</style>
 
 </body>
 </html>
