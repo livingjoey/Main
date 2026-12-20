@@ -26346,7 +26346,16 @@ async function pjRoute(res, path, url, db2, me, method, req) {
     pjPut(db2, it);
     const who = String(me.identifier ?? "Captain"), what = kind === "event" ? "event" : "task";
     if (to === "all" && old?.to !== "all") pjNotify(db2, liveAdmins(db2).filter((a) => a.active !== false && String(a.id) !== mine).map((a) => String(a.id)), `New general ${what} from ${who}`, `${title}${pjDueTxt(due)}${kind === "task" ? " \u2014 any supervisor can take it" : ""}`, nm);
-    else if (Array.isArray(to)) { const fresh = to.filter((i) => !(Array.isArray(old?.to) && old.to.includes(i))); fresh.length && pjNotify(db2, fresh, `${who} assigned you a ${what}`, `${title}${pjDueTxt(due)}`, nm); }
+    else if (Array.isArray(to)) {
+      // Every captain assignment alerts all supervisors (Joey 2026-12-20): the assignees hear "assigned you", the rest see who has it.
+      const fresh = to.filter((i) => !(Array.isArray(old?.to) && old.to.includes(i)));
+      if (fresh.length) {
+        const ads = liveAdmins(db2).filter((a) => a.active !== false), names = to.map((i) => pjB(ads.find((a) => String(a.id) === i))).filter(Boolean).join(", ");
+        pjNotify(db2, fresh, `${who} assigned you a ${what}`, `${title}${pjDueTxt(due)}${to.length > 1 ? ` \xB7 with ${names}` : ""}`, nm);
+        const rest = ads.map((a) => String(a.id)).filter((i) => i !== mine && !fresh.includes(i));
+        rest.length && pjNotify(db2, rest, `${who} assigned a ${what} to ${names}`, `${title}${pjDueTxt(due)}`, nm);
+      }
+    }
     return out({ id: it.id });
   }
   const it = pjGet(db2, b2.id ?? url.searchParams.get("id"));
