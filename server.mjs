@@ -28236,7 +28236,7 @@ function arCollect(db2, from, to) {
     assignments: asgs,
     presets: arDocs(db2, "presets"),
     layouts: arDocs(db2, "layouts"),
-    config: Object.fromEntries(["certs", "settings", "fleet", "training", "push"].map((k) => [k, readDoc(db2, "config", k)]).filter(([, v]) => v))
+    config: Object.fromEntries(["certs", "settings", "fleet", "training", "push", "invmed", "invuni"].map((k) => [k, readDoc(db2, "config", k)]).filter(([, v]) => v))
   };
   return { from, to, savedAt: (/* @__PURE__ */ new Date()).toISOString(), data: D, raw };
 }
