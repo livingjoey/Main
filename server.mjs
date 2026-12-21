@@ -26731,10 +26731,14 @@ async function wtPull(db2) {
   // 2) Whole history once per form (Joey 2026-12-18), in 14-day windows going back (the API wants modifiedBefore for data older than 14 days).
   db2.exec("CREATE TABLE IF NOT EXISTS watchtower_pull_state (form_id TEXT PRIMARY KEY, full_at TEXT)");
   for (const f of forms) {
-    if (get(db2, "SELECT full_at FROM watchtower_pull_state WHERE form_id = ?", f.id)) continue;
+    // Master Training Log keeps its own key ("#v2") so its history is read again once with the raw copies kept for re-matching,
+    // and it looks back through a whole empty year (off-seasons) before stopping instead of ~6 months.
+    const key = f.training ? `${f.id}#v2` : f.id;
+    if (get(db2, "SELECT full_at FROM watchtower_pull_state WHERE form_id = ?", key)) continue;
     try {
       let end = now - 9 * 864e5 + 36e5, empty = 0;
-      for (let w = 0; w < 200 && empty < 13; w++) {
+      const maxEmpty = f.training ? 27 : 13;
+      for (let w = 0; w < 200 && empty < maxEmpty; w++) {
         const start = end - 14 * 864e5;
         let got = 0;
         for (let page = 1; page <= 50; page++) {
@@ -26746,9 +26750,12 @@ async function wtPull(db2) {
         empty = got ? 0 : empty + 1;
         end = start;
       }
-      run(db2, "INSERT OR REPLACE INTO watchtower_pull_state (form_id, full_at) VALUES (?, datetime('now'))", f.id);
+      run(db2, "INSERT OR REPLACE INTO watchtower_pull_state (form_id, full_at) VALUES (?, datetime('now'))", key);
     } catch (e) { console.warn(`Watchtower pull (history, ${f.name}) failed:`, e?.message ?? e); }
   }
+  // 3) Master Training Log entries nobody was matched to are tried again (a Watchtower ID or name fixed in Personnel picks them up).
+  const tf = forms.find((f) => f.training);
+  tf && wttRematch(db2, tf, people);
 }
 function wtPullKick(db2, maxAgeMs = 18e4) {
   if (wtPullState.busy) return wtPullState.busy;
@@ -26803,6 +26810,7 @@ function wttTables(db2) {
   if (wttReady.has(db2)) return;
   db2.exec(`CREATE TABLE IF NOT EXISTS watchtower_training (id TEXT NOT NULL, lg TEXT NOT NULL, form_id TEXT, form_name TEXT, day TEXT, at TEXT, by_name TEXT, items TEXT, seen TEXT NOT NULL DEFAULT (datetime('now')), PRIMARY KEY (id, lg));
 CREATE INDEX IF NOT EXISTS watchtower_training_lg ON watchtower_training (lg, day);
+CREATE TABLE IF NOT EXISTS watchtower_training_raw (id TEXT PRIMARY KEY, form_id TEXT, day TEXT, at TEXT, matched INTEGER NOT NULL DEFAULT 0, names TEXT, raw TEXT);
 CREATE TABLE IF NOT EXISTS training_wt_sends (src TEXT NOT NULL, log_id INTEGER NOT NULL, guard TEXT, form_id TEXT, status TEXT NOT NULL, response_id TEXT, error TEXT, body TEXT, at TEXT NOT NULL DEFAULT (datetime('now')), PRIMARY KEY (src, log_id));`);
   wttReady.add(db2);
 }
@@ -26826,6 +26834,11 @@ function wtTrainStore(db2, f, people, r, when) {
   if (!lgs.size) { const p = wtPersonFor(people, r.submittedBy); p && lgs.add(String(p.lgNumber).toUpperCase()); }
   const keep = items.filter((i) => i && i.label).slice(0, 40).map((i) => ({ label: wtStr(i.label, 200), type: wtStr(i.type, 30), value: wttVal(i.value) }));
   run(db2, "DELETE FROM watchtower_training WHERE id = ?", wtStr(r.id, 100));
+  // A raw copy of every response, so entries with no matched guard can be matched later without asking Watchtower again.
+  const names = [...new Set(items.filter((i) => i.type === "users" && !WT_TRAIN_STAFF.test(i.label ?? "")).flatMap((i) => Array.isArray(i.value) ? i.value : [i.value]).map((u) => wtStr(u?.name ?? "", 120)).filter(Boolean))];
+  if (!names.length && r.submittedBy?.name) names.push(wtStr(r.submittedBy.name, 120));
+  const raw = JSON.stringify({ id: r.id, formName: r.formName, submittedBy: r.submittedBy, creationDateTime: r.creationDateTime, answers: r.answers });
+  run(db2, "INSERT OR REPLACE INTO watchtower_training_raw (id, form_id, day, at, matched, names, raw) VALUES (?, ?, ?, ?, ?, ?, ?)", wtStr(r.id, 100), f.id, when.day, when.at, lgs.size, JSON.stringify(names), raw.length <= 6e4 ? raw : null);
   for (const lg of lgs) run(db2, "INSERT OR REPLACE INTO watchtower_training (id, lg, form_id, form_name, day, at, by_name, items) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", wtStr(r.id, 100), lg, f.id, wtStr(r.formName ?? f.name, 200), when.day, when.at, wtStr(r.submittedBy?.name ?? "", 120), JSON.stringify(keep));
 }
 // ---- Sending hub logs into the Master Training Log ----
@@ -26983,6 +26996,15 @@ function wttHistory(db2, gid, limit = 400) {
   const wt = all(db2, "SELECT id, form_name, day, at, by_name, items FROM watchtower_training WHERE lg = ? ORDER BY day DESC LIMIT ?", gid, limit).filter((r) => !hubRid.has(String(r.id))).map((r) => ({ src: "wt", kind: "wt", id: r.id, form: r.form_name, date: r.day, at: r.at, by: r.by_name, items: (() => { try { return JSON.parse(r.items || "[]"); } catch { return []; } })() }));
   return [...physical, ...skills, ...wt].sort((a, b) => a.date !== b.date ? (a.date < b.date ? 1 : -1) : String(b.at).localeCompare(String(a.at))).slice(0, limit);
 }
+// Retries the matching for pulled entries that named no known guard.
+function wttRematch(db2, f, people) {
+  wttTables(db2);
+  for (const row of all(db2, "SELECT id, day, at, raw FROM watchtower_training_raw WHERE matched = 0 AND raw IS NOT NULL")) {
+    let r = null;
+    try { r = JSON.parse(row.raw); } catch {}
+    r && r.id && wtTrainStore(db2, f, people, r, { day: row.day, at: row.at });
+  }
+}
 // Admin: Training tab card.
 async function wttAdmin(res, db2, method, req) {
   wttTables(db2);
@@ -26991,6 +27013,12 @@ async function wttAdmin(res, db2, method, req) {
     const c = readDoc(db2, "config", "wttrain") ?? {};
     if (typeof b.on === "boolean") writeDoc(db2, "config", "wttrain", { ...c, on: b.on, from: b.on ? c.on ? c.from : new Date().toISOString() : c.from ?? null });
     if (b.retry === true) run(db2, "DELETE FROM training_wt_sends WHERE status = 'failed'");
+    // "Read history again": forget that the Master Training Log history was read, so the next pull walks it back again.
+    if (b.rescan === true) {
+      run(db2, "DELETE FROM watchtower_pull_state WHERE form_id LIKE '%#v2'");
+      wtPullState.at = 0;
+      wtPullKick(db2);
+    }
     b.retry === true && wttSweep(db2);
   }
   const k = wtKeys(), c = wttCfg(db2);
@@ -27004,7 +27032,17 @@ async function wttAdmin(res, db2, method, req) {
   const counts = Object.fromEntries(all(db2, "SELECT status, COUNT(*) AS n FROM training_wt_sends GROUP BY status").map((r) => [r.status, r.n]));
   const recent = all(db2, "SELECT src, log_id, guard, status, error, at FROM training_wt_sends ORDER BY at DESC LIMIT 12");
   const pulled = get(db2, "SELECT COUNT(DISTINCT id) AS n FROM watchtower_training")?.n ?? 0;
-  return json(res, 200, { connected: !!(k.id && k.secret), form, fields, error: err, on: c.on, from: c.from, counts, waiting: c.on ? wttPending(db2, 500).length : 0, recent, pulled }, { "cache-control": "no-store" });
+  const oldest = get(db2, "SELECT MIN(day) AS d FROM watchtower_training_raw")?.d ?? get(db2, "SELECT MIN(day) AS d FROM watchtower_training")?.d ?? null;
+  db2.exec("CREATE TABLE IF NOT EXISTS watchtower_pull_state (form_id TEXT PRIMARY KEY, full_at TEXT)");
+  const historyAt = form ? get(db2, "SELECT full_at FROM watchtower_pull_state WHERE form_id = ?", `${form.id}#v2`)?.full_at ?? null : null;
+  const um = new Map();
+  for (const r of all(db2, "SELECT names FROM watchtower_training_raw WHERE matched = 0")) {
+    let n = [];
+    try { n = JSON.parse(r.names || "[]"); } catch {}
+    for (const x of n.length ? n : ["(no name on the entry)"]) um.set(x, (um.get(x) ?? 0) + 1);
+  }
+  const unmatched = [...um].map(([name, n]) => ({ name, n })).sort((a, b) => b.n - a.n || a.name.localeCompare(b.name)).slice(0, 60);
+  return json(res, 200, { connected: !!(k.id && k.secret), form, fields, error: err, on: c.on, from: c.from, counts, waiting: c.on ? wttPending(db2, 500).length : 0, recent, pulled, oldest, historyAt, reading: !!wtPullState.busy, unmatched }, { "cache-control": "no-store" });
 }
 // Cleaning Log (Joey 2026-12-18): due from 4 PM (beach time) for every guard working today; one send by anyone marks the day done; more sends are still allowed.
 var WT_CLEAN_HOUR = 16;
