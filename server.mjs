@@ -28287,6 +28287,8 @@ async function torPublic(res, path, url, db2, req, method, gid) {
     return json(res, 200, { ok: true, mine: mine() }, nc);
   }
   if (path !== "/public/tor/new") throw new HttpErr(404, "Not found.");
+  // Joey 2026-12-21: only beach units (B numbers) send requests here; lifeguards' time off is entered by the captain or a supervisor in admin Time Off.
+  if (!/^B\d{1,4}$/i.test(String(gid))) throw new HttpErr(403, "Time off requests are for beach units. Ask the captain or a supervisor to add your time off.");
   const type = String(b.type ?? "");
   if (!TOR_TYPES[type]) throw new HttpErr(400, "Pick Vacation, Personal holiday or Other.");
   const s = torIso(b.start), e = torIso(b.end ?? b.start);

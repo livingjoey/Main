@@ -5602,7 +5602,7 @@ function r0(e,t,r){let n=r?Zn(r,t):null,cur={mine:"mine",day:"day",all:"all"}[e]
     ${it("mine",QV_LB.mine,n?y`<a class="qa-vi" role="menuitem" href="${n}">${$(QV_IC.mine)}<span>${QV_LB.mine}</span><span class="qa-sw-id">${r}</span></a>`:y`<button type="button" class="qa-vi" role="menuitem" data-ask-id aria-expanded="false" aria-controls="qa-myid">${$(QV_IC.mine)}<span>${QV_LB.mine}</span></button>`)}
     ${it("day",QV_LB.day,y`<a class="qa-vi" role="menuitem" href="${wdHref(t)}">${$(QV_IC.day)}<span>${QV_LB.day}</span></a>`)}
     ${it("all",QV_LB.all,y`<a class="qa-vi" role="menuitem" href="${Zn("",t)}">${$(QV_IC.all)}<span>${QV_LB.all}</span></a>`)}
-    ${r&&/^[A-Z]{0,3}\d{1,4}$/i.test(r)?$(`<div class="qa-vsep" role="separator"></div><button type="button" class="qa-vi tor-mine" role="menuitem" data-tor="mine" data-tor-lg="${r}" hidden><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg><span>My requests</span><span class="tor-cnt" hidden></span></button><button type="button" class="qa-vi tor-new" role="menuitem" data-tor="new" data-tor-lg="${r}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M12 13v5M9.5 15.5h5"/></svg><span>Request time off</span></button>`):""}
+    ${r&&/^[A-Z]{0,3}\d{1,4}$/i.test(r)?$((/^B\d{1,4}$/i.test(r)?`<div class="qa-vsep" role="separator"></div>`:"")+`<button type="button" class="qa-vi tor-mine" role="menuitem" data-tor="mine" data-tor-lg="${r}" hidden><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg><span>My requests</span><span class="tor-cnt" hidden></span></button>`+(/^B\d{1,4}$/i.test(r)?`<button type="button" class="qa-vi tor-new" role="menuitem" data-tor="new" data-tor-lg="${r}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M12 13v5M9.5 15.5h5"/></svg><span>Request time off</span></button>`:"")):""}
     </div>
   </nav>
   ${e==="all"?y`<form class="qa-myid" id="qa-myid" hidden novalidate>
@@ -8343,6 +8343,7 @@ new MutationObserver(()=>{if(document.querySelector(".tor-mine")){menu();if(!S.b
 <style id="tor-css">
 .qa-vsep{height:1px;background:#e3e8ef;margin:6px 4px}
 .qa-vi .tor-cnt{margin-left:auto;font:700 11px/1 var(--sans);background:#fff4dc;color:#8a5600;border-radius:999px;padding:4px 8px}
+.qa-vi.tor-mine[hidden],.qa-vi .tor-cnt[hidden]{display:none}
 .qa-vi.tor-new{justify-content:center;margin:4px 0 0;border:1.5px solid #1f7a3a;background:#e3f4e6;color:#1f6a35;font-weight:700}
 .qa-vi.tor-new:hover,.qa-vi.tor-new:focus-visible{background:#d3eed9}
 .qa-torp{display:inline-block;margin:4px 0 2px;font:700 11px/1 var(--sans);background:#fff4dc;color:#8a5600;border:1px solid #f0d9a8;border-radius:999px;padding:4px 8px}
