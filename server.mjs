@@ -22567,6 +22567,14 @@ function weekdayIndex(iso) {
 function weekdayName(iso) {
   return WEEKDAYS[weekdayIndex(iso)];
 }
+// Today's stand/squad changes (Stand changes view) for the guard viewer, published weeks only
+function standChangesToday(weeks, today) {
+  const w = weeks.get(weekStartOf(today));
+  if (!w || w.status !== "published") return [];
+  const out = [];
+  for (const m of Object.values(w.dayMoves?.[today]?.moves ?? {})) if (m && m.text) out.push({ text: String(m.text).slice(0, 160), at: String(m.at ?? "") });
+  return out.sort((a, b) => a.at.localeCompare(b.at));
+}
 function weekStartOf(iso) {
   return addDays(iso, -weekdayIndex(iso));
 }
@@ -29129,6 +29137,7 @@ function createHostedServer(db2, opts) {
           assignments: docs("assignments").map((d) => d.data),
           people: docs("personnel").map((d) => d.data)
         });
+        result2.standChanges = standChangesToday(weeks, beachToday());
         return json(res, 200, result2, { "cache-control": "no-store" });
       }
       const id2 = (url.searchParams.get("id") ?? "").slice(0, 12);
@@ -29146,6 +29155,7 @@ function createHostedServer(db2, opts) {
         const pend = torPendDates(db2, normaliseId(id2), result.weekStart, result.weekEnd);
         for (const d of result.days) if (pend.has(d.date)) d.torPending = true;
       }
+      result.standChanges = standChangesToday(weeks, beachToday());
       result.trainingOn = (readDoc(db2, "config", "training") ?? {}).enabled === true;
       result.wtForms = wtKeys().id && wtKeys().secret ? wtGuardForms(db2) : [];
       if (result.found && result.wtForms.length) result.wtToday = wtGuardToday(db2, normaliseId(id2));
