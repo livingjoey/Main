@@ -26699,6 +26699,7 @@ function wtPullStore(db2, f, people, d) {
     const dt = items.find((i) => i.type === "dateTime" && /date|time|when/i.test(i.label ?? "")) ?? items.find((i) => i.type === "dateTime");
     const when = (dt && wtDayOf(Array.isArray(dt.value) ? dt.value[0] : dt.value)) || wtDayOf(r.creationDateTime);
     if (!when) continue;
+    if (f.training) { wtTrainStore(db2, f, people, r, when); continue; }
     const names = items.filter((i) => i.type === "users").flatMap((i) => Array.isArray(i.value) ? i.value : []);
     let u = r.submittedBy, p = wtPersonFor(people, u);
     if (!p && names[0]) { u = names[0]; p = wtPersonFor(people, u); }
@@ -26712,6 +26713,8 @@ async function wtPull(db2) {
   if (!k.id || !k.secret) return;
   wtRespTable(db2);
   const forms = wtGuardForms(db2).filter((f) => /squad|clean/i.test(f.name) || WT_STAND_RE.test(f.name));
+  // Master Training Log (Joey 2026-12-21): found by name in Watchtower's form list, its answers are kept for the guards' Training Logs.
+  try { const tf = await wtTrainForm(); tf && !forms.some((f) => f.id === tf.id) && forms.push({ ...tf, training: true }); } catch (e) { console.warn("Watchtower form list failed:", e?.message ?? e); }
   const people = all(db2, "SELECT data FROM app_docs WHERE collection = 'personnel' AND data IS NOT NULL").map((r) => JSON.parse(r.data)).filter((p) => p.lgNumber);
   const now = Date.now(), since = wtIso(now - 9 * 864e5), pause = () => new Promise((r) => setTimeout(r, 150));
   const q = (f, extra, page) => `/v2/forms/${encodeURIComponent(f.id)}/responses?${extra}&limit=100&page=${page}`;
@@ -26770,6 +26773,238 @@ function wtLogRows(db2, formId, fromDay = addDays(beachToday(), -3)) {
     out.push({ by: String(r.lg ?? "").toUpperCase(), day: r.day, at: r.at, src: "wt", wtName: r.wt_name });
   }
   return out.sort((a, b) => String(a.at).localeCompare(String(b.at)));
+}
+// ---------- Master Training Log (Joey 2026-12-21) ----------
+// Two ways: (1) entries in Watchtower's "Master Training Log" form are pulled with their answers and shown in each guard's
+// hub Training Log with the Watchtower badge; (2) workouts and skills logged in the hub are submitted into that form under
+// the guard's name, once the 15-minute Undo window has passed. Sending is switched on by an admin (config/wttrain) and only
+// covers logs made after it was switched on. Answers are filled by matching the form's questions (see wtTrainAnswers).
+var WT_TRAIN_RE = /master\s*training/i;
+var wtTrainFormMemo = { at: 0, form: null, busy: null };
+async function wtTrainForm(force = false) {
+  if (!force && Date.now() - wtTrainFormMemo.at < 18e5) return wtTrainFormMemo.form;
+  if (wtTrainFormMemo.busy) return wtTrainFormMemo.busy;
+  wtTrainFormMemo.busy = (async () => {
+    const forms = [];
+    for (let page = 1; page <= 10; page++) {
+      const d = await wtGet(`/v2/forms?limit=100&page=${page}`);
+      for (const f of Array.isArray(d.data) ? d.data : []) f && f.id && forms.push({ id: wtStr(f.id, 100), name: wtStr(f.name) });
+      if (!d.pagination || !d.pagination.hasNextPage) break;
+    }
+    const form = forms.find((f) => WT_TRAIN_RE.test(f.name)) ?? forms.find((f) => /training\s*log/i.test(f.name)) ?? null;
+    wtTrainFormMemo.form = form;
+    wtTrainFormMemo.at = Date.now();
+    return form;
+  })().finally(() => { wtTrainFormMemo.busy = null; });
+  return wtTrainFormMemo.busy;
+}
+var wttReady = /* @__PURE__ */ new WeakSet();
+function wttTables(db2) {
+  if (wttReady.has(db2)) return;
+  db2.exec(`CREATE TABLE IF NOT EXISTS watchtower_training (id TEXT NOT NULL, lg TEXT NOT NULL, form_id TEXT, form_name TEXT, day TEXT, at TEXT, by_name TEXT, items TEXT, seen TEXT NOT NULL DEFAULT (datetime('now')), PRIMARY KEY (id, lg));
+CREATE INDEX IF NOT EXISTS watchtower_training_lg ON watchtower_training (lg, day);
+CREATE TABLE IF NOT EXISTS training_wt_sends (src TEXT NOT NULL, log_id INTEGER NOT NULL, guard TEXT, form_id TEXT, status TEXT NOT NULL, response_id TEXT, error TEXT, body TEXT, at TEXT NOT NULL DEFAULT (datetime('now')), PRIMARY KEY (src, log_id));`);
+  wttReady.add(db2);
+}
+var WT_TRAIN_STAFF = /instructor|teacher|trainer|evaluat|proctor|supervis|lead|approv|verif|sign/i;
+var wttVal = (v) => {
+  if (v == null || v === "") return "";
+  if (Array.isArray(v)) return v.map(wttVal).filter(Boolean).join(", ");
+  if (typeof v === "object") return wtStr(v.name ?? v.label ?? v.title ?? v.value ?? v.id ?? "", 200);
+  if (typeof v === "boolean") return v ? "Yes" : "No";
+  return wtStr(v, 500);
+};
+// Keeps a pulled Master Training Log response for every guard it names (trainees), or for the sender.
+function wtTrainStore(db2, f, people, r, when) {
+  wttTables(db2);
+  const items = (Array.isArray(r.answers) ? r.answers : []).flatMap((a) => Array.isArray(a?.items) ? a.items : []);
+  const lgs = new Set();
+  for (const i of items) {
+    if (i.type !== "users" || WT_TRAIN_STAFF.test(i.label ?? "")) continue;
+    for (const u of Array.isArray(i.value) ? i.value : [i.value]) { const p = wtPersonFor(people, u); p && lgs.add(String(p.lgNumber).toUpperCase()); }
+  }
+  if (!lgs.size) { const p = wtPersonFor(people, r.submittedBy); p && lgs.add(String(p.lgNumber).toUpperCase()); }
+  const keep = items.filter((i) => i && i.label).slice(0, 40).map((i) => ({ label: wtStr(i.label, 200), type: wtStr(i.type, 30), value: wttVal(i.value) }));
+  run(db2, "DELETE FROM watchtower_training WHERE id = ?", wtStr(r.id, 100));
+  for (const lg of lgs) run(db2, "INSERT OR REPLACE INTO watchtower_training (id, lg, form_id, form_name, day, at, by_name, items) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", wtStr(r.id, 100), lg, f.id, wtStr(r.formName ?? f.name, 200), when.day, when.at, wtStr(r.submittedBy?.name ?? "", 120), JSON.stringify(keep));
+}
+// ---- Sending hub logs into the Master Training Log ----
+var wttCfg = (db2) => { const c = readDoc(db2, "config", "wttrain") ?? {}; return { on: c.on === true, from: typeof c.from === "string" ? c.from : null }; };
+// Beach-time wall clock (day + minutes after midnight) to an ISO instant.
+function wttIso(day, min) {
+  const [y, mo, d] = day.split("-").map(Number), h = Math.floor(min / 60), m = min % 60;
+  const guess = Date.UTC(y, mo - 1, d, h, m);
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).formatToParts(new Date(guess)).map((x) => [x.type, x.value]));
+  const seen = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour % 24, +p.minute);
+  return new Date(guess + (guess - seen)).toISOString();
+}
+var wttNorm = (s) => String(s ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+function wttPick(options, words) {
+  const o = options.map((x) => [x, wttNorm(x)]);
+  for (const w of words.map(wttNorm).filter(Boolean)) { const hit = o.find(([, n]) => n === w); if (hit) return hit[0]; }
+  for (const w of words.map(wttNorm).filter((x) => x.length > 2)) { const hit = o.find(([, n]) => n && (n.includes(w) || w.includes(n) && n.length > 2)); if (hit) return hit[0]; }
+  return null;
+}
+var wttOptMemo = new Map();
+async function wttUsers(formId, itemId) {
+  const k = `${formId}|${itemId}`, c = wttOptMemo.get(k);
+  if (c && Date.now() - c.at < 36e5) return c.list;
+  const list = await wtOptions(formId, itemId);
+  wttOptMemo.set(k, { at: Date.now(), list });
+  return list;
+}
+async function wttUserFor(formId, itemId, person) {
+  if (!person) return null;
+  const list = await wttUsers(formId, itemId);
+  const w = String(person.wtId ?? "").trim();
+  const byId = w && list.find((u) => u.id === w || wtNmz(u.name) === wtNmz(w));
+  if (byId) return byId.id;
+  const hit = list.find((u) => wtPersonFor([person], { id: u.id, name: u.name }));
+  return hit ? hit.id : null;
+}
+// One hub log -> { answers, missing[], summary }.
+async function wtTrainAnswers(form, log, person, instructor) {
+  const answers = [], missing = [], used = new Set();
+  const iso0 = log.start_min != null ? wttIso(log.day, log.start_min) : log.at;
+  const iso1 = log.end_min != null ? wttIso(log.day, log.end_min) : null;
+  const mins = log.start_min != null && log.end_min != null ? log.end_min - log.start_min : null;
+  const what = log.src === "physical" ? `${log.catName} · ${log.title}` : log.title;
+  const summary = [what, log.options?.length ? log.options.join(", ") : "", log.src === "physical" ? `+${log.points} pts` : "", mins ? `${mins} min` : "", log.note ?? ""].filter(Boolean).join(" · ") + " (logged in the Beach Patrol Hub)";
+  const words = [log.title, ...(log.options ?? []), log.catName ?? "", log.src === "physical" ? "Physical Training" : "", log.src === "physical" ? "Physical Fitness" : "", log.src === "physical" ? "Fitness" : "", log.src === "physical" ? "PT" : "", log.kind === "swift" ? "Swift Water" : "", log.kind === "vehicle" ? "Vehicle" : "", log.kind === "vehicle" ? "Vessel" : "", log.kind === "rescue" ? "Rescue" : "", log.kind === "medical" ? "EMS" : ""].filter(Boolean);
+  let textDone = false;
+  for (const x of form.fields) {
+    const items = [];
+    for (const i of x.items) {
+      if (!i.submittable) { i.required && missing.push(i.label || "a question"); continue; }
+      const lb = `${x.title} ${i.label}`;
+      let v = null;
+      if (i.type === "users") {
+        if (WT_TRAIN_STAFF.test(i.label)) { const u = instructor && await wttUserFor(form.id, i.id, instructor); v = u ? [{ id: u }] : null; }
+        else { const u = await wttUserFor(form.id, i.id, person); v = u ? [{ id: u }] : null; }
+      } else if (i.type === "dateTime") {
+        v = /end|finish|stop|to\b/i.test(i.label) ? iso1 ?? iso0 : iso0;
+      } else if (i.type === "number") {
+        if (/point/i.test(lb) && log.points) v = log.points;
+        else if (mins && /min/i.test(lb)) v = mins;
+        else if (mins && /hour|hrs|duration|time|length/i.test(lb)) v = Math.round(mins / 60 * 100) / 100;
+      } else if (i.type === "boolean") {
+        v = null;
+      } else if (i.options.length) {
+        const pool = i.multiple ? (log.options ?? []).map((o) => wttPick(i.options, [o])).filter(Boolean) : [];
+        const one = wttPick(i.options, words);
+        if (i.multiple) { one && !pool.includes(one) && pool.unshift(one); v = pool.length ? pool : i.allowOther ? [log.title] : null; }
+        else v = one ?? (i.allowOther ? log.title : null);
+        v != null && used.add(i.id);
+      } else if (i.type === "text" || i.type === "") {
+        if (/instructor|teacher|trainer/i.test(i.label)) v = instructor ? `${instructor.lgNumber ?? ""} ${instructor.name ?? ""}`.trim() : log.instructorText || null;
+        else if (/name|member|trainee|employee|guard/i.test(i.label) && !/training|topic|course|class/i.test(i.label)) v = person ? `${person.name ?? ""}`.trim() || null : null;
+        else if (/hour|duration|length/i.test(i.label)) v = mins ? tlMinStr(mins) : null;
+        else if (/note|comment|description|detail|summary|remark/i.test(i.label)) v = summary;
+        else if (/topic|course|class|subject|type|training|title|what/i.test(i.label) && !textDone) { v = what; textDone = true; }
+      }
+      if (v == null || Array.isArray(v) && !v.length || v === "") { i.required && missing.push(i.label || "a question"); continue; }
+      items.push({ itemId: i.id, value: v });
+    }
+    items.length && answers.push({ fieldId: x.id, items });
+  }
+  return { answers, missing, summary };
+}
+var tlMinStr = (m) => { const h = Math.floor(m / 60), r = m % 60; return h ? r ? `${h}h ${r}m` : `${h}h` : `${r}m`; };
+// Hub logs waiting to be sent: made after sending was switched on, past the 15-minute Undo window, not tried yet.
+function wttPending(db2, limit = 20) {
+  wttTables(db2); tsCols(db2);
+  const c = wttCfg(db2);
+  if (!c.on || !c.from) return [];
+  const from = c.from.replace("T", " ").slice(0, 19);
+  const ph = all(db2, "SELECT 'physical' AS src, id, guard, workout, points, created_at FROM training_logs WHERE created_at >= ? AND created_at <= datetime('now', '-15 minutes') AND id NOT IN (SELECT log_id FROM training_wt_sends WHERE src = 'physical') ORDER BY created_at LIMIT ?", from, limit);
+  const sk = all(db2, "SELECT 'skill' AS src, id, guard, kind, options, note, instructor, day, start_min, end_min, created_at FROM training_skill_logs WHERE created_at >= ? AND created_at <= datetime('now', '-15 minutes') AND id NOT IN (SELECT log_id FROM training_wt_sends WHERE src = 'skill') ORDER BY created_at LIMIT ?", from, limit);
+  return [...ph, ...sk].sort((a, b) => String(a.created_at).localeCompare(String(b.created_at))).slice(0, limit);
+}
+var WTT_CATS = { land: "Land", swim: "Swim", paddle: "Paddle" };
+var WTT_SK = { rescue: "Rescues", dive: "Dive", medical: "Medical", vehicle: "Vehicle / Vessel", swift: "Swiftwater" };
+function wttLog(db2, r) {
+  const at = String(r.created_at).replace(" ", "T") + "Z";
+  if (r.src === "physical") {
+    const t = ((readDoc(db2, "config", "training") ?? {}).types ?? []).find((x) => String(x.id) === String(r.workout));
+    const cat = ["land", "swim", "paddle"].includes(t?.cat) ? t.cat : "land";
+    return { src: "physical", id: r.id, guard: String(r.guard).toUpperCase(), title: String(t?.name ?? r.workout), cat, catName: WTT_CATS[cat], points: r.points, at, day: beachToday(new Date(at)) };
+  }
+  let options = [];
+  try { options = JSON.parse(r.options || "[]"); } catch {}
+  return { src: "skill", id: r.id, guard: String(r.guard).toUpperCase(), kind: r.kind, title: WTT_SK[r.kind] ?? r.kind, options, note: r.note ?? "", instructorId: r.instructor ?? null, day: r.day || beachToday(new Date(at)), start_min: r.start_min, end_min: r.end_min, at };
+}
+var wttState = { busy: null };
+async function wttSweep(db2) {
+  if (wttState.busy) return wttState.busy;
+  wttState.busy = (async () => {
+    const k = wtKeys();
+    if (!k.id || !k.secret) return;
+    const rows = wttPending(db2, 20);
+    if (!rows.length) return;
+    const form0 = await wtTrainForm();
+    if (!form0) return;
+    const form = await wtFormDetail(form0.id);
+    const people = gpPeople(db2);
+    for (const r of rows) {
+      const log = wttLog(db2, r);
+      const person = people.find((p) => String(p.lgNumber ?? "").toUpperCase() === log.guard) ?? null;
+      const ins = log.instructorId ? people.find((p) => String(p.lgNumber ?? "").toUpperCase() === String(log.instructorId).toUpperCase()) ?? null : null;
+      if (log.instructorId && !ins) log.instructorText = String(log.instructorId);
+      const mark = (status, extra = {}) => run(db2, "INSERT OR REPLACE INTO training_wt_sends (src, log_id, guard, form_id, status, response_id, error, body) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", log.src, log.id, log.guard, form.id, status, extra.rid ?? null, extra.error ?? null, extra.body ?? null);
+      try {
+        const a = await wtTrainAnswers(form, log, person, ins);
+        if (a.missing.length) { mark("failed", { error: `Couldn't fill: ${a.missing.slice(0, 5).join(", ")}` }); continue; }
+        const out = { answers: a.answers, creationDateTime: log.start_min != null ? wttIso(log.day, log.start_min) : log.at };
+        mark("sending", { body: JSON.stringify(out) });
+        const d = await wtCall(`/v2/forms/${encodeURIComponent(form.id)}/responses`, { method: "POST", body: out, timeout: 3e4 });
+        mark("sent", { rid: wtStr(d?.data?.id ?? d?.id ?? "", 100), body: JSON.stringify(out) });
+      } catch (e) {
+        mark(e && e.unknown ? "unknown" : "failed", { error: String(e?.message ?? e).slice(0, 400) });
+        if (/too many|refused the request/i.test(String(e?.message))) break;
+      }
+      await new Promise((res) => setTimeout(res, 1200));
+    }
+  })().catch((e) => console.warn("Master Training Log send failed:", e?.message ?? e)).finally(() => { wttState.busy = null; });
+  return wttState.busy;
+}
+function wttStart(db2) {
+  const t = setInterval(() => wttSweep(db2), Number(process.env.WTT_TICK_MS) || 12e4);
+  t.unref?.();
+}
+// Everything one guard has logged: hub workouts and skills, plus Master Training Log entries from Watchtower.
+function wttHistory(db2, gid, limit = 400) {
+  wttTables(db2); tsCols(db2);
+  const local = (t) => beachToday(new Date(String(t).replace(" ", "T") + "Z"));
+  const sent = new Map(all(db2, "SELECT src, log_id, status, response_id FROM training_wt_sends WHERE guard = ?", gid).map((r) => [`${r.src}|${r.log_id}`, r]));
+  const hubRid = new Set([...sent.values()].map((r) => String(r.response_id ?? "")).filter(Boolean));
+  const st = (k) => { const s = sent.get(k); return s ? s.status : null; };
+  const physical = all(db2, "SELECT id, workout, points, created_at FROM training_logs WHERE guard = ? ORDER BY created_at DESC LIMIT ?", gid, limit).map((r) => ({ src: "hub", kind: "physical", id: r.id, workout: r.workout, points: r.points, date: local(r.created_at), at: String(r.created_at).replace(" ", "T") + "Z", wt: st(`physical|${r.id}`) }));
+  const skills = all(db2, "SELECT id, kind, options, note, instructor, day, start_min, end_min, created_at FROM training_skill_logs WHERE guard = ? ORDER BY created_at DESC LIMIT ?", gid, limit).map((r) => ({ src: "hub", kind: "skill", id: r.id, skill: r.kind, options: (() => { try { return JSON.parse(r.options || "[]"); } catch { return []; } })(), note: r.note, instructor: r.instructor, start_min: r.start_min, end_min: r.end_min, date: r.day || local(r.created_at), at: String(r.created_at).replace(" ", "T") + "Z", wt: st(`skill|${r.id}`) }));
+  const wt = all(db2, "SELECT id, form_name, day, at, by_name, items FROM watchtower_training WHERE lg = ? ORDER BY day DESC LIMIT ?", gid, limit).filter((r) => !hubRid.has(String(r.id))).map((r) => ({ src: "wt", kind: "wt", id: r.id, form: r.form_name, date: r.day, at: r.at, by: r.by_name, items: (() => { try { return JSON.parse(r.items || "[]"); } catch { return []; } })() }));
+  return [...physical, ...skills, ...wt].sort((a, b) => a.date !== b.date ? (a.date < b.date ? 1 : -1) : String(b.at).localeCompare(String(a.at))).slice(0, limit);
+}
+// Admin: Training tab card.
+async function wttAdmin(res, db2, method, req) {
+  wttTables(db2);
+  if (method === "POST") {
+    const b = await body(req);
+    const c = readDoc(db2, "config", "wttrain") ?? {};
+    if (typeof b.on === "boolean") writeDoc(db2, "config", "wttrain", { ...c, on: b.on, from: b.on ? c.on ? c.from : new Date().toISOString() : c.from ?? null });
+    if (b.retry === true) run(db2, "DELETE FROM training_wt_sends WHERE status = 'failed'");
+    b.retry === true && wttSweep(db2);
+  }
+  const k = wtKeys(), c = wttCfg(db2);
+  let form = null, fields = [], err = null;
+  if (k.id && k.secret) {
+    try {
+      form = await wtTrainForm(method === "POST");
+      if (form) fields = (await wtFormDetail(form.id)).fields.flatMap((x) => x.items.map((i) => ({ label: i.label || x.title, type: i.type, required: i.required, submittable: i.submittable, options: i.options.length })));
+    } catch (e) { err = String(e?.message ?? e); }
+  }
+  const counts = Object.fromEntries(all(db2, "SELECT status, COUNT(*) AS n FROM training_wt_sends GROUP BY status").map((r) => [r.status, r.n]));
+  const recent = all(db2, "SELECT src, log_id, guard, status, error, at FROM training_wt_sends ORDER BY at DESC LIMIT 12");
+  const pulled = get(db2, "SELECT COUNT(DISTINCT id) AS n FROM watchtower_training")?.n ?? 0;
+  return json(res, 200, { connected: !!(k.id && k.secret), form, fields, error: err, on: c.on, from: c.from, counts, waiting: c.on ? wttPending(db2, 500).length : 0, recent, pulled }, { "cache-control": "no-store" });
 }
 // Cleaning Log (Joey 2026-12-18): due from 4 PM (beach time) for every guard working today; one send by anyone marks the day done; more sends are still allowed.
 var WT_CLEAN_HOUR = 16;
@@ -27197,6 +27432,7 @@ async function watchtowerRoute(res, path, ctx = {}) {
   if (lm && method === "GET") return json(res, 200, { recent: wtLast(db2, lm[1]) }, { "cache-control": "no-store" });
   const sm = path.match(/^\/store\/watchtower\/forms\/([A-Za-z0-9_-]{1,100})\/responses$/);
   if (sm && method === "POST") return json(res, 200, await wtSend(db2, sm[1], await body(req), me?.identifier));
+  if (path === "/store/watchtower/training" && (method === "GET" || method === "POST")) return wttAdmin(res, db2, method, req);
   if (method !== "GET") throw new HttpErr(405, "Method not allowed.");
   if (path === "/store/watchtower/status") {
     const k = wtKeys();
@@ -28675,6 +28911,7 @@ function createHostedServer(db2, opts) {
   db2.exec(HOSTED_SCHEMA);
   pushStart(db2);
   arStart(db2);
+  wttStart(db2);
   const attempts = /* @__PURE__ */ new Map();
   const lookups = /* @__PURE__ */ new Map();
   const pinFails = /* @__PURE__ */ new Map();
@@ -28731,7 +28968,7 @@ function createHostedServer(db2, opts) {
         return json(res, 502, { error: "Conditions are unavailable right now." }, { "cache-control": "no-store" });
       }
     }
-    if ((path === "/public/schedule" || path === "/public/agency" || path === "/public/week" || path === "/public/training" || path === "/public/training/captain" || path === "/public/watchtower/form" || path === "/public/watchtower/options" || path === "/public/watchtower/crew" || path === "/public/watchtower/last" || path === "/public/watchtower/fleet" || path === "/public/watchtower/me") && method === "GET" || path === "/public/pin" && method === "GET" || path.startsWith("/public/push/") && (method === "GET" || method === "POST") || (path === "/public/tor" || path === "/public/tor/new" || path === "/public/tor/cancel") && (method === "GET" || method === "POST") || path === "/public/gear" && method === "GET" || path === "/public/gear/sign" && method === "POST" || (path === "/public/training/log" || path === "/public/training/skill" || path === "/public/training/undo" || path === "/public/watchtower/send" || path === "/public/watchtower/dispute" || path === "/public/pin/setup") && method === "POST") {
+    if ((path === "/public/schedule" || path === "/public/agency" || path === "/public/week" || path === "/public/training" || path === "/public/training/captain" || path === "/public/training/history" || path === "/public/watchtower/form" || path === "/public/watchtower/options" || path === "/public/watchtower/crew" || path === "/public/watchtower/last" || path === "/public/watchtower/fleet" || path === "/public/watchtower/me") && method === "GET" || path === "/public/pin" && method === "GET" || path.startsWith("/public/push/") && (method === "GET" || method === "POST") || (path === "/public/tor" || path === "/public/tor/new" || path === "/public/tor/cancel") && (method === "GET" || method === "POST") || path === "/public/gear" && method === "GET" || path === "/public/gear/sign" && method === "POST" || (path === "/public/training/log" || path === "/public/training/skill" || path === "/public/training/undo" || path === "/public/watchtower/send" || path === "/public/watchtower/dispute" || path === "/public/pin/setup") && method === "POST") {
       if (method === "POST" && req.headers["x-requested-with"] !== "bps") throw new HttpErr(403, "Request refused.");
       const ip = String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "").split(",").pop().trim();
       const now = Date.now();
@@ -28806,6 +29043,11 @@ function createHostedServer(db2, opts) {
           let skills = [];
           try { tsCols(db2); skills = all(db2, "SELECT guard, kind, options, note, instructor, day, start_min, end_min, created_at FROM training_skill_logs WHERE week = ? ORDER BY created_at", wk).filter((r) => ids.has(String(r.guard).toUpperCase())).map((r) => ({ guard: String(r.guard).toUpperCase(), kind: r.kind, options: (() => { try { return JSON.parse(r.options || "[]"); } catch { return []; } })(), note: r.note, instructor: r.instructor, start_min: r.start_min, end_min: r.end_min, date: r.day || local(r.created_at) })); } catch {}
           return json(res, 200, { week: wk, thisWeek: week, units, physical, skills }, { "cache-control": "no-store" });
+        }
+        if (path === "/public/training/history") {
+          // Master Training Log (Joey 2026-12-21): every log for this guard, Watchtower entries included.
+          await Promise.race([wtPullKick(db2, 6e4), new Promise((r) => setTimeout(r, 5e3))]);
+          return json(res, 200, { id: gid, entries: wttHistory(db2, gid) }, { "cache-control": "no-store" });
         }
         if (path === "/public/training/log") {
           const wid = String(b2.workout ?? "");
