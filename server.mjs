@@ -28455,15 +28455,19 @@ function arTimecard(db2, from, to) {
   const people = arDocs(db2, "personnel").filter((p) => p.lgNumber);
   const slotInfo = new Map();
   for (const a of arDocs(db2, "assignments")) for (const sl of Array.isArray(a.slots) ? a.slots : []) slotInfo.set(String(sl.id), a);
-  const allToff = arDocs(db2, "timeoff").filter((t) => t.startDate <= to && t.endDate >= from);
+  const allToff = arDocs(db2, "timeoff").filter((t) => t.startDate <= to && t.endDate >= weekStartOf(from));
   const wmap = new Map();
   for (let ws = weekStartOf(from); ws <= to; ws = addDays(ws, 7)) { const w = readDoc(db2, "weeks", ws); if (w) wmap.set(ws, w); }
   const days = [], weeks = new Map();
   for (const p of people) {
     const lg = String(p.lgNumber), sh = arShift(lg, p.shiftsPerWeek), s0 = arMin(sh.start), s1 = arMin(sh.end), hp = sh.hoursPerShift;
     const mine = allToff.filter((t) => String(t.personnelId) === String(p.id));
-    for (let d = from; d <= to; d = addDays(d, 1)) {
-      const ws = weekStartOf(d), w = wmap.get(ws);
+    // Joey 2026-12-21: overtime starts after 40 hours actually worked in the week (Sat-Fri), so the days of the
+    // first week before `from` are walked too (not reported) to carry the week's running total.
+    let cum = 0;
+    for (let d = weekStartOf(from); d <= to; d = addDays(d, 1)) {
+      const ws = weekStartOf(d), w = wmap.get(ws), pre = d < from;
+      if (d === ws) cum = 0;
       const uniq = [...new Map((w ? Object.values(w.entries ?? {}) : []).filter((e) => e && e.date === d && String(e.personnelId) === String(p.id)).map((e) => slotInfo.get(String(e.slotId))).filter(Boolean).map((a) => [String(a.id), a])).values()];
       const chg = w ? Object.values(w.dailyChanges ?? {}).filter((c) => c && c.id && c.date === d && String(c.personnelId) === String(p.id)) : [];
       const tod = mine.filter((t) => t.startDate <= d && t.endDate >= d);
@@ -28471,14 +28475,14 @@ function arTimecard(db2, from, to) {
       const off = tod.some((t) => t.type === "swap_in") ? false : tod.some((t) => t.type === "swap_off") ? true : arDaysOff(p, d).has(arDow(d));
       const r = { date: d, week: ws, guard: lg, name: arStr(p.name), posts: uniq.map((a) => arStr(a.displayName)).join(", "), lateIn: "", lateInMin: "", earlyIn: "", earlyInMin: "", earlyOut: "", earlyOutMin: "", lateOut: "", lateOutMin: "", otH: 0, sickH: "", vacationH: "", personalHolidayH: "", noCallNoShow: "", other: [] };
       if (toff === "vacation") r.vacationH = hp; else if (toff === "leave") r.personalHolidayH = hp; else if (toff === "training") r.other.push("Training"); else if (toff === "other") r.other.push("Time off");
-      let xt = 0;
+      let xt = 0, lost = 0;
       for (const c of chg) {
-        if (c.kind === "sick") r.sickH = hp;
+        if (c.kind === "sick") { const sh = c.whole === false && Number(c.hours) > 0 ? Math.min(Number(c.hours), hp) : hp; r.sickH = arNum((Number(r.sickH) || 0) + sh); lost += sh; }
         else if (c.kind === "out") {
           const why = arStr(c.reason) || "Other", m = arTcMin(c.time);
-          if (why === "Late In") { r.lateIn = arStr(c.time); r.lateInMin = m == null ? "" : Math.max(0, m - s0); }
-          else if (why === "Early Out") { r.earlyOut = arStr(c.time); r.earlyOutMin = m == null ? "" : Math.max(0, s1 - m); }
-          else if (why === "No call / No show") r.noCallNoShow = "yes";
+          if (why === "Late In") { r.lateIn = arStr(c.time); r.lateInMin = m == null ? "" : Math.max(0, m - s0); lost += m == null ? 0 : Math.max(0, m - s0) / 60; }
+          else if (why === "Early Out") { r.earlyOut = arStr(c.time); r.earlyOutMin = m == null ? "" : Math.max(0, s1 - m); lost += m == null ? 0 : Math.max(0, s1 - m) / 60; }
+          else if (why === "No call / No show") { r.noCallNoShow = "yes"; lost += hp; }
           else r.other.push(`Out: ${why}${c.details ? ` (${c.details})` : ""}`);
         } else if (c.kind === "extra") {
           const why = AR_TC_OLD[c.reason] ?? arStr(c.reason), mins = Math.round((Number(c.hours) || 0) * 60), fr = /^\d{2}:\d{2}$/.test(c.from || "") ? arMin(c.from) : null;
@@ -28493,15 +28497,15 @@ function arTimecard(db2, from, to) {
       const ev = uniq.filter((a) => a.kind === "extra").map((a) => w?.eventTimes?.[`${a.id}|${d}`]);
       const onShift = uniq.some((a) => a.kind !== "extra") || ev.some((e) => e?.whole);
       const s = uniq.length ? arHours(sh, onShift, ev) : { hours: 0, extra: 0 };
-      let ot = 0;
-      if (off && s.hours > 0) ot += s.hours; else if (onShift && s.extra > 0) ot += s.extra;
-      ot += xt;
-      if (p.partTime) ot = 0;
-      r.otH = arNum(ot);
+      lost = s.hours > 0 ? Math.min(s.hours, lost) : 0;
+      r.workedH = arNum(Math.max(0, s.hours - lost) + xt);
+      const before = cum;
+      cum = arNum(cum + r.workedH);
+      r.otH = p.partTime ? 0 : arNum(Math.max(0, cum - 40) - Math.max(0, before - 40));
       r.scheduledH = off || p.active === false ? 0 : hp;
-      r.workedH = arNum(s.hours + xt);
+      if (pre) continue;
       r.other = r.other.join("; ");
-      const any = r.lateIn || r.earlyIn || r.earlyOut || r.lateOut || r.otH || r.sickH || r.vacationH || r.personalHolidayH || r.noCallNoShow || r.other;
+      const any = r.lateIn || r.earlyIn || r.earlyInMin || r.earlyOut || r.lateOut || r.lateOutMin || r.otH || r.sickH || r.vacationH || r.personalHolidayH || r.noCallNoShow || r.other;
       const k = `${lg}|${ws}`;
       if (!weeks.has(k)) weeks.set(k, { week: ws, from: ws, to: addDays(ws, 6), guard: lg, name: arStr(p.name), daysInRange: 0, scheduledH: 0, workedH: 0, lateIn: 0, lateInMin: 0, earlyIn: 0, earlyInMin: 0, earlyOut: 0, earlyOutMin: 0, lateOut: 0, lateOutMin: 0, otH: 0, sickDays: 0, sickH: 0, vacationDays: 0, vacationH: 0, personalHolidayDays: 0, personalHolidayH: 0, noCallNoShow: 0, audited: "no", auditedBy: "", auditedAt: "", _act: p.active !== false });
       const W = weeks.get(k);
@@ -28510,7 +28514,7 @@ function arTimecard(db2, from, to) {
       if (r.earlyIn !== "" || r.earlyInMin !== "") { W.earlyIn++; W.earlyInMin += Number(r.earlyInMin) || 0; }
       if (r.earlyOut !== "") { W.earlyOut++; W.earlyOutMin += Number(r.earlyOutMin) || 0; }
       if (r.lateOut !== "" || r.lateOutMin !== "") { W.lateOut++; W.lateOutMin += Number(r.lateOutMin) || 0; }
-      if (r.sickH !== "") { W.sickDays++; W.sickH += hp; }
+      if (r.sickH !== "") { W.sickDays++; W.sickH = arNum(W.sickH + Number(r.sickH)); }
       if (r.vacationH !== "") { W.vacationDays++; W.vacationH += hp; }
       if (r.personalHolidayH !== "") { W.personalHolidayDays++; W.personalHolidayH += hp; }
       if (r.noCallNoShow) W.noCallNoShow++;
