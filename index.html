@@ -53,6 +53,12 @@ body:has(.wdc-cls) #toasts{bottom:260px!important}
 .wdc-seg button[data-wdc-mode="orig"].on{background:#fff;color:#0b2346}
 .wdc-ro{display:block;background:#eef2f6;border:1px dashed #9aa8b8;border-radius:10px;padding:8px 10px;font-size:12.5px;color:var(--muted);margin:0 0 10px}
 .wdc-ro .ic{vertical-align:-2px;margin-right:3px}
+.dc-slog{margin:18px 0 4px;padding:10px 14px 6px;border:1px solid var(--line);border-radius:12px;background:#fff;font-size:13px}
+.dc-slog-h{display:flex;align-items:center;gap:8px;margin-bottom:4px;font:700 11px/1.4 var(--sans);letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
+.dc-slog-h em{font-style:normal;min-width:18px;padding:1px 6px;border-radius:999px;background:#1d5fbf;color:#fff;letter-spacing:0;text-align:center}
+.dc-slog-m{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-top:1px solid #eef2f6}
+.dc-slog-m .muted{flex:none;font-size:12px}
+.dc-slog-none{margin:2px 0 6px}
 .wdc-log{background:#fff;border:1px solid var(--line);border-radius:12px;padding:8px 12px;margin:0 0 10px;font-size:13px}
 .wdc-log-h{display:flex;justify-content:space-between;font:700 11px/1.4 var(--sans);letter-spacing:.07em;text-transform:uppercase;color:var(--muted);margin-bottom:4px}
 .wdc-log-h .linkish{text-transform:none;letter-spacing:0}
@@ -2876,6 +2882,8 @@ function dcReasonHtml(){let p=dcState.pending;return y`<div class="dc-reason-wra
   <p class="muted small">This only adds a line to the daily log. ${p.label} stays on the schedule.</p>
   <p class="error" id="dc-r-err" role="alert" hidden></p>
   <div class="btn-row end"><button type="button" class="btn" id="dc-r-cancel">Cancel</button><button type="submit" class="btn primary">${p.id?"Save reason":"Submit"}</button></div></form></div>`}
+/* Stand changes log for the picked day, under the on-duty list (Joey 2026-12-21). Read-only; moves come from the Stand changes view (week dayMoves). */
+function dcStandLog(ws,date){let isT=date===Et(),mv=Object.values(wdcRaw(ws)?.dayMoves?.[date]?.moves??{}).filter(m=>m&&m.text).sort((a,b)=>String(a.at)<String(b.at)?-1:1);if(!mv.length&&!isT)return"";return y`<div class="dc-slog"><div class="dc-slog-h"><span>${isT?"Today's stand changes":`Stand changes \xB7 ${dcDayLabel(date)}`}</span>${mv.length?y`<em>${mv.length}</em>`:""}</div>${mv.length?mv.map(m=>y`<div class="dc-slog-m"><span>${m.text}</span><span class="muted">${dcTime(m.at)}${m.by?` \xB7 ${m.by}`:""}</span></div>`):y`<p class="muted small dc-slog-none">No stand changes yet today.</p>`}</div>`}
 function dcPanelHtml(){let ws=dcState.ws,date=dcState.day,all=dcAll(ws),today=all.filter(c=>c.date===date),flags=new Map(today.map(c=>[c.personnelId,c])),groups=dcOnDuty(ws,date),sel=dcState.sel;
 return y`<div class="dlg-head">${L("schedule",20)}<div class="dc-title"><h2 class="h2">Daily changes</h2><p class="muted small">Week of ${iu(ws)} \xB7 <strong>Log only:</strong> the schedule is not changed</p></div>
   <div class="dc-head-actions"><button type="button" class="btn small wdc-open" id="dc-stands">${L("personnel",14)} Stand changes</button><button type="button" class="btn small" id="dc-csv">${L("file",14)} Export CSV</button>
@@ -2887,6 +2895,7 @@ return y`<div class="dlg-head">${L("schedule",20)}<div class="dc-title"><h2 clas
     <div class="dc-duty-head"><div><div class="eyebrow">On duty \xB7 ${dcDayLabel(date)}</div><div class="muted small"><span class="dc-mouse">Drag a guard into Sick or Out / Other, or click a guard and then a box.</span><span class="dc-touch">Tap a guard, then choose Sick or Out / Other. You can also press and hold a guard to drag it into a box.</span></div></div>
     <label class="search dc-search">${L("search",14)}<input type="search" id="dc-q" placeholder="Find a guard" aria-label="Find a guard" value="${dcState.q}"></label></div>
     ${groups.length?groups.map(g=>y`<div class="dc-group"><div class="dc-gname">${g.name}</div><div class="dc-chips">${g.people.map(p=>{let f=flags.get(p.pid),on=sel&&sel.pid===p.pid&&sel.where===p.where;return y`<div role="button" tabindex="${f?-1:0}" class="dc-chip${f?" logged":""}${on?" sel":""}" ${f?$('aria-disabled="true"'):$('draggable="true"')} data-pid="${p.pid}" data-where="${p.where}" data-label="${`${p.lg} ${p.name}`.trim()}" data-find="${`${p.lg} ${p.name}`.toLowerCase()}" aria-pressed="${!!on}"><span class="dc-grip" aria-hidden="true">⋮⋮</span><span class="dc-who"><strong>${p.lg} ${p.name}</strong><span>${p.slot}</span></span>${f?y`<span class="dc-tag ${f.kind}">${f.kind==="sick"?"Sick":f.kind==="extra"?"Extra":"Out"}</span>`:""}</div>`})}</div></div>`):y`<p class="muted small">Nobody is scheduled on ${dcDayLabel(date)}.</p>`}
+    ${dcStandLog(ws,date)}
   </section>
   <aside class="dc-side" aria-label="Changes for ${dcDayLabel(date)}">${dcBox("sick","Sick",today.filter(c=>c.kind==="sick"),sel)}${dcBox("out","Out / Other",today.filter(c=>c.kind==="out"),sel)}${dcBox("extra","Extra time",today.filter(c=>c.kind==="extra"),sel)}</aside>
 </div>
