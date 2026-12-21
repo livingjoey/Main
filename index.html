@@ -7346,6 +7346,14 @@ html body .wt-bubbles .wt-taps button.wt-taprt{grid-column:1/-1;justify-self:cen
 @keyframes gpWbText{0%{opacity:0;transform:translateY(18px);filter:blur(6px)}100%{opacity:1;transform:none;filter:none}}
 @keyframes gpName{0%{transform:scale(.6)}55%{transform:scale(1.14)}78%{transform:scale(.96)}100%{transform:none}}
 @keyframes gpWbOut{to{opacity:0;visibility:hidden}}
+.gp-replay{cursor:pointer}
+/* Settings sheet emblem: tap to replay the welcome (Joey, 2026-12-21) */
+.pa-emb{display:grid;justify-items:center;gap:6px;margin:22px auto 6px;padding:8px 14px;border:0;background:none;color:#5b6b80;font:600 12px var(--sans);cursor:pointer;-webkit-tap-highlight-color:transparent;border-radius:14px}
+.pa-emb .gp-mini{width:64px;transition:transform .2s}
+.pa-emb .gp-mini img{opacity:1}
+.pa-emb:hover .gp-mini{transform:scale(1.06) rotate(-3deg)}
+.pa-emb:active .gp-mini{transform:scale(.94)}
+.pa-emb:focus-visible{outline:2px solid #1b6fd8;outline-offset:2px}
 @media (prefers-reduced-motion:reduce){.gp-wb.go::before,.gp-wb.go::after,.gp-wb.go .gp-em,.gp-wb.go .gp-em img,.gp-wb.go .gp-wbt,.gp-wb.go .gp-wbt span,.gp-wb.go .gp-shadow{animation:gpDawn .4s ease both}.gp-wb.go .gp-shine::after{animation:none}.gp-wb.go .gp-em img{opacity:1}.gp-wb.out{animation:gpWbOut .3s ease forwards}}
 </style>
 <script>
@@ -7440,6 +7448,20 @@ window.gpFlow=flow;
 /* ---------- Welcome back: signed-in guards skip the landing page ---------- */
 // Joey (2026-12-18): sign-in lasts 2 weeks. First visit of the day: "Welcome back, LGX" for 2 s, then My schedule.
 // Later visits that day go straight to My schedule. Only on a fresh page load at the landing page (Back still works).
+// Reusable welcome player: the first-visit reveal, and the emblem in the guard Settings sheet replays it (Joey, 2026-12-21).
+const GP_PARTS=[["oarA",1.01,1.47,97.14,97.07],["oarB",1.68,2.2,96.8,96.34],["ring",11.78,7.33,75.76,78.39],["center",22.73,18.68,53.87,55.68],["l0",16.33,91.21,6.9,7.14],["l1",23.06,91.76,5.56,6.59],["l2",28.79,91.21,5.39,7.14],["l3",34.34,91.21,9.76,7.14],["l4",43.94,91.21,3.7,7.14],["l5",48.15,91.76,3.7,6.78],["l6",53.87,91.21,4.71,7.33],["l7",58.75,91.58,5.56,6.96],["l8",64.81,91.21,4.88,7.33],["l9",70.2,91.21,5.39,7.14],["l10",75.76,91.21,9.26,7.14]];
+const gpEmblem=cls=>`<div class="gp-em${cls?" "+cls:""}">${GP_PARTS.map(([n,x,y,w,h])=>`<img alt="" class="gp-p-${n}${n[0]==="l"?" gp-l":""}" style="left:${x}%;top:${y}%;width:${w}%;height:${h}%${n[0]==="l"?";--i:"+n.slice(1):""}" src="/emblem/${n}.webp">`).join("")}<i class="gp-shine"></i></div>`;
+function gpWelcome(id,replay){
+  let ov=document.createElement("div");ov.className="gp-wb"+(replay?" gp-replay":"");ov.setAttribute("role","status");ov.setAttribute("aria-label","Welcome back, "+id);
+  ov.innerHTML=`<div class="gp-wbin"><div class="gp-stage">${gpEmblem()}<div class="gp-shadow"></div></div><b class="gp-wbt">Welcome back, <span>${esc(id)}</span></b></div>`;
+  document.body.append(ov);
+  let rm=matchMedia("(prefers-reduced-motion: reduce)").matches,went=0,gone=0;
+  const end=()=>{if(gone++)return;ov.classList.add("out");setTimeout(()=>ov.remove(),650)};
+  const go=()=>{if(went++)return;ov.classList.add("go");setTimeout(end,rm?2500:5300)};
+  if(replay)ov.addEventListener("click",end);
+  Promise.all([...ov.querySelectorAll("img")].map(i=>i.decode().catch(()=>{}))).then(go);setTimeout(go,1500);
+}
+window.gpWelcome=gpWelcome;window.gpEmblem=gpEmblem;
 (function welcome(){try{
   if(location.hash&&location.hash!=="#")return;
   let ls=localStorage,pin=ls.getItem("bps-quick-pin")||"",id=(ls.getItem("bps-quick-last-id")||"").toUpperCase(),exp=Number(ls.getItem("bps-quick-week"));
@@ -7448,13 +7470,7 @@ window.gpFlow=flow;
   ls.setItem("bps-welcome-day",today);
   if(!first){location.replace("#my/"+id);return}
   // Logo reveal (Joey, 2026-12-18): the emblem's parts assemble, then the welcome text; the name holds, then My schedule.
-  const parts=[["oarA",1.01,1.47,97.14,97.07],["oarB",1.68,2.2,96.8,96.34],["ring",11.78,7.33,75.76,78.39],["center",22.73,18.68,53.87,55.68],["l0",16.33,91.21,6.9,7.14],["l1",23.06,91.76,5.56,6.59],["l2",28.79,91.21,5.39,7.14],["l3",34.34,91.21,9.76,7.14],["l4",43.94,91.21,3.7,7.14],["l5",48.15,91.76,3.7,6.78],["l6",53.87,91.21,4.71,7.33],["l7",58.75,91.58,5.56,6.96],["l8",64.81,91.21,4.88,7.33],["l9",70.2,91.21,5.39,7.14],["l10",75.76,91.21,9.26,7.14]];
-  let ov=document.createElement("div");ov.className="gp-wb";ov.setAttribute("role","status");ov.setAttribute("aria-label","Welcome back, "+id);
-  ov.innerHTML=`<div class="gp-wbin"><div class="gp-stage"><div class="gp-em">${parts.map(([n,x,y,w,h])=>`<img alt="" class="gp-p-${n}${n[0]==="l"?" gp-l":""}" style="left:${x}%;top:${y}%;width:${w}%;height:${h}%${n[0]==="l"?";--i:"+n.slice(1):""}" src="/emblem/${n}.webp">`).join("")}<i class="gp-shine"></i></div><div class="gp-shadow"></div></div><b class="gp-wbt">Welcome back, <span>${esc(id)}</span></b></div>`;
-  document.body.append(ov);location.replace("#my/"+id);
-  let rm=matchMedia("(prefers-reduced-motion: reduce)").matches,went=0;
-  const go=()=>{if(went++)return;ov.classList.add("go");setTimeout(()=>{ov.classList.add("out");setTimeout(()=>ov.remove(),650)},rm?2500:5300)};
-  Promise.all([...ov.querySelectorAll("img")].map(i=>i.decode().catch(()=>{}))).then(go);setTimeout(go,1500);
+  gpWelcome(id);location.replace("#my/"+id);
 }catch{}})();
 let q=0;const tick=()=>{q=0;paint();guardCheck()};
 new MutationObserver(()=>{q||(q=requestAnimationFrame(tick))}).observe(document.body,{childList:true,subtree:true});
@@ -7852,11 +7868,13 @@ function sheet(mode,justOn,err){
     <section class="pa-sec"><div class="pa-sech"><span class="pa-si">${BELL}</span><b>Notifications</b></div>${h}</section>
     <section class="pa-sec"><div class="pa-sech"><span class="pa-si th">${PALETTE}</span><b>Profile Themes</b><span class="pa-soon">Coming soon</span></div>
       <div class="pa-thm" aria-hidden="true"><span style="background:linear-gradient(160deg,#0c1e55,#1b6fd8)">Ocean</span><span style="background:linear-gradient(160deg,#f6a04d,#e2546b)">Sunset</span><span style="background:linear-gradient(160deg,#c8102e,#ff6b6b)">Rescue Red</span><span style="background:linear-gradient(160deg,#111827,#374151)">Night</span></div>
-      <p class="pa-s" style="margin:10px 0 0">Pick a color theme for your own view. Coming soon.</p></section></div>`;
+      <p class="pa-s" style="margin:10px 0 0">Pick a color theme for your own view. Coming soon.</p></section>
+    ${window.gpEmblem?`<button type="button" class="pa-emb" data-pa="emb" aria-label="Replay the welcome animation">${window.gpEmblem("gp-mini")}<span>Tap to replay welcome</span></button>`:""}</div>`;
   ov.addEventListener("click",async ev=>{
     if(ev.target===ov)return close();
     let b=ev.target.closest("[data-pa]");if(!b)return;let a=b.dataset.pa,msg=ov.querySelector(".pa-msg");
     if(a==="x")return close();
+    if(a==="emb")return window.gpWelcome?.(S.lg,!0);
     if(a==="on"){close();return turnOn()}
     if(a==="test"){b.disabled=!0;try{await api("/public/push/test",{endpoint:S.sub.endpoint});msg.className="pa-msg";msg.textContent="Sent. It should pop up in a few seconds."}catch(e){msg.className="pa-msg err";msg.textContent=e.message}finally{b.disabled=!1}return}
     if(a==="off"){b.disabled=!0;try{let ep=S.sub?.endpoint;await api("/public/push/unsubscribe",{endpoint:ep,device:device()});await S.sub?.unsubscribe().catch(()=>{});S.sub=null;try{localStorage.setItem(LATER,String(Date.now()+(S.st?.cardDays||7)*864e5))}catch{}close();refresh(!0)}catch(e){msg.className="pa-msg err";msg.textContent=e.message;b.disabled=!1}}
