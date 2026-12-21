@@ -27008,6 +27008,63 @@ async function wttAdmin(res, db2, method, req) {
 }
 // Cleaning Log (Joey 2026-12-18): due from 4 PM (beach time) for every guard working today; one send by anyone marks the day done; more sends are still allowed.
 var WT_CLEAN_HOUR = 16;
+// ---------- Log schedule (Joey 2026-12-21): Watchtower Overview › Log schedule control center ----------
+// One saved schedule (config/logsched) says, per log, whether it's on, which days, when it opens (shows as Due),
+// when the due alert goes out ("due by"), when it turns overdue, the guard reminders after that, and whether
+// supervisors hear about it once overdue. It drives the guard pill, Daily Logs, push alerts, Overview and Agency.
+var LS_KEYS = ["checkout", "stand", "clean", "training"];
+var lsHM = (v, d) => /^([01]\d|2[0-3]):[0-5]\d$/.test(String(v ?? "")) ? String(v) : d;
+function lsDefaults(db2) {
+  let dueAt = "08:30", overdueAt = "12:00";
+  try { const R = pushRules(db2); dueAt = R.dueAt; overdueAt = R.overdueAt; } catch {}
+  const all7 = [true, true, true, true, true, true, true], rem = { on: false, every: 30, max: 3 };
+  return {
+    checkout: { on: true, days: all7, opens: "00:00", due: dueAt, overdue: overdueAt, remind: rem, sv: true },
+    stand: { on: true, days: all7, opens: "00:00", due: dueAt, overdue: overdueAt, remind: rem, sv: true },
+    clean: { on: true, days: all7, opens: `${String(WT_CLEAN_HOUR).padStart(2, "0")}:00`, due: `${String(WT_CLEAN_HOUR).padStart(2, "0")}:00`, overdue: "18:00", remind: { on: false, every: 15, max: 2 }, sv: false },
+    training: { on: true, days: all7 }
+  };
+}
+function lsNorm(c, D) {
+  const out = {};
+  for (const k of LS_KEYS) {
+    const d = D[k], v = c && typeof c[k] === "object" && c[k] ? c[k] : {};
+    const o = { on: typeof v.on === "boolean" ? v.on : d.on, days: Array.isArray(v.days) && v.days.length === 7 ? v.days.map((x) => x === true) : d.days.slice() };
+    if (k !== "training") {
+      o.opens = lsHM(v.opens, d.opens); o.due = lsHM(v.due, d.due); o.overdue = lsHM(v.overdue, d.overdue);
+      if (o.due < o.opens) o.due = o.opens;
+      if (o.overdue < o.due) o.overdue = o.due;
+      const r = v.remind && typeof v.remind === "object" ? v.remind : {};
+      const every = Math.round(Number(r.every)), max = Math.round(Number(r.max));
+      o.remind = { on: typeof r.on === "boolean" ? r.on : d.remind.on, every: every >= 5 && every <= 240 ? every : d.remind.every, max: max >= 1 && max <= 10 ? max : d.remind.max };
+      o.sv = typeof v.sv === "boolean" ? v.sv : d.sv;
+    }
+    out[k] = o;
+  }
+  return out;
+}
+function logSched(db2) {
+  return lsNorm(readDoc(db2, "config", "logsched"), lsDefaults(db2));
+}
+var lsDow = (date) => (/* @__PURE__ */ new Date(`${date}T12:00:00Z`)).getUTCDay();
+var lsDayOn = (S, k, date) => !!(S[k] && S[k].on && S[k].days[lsDow(date)]);
+var lsNowHM = () => new Intl.DateTimeFormat("en-GB", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(/* @__PURE__ */ new Date());
+// Today's state of each timed log: on (scheduled today), open (past its opening time), late (past overdue).
+function lsToday(S, date = beachToday(), now = lsNowHM()) {
+  const o = {};
+  for (const k of LS_KEYS) {
+    const c = S[k], on = lsDayOn(S, k, date);
+    o[k] = k === "training" ? { on } : { on, open: on && now >= c.opens, late: on && now >= c.overdue, opens: c.opens, due: c.due, overdue: c.overdue };
+  }
+  return o;
+}
+async function logSchedRoute(res, db2, method, req) {
+  if (method === "GET") return json(res, 200, { sched: logSched(db2), defaults: lsDefaults(db2), today: beachToday() }, { "cache-control": "no-store" });
+  const b = await body(req);
+  const next = lsNorm(b && b.sched, logSched(db2));
+  writeDoc(db2, "config", "logsched", next);
+  return json(res, 200, { sched: next }, { "cache-control": "no-store" });
+}
 function wtWorksToday(db2, gid, date) {
   const id = String(gid ?? "").trim().toUpperCase();
   const w = readDoc(db2, "weeks", weekStartOf(date));
@@ -27019,14 +27076,14 @@ function wtCleanToday(db2, gid) {
   const form = wtGuardForms(db2).find((f) => /clean/i.test(f.name));
   if (!form) return null;
   const today = beachToday();
-  const hour = Number(new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "numeric", hourCycle: "h23" }).format(new Date()));
+  const L = lsToday(logSched(db2), today).clean;
   const rows = wtLogRows(db2, form.id).filter((r) => r.day === today);
   const done = rows.length > 0, works = wtWorksToday(db2, gid, today);
   const by = done ? (rows[0].by || rows[0].wtName || "") : "";
   const who = by && all(db2, "SELECT data FROM app_docs WHERE collection = 'personnel' AND data IS NOT NULL").map((r) => JSON.parse(r.data)).find((p) => String(p.lgNumber ?? "").toUpperCase() === by.toUpperCase());
   const at = done ? rows[0].at : "";
   const src = done ? rows[0].src : "";
-  return { formId: form.id, works, after: hour >= WT_CLEAN_HOUR, done, by, byName: wtStr(who?.name ?? "", 80), at, src, due: works && hour >= WT_CLEAN_HOUR && !done };
+  return { formId: form.id, works, after: L.open, on: L.on, late: L.late, done, by, byName: wtStr(who?.name ?? "", 80), at, src, due: works && L.open && !done };
 }
 // Fleet list for the Cleaning Log (same defaults as the Fleet tab before its first save).
 function wtFleetList(db2) {
@@ -27095,7 +27152,8 @@ function wtStandToday(db2, gid, asg) {
   const need = asg.some(wtAsgStand);
   const since = need ? wtMovedOnto(db2, id, today, wtAsgStand) : "";
   const done = wtLogRows(db2, form.id).some((r) => r.by === id && r.day === today && (!since || String(r.at) >= since));
-  return { formId: form.id, need, done, due: need && !done, moved: since || "" };
+  const L = lsToday(logSched(db2), today).stand;
+  return { formId: form.id, need, done, due: need && !done && L.open, on: L.on, later: need && !done && L.on && !L.open, late: L.late, moved: since || "" };
 }
 // Fleet units picked in today's Stand/Vehicle logs (any guard): the Cleaning Log's "assets used today".
 function wtUsedToday(db2) {
@@ -27120,14 +27178,15 @@ function wtGuardToday(db2, gid) {
   const stand = wtStandToday(db2, id, asg);
   const sq = id ? wtSquadCrew(db2, today).find((s) => WT_CHECKOUT_SQUADS.includes(String(s.squad || s.code).match(/\d+/)?.[0] ?? "") && s.crew.some((g) => g.lg.toUpperCase() === id)) : null;
   const missed = id ? wtMissedDays(db2, id, form, today) : [];
-  if (!sq) return { date: today, squad: null, due: false, formId: form?.id ?? "", clean, stand, asg, missed };
+  const sched = lsToday(logSched(db2), today), sc = sched.checkout;
+  if (!sq) return { date: today, squad: null, due: false, formId: form?.id ?? "", clean, stand, asg, missed, sched };
   let done = false;
   const sqNum = String(sq.squad || sq.code).match(/\d+/)?.[0] ?? "";
   const since = wtMovedOnto(db2, id, today, (a) => a.kind === "medical" && (String(a.code || a.label).match(/\d+/)?.[0] ?? "") === sqNum);
   if (form) {
     done = wtLogRows(db2, form.id).some((r) => r.by === id && r.day === today && (!since || String(r.at) >= since));
   }
-  return { date: today, squad: sq.squad || sq.code, code: sq.code, formId: form?.id ?? "", due: !!form && !done, done, clean, stand, asg, missed };
+  return { date: today, squad: sq.squad || sq.code, code: sq.code, formId: form?.id ?? "", due: !!form && !done && sc.open, done, on: sc.on, later: !!form && !done && sc.on && !sc.open, late: sc.late, clean, stand, asg, missed, sched };
 }
 // Joey (2026-12-20): a log that stayed due all day is no longer "due" the next day. Instead the guard gets a one-time
 // reminder (client keeps track of what was shown) to back-log it in Watchtower. Looks back 7 days, own logs only.
@@ -27160,11 +27219,12 @@ function wtMissedDays(db2, id, sqForm, today) {
   const stForm = wtStandForm(db2), from = addDays(today, -7), out = [];
   const sqRows = sqForm ? wtLogRows(db2, sqForm.id, from) : [], stRows = stForm ? wtLogRows(db2, stForm.id, from) : [];
   const disp = new Set(wtDisputes(db2, from, today).filter((d) => d.lg === id).map((d) => `${d.day}:${d.kind}`));
+  const S = logSched(db2);
   for (let i = 7; i >= 1; i--) {
     const day = addDays(today, -i);
     if (day < WT_MISSED_FROM) continue;
-    if (sqForm && wtSquadCrew(db2, day).some((s) => WT_CHECKOUT_SQUADS.includes(String(s.squad || s.code).match(/\d+/)?.[0] ?? "") && s.crew.some((g) => g.lg.toUpperCase() === id)) && !sqRows.some((r) => r.by === id && r.day === day)) out.push({ date: day, kind: "checkout" });
-    if (stForm && wtGuardAsg(db2, id, day).some(wtAsgStand) && !stRows.some((r) => r.by === id && r.day === day)) out.push({ date: day, kind: "stand" });
+    if (sqForm && lsDayOn(S, "checkout", day) && wtSquadCrew(db2, day).some((s) => WT_CHECKOUT_SQUADS.includes(String(s.squad || s.code).match(/\d+/)?.[0] ?? "") && s.crew.some((g) => g.lg.toUpperCase() === id)) && !sqRows.some((r) => r.by === id && r.day === day)) out.push({ date: day, kind: "checkout" });
+    if (stForm && lsDayOn(S, "stand", day) && wtGuardAsg(db2, id, day).some(wtAsgStand) && !stRows.some((r) => r.by === id && r.day === day)) out.push({ date: day, kind: "stand" });
   }
   return out.filter((m) => !disp.has(`${m.date}:${m.kind}`));
 }
@@ -27288,10 +27348,9 @@ function agencySnap(db2, gid) {
     if (!d) continue;
     logOf.set(g.lg, { stand: ov.built.stand && d.due.stand ? !!d.sent.stand : null, checkout: ov.built.checkout && d.due.checkout ? !!d.sent.checkout : null });
   }
-  let overdueAt = "12:00";
-  try { overdueAt = pushRules(db2).overdueAt || "12:00"; } catch {}
-  const nowHm = new Intl.DateTimeFormat("en-GB", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date());
-  const late = nowHm >= overdueAt;
+  // Log schedule (Joey 2026-12-21): each log has its own opening / overdue time and days.
+  const LS = logSched(db2), lt = lsToday(LS, today);
+  const overdueAt = LS.checkout.overdue, late = lt.checkout.late || lt.stand.late;
   const chip = (pid) => ({ id: lgOf(pid), sick: sick.has(pid), out: out.has(pid) ? [String(out.get(pid).reason || "Out"), out.get(pid).time ? String(out.get(pid).time) : ""].filter(Boolean).join(" ") : "", moved: moved.has(pid) });
   const crewOf = (a) => {
     const ids = [];
@@ -27300,8 +27359,8 @@ function agencySnap(db2, gid) {
   };
   const logsFor = (ids, key) => {
     let need = 0, sent = 0;
-    for (const pid of ids) { if (sick.has(pid)) continue; const l = logOf.get(lgOf(pid)); if (l && l[key] !== null && l[key] !== undefined) { need++; if (l[key]) sent++; } }
-    return { need, sent };
+    for (const pid of ids) { if (sick.has(pid)) continue; const l = logOf.get(lgOf(pid)); if (l && l[key] !== null && l[key] !== undefined && (l[key] || lt[key].open)) { need++; if (l[key]) sent++; } }
+    return { need, sent, late: lt[key].late };
   };
   const stands = asgs.filter((a) => a.kind === "stand").map((a) => {
     const n = Number(String(a.displayName ?? a.code).match(/(\d+)\s*$/)?.[1] ?? 0);
@@ -27312,13 +27371,22 @@ function agencySnap(db2, gid) {
   for (const s of stands) { let b = beaches.find((x) => x.name === s.beach); if (!b) beaches.push(b = { name: s.beach, stands: [] }); b.stands.push(s); }
   const units = asgs.filter((a) => a.kind === "medical" || a.kind === "boat" || a.kind === "pwc").map((a) => {
     const ids = crewOf(a);
-    return { kind: a.kind, label: String(a.short ?? a.displayName ?? a.code), open: isOpen(a), guards: ids.map(chip), logs: a.kind === "medical" ? logsFor(ids, "checkout") : { need: 0, sent: 0 } };
+    return { kind: a.kind, label: String(a.short ?? a.displayName ?? a.code), open: isOpen(a), guards: ids.map(chip), logs: a.kind === "medical" ? logsFor(ids, "checkout") : { need: 0, sent: 0, late: false } };
   }).filter((u) => u.guards.length);
   const onIds = new Set(entries.map((e) => e.personnelId).filter((pid) => byId.has(pid)));
   const openStands = stands.filter((s) => s.open);
   const missing = [];
-  for (const s of stands) if (s.logs.need > s.logs.sent) missing.push({ where: s.label, kind: "stand", n: s.logs.need - s.logs.sent, who: s.guards.filter((g) => !g.sick && logOf.get(g.id)?.stand === false).map((g) => g.id) });
-  for (const u of units) if (u.logs.need > u.logs.sent) missing.push({ where: u.label, kind: "checkout", n: u.logs.need - u.logs.sent, who: u.guards.filter((g) => !g.sick && logOf.get(g.id)?.checkout === false).map((g) => g.id) });
+  for (const s of stands) if (s.logs.need > s.logs.sent) missing.push({ where: s.label, kind: "stand", n: s.logs.need - s.logs.sent, late: lt.stand.late, due: LS.stand.due, overdue: LS.stand.overdue, who: s.guards.filter((g) => !g.sick && logOf.get(g.id)?.stand === false).map((g) => g.id) });
+  for (const u of units) if (u.logs.need > u.logs.sent) missing.push({ where: u.label, kind: "checkout", n: u.logs.need - u.logs.sent, late: lt.checkout.late, due: LS.checkout.due, overdue: LS.checkout.overdue, who: u.guards.filter((g) => !g.sick && logOf.get(g.id)?.checkout === false).map((g) => g.id) });
+  // Cleaning Log: one send by anyone working covers the day.
+  let clean = null;
+  try {
+    const cForm = wtGuardForms(db2).find((f) => /clean/i.test(f.name));
+    if (cForm && published) {
+      const rows = wtLogRows(db2, cForm.id).filter((r) => r.day === today);
+      clean = { on: lt.clean.on, open: lt.clean.open, late: lt.clean.late, opens: LS.clean.opens, due: LS.clean.due, overdue: LS.clean.overdue, done: rows.length > 0, by: rows[0]?.by || rows[0]?.wtName || "", at: rows[0]?.at || "" };
+    }
+  } catch {}
   // Fleet
   let fleet = [];
   try { fleet = wtFleetList(db2); } catch {}
@@ -27345,7 +27413,7 @@ function agencySnap(db2, gid) {
     staff: { onDuty: [...onIds].filter((pid) => !sick.has(pid)).length, scheduled: onIds.size, sick: [...onIds].filter((pid) => sick.has(pid)).length, out: changes.filter((c) => c.kind === "out").length, supervisors: [...onIds].map(lgOf).filter((x) => /^B\d/.test(x)).sort((a, b) => a.localeCompare(b, void 0, { numeric: true })) },
     stands: { open: openStands.length, total: stands.length, staffed: openStands.filter((s) => s.guards.some((g) => !g.sick)).length },
     beaches, units, changes, moves,
-    logs: { built: !!(ov && (ov.built.stand || ov.built.checkout)), missing },
+    logs: { built: !!(ov && (ov.built.stand || ov.built.checkout)), missing, clean, sched: { checkout: ov?.built.checkout ? lt.checkout : null, stand: ov?.built.stand ? lt.stand : null } },
     fleet: { total: fleet.length, down: fleetDown, due: fleetDue },
     training, requests
   };
@@ -27380,6 +27448,7 @@ function wtOverview(db2, weekQ) {
     }
   }
   const entries = published && w.entries ? Object.values(w.entries).filter((e) => e && days.includes(e.date)) : [];
+  const LS = logSched(db2);
   const guards = people.map((p) => {
     const lg = String(p.lgNumber).toUpperCase();
     return {
@@ -27390,7 +27459,7 @@ function wtOverview(db2, weekQ) {
         const work = asg.length > 0;
         const squad = mine.some((a) => a.kind === "medical" && WT_CHECKOUT_SQUADS.includes(String(a.displayName || a.code).match(/\d+/)?.[0] ?? ""));
         const stand = mine.some((a) => a.kind === "stand" || /\batv\b/i.test(`${a.displayName ?? ""} ${a.code ?? ""}`));
-        return { date, asg, due: { checkout: squad && !!form, stand: work && stand, training: work }, sent: { checkout: sent.get(`${lg}|${date}`) ?? null, stand: sSent.get(`${lg}|${date}`) ?? null, training: tSent.get(`${lg}|${date}`) ?? null }, inWt: { checkout: via.has(`checkout|${lg}|${date}`), stand: via.has(`stand|${lg}|${date}`) } };
+        return { date, asg, due: { checkout: squad && !!form && lsDayOn(LS, "checkout", date), stand: work && stand && lsDayOn(LS, "stand", date), training: work && lsDayOn(LS, "training", date) }, sent: { checkout: sent.get(`${lg}|${date}`) ?? null, stand: sSent.get(`${lg}|${date}`) ?? null, training: tSent.get(`${lg}|${date}`) ?? null }, inWt: { checkout: via.has(`checkout|${lg}|${date}`), stand: via.has(`stand|${lg}|${date}`) } };
       })
     };
   });
@@ -27403,7 +27472,7 @@ function wtOverview(db2, weekQ) {
     working: entries.filter((e) => e.date === date).reduce((s, e) => s.add(e.personnelId), new Set()).size,
     logs: cRows.filter((r) => r.day === date).map((r) => ({ by: r.by, name: wtStr(nameOf.get(r.by) || r.wtName || "", 80), at: r.at, src: r.src }))
   }));
-  return { disputes: wtDisputes(db2, days[0], days[6]), weekStart: ws, today, days, published, built: { checkout: !!form, stand: !!sForm, training: true, clean: !!cForm }, cleanHour: WT_CLEAN_HOUR, guards, clean };
+  return { disputes: wtDisputes(db2, days[0], days[6]), weekStart: ws, today, days, published, built: { checkout: !!form, stand: !!sForm, training: true, clean: !!cForm }, cleanHour: Number(LS.clean.opens.slice(0, 2)), sched: LS, guards, clean };
 }
 async function watchtowerRoute(res, path, ctx = {}) {
   const { db2, me, req, method = "GET" } = ctx;
@@ -27433,6 +27502,7 @@ async function watchtowerRoute(res, path, ctx = {}) {
   const sm = path.match(/^\/store\/watchtower\/forms\/([A-Za-z0-9_-]{1,100})\/responses$/);
   if (sm && method === "POST") return json(res, 200, await wtSend(db2, sm[1], await body(req), me?.identifier));
   if (path === "/store/watchtower/training" && (method === "GET" || method === "POST")) return wttAdmin(res, db2, method, req);
+  if (path === "/store/watchtower/logsched" && (method === "GET" || method === "POST")) return logSchedRoute(res, db2, method, req);
   if (method !== "GET") throw new HttpErr(405, "Method not allowed.");
   if (path === "/store/watchtower/status") {
     const k = wtKeys();
@@ -27650,35 +27720,51 @@ async function pushDiff(db2, key, cur, wait, quiet, fire) {
 var pushClip = (t, n) => { t = String(t).replace(/\s+/g, " ").trim(); return t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t; };
 var pushSqName = (sq) => /squad/i.test(String(sq)) ? String(sq) : `Squad ${sq}`;
 var pushJoin = (a) => a.length < 2 ? a.join("") : `${a.slice(0, -1).join(", ")} and ${a[a.length - 1]}`;
+// Log schedule (Joey 2026-12-21): each log has its own due alert, guard reminders and overdue alert.
+// Milestones per log: "due" at its Due by time, "r<i>" every N minutes after that (up to the max), "overdue" at
+// its Overdue time. Each fires once per guard per day, only while that guard still owes the log; the ones that
+// fall in the same tick go out together. Nothing after 8 PM or in quiet hours.
+var LS_NAME = { checkout: "Squad Check-out", stand: "Stand/Vehicle log", clean: "Cleaning Log" };
+var lsAddMin = (hm, n) => { const t = Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3)) + n; return t >= 1440 ? "24:00" : `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`; };
+function lsMilestones(c, now) {
+  const out = [];
+  if (now >= c.overdue) out.push("overdue");
+  else if (now >= c.due) out.push("due");
+  if (c.remind.on && now >= c.due) {
+    let last = 0;
+    for (let i = 1; i <= c.remind.max; i++) if (now >= lsAddMin(c.due, c.remind.every * i)) last = i;
+    if (last && lsAddMin(c.due, c.remind.every * last) !== c.overdue) out.push(`r${last}`);
+  }
+  return out;
+}
 async function pushLogsTick(db2, R, guards, today, now, quiet) {
-  if (quiet || !(wtKeys().id && wtKeys().secret)) return;
-  const kind = now >= R.overdueAt && now < "20:00" ? "overdue" : now >= R.dueAt && now < R.overdueAt ? "due" : null;
-  const cleanWin = now >= `${String(WT_CLEAN_HOUR).padStart(2, "0")}:00` && now < "20:00";
-  if (!kind && !cleanWin) return;
-  const by = pushTime12(R.overdueAt);
-  // Fresh logs from Watchtower first (a guard who just sent one there shouldn't get an overdue alert).
-  if (guards.some((g) => kind && !pst(db2, `L|${g}|${kind}|${today}`) || cleanWin && !pst(db2, `L|${g}|clean|${today}`))) await wtPullKick(db2, 6e4);
+  if (quiet || now >= "20:00" || !(wtKeys().id && wtKeys().secret)) return;
+  const S = logSched(db2);
+  const keys = ["checkout", "stand", "clean"].filter((k) => lsDayOn(S, k, today));
+  const ms = new Map(keys.map((k) => [k, lsMilestones(S[k], now)]));
+  // Older keys (before the log schedule) still count, so nobody gets the same alert twice on the day it ships.
+  const old = (g, k, m) => m === "due" ? (k === "clean" ? pst(db2, `L|${g}|clean|${today}`) : pst(db2, `L|${g}|due|${today}`)) : m === "overdue" && k !== "clean" ? pst(db2, `L|${g}|overdue|${today}`) : void 0;
+  // Reminder i covers every earlier one: a guard who missed some (phone off) gets only the latest.
+  const seen = (g, k, m) => pst(db2, `L|${g}|${k}|${m}|${today}`) || old(g, k, m) || m.startsWith("r") && Array.from({ length: S[k].remind.max - Number(m.slice(1)) }, (_, i) => `r${Number(m.slice(1)) + i + 1}`).some((x) => pst(db2, `L|${g}|${k}|${x}|${today}`));
+  const todo = (g) => keys.flatMap((k) => ms.get(k).filter((m) => !seen(g, k, m)).map((m) => ({ k, m })));
+  if (!guards.some((g) => todo(g).length)) return;
+  await wtPullKick(db2, 6e4);
+  const cap = (x) => x.charAt(0).toUpperCase() + x.slice(1);
   for (const g of guards) {
-    const kk = kind && `L|${g}|${kind}|${today}`, kc = cleanWin && `L|${g}|clean|${today}`;
-    if ((!kk || pst(db2, kk)) && (!kc || pst(db2, kc))) continue;
+    const ev = todo(g);
+    if (!ev.length) continue;
+    for (const e of ev) pstSet(db2, `L|${g}|${e.k}|${e.m}|${today}`, 1);
     const t = wtGuardToday(db2, g), lk = (k) => `/?pa=logs${k ? `&log=${k}` : ""}#my/${g}`;
-    const sq = t.due && t.squad ? String(t.squad) : "";
-    const items = [sq && `Squad Check-out (${sq})`, t.stand?.due && "Stand/Vehicle"].filter(Boolean), kinds = [sq && "squad", t.stand?.due && "stand"].filter(Boolean);
-    if (kk && !pst(db2, kk)) {
-      pstSet(db2, kk, 1);
-      if (t.clean?.due) items.push("Cleaning Log"), kinds.push("clean");
-      // One log: the tap opens that form. Several: the tap opens the Daily Logs list.
-      const url = lk(kinds.length === 1 ? kinds[0] : "");
-      // Style B: the title names the log, the body adds the time (short enough for a watch).
-      const nm = items.map((x) => x.startsWith("Squad") ? `${pushSqName(sq)} check-out` : x === "Stand/Vehicle" ? "Stand/Vehicle log" : x), act = items.length === 1 ? "Open log" : "Open logs";
-      const cap = (x) => x.charAt(0).toUpperCase() + x.slice(1);
-      if (items.length && kind === "due") await pushSend(db2, { type: "logs", guards: [g], tag: "logs", url, act, title: items.length === 1 ? `${cap(nm[0])} due` : `${items.length} logs due by ${by}`, body: items.length === 1 ? `Send by ${by} today.` : nm.join(", ") });
-      if (items.length && kind === "overdue") await pushSend(db2, { type: "overdue", guards: [g], tag: "logs", url, act, title: items.length === 1 ? `${cap(nm[0])} overdue` : `${items.length} logs overdue`, body: items.length === 1 ? `Was due by ${by}. Open the hub to send it.` : `${nm.join(", ")}\nWere due by ${by}.` });
-      if (kc) pstSet(db2, kc, 1);
-    } else if (kc && !pst(db2, kc)) {
-      pstSet(db2, kc, 1);
-      if (t.clean?.due) await pushSend(db2, { type: "clean", guards: [g], tag: "logs", url: lk("clean"), title: "Cleaning Log not sent", body: "Fill it in before you leave today." });
-    }
+    const owes = (k) => k === "checkout" ? !!(t.due && t.squad) : k === "stand" ? !!t.stand?.due : !!t.clean?.due;
+    const nm = (k) => k === "checkout" ? `${pushSqName(t.squad)} check-out` : LS_NAME[k];
+    const lkey = (k) => k === "checkout" ? "squad" : k;
+    const by = (k) => pushTime12(S[k].overdue);
+    const grp = (m) => [...new Set(ev.filter((e) => (m === "r" ? e.m.startsWith("r") : e.m === m) && owes(e.k)).map((e) => e.k))];
+    const od = grp("overdue"), due = grp("due").filter((k) => !od.includes(k)), rem = grp("r").filter((k) => !od.includes(k) && !due.includes(k));
+    const url = (ks) => lk(ks.length === 1 ? lkey(ks[0]) : ""), act = (ks) => ks.length === 1 ? "Open log" : "Open logs";
+    if (od.length) await pushSend(db2, { type: "overdue", guards: [g], tag: "logs", url: url(od), act: act(od), title: od.length === 1 ? `${cap(nm(od[0]))} overdue` : `${od.length} logs overdue`, body: od.length === 1 ? (od[0] === "clean" ? "Fill it in before you leave today." : `Was due by ${by(od[0])}. Open the hub to send it.`) : od.map(nm).join(", ") });
+    if (due.length) await pushSend(db2, { type: "logs", guards: [g], tag: "logs", url: url(due), act: act(due), title: due.length === 1 ? `${cap(nm(due[0]))} due` : `${due.length} logs due`, body: due.length === 1 ? (due[0] === "clean" ? "Fill it in before you leave today." : `Send by ${by(due[0])} today.`) : due.map((k) => `${nm(k)} by ${by(k)}`).join(", ") });
+    if (rem.length) await pushSend(db2, { type: "logs", guards: [g], tag: "logs", url: url(rem), act: act(rem), title: rem.length === 1 ? `Reminder: ${nm(rem[0])}` : `Reminder: ${rem.length} logs not sent`, body: rem.length === 1 ? (now >= S[rem[0]].overdue ? `Still not sent. Was due by ${by(rem[0])}.` : `Still not sent. Due by ${by(rem[0])}.`) : rem.map(nm).join(", ") });
   }
 }
 async function pushSchedTick(db2, R, guards, today, quiet) {
@@ -27705,7 +27791,8 @@ async function pushSchedTick(db2, R, guards, today, quiet) {
             if (t.stand?.due && (t.stand.moved || added.some((x) => x.k === "stand" || /\batv\b/i.test(`${x.l} ${x.c}`)))) due.push(`Stand/Vehicle log (${pushJoin(cur.filter((x) => x.k === "stand" || /\batv\b/i.test(`${x.l} ${x.c}`)).map((x) => x.l))})`);
           } catch {}
         }
-        const dueTxt = due.length ? ` ${pushJoin(due)} due ${pushHM() >= R.overdueAt ? "now" : `by ${pushTime12(R.overdueAt)}`}.` : "";
+        const odAt = (() => { const S = logSched(db2); return S.checkout.overdue < S.stand.overdue ? S.checkout.overdue : S.stand.overdue; })();
+        const dueTxt = due.length ? ` ${pushJoin(due)} due ${pushHM() >= odAt ? "now" : `by ${pushTime12(odAt)}`}.` : "";
         let title, text;
         if (isToday) {
           // Style B (Joey, 2026-12-19): title = what changed and where; body = the old post and any logs now due.
@@ -28020,9 +28107,12 @@ async function pushSvTick(db2, R, today, now, quiet) {
       if (lines.length) await send("sv_sched", `Week of ${pushDay(ws).replace(/^\w+ /, "")} edited`, more(lines), `/?pa=week&ws=${ws}#schedule`, by());
     });
   }
-  // Noon: one summary of every on-duty guard whose logs are still not sent.
-  if (S.overdue && !quiet && wtKeys().id && wtKeys().secret && now >= R.overdueAt && now < "20:00" && !pst(db2, `L|SV|overdue|${today}`)) {
-    pstSet(db2, `L|SV|overdue|${today}`, 1);
+  // Overdue summary (Log schedule, Joey 2026-12-21): when a log with "Tell supervisors" on reaches its Overdue
+  // time, one summary of every on-duty guard who still owes it. Logs that turn overdue together share one alert.
+  const LSv = logSched(db2);
+  const svKeys = ["checkout", "stand", "clean"].filter((k) => LSv[k].sv && lsDayOn(LSv, k, today) && now >= LSv[k].overdue && !pst(db2, `L|SV|ov|${k}|${today}`) && !(k !== "clean" && pst(db2, `L|SV|overdue|${today}`)));
+  if (S.overdue && !quiet && wtKeys().id && wtKeys().secret && now < "20:00" && svKeys.length) {
+    for (const k of svKeys) pstSet(db2, `L|SV|ov|${k}|${today}`, 1);
     await wtPullKick(db2, 6e4);
     const lines = [];
     for (const p of ctx.people) {
@@ -28030,11 +28120,13 @@ async function pushSvTick(db2, R, today, now, quiet) {
       const asg = ctx.asg(p, today);
       if (!asg || !asg.length) continue;
       const g = String(p.lgNumber).toUpperCase(), t = wtGuardToday(db2, g);
-      const items = [t.due && t.squad && "Squad Check-out", t.stand?.due && "Stand/Vehicle", t.clean?.due && "Cleaning"].filter(Boolean);
+      const items = [svKeys.includes("checkout") && t.due && t.squad && "Squad Check-out", svKeys.includes("stand") && t.stand?.due && "Stand/Vehicle", svKeys.includes("clean") && t.clean?.due && "Cleaning"].filter(Boolean);
       if (items.length) lines.push(`${g} · ${items.join(", ")}`);
     }
     lines.sort((a, b) => a.localeCompare(b, void 0, { numeric: true }));
-    if (lines.length) await send("sv_overdue", `${lines.length} guard${lines.length === 1 ? "" : "s"} overdue`, more(lines, 8), "/?pa=wt#watchtower");
+    // Cleaning is one log for everyone: say it once instead of listing every guard.
+    const cl = svKeys.length === 1 && svKeys[0] === "clean";
+    if (lines.length) await send("sv_overdue", cl ? "Cleaning Log not sent" : `${lines.length} guard${lines.length === 1 ? "" : "s"} overdue`, cl ? `Nobody has sent today's Cleaning Log (due by ${pushTime12(LSv.clean.overdue)}).` : more(lines, 8), "/?pa=wt#watchtower");
   }
 }
 var PUSH_SW = `/* Beach Patrol Hub: push alerts */
