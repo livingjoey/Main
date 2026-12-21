@@ -24034,7 +24034,7 @@ function requirePerson(db2, id) {
 }
 
 // src/routes/availability.ts
-var TIME_OFF_TYPES = ["vacation", "leave", "training", "other", "extra_workday"];
+var TIME_OFF_TYPES = ["vacation", "leave", "comp", "training", "other", "extra_workday"];
 var ABSENCE_TYPES = ["vacation", "leave", "training", "other"];
 var timeOffJson = (t) => ({
   id: t.id,
@@ -27487,7 +27487,7 @@ var PUSH_HOSTS = [/^fcm\.googleapis\.com$/, /(^|\.)push\.apple\.com$/, /^updates
   ...String(process.env.PUSH_TEST_HOSTS ?? "").split(",").map((h) => h.trim()).filter(Boolean).map((h) => new RegExp(`^${h.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`))];
 var PUSH_DEF = { enabled: true, dueAt: "08:30", overdueAt: "12:00", types: { logs: true, overdue: true, today: true, sched: true, timeoff: true }, waitMin: 2, quietFrom: "21:00", quietTo: "06:00", cardDays: 7 };
 var PUSH_PREF = { logs: "logs", overdue: "logs", clean: "logs", today: "today", sched: "sched", timeoff: "sched", sv_fleet: "sv_fleet", sv_daily: "sv_daily", sv_sched: "sv_sched", sv_overdue: "sv_overdue", sv_tor: "sv_tor", sv_dispute: "sv_dispute" };
-var PUSH_TOFF = { vacation: "Vacation", leave: "Personal holiday", training: "Training", other: "Time off", extra_workday: "Scheduled Overtime", swap_in: "Swap", swap_off: "Swap" };
+var PUSH_TOFF = { vacation: "Vacation", leave: "Personal holiday", comp: "Comp time", training: "Training", other: "Time off", extra_workday: "Scheduled Overtime", swap_in: "Swap", swap_off: "Swap" };
 var pushB64 = (b) => Buffer.from(b).toString("base64url");
 var pushKeyCache = null, pushJwtCache = /* @__PURE__ */ new Map(), pushEditor = null, pushBusy = false;
 function pushKeys(db2) {
@@ -28473,8 +28473,8 @@ function arTimecard(db2, from, to) {
       const tod = mine.filter((t) => t.startDate <= d && t.endDate >= d);
       const toff = tod.find((t) => t.type !== "extra_workday" && t.type !== "swap_in")?.type ?? "";
       const off = tod.some((t) => t.type === "swap_in") ? false : tod.some((t) => t.type === "swap_off") ? true : arDaysOff(p, d).has(arDow(d));
-      const r = { date: d, week: ws, guard: lg, name: arStr(p.name), posts: uniq.map((a) => arStr(a.displayName)).join(", "), lateIn: "", lateInMin: "", earlyIn: "", earlyInMin: "", earlyOut: "", earlyOutMin: "", lateOut: "", lateOutMin: "", otH: 0, sickH: "", vacationH: "", personalHolidayH: "", noCallNoShow: "", other: [] };
-      if (toff === "vacation") r.vacationH = hp; else if (toff === "leave") r.personalHolidayH = hp; else if (toff === "training") r.other.push("Training"); else if (toff === "other") r.other.push("Time off");
+      const r = { date: d, week: ws, guard: lg, name: arStr(p.name), posts: uniq.map((a) => arStr(a.displayName)).join(", "), lateIn: "", lateInMin: "", earlyIn: "", earlyInMin: "", earlyOut: "", earlyOutMin: "", lateOut: "", lateOutMin: "", otH: 0, sickH: "", vacationH: "", personalHolidayH: "", compH: "", noCallNoShow: "", other: [] };
+      if (toff === "vacation") r.vacationH = hp; else if (toff === "leave") r.personalHolidayH = hp; else if (toff === "comp") r.compH = hp; else if (toff === "training") r.other.push("Training"); else if (toff === "other") r.other.push("Time off");
       let xt = 0, lost = 0;
       for (const c of chg) {
         if (c.kind === "sick") { const sh = c.whole === false && Number(c.hours) > 0 ? Math.min(Number(c.hours), hp) : hp; r.sickH = arNum((Number(r.sickH) || 0) + sh); lost += sh; }
@@ -28498,16 +28498,16 @@ function arTimecard(db2, from, to) {
       const onShift = uniq.some((a) => a.kind !== "extra") || ev.some((e) => e?.whole);
       const s = uniq.length ? arHours(sh, onShift, ev) : { hours: 0, extra: 0 };
       lost = s.hours > 0 ? Math.min(s.hours, lost) : 0;
-      r.workedH = arNum(Math.max(0, s.hours - lost) + xt);
+      r.workedH = arNum(Math.max(0, s.hours - lost) + xt + (Number(r.compH) || 0));
       const before = cum;
       cum = arNum(cum + r.workedH);
       r.otH = p.partTime ? 0 : arNum(Math.max(0, cum - 40) - Math.max(0, before - 40));
       r.scheduledH = off || p.active === false ? 0 : hp;
       if (pre) continue;
       r.other = r.other.join("; ");
-      const any = r.lateIn || r.earlyIn || r.earlyInMin || r.earlyOut || r.lateOut || r.lateOutMin || r.otH || r.sickH || r.vacationH || r.personalHolidayH || r.noCallNoShow || r.other;
+      const any = r.lateIn || r.earlyIn || r.earlyInMin || r.earlyOut || r.lateOut || r.lateOutMin || r.otH || r.sickH || r.vacationH || r.personalHolidayH || r.compH || r.noCallNoShow || r.other;
       const k = `${lg}|${ws}`;
-      if (!weeks.has(k)) weeks.set(k, { week: ws, from: ws, to: addDays(ws, 6), guard: lg, name: arStr(p.name), daysInRange: 0, scheduledH: 0, workedH: 0, lateIn: 0, lateInMin: 0, earlyIn: 0, earlyInMin: 0, earlyOut: 0, earlyOutMin: 0, lateOut: 0, lateOutMin: 0, otH: 0, sickDays: 0, sickH: 0, vacationDays: 0, vacationH: 0, personalHolidayDays: 0, personalHolidayH: 0, noCallNoShow: 0, audited: "no", auditedBy: "", auditedAt: "", _act: p.active !== false });
+      if (!weeks.has(k)) weeks.set(k, { week: ws, from: ws, to: addDays(ws, 6), guard: lg, name: arStr(p.name), daysInRange: 0, scheduledH: 0, workedH: 0, lateIn: 0, lateInMin: 0, earlyIn: 0, earlyInMin: 0, earlyOut: 0, earlyOutMin: 0, lateOut: 0, lateOutMin: 0, otH: 0, sickDays: 0, sickH: 0, vacationDays: 0, vacationH: 0, personalHolidayDays: 0, personalHolidayH: 0, compDays: 0, compH: 0, noCallNoShow: 0, audited: "no", auditedBy: "", auditedAt: "", _act: p.active !== false });
       const W = weeks.get(k);
       W.daysInRange++; W.scheduledH = arNum(W.scheduledH + r.scheduledH); W.workedH = arNum(W.workedH + r.workedH); W.otH = arNum(W.otH + r.otH);
       if (r.lateIn !== "") { W.lateIn++; W.lateInMin += Number(r.lateInMin) || 0; }
@@ -28517,6 +28517,7 @@ function arTimecard(db2, from, to) {
       if (r.sickH !== "") { W.sickDays++; W.sickH = arNum(W.sickH + Number(r.sickH)); }
       if (r.vacationH !== "") { W.vacationDays++; W.vacationH += hp; }
       if (r.personalHolidayH !== "") { W.personalHolidayDays++; W.personalHolidayH += hp; }
+      if (r.compH !== "") { W.compDays++; W.compH += hp; }
       if (r.noCallNoShow) W.noCallNoShow++;
       if (W.workedH || any) W._act = true;
       if (any) days.push(r);
