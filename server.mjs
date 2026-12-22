@@ -25838,7 +25838,7 @@ var AI_DAYS = ["Saturday", "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday
 var AI_DC_OUT = ["Late In", "Early Out", "No call / No show", "Other"];
 var AI_DC_XT = ["Early In", "Late Out", "Called in", "Other"];
 var AI_DC_XT_OLD = { "stayed late": "Late Out", "came in early": "Early In" };
-var AI_FL_ST = { ok: "In Service", due: "Maintenance Due", out: "Out of Service", shop: "In the Shop" };
+var AI_FL_ST = { ok: "In Service", due: "Maintenance Due", out: "Out of Service", shop: "In the Shop", pickup: "Ready for Pickup" };
 var AI_FL_F = { status: "Status", unit: "Unit", assetNo: "Asset number", type: "Type", model: "Make / model", assigned: "Assigned to", lastService: "Last service", usage: "Miles / hours", desc: "Description" };
 // Chats are saved per admin in SQLite (ai_chats) and cleared after 30 days without use; proposals live in ai_props.
 var aiBusy = new Set();
@@ -26022,7 +26022,7 @@ function aiFlBuild(db2, input) {
   const x = raw.assets.find((a) => String(a.unit ?? "").toLowerCase().replace(/\s+/g, "") === q) || raw.assets.find((a) => a.assetNo && String(a.assetNo).toLowerCase() === q);
   if (!x) throw new Error(`No fleet unit "${input.unit}". Units: ${raw.assets.map((a) => a.unit).join(", ")}.`);
   const next = { ...x };
-  if (input.status != null && input.status !== "") { if (!AI_FL_ST[input.status]) throw new Error("status must be ok, due, shop or out."); next.status = input.status; }
+  if (input.status != null && input.status !== "") { if (!AI_FL_ST[input.status]) throw new Error("status must be ok, due, shop, out or pickup."); next.status = input.status; }
   if (input.assigned != null) next.assigned = String(input.assigned).trim().slice(0, 40);
   if (input.last_service != null && input.last_service !== "") { if (!aiIso(input.last_service)) throw new Error("last_service must be YYYY-MM-DD."); next.lastService = input.last_service; }
   if (input.usage != null && input.usage !== "") { const u = Math.round(Number(String(input.usage).replace(/[^\d.]/g, ""))); if (!Number.isFinite(u)) throw new Error("usage must be a number."); next.usage = String(u); }
@@ -26082,10 +26082,10 @@ function aiApply(db2, pr, me) {
 var AI_TOOLS = [
   { name: "get_schedule", description: "Read who works where for a date or a range of up to 7 days, with each day's daily changes (sick, out, extra time) and whether the week is published. Use for any question about the schedule, stands, squads, boats, jet skis or events.", input_schema: { type: "object", properties: { start_date: { type: "string", description: "YYYY-MM-DD. Defaults to today." }, end_date: { type: "string", description: "YYYY-MM-DD, at most 6 days after start_date." }, assignment: { type: "string", description: "Optional filter, e.g. 'Stand 3', 'Squad', 'RB-11'." } } } },
   { name: "get_guard", description: "Look up one guard by LG number (LG45 or 45) or name: certifications, regular days off, time off, their shifts this week and next, and their daily changes.", input_schema: { type: "object", properties: { guard: { type: "string" } }, required: ["guard"] } },
-  { name: "get_fleet", description: "Read the fleet (vehicles, ATVs, boats, jet skis, trailers): status, assigned location, last service, miles/hours, notes, and the 15 latest fleet changes.", input_schema: { type: "object", properties: { type: { type: "string", enum: ["truck", "atv", "boat", "ski", "trailer"] }, status: { type: "string", enum: ["ok", "due", "shop", "out"] } } } },
+  { name: "get_fleet", description: "Read the fleet (vehicles, ATVs, boats, jet skis, trailers): status, assigned location, last service, miles/hours, notes, and the 15 latest fleet changes.", input_schema: { type: "object", properties: { type: { type: "string", enum: ["truck", "atv", "boat", "ski", "trailer"] }, status: { type: "string", enum: ["ok", "due", "shop", "out", "pickup"] } } } },
   { name: "get_log_form", description: "List the Daily Logs forms, or read one form's sections and fields (labels, required, options) to walk the admin through filling it in.", input_schema: { type: "object", properties: { form: { type: "string", description: "Part of the form name, e.g. 'squad', 'stand', 'clean'. Leave out to list forms." } } } },
   { name: "propose_daily_change", description: "Draft a daily change. sick and out also take the guard off their stand and any other post for that day (an admin can put them back); extra never changes the schedule. The admin sees a card and must tap Confirm before it is saved. sick: no reason. out: reason Late In / Early Out (need time) / No call / No show / Other (needs details). extra: reason Early In (came in before the shift) / Late Out (stayed after the shift) / Called in / Other, plus hours or from+to.", input_schema: { type: "object", properties: { date: { type: "string", description: "YYYY-MM-DD" }, guard: { type: "string" }, kind: { type: "string", enum: ["sick", "out", "extra"] }, reason: { type: "string" }, time: { type: "string", description: "For Late In / Early Out, e.g. 9:30 AM" }, from: { type: "string" }, to: { type: "string" }, hours: { type: "number" }, details: { type: "string" } }, required: ["date", "guard", "kind"] } },
-  { name: "propose_fleet_change", description: "Draft a change to one fleet unit. The admin sees a card and must tap Confirm before it is saved. Only send the fields that change. status: ok = In Service, due = Maintenance Due, shop = In the Shop, out = Out of Service.", input_schema: { type: "object", properties: { unit: { type: "string", description: "Unit name like ATV-3 or RB-11, or its asset number" }, status: { type: "string", enum: ["ok", "due", "shop", "out"] }, assigned: { type: "string", description: "Location, e.g. Headquarters or Manatee Beach" }, last_service: { type: "string", description: "YYYY-MM-DD" }, usage: { type: "number", description: "Miles (vehicles, trailers) or hours (ATVs, vessels)" }, add_note: { type: "string", description: "A line to add to the unit's notes" }, reason: { type: "string", description: "Why, especially for a status change" } }, required: ["unit"] } }
+  { name: "propose_fleet_change", description: "Draft a change to one fleet unit. The admin sees a card and must tap Confirm before it is saved. Only send the fields that change. status: ok = In Service, due = Maintenance Due, shop = In the Shop, out = Out of Service, pickup = Ready for Pickup (repaired, waiting to be picked up).", input_schema: { type: "object", properties: { unit: { type: "string", description: "Unit name like ATV-3 or RB-11, or its asset number" }, status: { type: "string", enum: ["ok", "due", "shop", "out", "pickup"] }, assigned: { type: "string", description: "Location, e.g. Headquarters or Manatee Beach" }, last_service: { type: "string", description: "YYYY-MM-DD" }, usage: { type: "number", description: "Miles (vehicles, trailers) or hours (ATVs, vessels)" }, add_note: { type: "string", description: "A line to add to the unit's notes" }, reason: { type: "string", description: "Why, especially for a status change" } }, required: ["unit"] } }
 ];
 var AI_SYSTEM = `You are Melvin, the friendly dolphin lifeguard who is the assistant inside the Manatee County Beach Patrol Hub (built on Claude by Anthropic). Be warm and a little upbeat, but keep it brief and professional, talking with a signed-in admin (a supervisor).
 
@@ -27162,7 +27162,7 @@ function wtFleetList(db2) {
     ["RB-1", "RB-4", "RB-11"].forEach((u) => add("boat", u));
     ["Ski-1", "Ski-2"].forEach((u) => add("ski", u));
   }
-  return a.filter((x) => x && x.id).map((x) => ({ id: wtStr(x.id, 60), unit: wtStr(x.unit, 20) || "Unit", assetNo: wtStr(x.assetNo ?? "", 30), type: ["truck", "atv", "boat", "ski", "trailer"].includes(x.type) ? x.type : "atv", status: ["ok", "due", "out", "shop"].includes(x.status) ? x.status : "ok", assigned: wtStr(x.assigned ?? "", 40) }));
+  return a.filter((x) => x && x.id).map((x) => ({ id: wtStr(x.id, 60), unit: wtStr(x.unit, 20) || "Unit", assetNo: wtStr(x.assetNo ?? "", 30), type: ["truck", "atv", "boat", "ski", "trailer"].includes(x.type) ? x.type : "atv", status: ["ok", "due", "out", "shop", "pickup"].includes(x.status) ? x.status : "ok", assigned: wtStr(x.assigned ?? "", 40) }));
 }
 // Stand/Vehicle log (Joey 2026-12-18): due for guards on a stand or ATV today, until they send their own.
 var WT_STAND_RE = /stand|tower|\batv\b|daily\s*check/i;
@@ -27457,7 +27457,7 @@ function agencySnap(db2, gid) {
   // Fleet
   let fleet = [];
   try { fleet = wtFleetList(db2); } catch {}
-  const fleetDown = fleet.filter((x) => x.status === "out" || x.status === "shop").map((x) => ({ unit: x.unit, status: x.status }));
+  const fleetDown = fleet.filter((x) => x.status === "out" || x.status === "shop" || x.status === "pickup").map((x) => ({ unit: x.unit, status: x.status }));
   const fleetDue = fleet.filter((x) => x.status === "due").map((x) => ({ unit: x.unit, status: x.status }));
   // Training this week: B units + LG average against each guard's required points
   const tr = readDoc(db2, "config", "training") ?? {};
@@ -28102,7 +28102,7 @@ function pushSvgIn(v) {
   return out;
 }
 var PUSH_FL_F = { status: "Status", unit: "Unit", assetNo: "Asset number", type: "Type", model: "Make / model", assigned: "Assigned to", lastService: "Last service", usage: "Miles / hours", desc: "Description" };
-var PUSH_FL_ST = { ok: "In Service", due: "Maintenance Due", out: "Out of Service", shop: "In the Shop" };
+var PUSH_FL_ST = { ok: "In Service", due: "Maintenance Due", out: "Out of Service", shop: "In the Shop", pickup: "Ready for Pickup" };
 var pushIsSv = (g) => /^B\d/i.test(String(g));
 function pushDcText(c) {
   const who = String(c.who || "A guard"), where = c.where ? ` (${c.where})` : "";
