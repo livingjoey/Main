@@ -27671,11 +27671,11 @@ function pushEncrypt(sub, payload) {
   head[20] = as.length;
   return Buffer.concat([head, as, ct]);
 }
-async function pushOne(db2, sub, payload, urgency = "normal") {
+async function pushOne(db2, sub, payload, urgency = "normal", ttl = 86400) {
   try {
     const r = await fetch(sub.endpoint, {
       method: "POST",
-      headers: { "content-encoding": "aes128gcm", "content-type": "application/octet-stream", ttl: "86400", urgency, authorization: `vapid t=${pushJwt(db2, sub.endpoint)}, k=${pushKeys(db2).pub}` },
+      headers: { "content-encoding": "aes128gcm", "content-type": "application/octet-stream", ttl: String(ttl), urgency, authorization: `vapid t=${pushJwt(db2, sub.endpoint)}, k=${pushKeys(db2).pub}` },
       body: pushEncrypt(sub, JSON.stringify(payload)),
       signal: AbortSignal.timeout(15e3)
     });
@@ -27730,9 +27730,9 @@ var pushForget = (db2, g) => run(db2, "DELETE FROM push_state WHERE k LIKE ? OR 
 // Watch-friendly extras (Joey picked style B, 2026-12-19): today/tomorrow alerts replace their older card, one action chip
 // on Android/Wear OS (iPhone ignores it), high urgency for overdue and same-day changes.
 var PUSH_TAG = { today: "today", sched: "tmrw", sv_overdue: "sv_overdue" };
-var PUSH_ACT = { logs: "Open log", overdue: "Open log", clean: "Open log", today: "My schedule", sched: "My schedule", timeoff: "My schedule", sv_fleet: "Open Fleet", sv_daily: "Open schedule", sv_sched: "Open schedule", sv_overdue: "Open Watchtower", sv_tor: "Open requests", sv_dispute: "Open Watchtower", gear: "Sign for it", missing: "Open", proj: "Open Projects" };
-var PUSH_HIGH = /* @__PURE__ */ new Set(["missing", "overdue", "message", "today", "sv_overdue"]);
-async function pushSend(db2, { type, guards, title, body: text, url = "/", by = "", tag = "", act = "" }) {
+var PUSH_ACT = { logs: "Open log", overdue: "Open log", clean: "Open log", today: "My schedule", sched: "My schedule", timeoff: "My schedule", sv_fleet: "Open Fleet", sv_daily: "Open schedule", sv_sched: "Open schedule", sv_overdue: "Open Watchtower", sv_tor: "Open requests", sv_dispute: "Open Watchtower", gear: "Sign for it", missing: "Open", proj: "Open Projects", wtlog: "Open" };
+var PUSH_HIGH = /* @__PURE__ */ new Set(["missing", "overdue", "message", "today", "sv_overdue", "wtlog"]);
+async function pushSend(db2, { type, guards, title, body: text, url = "/", by = "", tag = "", act = "", acts, ttl }) {
   tag = tag || PUSH_TAG[type] || "", act = act || PUSH_ACT[type] || "";
   const R = pushRules(db2), always = type === "message" || type === "test" || type === "missing";
   if (!always && (!R.enabled || !type.startsWith("sv_") && R.types[type === "clean" ? "logs" : type] === false)) return null;
@@ -27746,7 +27746,7 @@ async function pushSend(db2, { type, guards, title, body: text, url = "/", by = 
   const logId = run(db2, "INSERT INTO push_log (day, type, title, body, url, by) VALUES (?, ?, ?, ?, ?, ?)", beachToday(), type, title.slice(0, 120), text.slice(0, 400), url, String(by ?? "").slice(0, 80)).lastId;
   await Promise.all(use.map(async (s) => {
     const tok = pushCr.randomBytes(12).toString("base64url");
-    const st = await pushOne(db2, s, { title, body: text, url, tok, tag, act }, PUSH_HIGH.has(type) ? "high" : "normal");
+    const st = await pushOne(db2, s, { title, body: text, url, tok, tag, act, acts }, PUSH_HIGH.has(type) ? "high" : "normal", ttl);
     run(db2, "INSERT INTO push_deliv (log_id, guard, sub_id, status, tok) VALUES (?, ?, ?, ?, ?)", logId, s.guard, s.id, st, tok);
   }));
   return logId;
@@ -27907,11 +27907,12 @@ async function pushTick(db2) {
   pushBusy = true;
   try {
     const today = beachToday();
-    run(db2, "DELETE FROM push_state WHERE (k LIKE 'd|%' OR k LIKE 'L|%') AND substr(k, -10) < ?", today);
+    run(db2, "DELETE FROM push_state WHERE (k LIKE 'd|%' OR k LIKE 'L|%' OR k LIKE 'M|%') AND substr(k, -10) < ?", today);
     const R = pushRules(db2);
     if (!R.enabled) return;
     const guards = all(db2, "SELECT DISTINCT guard FROM push_subs WHERE guard NOT LIKE 'ADMIN:%'").map((r) => r.guard);
     const now = pushHM(), quiet = pushQuiet(R, now);
+    await mpRemindTick(db2, today, now, quiet);
     if (guards.length) {
       await pushLogsTick(db2, R, guards, today, now, quiet);
       await pushSchedTick(db2, R, guards, today, quiet);
@@ -28210,14 +28211,24 @@ self.addEventListener("push", (e) => {
   try { d = e.data ? e.data.json() : {}; } catch (_) { d = { body: e.data ? e.data.text() : "" }; }
   const o = { body: d.body || "", icon: "/icon-192.png", badge: "/badge-96.png", data: { url: d.url || "/", tok: d.tok || "" } };
   if (d.act) o.actions = [{ action: "open", title: d.act }];
+  if (d.acts) { o.actions = d.acts; o.requireInteraction = true; o.data.keep = { title: d.title, body: o.body, tag: d.tag }; }
   if (d.tag) { o.tag = d.tag; o.renotify = true; }
   e.waitUntil(self.registration.showNotification(d.title || "Beach Patrol", o));
   self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((ws) => ws.forEach((c) => c.postMessage({ pushNew: true }))).catch(() => {});
 });
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();
-  const { url, tok } = e.notification.data || {};
+  const { url, tok, keep } = e.notification.data || {};
+  const acts = e.notification.actions, act = e.action;
   e.waitUntil((async () => {
+    // Watchtower reminder buttons: answer from the notification itself, without opening the Hub.
+    if (keep && (act === "done" || act === "snooze")) {
+      let ok = false;
+      try { ok = (await fetch("/public/push/wtlog", { method: "POST", headers: { "content-type": "application/json", "x-requested-with": "bps" }, body: JSON.stringify({ tok, act }) })).ok; } catch (_) {}
+      if (!ok) return self.registration.showNotification(keep.title, { body: "That didn't save. Check your signal and tap again.", icon: "/icon-192.png", badge: "/badge-96.png", tag: keep.tag, renotify: true, requireInteraction: true, actions: acts, data: e.notification.data });
+      const ws = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      return ws.forEach((c) => c.postMessage({ pushNew: true }));
+    }
     if (tok) fetch("/public/push/opened", { method: "POST", headers: { "content-type": "application/json", "x-requested-with": "bps" }, body: JSON.stringify({ tok }) }).catch(() => {});
     const target = new URL(url || "/", self.location.origin).href;
     const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
@@ -28315,6 +28326,50 @@ function mpAlert(db2, r, guards, title, text, by) {
   const ids = to.length ? all(db2, `SELECT DISTINCT guard FROM push_subs WHERE guard IN (${to.map(() => "?").join(",")})`, ...to).length : 0;
   return { people: to.length, phones: ids };
 }
+// "Log your Incidents in Watchtower" (Joey 2026-12-22): whoever sent a Missing Person report today is reminded at
+// 4:45 PM, then every 5 minutes until they tap Already Done. A report sent after 4:45 starts 5 minutes later.
+// Pushes stop at 8 PM (like the log reminders) and in quiet hours; the card on My schedule stays until midnight.
+// State per guard per day in push_state, M|guard|date: ev = newest report, done = newest report when they tapped
+// Already Done (a later report starts it again), next = not before (ms), snooze = card hidden until then.
+var MPR_FROM = "16:45", MPR_TO = "20:00", MPR_MS = 5 * 6e4;
+var MPR_ACTS = [{ action: "done", title: "Already Done" }, { action: "snooze", title: "Remind me (5 mins)" }];
+var mprKey = (gid) => `M|${gid}|${beachToday()}`;
+function mprReport(db2, gid, id) {
+  const s = pst(db2, mprKey(gid)) ?? { done: 0, next: 0 }, waiting = s.ev > s.done;
+  pstSet(db2, mprKey(gid), { ...s, ev: id, next: waiting ? s.next : pushHM() < MPR_FROM ? 0 : Date.now() + MPR_MS, snooze: false });
+}
+function mprText(db2, gid, s) {
+  const mine = all(db2, "SELECT at FROM missing_events WHERE by = ? AND id > ? AND id <= ? ORDER BY id", gid, s.done, s.ev).filter((r) => beachToday(new Date(mpIso(r.at))) === beachToday());
+  return mine.length > 1 ? `You sent ${mine.length} missing person reports today.` : mine.length ? `You reported a missing person at ${mpTime(mine[0].at)}.` : "You reported a missing person today.";
+}
+// What My schedule shows, or null when nothing is owed (or it isn't time yet). hide = snoozed: no card, but a
+// tap on a reminder still on the lock screen can answer it.
+function mprView(db2, gid) {
+  const s = pst(db2, mprKey(gid));
+  if (!s || !(s.ev > s.done) || pushHM() < MPR_FROM || !s.sent && !s.snooze && Date.now() < s.next) return null;
+  return { text: mprText(db2, gid, s), hide: !!s.snooze && Date.now() < s.next };
+}
+function mprAnswer(db2, gid, act) {
+  if (act !== "done" && act !== "snooze") throw new HttpErr(400, "Bad answer.");
+  const s = pst(db2, mprKey(gid));
+  if (!s || !(s.ev > s.done)) return { ok: true, done: true };
+  if (act === "done") { pstSet(db2, mprKey(gid), { ...s, done: s.ev, sent: 0, snooze: false }); return { ok: true, done: true }; }
+  const next = Date.now() + MPR_MS;
+  pstSet(db2, mprKey(gid), { ...s, next, snooze: true });
+  return { ok: true, next: new Date(next).toISOString() };
+}
+async function mpRemindTick(db2, today, now, quiet) {
+  if (quiet || now < MPR_FROM || now >= MPR_TO) return;
+  mpTable(db2);
+  for (const r of all(db2, "SELECT k, v FROM push_state WHERE k LIKE 'M|%' AND substr(k, -10) = ?", today)) {
+    const s = JSON.parse(r.v), g = r.k.split("|")[1];
+    if (!(s.ev > s.done) || Date.now() < s.next) continue;
+    // Saved before sending, so a tap that lands mid-send isn't overwritten. Half a tick early keeps it at 5 minutes.
+    pstSet(db2, r.k, { ...s, sent: (s.sent || 0) + 1, next: Date.now() + MPR_MS - 15e3, snooze: false });
+    // Short ttl: a phone that was off gets the latest reminder, not a pile of old ones.
+    await pushSend(db2, { type: "wtlog", guards: [g], tag: "wtlog", ttl: 300, acts: MPR_ACTS, url: `/?pa=wtlog#my/${g}`, title: "Log your Incidents in Watchtower", body: mprText(db2, g, s) });
+  }
+}
 async function mpPublic(res, path, db2, req, method, gid) {
   mpTable(db2);
   const nc = { "cache-control": "no-store" };
@@ -28327,10 +28382,11 @@ async function mpPublic(res, path, db2, req, method, gid) {
     const num = (a) => Number(String(a.displayName ?? a.label ?? a.code ?? "").match(/(\d+)\s*$/)?.[1] ?? 0);
     const stands = [...new Set(all(db2, "SELECT data FROM app_docs WHERE collection = 'assignments' AND data IS NOT NULL").map((r) => JSON.parse(r.data)).filter((a) => a.active !== false && a.kind === "stand").map(num).filter(Boolean))].sort((a, b) => a - b);
     const mine = wtGuardAsg(db2, gid, beachToday()).find((a) => a.kind === "stand");
-    return json(res, 200, { me: gid, sup, open, closed, stands, stand: mine ? num(mine) || null : null, ...extra }, nc);
+    return json(res, 200, { me: gid, sup, open, closed, stands, stand: mine ? num(mine) || null : null, remind: mprView(db2, gid), ...extra }, nc);
   };
   if (method === "GET") return state();
   const b = await body(req);
+  if (path === "/public/missing/remind") { const answer = mprAnswer(db2, gid, b.act); return state({ answer }); }
   const note = (id, kind, text = "") => run(db2, "INSERT INTO missing_updates (event, by, kind, text) VALUES (?, ?, ?, ?)", id, gid, kind, text);
   if (path === "/public/missing/report") {
     const key = String(b.key ?? "");
@@ -28342,6 +28398,7 @@ async function mpPublic(res, path, db2, req, method, gid) {
     const i = mpInfo(b);
     const id = Number(run(db2, "INSERT INTO missing_events (key, by, info) VALUES (?, ?, ?)", key, gid, JSON.stringify(i)).lastId);
     note(id, "report");
+    mprReport(db2, gid, id);
     const seen = mpSeen(i), text = [mpWearing(i), i.swim === "no" ? "Not a swimmer" : i.swim === "yes" ? "Swimmer" : ""].filter(Boolean).join(". ");
     const sent = mpAlert(db2, { id }, duty.all, `Missing: ${mpWho(i)}${i.stand ? `, Stand ${i.stand}` : ""}`, [text, i.loc ? `Last seen ${seen}` : ""].filter(Boolean).join(". ") || `Reported by ${gid}. Open for details.`, gid);
     return state({ id, sent });
@@ -29271,6 +29328,16 @@ function createHostedServer(db2, opts) {
       if (/^[A-Za-z0-9_-]{16}$/.test(tok)) run(db2, "UPDATE push_deliv SET opened_at = datetime('now') WHERE tok = ? AND opened_at IS NULL", tok);
       return json(res, 200, { ok: true });
     }
+    // A button tapped on the Watchtower reminder itself. No PIN there, so the alert's own one-time token says who it is.
+    if (path === "/public/push/wtlog" && method === "POST") {
+      if (req.headers["x-requested-with"] !== "bps") throw new HttpErr(403, "Request refused.");
+      const b2 = await body(req), tok = String(b2.tok ?? "");
+      const d = /^[A-Za-z0-9_-]{16}$/.test(tok) ? get(db2, "SELECT d.guard, l.day FROM push_deliv d JOIN push_log l ON l.id = d.log_id WHERE d.tok = ? AND l.type = 'wtlog'", tok) : null;
+      if (!d) throw new HttpErr(404, "Not found.");
+      run(db2, "UPDATE push_deliv SET opened_at = datetime('now') WHERE tok = ? AND opened_at IS NULL", tok);
+      // Yesterday's leftover notification has nothing to answer.
+      return json(res, 200, d.day === beachToday() ? mprAnswer(db2, d.guard, b2.act) : { ok: true, done: true });
+    }
     if (method === "GET" && Object.hasOwn(HOME_ICONS, path)) {
       const [file, type] = HOME_ICONS[path];
       const full = fileURLToPath(new URL(`./icons/${file}`, import.meta.url));
@@ -29297,7 +29364,7 @@ function createHostedServer(db2, opts) {
         return json(res, 502, { error: "Conditions are unavailable right now." }, { "cache-control": "no-store" });
       }
     }
-    if ((path === "/public/schedule" || path === "/public/agency" || path === "/public/week" || path === "/public/training" || path === "/public/training/captain" || path === "/public/training/history" || path === "/public/watchtower/form" || path === "/public/watchtower/options" || path === "/public/watchtower/crew" || path === "/public/watchtower/last" || path === "/public/watchtower/fleet" || path === "/public/watchtower/me") && method === "GET" || path === "/public/pin" && method === "GET" || path.startsWith("/public/push/") && (method === "GET" || method === "POST") || (path === "/public/tor" || path === "/public/tor/new" || path === "/public/tor/cancel") && (method === "GET" || method === "POST") || path === "/public/gear" && method === "GET" || path === "/public/gear/sign" && method === "POST" || path === "/public/missing" && method === "GET" || /^\/public\/missing\/(report|update|found|reopen|close)$/.test(path) && method === "POST" || (path === "/public/training/log" || path === "/public/training/skill" || path === "/public/training/undo" || path === "/public/watchtower/send" || path === "/public/watchtower/dispute" || path === "/public/pin/setup") && method === "POST") {
+    if ((path === "/public/schedule" || path === "/public/agency" || path === "/public/week" || path === "/public/training" || path === "/public/training/captain" || path === "/public/training/history" || path === "/public/watchtower/form" || path === "/public/watchtower/options" || path === "/public/watchtower/crew" || path === "/public/watchtower/last" || path === "/public/watchtower/fleet" || path === "/public/watchtower/me") && method === "GET" || path === "/public/pin" && method === "GET" || path.startsWith("/public/push/") && (method === "GET" || method === "POST") || (path === "/public/tor" || path === "/public/tor/new" || path === "/public/tor/cancel") && (method === "GET" || method === "POST") || path === "/public/gear" && method === "GET" || path === "/public/gear/sign" && method === "POST" || path === "/public/missing" && method === "GET" || /^\/public\/missing\/(report|update|found|reopen|close|remind)$/.test(path) && method === "POST" || (path === "/public/training/log" || path === "/public/training/skill" || path === "/public/training/undo" || path === "/public/watchtower/send" || path === "/public/watchtower/dispute" || path === "/public/pin/setup") && method === "POST") {
       if (method === "POST" && req.headers["x-requested-with"] !== "bps") throw new HttpErr(403, "Request refused.");
       const ip = String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "").split(",").pop().trim();
       const now = Date.now();
