@@ -26322,7 +26322,7 @@ async function aiChat(db2, me, b2) {
   const snapshot = conv.messages.length, notes = conv.notes;
   conv.notes = [];
   // voice: "hub" = Command mode in the drawer (shows every card), true = the Siri Shortcut.
-  const said = b2.voice ? `${text}\n\n[This came by voice${b2.voice === "hub" ? "" : " through Siri"}, so words may be misheard ("LG 34" as "elgee thirty four", "B4" as "before"). If a guard or post is unclear, ask. Answer in at most three short spoken sentences: no lists, tables or markdown.${b2.voice === "hub" ? " Cards are read out after your answer, so don't repeat their details or ask to confirm." : ""}]` : text;
+  const said = b2.voice ? `${text}\n\n[This came by voice${b2.voice === "hub" ? "" : " through Siri"}, so words may be misheard ("LG 34" as "elgee thirty four", "B4" as "before"). If a guard or post is unclear, ask.${b2.voice === "hub" ? "" : " Answer in at most three short spoken sentences: no lists, tables or markdown."}]` : text;
   conv.messages.push({ role: "user", content: pre.length ? `${pre.join("\n")}\n\n${said}` : said });
   aiBusy.add(conv.id); conv.newProps = []; conv.text = b2.voice ? `\u{1F399} ${text}` : text;
   const client = await claudeClient();
