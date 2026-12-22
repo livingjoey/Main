@@ -30395,6 +30395,40 @@ try {
 } catch (err) {
   console.error("[kits] could not add kits:", err);
 }
+// Airway kits are named "Airway Kit ##" (Joey 2026-12-22): "Airway 1", "airway kit #2" and "03" become "Airway Kit 01/02/03".
+// Only the name changes. A name that doesn't fit, or whose number another kit already has, is left alone and logged.
+// Runs at every start and writes only when a name needs it. index.html applies the same rule to newly added kits.
+function airwayKitName(n) {
+  const m = n.match(/^(?:airway)?\s*(?:kit)?\s*(?:#|no\.?|number)?\s*[-:]?\s*(\d+)$/i);
+  return m && Number(m[1]) > 0 ? `Airway Kit ${String(Number(m[1])).padStart(2, "0")}` : null;
+}
+function renameAirwayKits(db2) {
+  return tx(db2, () => {
+    const inv = readDoc(db2, "config", "invmed"), list = inv?.assigned?.airway;
+    if (!Array.isArray(list)) return null;
+    const names = list.map((x) => String(x?.name ?? "").trim().replace(/\s+/g, " "));
+    const taken = new Set(names.filter((n) => airwayKitName(n) === n)), renamed = [], kept = [];
+    const airway = list.map((x, i) => {
+      const to = airwayKitName(names[i]);
+      if (x?.name === to) return x;
+      if (!to || (to !== names[i] && taken.has(to))) {
+        if (names[i]) kept.push(names[i]);
+        return x;
+      }
+      taken.add(to);
+      renamed.push(`${x.name} -> ${to}`);
+      return { ...x, name: to };
+    });
+    if (renamed.length) writeDoc(db2, "config", "invmed", { ...inv, assigned: { ...inv.assigned, airway } });
+    return { renamed, kept };
+  });
+}
+try {
+  const r = renameAirwayKits(db);
+  if (r?.renamed.length || r?.kept.length) console.log("[kits] airway names", JSON.stringify(r));
+} catch (err) {
+  console.error("[kits] could not rename airway kits:", err);
+}
 var server = createHostedServer(db, {
   authSecret: cfg.authSecret,
   setupCode: (process.env.SETUP_CODE ?? "").trim(),
