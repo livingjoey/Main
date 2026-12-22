@@ -26321,9 +26321,10 @@ async function aiChat(db2, me, b2) {
   const pre = [conv.messages.length ? "" : `Today is ${aiDay(today)}. I am admin ${me?.identifier ?? ""}${me?.displayName ? ` (${me.displayName})` : ""}.`, ...conv.notes].filter(Boolean);
   const snapshot = conv.messages.length, notes = conv.notes;
   conv.notes = [];
-  // voice: "hub" = Command mode in the drawer (shows every card), true = the Siri Shortcut.
+  // voice: "hub" = the mic in the drawer (shows every card), true = the Siri Shortcut.
   const said = b2.voice ? `${text}\n\n[This came by voice${b2.voice === "hub" ? "" : " through Siri"}, so words may be misheard ("LG 34" as "elgee thirty four", "B4" as "before"). If a guard or post is unclear, ask.${b2.voice === "hub" ? "" : " Answer in at most three short spoken sentences: no lists, tables or markdown."}]` : text;
-  conv.messages.push({ role: "user", content: pre.length ? `${pre.join("\n")}\n\n${said}` : said });
+  const cmd = b2.command ? "\n\n[Sent with the Command button: draft every change in it now with the propose_ tools. Ask only if a guard, post or day is unclear.]" : "";
+  conv.messages.push({ role: "user", content: `${pre.length ? `${pre.join("\n")}\n\n` : ""}${said}${cmd}` });
   aiBusy.add(conv.id); conv.newProps = []; conv.text = b2.voice ? `\u{1F399} ${text}` : text;
   const client = await claudeClient();
   const A = claudeSdk.default;
