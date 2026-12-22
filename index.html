@@ -10527,7 +10527,7 @@ window.leadOpen=async({form,lg,me,opts,staffing,send,toast,closed})=>{
   const hm=()=>local(new Date()).slice(11),wday=()=>when().toLocaleDateString("en-US",{weekday:"short",month:"short",day:"numeric"}),wtime=()=>when().toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit"});
   // Read again each time the staffing or the review is opened, so a change made meanwhile is in the report. Sections edited by hand stay as typed.
   async function loadStaff(){const d=day(),n=++sn;serr="";if(stf?.date!==d)stf=null;try{const r=await staffing(d);if(n===sn)stf=r}catch(e){if(n===sn){stf=null;serr=e?.message||"Couldn't read the schedule."}}if(n===sn&&!dead&&/^(stf|rv)$/.test(cur().id)&&edit==null)draw()}
-  const gtext=g=>g.rows.map(r=>`${g.k==="sup"?"":r.l+": "}${r.text||r.g.map(x=>x.id+(x.note?` (${x.note})`:"")).join(", ")||"Nobody assigned"}`).join("\n");
+  const gtext=g=>g.rows.map(r=>`${g.k==="sup"?"":r.l+": "}${r.text||r.g.map(x=>x.id+(x.name?" "+x.name:"")+(x.note?` (${x.note})`:"")).join(", ")||"Nobody assigned"}`).join("\n");
   const groups=()=>{const e=sed();if(stf?.published)return stf.groups.map(g=>({...g,text:e[g.k]??gtext(g),ed:e[g.k]!=null})).filter(g=>g.text.trim()||g.ed);return stf||serr?[{k:"all",t:"Staffing",rows:[],text:e.all||"",ed:true}]:[]};
   const offs=()=>["Sick","Out"].map(l=>{const n=stf?.groups?.find(g=>g.k==="off")?.rows.find(r=>r.l===l)?.g.length;return n?`${n} ${l.toLowerCase()}`:""}).filter(Boolean),head=()=>stf?.published&&!groups().some(g=>g.ed)?[`${stf.onDuty} on duty`,...offs()].join(", "):"";
   /* ---------- the text for Watchtower ---------- */
@@ -10536,10 +10536,12 @@ window.leadOpen=async({form,lg,me,opts,staffing,send,toast,closed})=>{
   /* [{it, parts:[{h heading, x text}]}] and where each one went */
   function texts(){
     const S=P.S,by=new Map(),went={},vals=Object.values(S),fall=s=>S[s]||S[s.split(".")[0]]||S["rem."+s.split(".")[1]]||(s.startsWith("stf")&&S[Object.keys(S).find(k=>k.startsWith("stf"))])||S.rem||S.ot||S[Object.keys(S).find(k=>k.startsWith("rem"))]||vals.find(i=>i.format&&/para|long|multi/i.test(i.format))||vals[0];
-    const put=(s,h,x)=>{const it=fall(s),own=it===S[s];(by.get(it)||by.set(it,[]).get(it)).push({h,x,own});went[s]=own||it===S[s.split(".")[0]]?"":it.label||it.title};
+    const put=(s,h,x,as)=>{const it=fall(s),own=!as&&it===S[s];(by.get(it)||by.set(it,[]).get(it)).push({h,x,own});went[s]=own||it===S[s.split(".")[0]]?"":it.label||it.title};
     const gs=groups(),hd=head();
     if(hd)put("stf","Staffing",hd);
-    for(const g of gs)if(g.text.trim())put(g.k==="all"?"stf":"stf."+g.k,g.k==="all"?"Staffing":g.t,g.text.trim());
+    const gk=g=>g.k==="all"?"stf":"stf."+g.k,full=gs.filter(g=>g.text.trim());
+    // The main staffing box always lists the staff, never only the number, even when each beach has a box of its own (Joey 2026-12-22).
+    for(const g of full){if(S.stf&&fall(gk(g))!==S.stf)put("stf",g.t,g.text.trim(),true);put(gk(g),g.k==="all"?"Staffing":g.t,g.text.trim())}
     for(const b of ALL){const x=lines(b),r=b.s.split(".")[0],inc=r==="inc",it=S[b.s]||S[r];if(x||inc||S[b.s]?.required)put(b.s,(inc?"Incidents, ":b.s.startsWith("rem.")?"Remarks, ":"")+b.t,x||(it?.required||inc?b.none==="Nothing added"?"None":b.none:""))}
     const flat=i=>i.format&&!/para|long|multi|area|text$/i.test(i.format),out=new Map();
     for(const[it,p]of by){const only=p.length===1&&p[0].own,same=r=>p.every(q=>q.own||q.h.startsWith(r)),sh=h=>same("Incidents, ")||same("Remarks, ")?h.replace(/^(Incidents|Remarks), /,""):h;
@@ -10568,7 +10570,7 @@ window.leadOpen=async({form,lg,me,opts,staffing,send,toast,closed})=>{
   function box(b){
     const l=list(b.s),a=A.add?.s===b.s?A.add:null,sub=a?`New ${b.one}`:l.length?plural(l.length,b.one):b.none;
     return`<section class="mt-c ${b.c}${l.length?" ok":""}"><button type="button" class="ld-b" data-add="${b.s}" aria-expanded="${!!a}"><i>${I(IC[b.ic],26,1.9)}</i><span><b>${b.t}</b><small>${sub}</small></span>${a?"":`<em>${PLUS}Add</em>`}</button>${sorted(b).map(e=>`<div class="ld-e"><p>${b.time?`<b>${[e.type,clock(e.time)].filter(Boolean).join(" · ")}</b>`:""}${esc(e.x)}</p><button type="button" data-del="${b.s}" data-i="${l.indexOf(e)}" aria-label="Remove this ${b.one}">${I(XP,16)}</button></div>`).join("")}${a?`<div class="ld-a">${b.type?`<span class="ld-l">Type</span><div class="mt-g" role="group" aria-label="Type" style="grid-template-columns:repeat(4,minmax(0,1fr))">${TYPES.map(([t,i])=>`<button type="button" class="${a.type===t?"on":""}${t.length>9?" sm":""}" data-ty="${t}" aria-pressed="${a.type===t}">${I(i,22)}<span>${t}</span></button>`).join("")}</div>`:""}${b.time?`<span class="ld-l">Time</span>${a.pick?`<input type="time" class="mt-in" data-ti aria-label="Time" value="${a.time||hm()}">`:`<div class="ld-t">${a.time?"":"<q>NOW</q>"}${clock(a.time||hm())}<button type="button" class="ld-k" data-ct aria-label="Change time">Change</button></div>`}`:""}<label class="ld-l" for="ld-tx">${b.lab}</label><textarea class="mt-in" id="ld-tx" data-tx maxlength="2000" placeholder="Tap to type">${esc(a.x)}</textarea><div class="ld-y"><button type="button" data-can>Cancel</button><button type="button" class="sv" data-sv>${b.add}</button></div></div>`:""}</section>`}
-  const chip=(g,off)=>`<span class="ld-g${off?" out":g.note?" ch":""}">${esc(g.id)}${g.note?`<small>${esc(g.note)}</small>`:""}</span>`;
+  const chip=(g,off)=>`<span class="ld-g${off?" out":g.note?" ch":""}">${esc(g.id)}${g.name?` ${esc(g.name)}`:""}${g.note?`<small>${esc(g.note)}</small>`:""}</span>`;
   function staff(){
     if(!stf&&!serr)return'<div class="ld-s">Reading the schedule…</div>';
     const gs=groups(),today=day()===ny(new Date()),nm=today?"today's":`${wday()}'s`,noteb=gs.some(g=>g.ed&&g.k!=="all");
@@ -10586,7 +10588,7 @@ window.leadOpen=async({form,lg,me,opts,staffing,send,toast,closed})=>{
     const{went}=texts(),n=s=>went[s]?`<small>Goes under “${esc(went[s])}” in Watchtower</small>`:"",sec=(p,r)=>`<section class="mt-v" style="--h:${p.hue}"><h3>${p.id==="rep"?"Report":p.t}<button type="button" data-go="${pages.indexOf(p)}" aria-label="Change ${p.t}">Change</button></h3><dl>${r.map(([a,b,x])=>`<div class="w"><dt>${esc(a)}</dt><dd>${esc(b)}${x||""}</dd></div>`).join("")}</dl></section>`;
     return pages.slice(0,-1).map(p=>{
       if(p.id==="rep")return sec(p,[["Reporter and date",`${uok?who()||(P.user?"Pick your name":lg):"Loading…"}${who()&&!who().includes(lg)?` (${lg})`:""} · ${wday()}, ${wtime()}`]]);
-      if(p.id==="stf"){if(!stf&&!serr)return sec(p,[["On duty","Reading the schedule…"]]);const g=groups(),h=head();return sec(p,g.some(x=>x.ed)?g.map(x=>[x.t,x.text.trim()||"Nothing to report",n(x.k==="all"?"stf":"stf."+x.k)]):[["On duty",[stf.onDuty,...offs()].join(" · "),n("stf")]])}
+      if(p.id==="stf"){if(!stf&&!serr)return sec(p,[["On duty","Reading the schedule…"]]);const g=groups(),h=head();return sec(p,[...h?[["On duty",[stf.onDuty,...offs()].join(" · "),n("stf")]]:[],...g.map(x=>[x.t,x.text.trim()||"Nothing to report",n(x.k==="all"?"stf":"stf."+x.k)])])}
       if(p.id==="more")return sec(p,more.map(i=>[i.t,mtext(i)||"None"]));
       const b=BOX[p.id],full=b.filter(x=>list(x.s).length||p.id==="inc");return sec(p,full.length?full.map(x=>[x.t,lines(x)||x.none,n(x.s)]):[[p.t,p.id==="rem"?"No remarks":"Nothing added"]])}).join("")}
   function draw(top){
