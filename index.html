@@ -3940,9 +3940,9 @@ function wtAttest(dlg,send){D(".wt-att",dlg)?.remove();let ov=document.createEle
   ${wtG?`<div class="wt-attwho">Signing as <b>${dl(wtG.lg)}</b></div>`:`<label class="wt-attwho wt-attas">Signing as <input class="wt-asin" maxlength="8" autocomplete="off" spellcheck="false" value="${dl(bpMeGuard()?.lgNumber??"")}" placeholder="Guard #" aria-label="Your guard number"></label>`}<label class="wt-attpin"><span>Your PIN</span><input type="password" inputmode="numeric" autocomplete="off" maxlength="4" placeholder="••••" disabled></label>
   <div class="wt-attbar"><button type="button" class="wt-allyes" data-swt="Slide to agree & send" data-swd="Signed · sending…">Agree and send</button></div>
   <p class="wt-atterr" hidden></p>${wtG?'<p class="wt-attforgot">Forgot your PIN? Ask a supervisor to reset it.</p>':""}<button type="button" class="wt-attcancel">Back to review</button></div>`;
-  dlg.append(ov);{let sq=D(".wt-fh",dlg)?.dataset.sq||"",hd=D(".wt-atthd",ov);if(sq&&hd){hd.dataset.sq=sq;let m=document.createElement("span");m.className="wt-sqmark in";m.setAttribute("aria-hidden","true");sq==="rt"?(m.innerHTML=D(".wt-fh .wt-sqmark",dlg)?.innerHTML??"",m.classList.add("wt-rtmark")):m.textContent=wtRoman(Number(sq));hd.prepend(m)}}let tx=D(".wt-atttext",ov),pin=D(".wt-attpin input",ov),bar=D(".wt-attbar",ov),btn=D(".wt-allyes",ov),er=D(".wt-atterr",ov),read=!1,busy=!1;
+  dlg.append(ov);{let sq=D(".wt-fh",dlg)?.dataset.sq||"",hd=D(".wt-atthd",ov);if(sq&&hd){hd.dataset.sq=sq;let m=document.createElement("span");m.className="wt-sqmark in";m.setAttribute("aria-hidden","true");sq==="rt"?(m.innerHTML=D(".wt-fh .wt-sqmark",dlg)?.innerHTML??"",m.classList.add("wt-rtmark")):m.textContent=wtRoman(Number(sq));hd.prepend(m)}}let tx=D(".wt-atttext",ov),pin=D(".wt-attpin input",ov),bar=D(".wt-attbar",ov),btn=D(".wt-allyes",ov),er=D(".wt-atterr",ov),read=!1,busy=!1,born=Date.now();
   wtSwipe(btn);let sw=D(".wt-swipe",ov),asin=D(".wt-asin",ov),lock=()=>{let off=!read||!pin.value.trim()||busy||(!!asin&&!asin.value.trim());bar.classList.toggle("locked",off);sw&&(sw.tabIndex=off?-1:0)};
-  let chk=()=>{if(read)return;if(tx.scrollTop+tx.clientHeight>=tx.scrollHeight-4){read=!0;ov.classList.add("read");pin.disabled=!1;setTimeout(()=>pin.focus({preventScroll:!0}),50);lock()}};
+  let chk=()=>{if(read)return;if(tx.scrollTop+tx.clientHeight>=tx.scrollHeight-4){read=!0;ov.classList.add("read");pin.disabled=!1;setTimeout(()=>pin.focus({preventScroll:!0}),Math.max(380,born+1500-Date.now()));lock()}};
   tx.addEventListener("scroll",chk,{passive:!0});requestAnimationFrame(chk);pin.addEventListener("input",()=>{pin.value=pin.value.replace(/\s/g,"");er.hidden=!0;lock()});
   pin.addEventListener("keydown",e=>{e.key==="Enter"&&e.preventDefault()});asin&&asin.addEventListener("input",()=>{er.hidden=!0;lock()});
   let close=()=>{ov.classList.add("out");setTimeout(()=>ov.remove(),200)};D(".wt-attcancel",ov).onclick=()=>{busy||close()};
@@ -8371,6 +8371,27 @@ kick();
 @keyframes wtbShake{0%,100%{translate:0}20%{translate:-10px}40%{translate:9px}60%{translate:-6px}80%{translate:4px}}
 .wtb-big.red svg{animation:wtbShake .45s ease}
 @media (prefers-reduced-motion:reduce){.wt-att.wtb-att .wt-attcard,.wtb-rim,.wtb-flare,.wt-att.wtb-att .wt-atthd b{animation:none}.wtb-metal{display:none}}
+/* PIN drawer (Joey 2026-12-22): opens by itself at the end of the statement, leaves on the right PIN. Keys are .mp-kp, the Missing Person Age pad. */
+.wt-att.wtb-att .wt-attcard{transition:transform .32s cubic-bezier(.2,.9,.3,1)}
+.wt-att.wtb-att .wt-attpin{cursor:pointer}.wt-att.wtb-att .wt-attpin input{pointer-events:none}
+.wtb-pd{position:absolute;left:0;right:0;bottom:0;z-index:20;margin:0 auto;width:min(560px,100%);padding:12px 16px calc(16px + env(safe-area-inset-bottom));border-radius:22px 22px 0 0;border-top:1.5px solid #cfd8e3;background:#f3f6fa;color:#0b2346;box-shadow:0 -12px 34px rgba(11,35,70,.22);outline:none;animation:wtbPdUp .34s cubic-bezier(.2,.9,.3,1)}
+@keyframes wtbPdUp{from{transform:translateY(100%)}}
+.wtb-pd.bye{transform:translateY(105%);transition:transform .28s cubic-bezier(.5,0,.8,.5)}
+.wtb-pdh{display:flex;align-items:center;gap:10px}.wtb-pdh div{flex:1;min-width:0}
+.wtb-pdh b{display:block;font:700 19px var(--ld-display,'Montserrat'),sans-serif}.wtb-pdh span{font-size:13.5px;color:#51607a}
+.wtb-pdh span b{display:inline;font:600 13px 'JetBrains Mono',monospace;background:#e6ebf2;border-radius:6px;padding:2px 6px;color:#0b2346}
+.wtb-pd .wtb-pdx{width:44px;height:44px;flex:none;border-radius:50%;border:1.5px solid #cfd8e3;background:#fff;color:#51607a;display:grid;place-items:center;padding:0;cursor:pointer}
+.wtb-pdm{min-height:20px;margin:8px 0 10px;text-align:center;font-size:13.5px;font-weight:600;color:#b3122b}
+.wtb-pd .wtb-pins{margin-top:10px}.wtb-pd .wtb-pins i{width:52px;height:54px}
+.wtb-pd .wtb-pins i.c{border-color:#1e6fb3;box-shadow:0 0 0 3px rgba(30,111,179,.15)}
+.wtb-pd.chk .wtb-pins i{opacity:.55}
+.wtb-pd.no .wtb-pins{animation:wtbPdShake .42s ease}.wtb-pd.no .wtb-pins i{background:#fde8eb;border-color:#e2697b;color:#c8102e;box-shadow:none}
+.wtb-pd.yes .wtb-pins i{background:#e8f6ee;border-color:#5dbb88;color:#0f7a43;box-shadow:none}
+@keyframes wtbPdShake{0%,100%{transform:none}20%{transform:translateX(-10px)}40%{transform:translateX(9px)}60%{transform:translateX(-6px)}80%{transform:translateX(4px)}}
+.wtb-pd .mp-kp button{color:#0b2346;cursor:pointer;user-select:none;-webkit-user-select:none}.wtb-pd .mp-kp button:active{background:#dcebf8;border-color:#7fb0da}
+.wtb-pd .mp-kp .tx{display:grid;place-items:center;background:#e6ebf2}
+@media (max-height:740px){.wtb-pd .wtb-pins i{width:46px;height:46px}.wtb-pdm{margin:6px 0 7px}}
+@media (prefers-reduced-motion:reduce){.wtb-pd,.wtb-pd.no .wtb-pins{animation:none}.wtb-pd.bye,.wt-att.wtb-att .wt-attcard{transition:none}}
 </style>
 <script>
 /* Style B forms + attestation shield (Joey 2026-12-19). Watches for the Watchtower wizard and its attestation sheet; never touches the Daily Logs landing page. */
@@ -8428,13 +8449,31 @@ function att(ov){if(ov._wtb)return;ov._wtb=1;ov.classList.add("wtb-att");let car
   let off=()=>{let c=card.getBoundingClientRect(),r=(ic||stl).getBoundingClientRect();return[r.left+r.width/2-(c.left+c.width/2),r.top+r.height/2-(c.top+c.height/2)]};
   let grow=()=>{let[x,y]=off();frost.animate([{opacity:0},{opacity:1}],{duration:red?1:300,fill:"forwards"});big.animate([{opacity:1,transform:`translate(${x}px,${y}px) scale(.07)`},{opacity:1,transform:"translate(0,0) scale(1.06)",offset:.75},{opacity:1,transform:"none"}],{duration:red?1:600,easing:"cubic-bezier(.3,.8,.3,1)",fill:"forwards"});requestAnimationFrame(()=>big.classList.add("scan"))};
   let shrink=()=>{let[x,y]=off();frost.animate([{opacity:1},{opacity:0}],{duration:red?1:380,fill:"forwards"});return big.animate([{opacity:1,transform:"none"},{opacity:0,transform:`translate(${x}px,${y}px) scale(.07)`}],{duration:red?1:480,easing:"cubic-bezier(.5,0,.7,.4)",fill:"forwards"}).finished.catch(()=>{}).then(()=>big.classList.remove("scan","green","red"))};
-  async function verify(){let id=(asin?.value||"").trim().toUpperCase()||(localStorage.getItem("bps-quick-last-id")||"");let p=pin.value.trim(),my=++run;grow();
-    let res="skip";try{let w=String($('.wt-attwho b',ov)?.textContent||id).trim().toUpperCase()||id;if(w){let r=await fetch(`/public/pin?id=${encodeURIComponent(w)}`,{credentials:"omit",headers:{"x-requested-with":"bps","x-guard-id":w,"x-access-pin":p}});res=r.ok?"ok":r.status===401?"bad":"skip"}}catch{res="skip"}
-    await wait(750);if(my!==run)return shrink();
-    if(res==="bad"){big.classList.add("red");navigator.vibrate?.([30,40,30]);await wait(700);await shrink();pin.value="";paint();er.classList.remove("ok");er.textContent="That PIN is not right.";er.hidden=!1;pin.focus();return}
+  /* PIN drawer: types into the PIN box, so everything that listens to that box keeps working */
+  let pad=null,padBusy=!1,padLive=0;pin.readOnly=!0;pin.setAttribute("inputmode","none");
+  let who=()=>String(asin?asin.value:$(".wt-attwho b",ov)?.textContent||"").trim().toUpperCase(),
+    padPaint=()=>{if(!pad)return;let n=pin.value.length;$$(".wtb-pins i",pad).forEach((b,k)=>{b.textContent=k<n?"•":"";b.classList.toggle("f",k<n);b.classList.toggle("c",k===Math.min(n,3))})},
+    padSay=t=>{pad&&($(".wtb-pdm",pad).textContent=t)},
+    padKey=n=>{if(!pad||padBusy||Date.now()<padLive)return;let v=n==="d"?pin.value.slice(0,-1):(pin.value+n).slice(0,4);if(v===pin.value)return;padSay("");navigator.vibrate?.(5);pin.value=v;pin.dispatchEvent(new Event("input",{bubbles:!0}))},
+    padOpen=()=>{if(pad||padBusy||ok||pin.disabled||ov.classList.contains("sending")||!ov.isConnected)return;if(asin&&!asin.value.trim()){asin.focus();return}
+      let P=pad=document.createElement("div");P.className="wtb-pd";P.tabIndex=-1;P.setAttribute("role","dialog");P.setAttribute("aria-label","Enter your PIN");padLive=Date.now()+250; /* a finger still scrolling can't hit a key */
+      P.innerHTML=`<div class="wtb-pdh"><div><b>Enter your PIN</b><span>Signing as <b></b></span></div><button type="button" class="wtb-pdx" aria-label="Hide the number pad"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9l7 7 7-7"/></svg></button></div><div class="wtb-pins" aria-hidden="true"><i></i><i></i><i></i><i></i></div><p class="wtb-pdm" role="status"></p><div class="mp-kp">${[1,2,3,4,5,6,7,8,9].map(n=>`<button type="button" data-n="${n}">${n}</button>`).join("")}<span></span><button type="button" data-n="0">0</button><button type="button" class="tx" data-n="d" aria-label="Delete"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5h11v14H9l-6-7z"/><path d="M12.5 9.5l4.5 5M17 9.5l-4.5 5"/></svg></button></div>`;
+      $(".wtb-pdh span b",P).textContent=who();P.onclick=e=>{let b=e.target.closest("[data-n]");b?padKey(b.dataset.n):e.target.closest(".wtb-pdx")&&!padBusy&&padClose()};
+      if(!er.hidden&&!er.classList.contains("ok")&&/pin/i.test(er.textContent))padSay(er.textContent);ov.append(P);padPaint();P.focus({preventScroll:!0});
+      let o=ov.getBoundingClientRect(),over=tx.getBoundingClientRect().bottom+12-(o.bottom-P.offsetHeight),room=card.getBoundingClientRect().top-o.top-8;over>0&&room>0&&(card.style.transform=`translateY(${-Math.min(over,room)}px)`)},
+    padClose=async()=>{let P=pad;if(!P)return;pad=null;card.style.transform="";P.classList.add("bye");await wait(280);P.remove()};
+  pin.addEventListener("focus",padOpen);lab.addEventListener("click",e=>{e.preventDefault();padOpen()});
+  ov.addEventListener("keydown",e=>{if(!pad||e.target===asin||e.ctrlKey||e.metaKey||e.altKey)return;if(/^\d$/.test(e.key)||e.key==="Backspace"){e.preventDefault();padKey(e.key==="Backspace"?"d":e.key)}else if(e.key==="Escape"){e.preventDefault();e.stopPropagation();padBusy||padClose()}});
+  async function verify(){padBusy=!0;try{await check()}finally{padBusy=!1}}
+  async function check(){let why="",id=(asin?.value||"").trim().toUpperCase()||(localStorage.getItem("bps-quick-last-id")||"");let p=pin.value.trim(),my=++run;pad?.classList.add("chk");
+    let res="skip";try{let w=String($('.wt-attwho b',ov)?.textContent||id).trim().toUpperCase()||id;if(w){let r=await fetch(`/public/pin?id=${encodeURIComponent(w)}`,{credentials:"omit",headers:{"x-requested-with":"bps","x-guard-id":w,"x-access-pin":p}});res=r.ok?"ok":r.status===401?"bad":"skip";res==="bad"&&(why=(await r.json().catch(()=>null))?.error||"")}}catch{res==="bad"||(res="skip")}
+    pad?.classList.remove("chk");if(my!==run)return;
+    if(res==="bad"){navigator.vibrate?.([30,40,30]);pad?.classList.add("no");padSay(!why||/not right/i.test(why)?"That PIN is not right. Try again.":why);await new Promise(r=>setTimeout(r,650));pad?.classList.remove("no");pin.value="";paint();padPaint();return}
+    pad?.classList.add("yes");await wait(260);await padClose();if(my!==run)return;grow();await wait(750);if(my!==run)return shrink();
     big.classList.add("green");navigator.vibrate?.(12);await wait(900);if(my!==run)return shrink();await shrink();ok=!0;ov.classList.add("wtb-ok");bar.classList.remove("wtb-hold");$("em",sp).textContent=res==="ok"?"✓ Verified":"✓ PIN entered"}
-  pin.addEventListener("input",()=>{paint();if(ok||run){ok=!1;ov.classList.remove("wtb-ok");bar.classList.add("wtb-hold");run++}if(/^\d{4}$/.test(pin.value.trim())&&(!asin||asin.value.trim()))verify()});
-  asin&&asin.addEventListener("input",()=>{ok&&(ok=!1,ov.classList.remove("wtb-ok"),bar.classList.add("wtb-hold"))});
+  pin.addEventListener("input",()=>{paint();padPaint();if(ok||run){ok=!1;ov.classList.remove("wtb-ok");bar.classList.add("wtb-hold");run++}if(/^\d{4}$/.test(pin.value.trim())&&(!asin||asin.value.trim()))verify()});
+  asin&&asin.addEventListener("input",()=>{pin.value="";paint();padPaint();run++;ok&&(ok=!1,ov.classList.remove("wtb-ok"),bar.classList.add("wtb-hold"))});
+  asin&&asin.addEventListener("change",padOpen);
   /* a temp PIN that needs set-up clears the box: start over */
   new MutationObserver(()=>{pin.value||(paint(),ok&&(ok=!1,ov.classList.remove("wtb-ok"),bar.classList.add("wtb-hold")))}).observe(er,{attributes:!0,childList:!0,subtree:!0});
   paint()}
