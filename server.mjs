@@ -23459,6 +23459,18 @@ function personType(lgNumber, shiftsOverride) {
   const t = /^B\d/i.test(lgNumber) ? { label: "Supervisor", shiftsPerWeek: 4, hoursPerShift: 10, start: "08:00", end: "18:00" } : { label: "Lifeguard", shiftsPerWeek: 5, hoursPerShift: 8, start: "09:00", end: "17:00" };
   return typeof shiftsOverride === "number" ? { ...t, shiftsPerWeek: shiftsOverride } : t;
 }
+// Shift hours per guard (Joey 2026-12-22): personnel `shiftSets`, same rule as shOn in index.html.
+// A set with a `to` covers only those days and wins over a "from that date on" set; no set = the default for the ID.
+function shiftOn(p, date) {
+  const base = personType(String(p?.lgNumber ?? ""), p?.shiftsPerWeek);
+  let open = null, few = null;
+  for (const x of Array.isArray(p?.shiftSets) ? p.shiftSets : []) {
+    if (!x || typeof x.from !== "string" || x.from > date || !/^\d{2}:\d{2}$/.test(x.start || "") || !/^\d{2}:\d{2}$/.test(x.end || "") || x.end <= x.start) continue;
+    if (x.to) { if (x.to >= date) few = x; } else if (!open || x.from >= open.from) open = x;
+  }
+  const x = few ?? open;
+  return x ? { ...base, start: x.start, end: x.end, hoursPerShift: fmtH((mins(x.end) - mins(x.start)) / 60), custom: true } : base;
+}
 var mins = (hhmm2) => {
   const [h, m] = hhmm2.split(":").map(Number);
   return h * 60 + (m || 0);
@@ -25303,7 +25315,6 @@ function personalWeek(input) {
   const isPub = (k) => input.weeks.get(k)?.status === "published";
   const slotTo = /* @__PURE__ */ new Map();
   for (const a of input.assignments) for (const s of a.slots) slotTo.set(s.id, { a, slot: s.name ?? "" });
-  const t = personType(person.lgNumber, person.shiftsPerWeek);
   const ctx = {
     id: person.id,
     lgNumber: person.lgNumber,
@@ -25339,6 +25350,7 @@ function personalWeek(input) {
       const evTime = (a) => w.eventTimes?.[`${a.id}|${date2}`] ?? null;
       const onShift = placed.some((x) => x.a.kind !== "extra");
       const events = units.filter((x) => x.a.kind === "extra");
+      const t = shiftOn(person, date2);
       const h = dayHours(t, onShift, events.map((x) => evTime(x.a)));
       const main = stands[0]?.a ?? units.find((x) => x.a.kind !== "extra")?.a;
       const firstEv = events.map((x) => evTime(x.a)).find(Boolean);
@@ -25355,8 +25367,8 @@ function personalWeek(input) {
           }
           return x.a.kind === "boat" && x.slot === "Captain" ? `${x.a.displayName} \xB7 Captain` : x.a.displayName;
         }),
-        start: main ? hhmm(main.startTime) ?? hhmm(t.start) : wholeEv ? hhmm(t.start) : firstEv ? hhmm(firstEv.start) : null,
-        end: main ? hhmm(main.endTime) ?? hhmm(t.end) : wholeEv ? hhmm(t.end) : firstEv ? hhmm(firstEv.end) : null,
+        start: main ? (t.custom ? null : hhmm(main.startTime)) ?? hhmm(t.start) : wholeEv ? hhmm(t.start) : firstEv ? hhmm(firstEv.start) : null,
+        end: main ? (t.custom ? null : hhmm(main.endTime)) ?? hhmm(t.end) : wholeEv ? hhmm(t.end) : firstEv ? hhmm(firstEv.end) : null,
         hours: h.hours,
         eventHours: h.extra,
         ...extras(date2),
@@ -25926,7 +25938,7 @@ function aiGuard(db2, input) {
   const ctx = aiCtx(db2), f = aiFindGuard(ctx, input.guard);
   if (f.err) return f.err;
   const p = f.p, today = beachToday(), ws = weekStartOf(today);
-  const lines = [`${aiLg(p)}${p.active === false ? " (inactive)" : ""}`, `Certifications: ${(p.certs ?? []).join(", ") || "none"}`, `Regular days off: ${(p.daysOff ?? []).map((i) => AI_DAYS[i]).filter(Boolean).join(", ") || "none"}`];
+  const lines = [`${aiLg(p)}${p.active === false ? " (inactive)" : ""}`, `Certifications: ${(p.certs ?? []).join(", ") || "none"}`, `Regular days off: ${(p.daysOff ?? []).map((i) => AI_DAYS[i]).filter(Boolean).join(", ") || "none"}`, `Shift hours today: ${((t) => `${t.start}-${t.end}, ${t.hoursPerShift} h`)(shiftOn(p, today))}`];
   const to = aiDocs(db2, "timeoff").filter((t) => String(t.personnelId) === String(p.id) && String(t.endDate ?? "") >= addDays(today, -7)).sort((a, b) => String(a.startDate).localeCompare(String(b.startDate)));
   lines.push(`Time off (recent and upcoming): ${to.map((t) => `${t.startDate}${t.endDate !== t.startDate ? ` to ${t.endDate}` : ""} ${t.type ?? ""}${t.note ? ` (${t.note})` : ""}`).join("; ") || "none"}`);
   for (const base of [ws, addDays(ws, 7)]) {
@@ -28568,11 +28580,6 @@ function arRateOn(p, d) {
   for (const x of h) if (x.from <= d) r = x.rate;
   return typeof r === "number" ? r : null;
 }
-// Same shift rules as the page's overtime counter (fns Nt/$s/_s/bpoDay in index.html).
-function arShift(lg, spw) {
-  const r = /^B\d/i.test(lg) ? { shiftsPerWeek: 4, hoursPerShift: 10, start: "08:00", end: "18:00" } : { shiftsPerWeek: 5, hoursPerShift: 8, start: "09:00", end: "17:00" };
-  return typeof spw === "number" ? { ...r, shiftsPerWeek: spw } : r;
-}
 var arMin = (s) => { const [h, m] = s.split(":").map(Number); return h * 60 + (m || 0); };
 var arQ = (h) => Math.round(h * 4) / 4;
 // Joey 2026-12-22: a guard logged Sick / Out is taken off their post; the log keeps the removed entries in `off`.
@@ -28619,13 +28626,14 @@ function arTimecard(db2, from, to) {
   for (let ws = weekStartOf(from); ws <= to; ws = addDays(ws, 7)) { const w = readDoc(db2, "weeks", ws); if (w) wmap.set(ws, w); }
   const days = [], weeks = new Map();
   for (const p of people) {
-    const lg = String(p.lgNumber), sh = arShift(lg, p.shiftsPerWeek), s0 = arMin(sh.start), s1 = arMin(sh.end), hp = sh.hoursPerShift;
+    const lg = String(p.lgNumber);
     const mine = allToff.filter((t) => String(t.personnelId) === String(p.id));
     // Joey 2026-12-21: overtime starts after 40 hours actually worked in the week (Sat-Fri), so the days of the
     // first week before `from` are walked too (not reported) to carry the week's running total.
     let cum = 0;
     for (let d = weekStartOf(from); d <= to; d = addDays(d, 1)) {
       const ws = weekStartOf(d), w = wmap.get(ws), pre = d < from;
+      const sh = shiftOn(p, d), s0 = arMin(sh.start), s1 = arMin(sh.end), hp = sh.hoursPerShift;
       if (d === ws) cum = 0;
       const uniq = [...new Map((w ? [...Object.values(w.entries ?? {}), ...offEntries(w, d, p.id)] : []).filter((e) => e && e.date === d && String(e.personnelId) === String(p.id)).map((e) => slotInfo.get(String(e.slotId))).filter(Boolean).map((a) => [String(a.id), a])).values()];
       const chg = w ? Object.values(w.dailyChanges ?? {}).filter((c) => c && c.id && c.date === d && String(c.personnelId) === String(p.id)) : [];
@@ -28744,10 +28752,9 @@ function arCollect(db2, from, to) {
   const wmap = new Map(weeks);
   for (const p of people) {
     if (!p.lgNumber) continue;
-    const sh = arShift(String(p.lgNumber), p.shiftsPerWeek);
     const mine = allToff.filter((t) => String(t.personnelId) === String(p.id));
     for (let d = from; d <= to; d = addDays(d, 1)) {
-      const w = wmap.get(weekStartOf(d));
+      const w = wmap.get(weekStartOf(d)), sh = shiftOn(p, d);
       const posts = w ? [...Object.values(w.entries ?? {}), ...offEntries(w, d, p.id)].filter((e) => e && e.date === d && String(e.personnelId) === String(p.id)).map((e) => slotInfo.get(String(e.slotId))?.a).filter(Boolean) : [];
       const uniq = [...new Map(posts.map((a) => [String(a.id), a])).values()];
       const chg = w ? Object.values(w.dailyChanges ?? {}).filter((c) => c && c.date === d && String(c.personnelId) === String(p.id)) : [];
@@ -28799,7 +28806,7 @@ function arCollect(db2, from, to) {
   // Timecard audit (same rules as the Personnel profile Timecard card)
   Object.assign(D, arTimecard(db2, from, to));
   // Personnel (state when saved)
-  D.personnel = people.slice().sort((a, b) => arStr(a.lgNumber).localeCompare(arStr(b.lgNumber), void 0, { numeric: true })).map((p) => ({ id: arStr(p.lgNumber), name: arStr(p.name), active: p.active === false ? "no" : "yes", certs: (p.certs || []).join(" "), daysOff: [...arDaysOff(p, to)].sort().map((i) => AR_DOW[i]).join(" "), shiftsPerWeek: p.shiftsPerWeek ?? "", partTime: p.partTime ? "yes" : "", newHire: p.newHire ? "yes" : "", captain: p.captain ? "yes" : "", watchtowerId: arStr(p.wtId), $hourly: arRateOn(p, to) ?? "", $otRate: arRateOn(p, to) == null ? "" : arOt(arRateOn(p, to)), $rateHistory: Array.isArray(p.rateHistory) ? p.rateHistory.map((x) => `${x.from} ${x.rate}`).join("; ") : "" }));
+  D.personnel = people.slice().sort((a, b) => arStr(a.lgNumber).localeCompare(arStr(b.lgNumber), void 0, { numeric: true })).map((p) => ({ id: arStr(p.lgNumber), name: arStr(p.name), active: p.active === false ? "no" : "yes", certs: (p.certs || []).join(" "), daysOff: [...arDaysOff(p, to)].sort().map((i) => AR_DOW[i]).join(" "), shiftsPerWeek: p.shiftsPerWeek ?? "", shiftHours: ((t) => `${t.start}-${t.end}`)(shiftOn(p, to)), partTime: p.partTime ? "yes" : "", newHire: p.newHire ? "yes" : "", captain: p.captain ? "yes" : "", watchtowerId: arStr(p.wtId), $hourly: arRateOn(p, to) ?? "", $otRate: arRateOn(p, to) == null ? "" : arOt(arRateOn(p, to)), $rateHistory: Array.isArray(p.rateHistory) ? p.rateHistory.map((x) => `${x.from} ${x.rate}`).join("; ") : "" }));
   // Raw docs for restoring (pay fields are stripped on download unless asked for)
   const raw = {
     weeks: Object.fromEntries(weeks),
