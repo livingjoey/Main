@@ -4850,7 +4850,7 @@ document.addEventListener("visibilitychange",gvrBack);
    bps:pull comes just before the page reloads. Unsaved admin changes cancel the reload; otherwise keep the shown week and day.
    bps:soft gets fresh data into the open page without a reload. */
 addEventListener("bps:pull",e=>{
-  if(tlDirty()||wtLs.dirty||D("#c-save")?.disabled===!1)return e.preventDefault();
+  if(tlDirty()||wtLs.dirty||D("#c-save")?.disabled===!1||tlG.mq?.ans.length&&!tlG.mq.res&&/^quiz-/.test(tlG.cat||"")||mtrS.add&&mtrS.addName.trim())return e.preventDefault();
   try{sessionStorage.setItem("bps.pull",JSON.stringify({week:Z.weekStart,day:wdc.day,at:Date.now()}))}catch{}});
 addEventListener("bps:soft",gvrBack);
 // Another view may show a copy loaded earlier: show it, and check it straight away when it is over 5s old.
