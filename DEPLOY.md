@@ -145,3 +145,17 @@ The hub can call Claude from the server. The key stays on Render and never reach
 3. Signed in as an admin, open `/store/claude/status` on your hub's address (it should say `"connected": true`), then `/store/claude/test` for a one-line reply from Claude.
 
 Optional: `CLAUDE_MODEL` picks a different model (default `claude-opus-5-5`).
+
+---
+
+## Read-only key (optional)
+
+`HUB_READ_KEY` lets Claude look at live hub data at `/ro/...`. It can't change anything: those addresses use a database connection that SQLite itself opens read-only, answer only GET, and never contact Watchtower or send alerts.
+
+1. Make a long random value (at least 32 characters; a password manager's generator works). Don't paste it into a chat or commit it.
+2. In Render, open **beach-patrol-scheduler** → **Environment** → **Add environment variable**: key `HUB_READ_KEY`, value the random text → **Save, rebuild, and deploy**.
+3. In the Claude project's cloud environment settings, add a **network secret** for host `beach-patrol-scheduler.onrender.com`, header `X-Hub-Read-Key`, with the same value.
+
+`GET /ro` lists the addresses. **Turn it off:** delete the variable in Render. **Change it:** replace the value in both places.
+
+Never returned: passwords, PINs, alert subscriptions and keys, pay, contact details, time off, form answers, who was sick, missing persons' names or descriptions, B units' training, and typed notes about people. Each use is written to the Render log without the key.
