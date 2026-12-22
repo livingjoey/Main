@@ -25702,6 +25702,27 @@ function bwxSrf(text) {
     weather: field("Weather")
   };
 }
+// Sunrise / sunset for a local date (YYYY-MM-DD), NOAA solar equations, to the nearest minute. Computed here because the NWS
+// /points lookup that carries these times is cached for 24 h and often still holds yesterday's.
+function bwxSun(lat, lon, date) {
+  const rad = Math.PI / 180, day0 = Date.parse(`${date}T00:00:00Z`);
+  const at = (sign) => {
+    let ms = day0 + (720 - 4 * lon) * 6e4;
+    for (let i = 0; i < 3; i++) {
+      const T = (ms / 864e5 + 2440587.5 - 2451545) / 36525;
+      const L = (280.46646 + T * (36000.76983 + T * 3032e-7)) % 360 * rad, M = (357.52911 + T * (35999.05029 - 1537e-7 * T)) * rad;
+      const e = 0.016708634 - T * (42037e-9 + 1267e-10 * T), om = (125.04 - 1934.136 * T) * rad;
+      const C = (1.914602 - T * 4817e-6) * Math.sin(M) + 0.019993 * Math.sin(2 * M) + 289e-6 * Math.sin(3 * M);
+      const lam = L + (C - 569e-5 - 478e-5 * Math.sin(om)) * rad, eps = (23.439291 - 0.0130042 * T + 256e-5 * Math.cos(om)) * rad;
+      const dec = Math.asin(Math.sin(eps) * Math.sin(lam)), y = Math.tan(eps / 2) ** 2;
+      const eqt = 4 / rad * (y * Math.sin(2 * L) - 2 * e * Math.sin(M) + 4 * e * y * Math.sin(M) * Math.cos(2 * L) - y * y / 2 * Math.sin(4 * L) - 1.25 * e * e * Math.sin(2 * M));
+      const ha = Math.acos(Math.cos(90.833 * rad) / (Math.cos(lat * rad) * Math.cos(dec)) - Math.tan(lat * rad) * Math.tan(dec)) / rad;
+      ms = day0 + (720 - 4 * lon - eqt + sign * 4 * ha) * 6e4;
+    }
+    return new Date(Math.round(ms / 6e4) * 6e4).toISOString();
+  };
+  return { rise: at(-1), set: at(1) };
+}
 async function bwxBuild(B, bwxCache) {
   const now = Date.now();
   const P = bwxParts(new Date(now));
@@ -25711,7 +25732,6 @@ async function bwxBuild(B, bwxCache) {
   const jobs = {
     grid: bwxGet(`https://api.weather.gov/gridpoints/${B.grid}`),
     fc: bwxGet(`https://api.weather.gov/gridpoints/${B.grid}/forecast`),
-    pt: bwxGet(`https://api.weather.gov/points/${B.lat},${B.lon}`),
     srf: bwxGet(`https://api.weather.gov/products/types/SRF/locations/${BWX.srfOffice}/latest`),
     tide: bwxGet(`${co}&product=predictions&datum=MLLW&interval=hilo&station=${BWX.tideSta}&begin_date=${ymd}&end_date=${tmr}`),
     water: bwxGet(`${co.replace("lst_ldt", "gmt")}&product=water_temperature&date=latest&station=${BWX.tempSta}`)
@@ -25733,10 +25753,7 @@ async function bwxBuild(B, bwxCache) {
     const cur = per.find((p) => Date.parse(p.endTime) > now) || per[0];
     if (cur) out.sky = cur.shortForecast || "";
   } catch {}
-  try {
-    const a = got.pt?.v?.properties?.astronomicalData;
-    if (a && bwxParts(new Date(a.sunrise)).date === P.date) out.sun = { rise: a.sunrise, set: a.sunset };
-  } catch {}
+  out.sun = bwxSun(B.lat, B.lon, P.date);
   try { if (got.srf) out.surfZone = bwxSrf(got.srf.v.productText); } catch (e) { console.warn("[conditions] srf parse", e.message); }
   try {
     const list = (got.tide?.v?.predictions || []).map((p) => ({ t: p.t.replace(" ", "T"), type: p.type === "H" ? "H" : "L", ft: Number(p.v) }));
