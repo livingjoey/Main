@@ -27462,6 +27462,93 @@ function wtCleanRange(db2, from, to) {
   }
   return { from, to, today, built: !!cForm, cleanHour: WT_CLEAN_HOUR, days: out };
 }
+// ---------- Log Report (Joey 2026-12-22): Personnel › one guard's logs, day by day, over their whole history ----------
+// Each day is work / off (regular day off) / toff (time off) / sick / out / none (not on a published schedule). Only a work
+// day can have a missed log, by the same rules as the Overview: Squad Check-out on SQ-4 / SQ-11, Daily Check Out on a stand
+// or ATV, Training every working day, each on the days ticked in the Log schedule. The Cleaning Log is one send for everyone,
+// so it is listed for whoever sent it and never counts as missed. Days before WT_MISSED_FROM only list what was logged.
+var LR_SKILL = { rescue: "Rescues", dive: "Dive", medical: "Medical", vehicle: "Vehicle / Vessel", swift: "Swiftwater", other: "Other training" };
+var LR_CAT = { land: "Land workout", swim: "Swim workout", paddle: "Paddle workout" };
+function logReport(db2, pid, me) {
+  const docs = (c) => all(db2, "SELECT id, data FROM app_docs WHERE collection = ? AND data IS NOT NULL", c).map((r) => ({ _id: String(r.id), ...JSON.parse(r.data) }));
+  const people = docs("personnel"), p = people.find((x) => String(x.id ?? x._id) === String(pid));
+  if (!p) throw new HttpErr(404, "That person isn't in Personnel anymore.");
+  const lg = String(p.lgNumber ?? "").toUpperCase(), today = beachToday(), now = lsNowHM(), LS = logSched(db2);
+  const isMe = (e) => e && String(e.personnelId) === String(pid);
+  // What B units trained is only for captains (same rule as the training ledger); other admins see that a log was made.
+  const aid = String(me?.identifier ?? "").toUpperCase(), aids = new Set([aid, aid.replace(/^BEACH\s*0*(\d+)$/, "B$1")]);
+  const detail = !/^B\d/.test(lg) || people.some((x) => x.active !== false && x.captain === true && aids.has(String(x.lgNumber ?? "").toUpperCase()));
+  // Logs: day -> kind -> [{ at, wt, t }]
+  const logs = new Map();
+  const add = (day, k, at, wt, t = "") => {
+    if (!day || !lg) return;
+    if (!logs.has(day)) logs.set(day, {});
+    (logs.get(day)[k] ??= []).push({ at, ...wt ? { wt: 1 } : {}, ...t ? { t } : {} });
+  };
+  const forms = wtGuardForms(db2), sq = forms.find((f) => /squad/i.test(f.name)), st = wtStandForm(db2), cl = forms.find((f) => /clean/i.test(f.name));
+  const others = [];
+  for (const f of forms) {
+    const k = f === sq ? "checkout" : st && f.id === st.id ? "stand" : f === cl ? "clean" : `f:${f.id}`;
+    if (k.startsWith("f:")) others.push({ k, name: f.name });
+    for (const r of wtLogRows(db2, f.id, "2000-01-01")) if (r.by === lg) add(r.day, k, r.at, r.src === "wt");
+  }
+  const types = new Map((readDoc(db2, "config", "training")?.types ?? []).filter(Boolean).map((t) => [String(t.id), t]));
+  const utc = (v) => wtDayOf(String(v).replace(" ", "T") + "Z");
+  for (const r of all(db2, "SELECT workout, created_at FROM training_logs WHERE UPPER(guard) = ? ORDER BY created_at", lg)) {
+    const w = utc(r.created_at);
+    w && add(w.day, "training", w.at, false, detail ? wtStr(types.get(String(r.workout))?.name ?? "Workout", 120) : "");
+  }
+  const optT = (o) => Array.isArray(o) && o.length ? `: ${o.join(", ")}` : "";
+  for (const r of all(db2, "SELECT kind, options, created_at FROM training_skill_logs WHERE UPPER(guard) = ? ORDER BY created_at", lg)) {
+    const w = utc(r.created_at);
+    let o = [];
+    try { o = JSON.parse(r.options || "[]"); } catch {}
+    w && add(w.day, "training", w.at, false, detail ? `${LR_SKILL[r.kind] ?? "Training"}${optT(o)}` : "");
+  }
+  const wt = wttRows(db2, "2000-01-01", "9999-12-31", lg);
+  for (const r of wt.physical) add(r.date, "training", r.at, true, detail ? LR_CAT[r.cat] ?? "Workout" : "");
+  for (const r of wt.skills) add(r.date, "training", r.at, true, detail ? r.kind === "other" ? r.title : `${LR_SKILL[r.kind] ?? "Training"}${optT(r.options)}` : "");
+  // Schedule
+  const slotAsg = new Map();
+  for (const a of docs("assignments")) for (const sl of Array.isArray(a.slots) ? a.slots : []) slotAsg.set(String(sl.id), a);
+  const weeks = new Map(docs("weeks").filter((w) => w.status === "published").map((w) => [w._id, w]));
+  const toff = docs("timeoff").filter((t) => String(t.personnelId) === String(pid));
+  const disp = new Map(wtDisputes(db2, "2000-01-01", "9999-12-31").filter((d) => d.lg === lg).map((d) => [`${d.day}|${d.kind}`, d.text]));
+  let first = [...logs.keys()].filter((d) => d <= today).sort()[0] ?? today;
+  for (const w of weeks.values()) for (const e of [...Object.values(w.entries ?? {}), ...Object.values(w.dailyChanges ?? {})]) if (isMe(e) && e.date && e.date < first) first = e.date;
+  const days = [];
+  for (let d = first; d <= today; d = addDays(d, 1)) {
+    const w = weeks.get(weekStartOf(d)), L = logs.get(d) ?? {};
+    const on = w ? Object.values(w.entries ?? {}).filter((e) => isMe(e) && e.date === d) : [];
+    const chg = w ? Object.values(w.dailyChanges ?? {}).filter((c) => isMe(c) && c.date === d) : [];
+    const asgOf = (es) => [...new Map(es.map((e) => slotAsg.get(String(e.slotId))).filter(Boolean).map((a) => [String(a.id ?? a._id), a])).values()];
+    const mine = asgOf(on), sick = chg.find((c) => c.kind === "sick"), out = chg.find((c) => c.kind === "out");
+    const tod = toff.filter((t) => t.startDate <= d && t.endDate >= d), away = tod.find((t) => !["extra_workday", "swap_in"].includes(t.type));
+    const offDay = !tod.some((t) => t.type === "swap_in" || t.type === "extra_workday") && arDaysOff(p, d).has(arDow(d));
+    const outAll = out && !["Late In", "Early Out"].includes(out.reason);
+    let s = "none", why = "";
+    if (sick && (!on.length || sick.whole !== false)) { s = "sick"; why = "Sick"; }
+    else if (out && (!on.length || outAll)) { s = "out"; why = wtStr(out.reason || "Out", 60); }
+    else if (away) { s = "toff"; why = away.type === "swap_off" ? "Swapped off" : PUSH_TOFF[away.type] ?? "Time off"; }
+    else if (mine.length) s = "work";
+    else if (w && offDay) { s = "off"; why = "Regular day off"; }
+    const need = {};
+    if (s === "work") {
+      const squad = mine.some((a) => a.kind === "medical" && WT_CHECKOUT_SQUADS.includes(String(a.displayName || a.code).match(/\d+/)?.[0] ?? ""));
+      const stand = mine.some((a) => a.kind === "stand" || /\batv\b/i.test(`${a.displayName ?? ""} ${a.code ?? ""}`));
+      for (const [k, yes] of [["checkout", squad && sq], ["stand", stand && st], ["training", true]]) {
+        if (!yes || L[k] || !lsDayOn(LS, k, d)) continue;
+        if (disp.has(`${d}|${k}`)) need[k] = "disputed";
+        else if (d === today) need[k] = k !== "training" && now >= LS[k].overdue ? "missed" : "due";
+        else if (d >= WT_MISSED_FROM) need[k] = "missed";
+      }
+    }
+    if (s === "none" && !Object.keys(L).length) continue;
+    const posts = (mine.length ? mine : asgOf(offEntries(w, d, pid))).map((a) => wtStr(a.short || a.displayName || a.code, 60));
+    days.push({ d, s, ...why ? { why } : {}, ...posts.length ? { posts } : {}, ...Object.keys(L).length ? { logs: L } : {}, ...Object.keys(need).length ? { need } : {} });
+  }
+  return { pid: String(pid), lg, today, first, missedFrom: WT_MISSED_FROM, detail, others, days };
+}
 // Watchtower Overview (admin): each active guard's assignments for a week and which daily logs were due / sent.
 // Due rules (Joey 2026-12-18): Squad Check-out = on Squad 4/11; Stand/ATV log = on a stand or ATV; Training = every working day.
 // Training comes from the hub's own Training Log tables.
@@ -27655,6 +27742,11 @@ async function watchtowerRoute(res, path, ctx = {}) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || to < from) throw new HttpErr(400, "Pick a month or a year.");
     await Promise.race([wtPullKick(db2, 6e4), new Promise((r) => setTimeout(r, 8e3))]);
     return json(res, 200, wtCleanRange(db2, from, to), { "cache-control": "no-store" });
+  }
+  if (path === "/store/watchtower/log-report" && method === "GET") {
+    const pid = new URL(req.url ?? "/", "http://x").searchParams.get("pid") ?? "";
+    await Promise.race([wtPullKick(db2, 6e4), new Promise((r) => setTimeout(r, 5e3))]);
+    return json(res, 200, logReport(db2, pid, me), { "cache-control": "no-store" });
   }
   if (path === "/store/watchtower/overview" && method === "GET") await Promise.race([wtPullKick(db2, 6e4), new Promise((r) => setTimeout(r, 8e3))]);
   if (path === "/store/watchtower/overview" && method === "GET") return json(res, 200, { ...wtOverview(db2, new URL(req.url ?? "/", "http://x").searchParams.get("week")), missingOpen: mpOpenCount(db2) }, { "cache-control": "no-store" });

@@ -5129,6 +5129,63 @@ ${st("sk","Sick",T.sk[0],`${dy(T.sk[0])} \xB7 ${T.sk[1]} h`)}${st("va","Vacation
 function tcBind(root,p,save){Y("[data-tc-wk]",root).forEach(b=>b.onclick=()=>{let n=Number(b.dataset.tcWk),cur=Z.weekStart,ws=tcWs&&tcWs.pid===p.id?tcWs.ws:cur;tcWs={pid:p.id,ws:n?ze(ws,n):et(Et())},We(!0)});
 let a=D("#tc-audit",root);a&&(a.onclick=()=>{let ws=D(".tc-card",root)?.dataset.tcWs;if(!ws)return;let m={...p.tcAudit??{}},was=!!tcAuditOf(p,ws);was?delete m[ws]:m[ws]={by:Q(),at:new Date().toISOString()};a.disabled=!0;Promise.resolve(save({tcAudit:m},was?`Timecard audit cleared for the week of ${we(ws)}.`:`${p.lgNumber}: timecard audited for the week of ${we(ws)}.`)).then(()=>We(!0));ne(Q(),was?"Cleared timecard audit":"Timecard audited",`${p.lgNumber} \xB7 week of ${ws}`)})}
 
+/* ---------- Log Report (Joey, 2026-12-22) ----------
+   Personnel profile card: which logs this guard did on which days. Day / Week / Month / Year / All time. The server
+   (/store/watchtower/log-report) sends the guard's whole history once; every view is drawn from it. Days off, time off,
+   sick and out days are never counted as missed, the week list leaves them out and the day arrows jump over them. */
+var LR={view:"month",at:"",data:{},busy:{},err:{}},LR_V=[["day","Day"],["week","Week"],["month","Month"],["year","Year"],["all","All time"]];
+var LR_K=[["checkout","Squad Check-out","Squad","S"],["stand","Daily Check Out","Daily","D"],["clean","Cleaning Log","Cleaning","C"],["training","Training Log","Training","T"]];
+var LR_DOW=["Sat","Sun","Mon","Tue","Wed","Thu","Fri"],LR_MON=["January","February","March","April","May","June","July","August","September","October","November","December"];
+var lrCol=d=>(new Date(`${d}T12:00:00Z`).getUTCDay()+1)%7,lrMs=d=>`${d.slice(0,7)}-01`,lrShort=d=>`${LR_MON[+d.slice(5,7)-1].slice(0,3)} ${+d.slice(8)}`;
+var lrMonth=(d,n)=>new Date(Date.UTC(+d.slice(0,4),+d.slice(5,7)-1+n,1,12)).toISOString().slice(0,10);
+var lrTime=l=>!l.at||l.wt&&/T12:00:00\.000Z$/.test(l.at)?"":new Date(l.at).toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit",timeZone:"America/New_York"});
+var lrOff=r=>!r||r.s!=="work"&&!r.logs;
+function lrKinds(D0){return[...LR_K,...D0.others.map(o=>[o.k,o.name,o.name.length>12?`${o.name.slice(0,11)}\u2026`:o.name,(o.name.trim()[0]||"L").toUpperCase()])]}
+async function lrLoad(pid){if(LR.busy[pid])return;LR.busy[pid]=1;LR.err[pid]="";try{let d=await Tr(`/store/watchtower/log-report?pid=${encodeURIComponent(pid)}`);d.by=new Map(d.days.map(x=>[x.d,x]));d.got=Date.now();LR.data={[pid]:d}}catch(e){LR.err[pid]=e?.message||"Couldn't load the logs."}delete LR.busy[pid];lrPaint()}
+function lrPaint(){let c=document.getElementById("p-logrep");if(c)c.innerHTML=lrHtml(c.dataset.pid).value}
+function lrCard(e){if(!e)return"";let d=LR.data[e.id];(!d||Date.now()-d.got>6e4||d.lg!==String(e.lgNumber).toUpperCase())&&!LR.err[e.id]&&setTimeout(()=>lrLoad(String(e.id)),0);return y`<section class="card lr-card" id="p-logrep" aria-label="Log Report" data-pid="${e.id}">${lrHtml(e.id)}</section>`}
+/* first and last day of the current view */
+function lrRange(D0){let a=LR.at,v=LR.view;if(v==="day")return[a,a];if(v==="week"){let w=et(a);return[w,ze(w,6)]}if(v==="month"){let m=lrMs(a);return[m,ze(lrMonth(m,1),-1)]}if(v==="year")return[`${a.slice(0,4)}-01-01`,`${a.slice(0,4)}-12-31`];return[D0.first,D0.today]}
+function lrLabel(D0,[f,t]){let v=LR.view,x=LR.at;if(v==="day")return`${["Saturday","Sunday","Monday","Tuesday","Wednesday","Thursday","Friday"][lrCol(x)]}, ${lrShort(x)}, ${x.slice(0,4)}`;if(v==="week")return`${lrShort(f)} \u2013 ${lrShort(t)}, ${t.slice(0,4)}`;if(v==="month")return`${LR_MON[+x.slice(5,7)-1]} ${x.slice(0,4)}`;if(v==="year")return x.slice(0,4);return`Since ${lrShort(f)}, ${f.slice(0,4)}`}
+/* where the arrows go; "" = nothing further that way. Day arrows skip days off. */
+function lrStep(D0,n){let v=LR.view,x=LR.at;if(v==="day"){let L0=D0.days.filter(r=>!lrOff(r)&&(n<0?r.d<x:r.d>x));return L0.length?(n<0?L0[L0.length-1]:L0[0]).d:""}
+  let to=v==="week"?ze(et(x),7*n):v==="month"?lrMonth(x,n):v==="year"?`${+x.slice(0,4)+n}-01-01`:"";if(!to)return"";
+  let end=v==="week"?ze(to,6):v==="month"?ze(lrMonth(to,1),-1):`${to.slice(0,4)}-12-31`;return to>D0.today||end<D0.first?"":to}
+function lrSum(D0,[f,t]){let R=D0.days.filter(r=>r.d>=f&&r.d<=t),k={},o={work:0,off:0,away:0,done:0,miss:0,k};for(let r of R){r.s==="work"?o.work++:r.s==="off"?o.off++:r.s!=="none"&&o.away++;
+  for(let[id]of lrKinds(D0)){let z=k[id]??={n:0,miss:0,due:0,disp:0};if(r.logs?.[id]){z.n++;id!=="clean"&&!id.startsWith("f:")&&r.s==="work"&&r.d>=D0.missedFrom&&o.done++}let q=r.need?.[id];q==="missed"?(z.miss++,o.miss++):q==="due"?z.due++:q==="disputed"&&z.disp++}}return o}
+/* one colour for a whole day (year and all time) */
+function lrTone(r){if(!r)return"";let q=Object.values(r.need??{}),m=q.includes("missed"),l=!!r.logs;return m?l?"part":"miss":l?"done":q.includes("disputed")?"disp":r.s==="work"?q.includes("due")?"due":"work":"off"}
+var LR_TONE={done:"logs done",part:"some logs missed",miss:"logs missed",disp:"missed log disputed",due:"logs due",work:"worked, no log",off:"off"};
+var LR_ST={done:"done",missed:"missed",due:"due",disputed:"disputed"};
+function lrMarks(D0,r,big){if(!r)return"";return lrKinds(D0).map(([id,name,sh,ch])=>{let l=r.logs?.[id],q=l?"done":r.need?.[id];if(!q)return"";let tm=l?lrTime(l[0]):"";
+  return y`<span class="lr-m lr-${q}" title="${name}: ${LR_ST[q]}${tm?` ${tm}`:""}"><i aria-hidden="true">${q==="done"?L("check",11):q==="missed"?L("x",11):""}</i><b class="lr-l">${big?name:sh}</b><b class="lr-c" aria-hidden="true">${ch}</b>${big&&l?y`<small>${[tm,l.length>1?`\xD7${l.length}`:""].filter(Boolean).join(" ")}</small>`:big&&q!=="missed"?y`<small>${LR_ST[q]}</small>`:""}</span>`})}
+function lrMonthView(D0,[f,t]){let c=[];for(let i=0;i<lrCol(f);i++)c.push(y`<div class="lr-d lr-pad"></div>`);
+  for(let d=f;d<=t;d=ze(d,1)){let r=D0.by.get(d),fut=d>D0.today,off=r&&r.s!=="work"&&r.s!=="none";
+    c.push(fut?y`<div class="lr-d lr-fut"><span class="lr-n">${+d.slice(8)}</span></div>`:y`<button type="button" class="lr-d${off?" lr-doff":""}${d===D0.today?" lr-tod":""}" data-lrday="${d}" aria-label="${lrShort(d)}${r?.why?`, ${r.why}`:""}: ${LR_TONE[lrTone(r)]??"not scheduled"}"><span class="lr-n">${+d.slice(8)}${off?y`<em>${r.s==="off"?"Off":r.s==="sick"?"Sick":r.s==="out"?"Out":"Time off"}</em>`:""}</span><span class="lr-ms">${lrMarks(D0,r)}</span></button>`)}
+  return y`<div class="lr-cal"><div class="lr-hd">${LR_DOW.map(x=>y`<span>${x}</span>`)}</div><div class="lr-g">${c}</div></div>`}
+function lrMini(D0,m){let c=[],e=ze(lrMonth(m,1),-1);for(let i=0;i<lrCol(m);i++)c.push(y`<span></span>`);for(let d=m;d<=e;d=ze(d,1)){let r=D0.by.get(d),k=lrTone(r);c.push(d>D0.today||!r?y`<span class="lr-x">${+d.slice(8)}</span>`:y`<button type="button" class="lr-x lr-x-${k}${d===D0.today?" lr-tod":""}" data-lrday="${d}" title="${lrShort(d)}: ${r.why||LR_TONE[k]}" aria-label="${lrShort(d)}: ${r.why||LR_TONE[k]}">${+d.slice(8)}</button>`)}
+  let s=lrSum(D0,[m,e]);return y`<div class="lr-mini"><button type="button" class="lr-mh" data-lrmonth="${m}"><b>${LR_MON[+m.slice(5,7)-1]}</b><small>${s.done+s.miss?`${s.done} of ${s.done+s.miss} done`:""}</small></button><div class="lr-mg">${LR_DOW.map(x=>y`<i>${x[0]}</i>`)}${c}</div></div>`}
+function lrYears(D0,[f,t]){let ys=new Map,lo=lrMs(f<D0.first?D0.first:f),hi=lrMs(t>D0.today?D0.today:t);for(let m=lo;m<=hi;m=lrMonth(m,1)){let Y0=m.slice(0,4);if(LR.view==="all"&&!D0.days.some(r=>r.d.slice(0,7)===m.slice(0,7)))continue;ys.has(Y0)||ys.set(Y0,[]);ys.get(Y0).push(m)}
+  return y`${[...ys].reverse().map(([yr,ms])=>y`${LR.view==="all"?y`<h4 class="lr-yr">${yr}</h4>`:""}<div class="lr-yg">${ms.map(m=>lrMini(D0,m))}</div>`)}<div class="lr-leg">${[["done","All done"],["part","Some missed"],["miss","Missed"],["work","Worked, no log"],["off","Off, sick or out"]].map(([k,n])=>y`<span><i class="lr-x lr-x-${k}"></i>${n}</span>`)}</div>`}
+function lrWeekView(D0,[f]){let on=[],off=[];for(let i=0;i<7;i++){let d=ze(f,i),r=D0.by.get(d);if(d>D0.today)continue;if(!lrOff(r))on.push(r);else off.push(`${LR_DOW[i]} (${r?r.why||"off":"not scheduled"})`)}
+  return y`<div class="lr-wk">${on.length?on.map(r=>y`<button type="button" class="lr-row${r.d===D0.today?" lr-tod":""}" data-lrday="${r.d}"><span class="lr-rd"><b>${LR_DOW[lrCol(r.d)]}</b><small>${+r.d.slice(5,7)}/${+r.d.slice(8)}</small></span><span class="lr-rp">${r.s==="work"?(r.posts??[]).join(", "):r.why||"Not scheduled"}</span><span class="lr-ms">${r.logs||r.need?lrMarks(D0,r,!0):y`<span class="muted small">No log</span>`}</span></button>`):y`<p class="muted lr-empty">No days worked and no logs this week.</p>`}</div>${off.length?y`<p class="muted small lr-skip">Skipped: ${off.join(", ")}</p>`:""}`}
+function lrDayView(D0){let r=D0.by.get(LR.at);if(!r||lrOff(r))return y`<p class="muted lr-empty">${r?.why||"Not scheduled"}. No logs.</p>`;
+  return y`<p class="lr-post"><b>${r.s==="work"?"Working":r.why||"Not scheduled"}</b>${r.posts?.length?` \xB7 ${r.posts.join(", ")}`:""}</p><div class="lr-dl">${lrKinds(D0).map(([id,name])=>{let l=r.logs?.[id],q=l?"done":r.need?.[id]??"na";
+    return y`<div class="lr-li lr-li-${q}"><span class="lr-ic" aria-hidden="true">${q==="done"?L("check",15):q==="missed"?L("x",15):""}</span><div><b>${name}</b>${l?l.map(x=>y`<small>${[lrTime(x),x.t,x.wt?"Watchtower":""].filter(Boolean).join(" \xB7 ")||"Logged"}</small>`):y`<small>${q==="missed"?"Missed":q==="due"?"Due today":q==="disputed"?"Missed, but the guard disputed it":id==="clean"?"Not sent by this guard":r.s==="work"&&r.d<D0.missedFrom?"No log":"Not needed"}</small>`}</div></div>`})}</div>`}
+function lrHtml(pid){let D0=LR.data[pid],head=nav=>y`<div class="lr-head"><h3 class="h3">Log Report</h3><div class="lr-tabs" role="group" aria-label="Show">${LR_V.map(([k,n])=>y`<button type="button" aria-pressed="${LR.view===k}" class="${LR.view===k?"on":""}" data-lrview="${k}">${n}</button>`)}</div>${nav}</div>`;
+  if(!D0)return y`${head("")}<p class="muted lr-empty">${LR.err[pid]?y`${LR.err[pid]} <button type="button" class="btn small" data-lrretry>Try again</button>`:"Loading logs\u2026"}</p>`;
+  LR.at||(LR.at=D0.today);let R=lrRange(D0),S0=lrSum(D0,R),v=LR.view,pv=lrStep(D0,-1),nx=lrStep(D0,1),cur=R[0]<=D0.today&&R[1]>=D0.today,tot=S0.done+S0.miss,pl=(n,w)=>`${n} ${w}${n===1?"":"s"}`;
+  let nav=y`<div class="lr-nav">${v==="all"?"":y`<button type="button" class="icon-btn tc-arr" data-lrgo="${pv}" ${pv?"":$("disabled")} aria-label="Previous ${v}">${L("left",16)}</button>`}<strong>${lrLabel(D0,R)}</strong>${v==="all"?"":y`<button type="button" class="icon-btn tc-arr" data-lrgo="${nx}" ${nx?"":$("disabled")} aria-label="Next ${v}">${L("right",16)}</button><button type="button" class="btn small tw-btn${cur?" tw-on":""}" data-lrgo="${D0.today}" aria-pressed="${cur}">${v==="day"?"Today":`This ${v}`}</button>`}</div>`;
+  return y`${head(nav)}
+  ${v==="day"?"":y`<div class="lr-sum"><div class="lr-tot"><b>${tot?`${S0.done} of ${tot}`:"\u2014"}</b><span>due logs done</span><small>${pl(S0.work,"day")} worked${S0.off?` \xB7 ${S0.off} off`:""}${S0.away?` \xB7 ${S0.away} sick, out or time off`:""}</small></div>${lrKinds(D0).map(([id,name,,ch])=>{let z=S0.k[id]??{n:0,miss:0,disp:0};return y`<div class="lr-st"><span>${v==="month"?y`<i class="lr-key" aria-hidden="true">${ch}</i>`:""}${name}</span><b>${z.n}</b><small class="${z.miss?"lr-bad":""}">${z.miss?`${z.miss} missed`:z.disp?`${z.disp} disputed`:z.n?pl(z.n,"day").replace(/^\d+ /,""):"\u2014"}</small></div>`})}</div>`}
+  ${v==="day"?lrDayView(D0):v==="week"?lrWeekView(D0,R):v==="month"?lrMonthView(D0,R):lrYears(D0,R)}
+  <p class="muted small lr-note">Days off, time off, sick and out days never count as missed.${R[0]<D0.missedFrom?` Missed logs are counted from ${lrShort(D0.missedFrom)}, ${D0.missedFrom.slice(0,4)}; earlier days only show what was logged.`:""}</p>`}
+document.addEventListener("click",ev=>{let b=ev.target.closest?.("#p-logrep button");if(!b||b.disabled)return;let d=b.dataset,pid=b.closest("#p-logrep").dataset.pid,D0=LR.data[pid];
+  if("lrretry"in d){LR.err[pid]="";lrPaint();lrLoad(pid);return}
+  if(d.lrview){LR.view=d.lrview;if(D0&&d.lrview==="day"&&lrOff(D0.by.get(LR.at||D0.today))){let x=D0.days.filter(r=>!lrOff(r)),a=LR.at||D0.today;LR.at=(x.filter(r=>r.d<=a).pop()??x[0]??{d:a}).d}}
+  else if(d.lrgo)LR.at=d.lrgo;else if(d.lrday){LR.at=d.lrday;LR.view="day"}else if(d.lrmonth){LR.at=d.lrmonth;LR.view="month"}else return;
+  lrPaint();let k=d.lrview?`[data-lrview="${d.lrview}"]`:d.lrgo?`[aria-label="${b.getAttribute("aria-label")}"]`:"";k&&document.querySelector(`#p-logrep ${k}`)?.focus({preventScroll:!0})});
+
 /* ---- Projects (Joey 2026-12-20): each supervisor's own task list + month calendar. Captains (Captain Privileges in
    Personnel) can assign a task to specific B units or make it a shared task for all B units; they comment and mark it
    complete, and the captain confirms. Data: /store/projects (server table pj_items). */
@@ -5445,6 +5502,7 @@ ${pk(e)}
     <section class="card gp-card" id="p-gpin" aria-label="Guard PIN" data-pid="${e.id}" data-lg="${e.lgNumber}" data-name="${e.name}"></section>
     ${giCard(e)}
     ${tcCard(e)}
+    ${lrCard(e)}
     <section class="card sal-card" aria-label="Salary">
       <div class="card-head"><h3 class="h3">Salary</h3><span class="sal-pill">${L("lock",12)} Admins only</span></div>
       <div class="sal-row">
@@ -8916,6 +8974,57 @@ html.tor-lock{overflow:hidden}
   mount();
 })();
 </script>
+<style id="lr-css">
+/* Log Report card (Personnel profile, Joey 2026-12-22) */
+.lr-card{--lr-g:#1f6b33;--lr-gb:#e3f5e6;--lr-r:#b3261e;--lr-rb:#fdecea;--lr-a:#8a4b00;--lr-ab:#fff0d6;--lr-off:#e9edf2;display:flex;flex-direction:column;gap:14px;min-width:0}
+:root[data-theme="dark"] .lr-card{--lr-g:#7fd69b;--lr-gb:#14301f;--lr-r:#ff9c93;--lr-rb:#3a1d1b;--lr-a:#f4b860;--lr-ab:#3a2a12;--lr-off:#232c38}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .lr-card{--lr-g:#7fd69b;--lr-gb:#14301f;--lr-r:#ff9c93;--lr-rb:#3a1d1b;--lr-a:#f4b860;--lr-ab:#3a2a12;--lr-off:#232c38}}
+.lr-card button{font:inherit;color:inherit}
+.lr-head{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px}
+.lr-tabs{display:flex;padding:3px;border:1px solid var(--line);border-radius:10px;gap:2px}
+.lr-tabs button{border:0;background:none;padding:6px 12px;border-radius:7px;font-size:13px;font-weight:600;color:var(--muted);cursor:pointer;white-space:nowrap}
+.lr-tabs button.on{background:var(--accent);color:#fff}
+.lr-nav{display:flex;align-items:center;gap:6px;margin-left:auto;font-size:14px}.lr-nav strong{padding:0 4px;white-space:nowrap}.lr-nav button:disabled{opacity:.35;cursor:default}
+.lr-sum{display:grid;grid-template-columns:minmax(170px,1.5fr) repeat(auto-fit,minmax(110px,1fr));gap:8px}
+.lr-sum>div{display:flex;flex-direction:column;gap:2px;padding:9px 11px;border:1px solid var(--line);border-radius:10px;min-width:0}
+.lr-sum span{font-size:12.5px;color:var(--muted)}.lr-sum b{font-size:20px;font-weight:600;font-variant-numeric:tabular-nums}.lr-sum small{font-size:12px;color:var(--muted)}.lr-sum small.lr-bad{color:var(--lr-r);font-weight:600}
+.lr-key{display:none}
+.lr-hd,.lr-g{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+.lr-hd span{font-size:12px;font-weight:600;color:var(--muted);padding:0 4px 4px}
+.lr-d{display:flex;flex-direction:column;gap:5px;min-height:92px;padding:6px;border:1px solid var(--line);border-radius:8px;background:none;text-align:left;min-width:0}
+button.lr-d,.lr-row,.lr-mh,button.lr-x{cursor:pointer}button.lr-d:hover,.lr-row:hover{border-color:var(--accent)}
+.lr-pad{visibility:hidden}.lr-fut{opacity:.4}.lr-d.lr-doff{background:var(--lr-off);border-color:transparent}
+.lr-n{display:flex;justify-content:space-between;gap:4px;font-size:13px;font-weight:600}.lr-n em{font-style:normal;font-weight:500;font-size:12px;color:var(--muted)}
+.lr-tod{outline:2px solid #1f6b33;outline-offset:-1px}
+.lr-ms{display:flex;flex-wrap:wrap;gap:4px;min-width:0}
+.lr-m{display:inline-flex;align-items:center;gap:3px;padding:2px 6px;border-radius:6px;font-size:11.5px;line-height:1.35;border:1px solid transparent;max-width:100%;min-width:0}
+.lr-m i{display:inline-flex}.lr-m i:empty{display:none}.lr-m b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.lr-m .lr-c{display:none}.lr-m small{font-size:11.5px;white-space:nowrap}
+.lr-m.lr-done{background:var(--lr-gb);color:var(--lr-g)}.lr-m.lr-missed{background:var(--lr-rb);color:var(--lr-r)}.lr-m.lr-due{border-color:currentColor;color:var(--lr-a)}.lr-m.lr-disputed{background:var(--lr-ab);color:var(--lr-a)}
+.lr-wk{display:grid;gap:6px}
+.lr-row{display:grid;grid-template-columns:52px minmax(90px,170px) minmax(0,1fr);gap:12px;align-items:center;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:none;text-align:left}
+.lr-rd b,.lr-rd small{display:block}.lr-rd small{color:var(--muted)}.lr-rp{font-size:13.5px}.lr-row .lr-m{font-size:13px;padding:4px 9px;gap:5px}
+.lr-card p{margin:0}.lr-empty{padding:18px 0}
+.lr-dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px}
+.lr-li{display:flex;gap:10px;padding:11px 12px;border:1px solid var(--line);border-radius:10px;min-width:0}.lr-li b,.lr-li small{display:block;overflow-wrap:anywhere}.lr-li small{margin-top:2px;font-size:12.5px;color:var(--muted)}
+.lr-ic{flex:none;display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--lr-off)}
+.lr-li-done .lr-ic{background:var(--lr-gb);color:var(--lr-g)}.lr-li-missed .lr-ic{background:var(--lr-rb);color:var(--lr-r)}.lr-li-missed small{color:var(--lr-r)}.lr-li-due .lr-ic,.lr-li-disputed .lr-ic{background:var(--lr-ab)}
+.lr-yg{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:18px 20px}.lr-yr{margin:0;font-size:17px}
+.lr-mh{display:flex;justify-content:space-between;align-items:baseline;width:100%;border:0;background:none;padding:0 2px 6px}.lr-mh:hover b{text-decoration:underline}.lr-mh small{font-size:12px;color:var(--muted)}
+.lr-mg{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px}.lr-mg>i{font-style:normal;font-size:11px;text-align:center;color:var(--muted)}
+.lr-card .lr-x{display:grid;place-items:center;aspect-ratio:1;border:0;border-radius:5px;padding:0;background:none;font-size:11.5px;font-variant-numeric:tabular-nums;color:var(--muted)}
+.lr-card .lr-x-done{background:var(--lr-gb);color:var(--lr-g);font-weight:700}.lr-card .lr-x-miss{background:#b3261e;color:#fff;font-weight:700}
+.lr-card .lr-x-part{background:linear-gradient(135deg,var(--lr-gb) 50%,#e58a80 50%);color:var(--ink);font-weight:700}
+.lr-card .lr-x-disp{background:var(--lr-ab);color:var(--lr-a)}.lr-card .lr-x-work,.lr-card .lr-x-due{box-shadow:inset 0 0 0 1px var(--muted);color:var(--ink)}.lr-card .lr-x-off{background:var(--lr-off)}
+.lr-leg{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:12.5px;color:var(--muted)}.lr-leg span{display:inline-flex;align-items:center;gap:6px}.lr-leg i{width:15px;height:15px}
+@media (max-width:760px){
+.lr-tabs{width:100%}.lr-tabs button{flex:1;padding:8px 2px}.lr-nav{width:100%;margin:0}.lr-nav strong{flex:1;min-width:0;padding:0;text-align:center;white-space:normal}
+.lr-sum{grid-template-columns:1fr 1fr}.lr-tot{grid-column:1/-1}
+.lr-key{display:inline-grid;place-items:center;width:17px;height:17px;margin-right:6px;border-radius:4px;background:var(--lr-off);color:var(--ink);font:600 11px/1 var(--sans)}
+.lr-hd,.lr-g{gap:3px}.lr-hd span{text-align:center;padding:0 0 3px;font-size:11px}.lr-d{min-height:62px;padding:4px;gap:3px}.lr-n{font-size:12px;flex-wrap:wrap}.lr-n em{font-size:10.5px;width:100%}
+.lr-d .lr-ms{gap:2px}.lr-d .lr-m{padding:0;width:17px;height:17px;justify-content:center;border-radius:4px}.lr-d .lr-m i,.lr-d .lr-l{display:none}.lr-d .lr-m .lr-c{display:block;font-size:11px}.lr-d .lr-missed .lr-c{text-decoration:line-through}
+.lr-wk{grid-template-columns:minmax(0,1fr)}.lr-row{grid-template-columns:44px minmax(0,1fr);width:100%}.lr-row .lr-ms{grid-column:1/-1}
+.lr-yg{grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:16px}.lr-mh{flex-direction:column}}
+</style>
 <style id="tc-css">
 /* Shift hours per guard (Joey 2026-12-22) */
 .sh-btn{display:flex;align-items:center;width:100%;text-align:left;cursor:pointer;color:var(--ink)}
