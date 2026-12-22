@@ -4121,7 +4121,7 @@ function dlMissed(){if(dlMissOpen)return;let b=D(".qa-idlog[data-missed]");if(!b
 setInterval(()=>{try{dlStale();dlMissed()}catch(e){}},1500);
 var dlLsT=hm=>{if(!hm)return"";let[h,m]=hm.split(":").map(Number);return h===12&&!m?"noon":`${h%12||12}${m?":"+String(m).padStart(2,"0"):""} ${h<12?"AM":"PM"}`},dlLsNote=(x,c)=>x?.later&&c?`Opens ${dlLsT(c.opens)}`:x&&x.on===!1?"Not due today":"";
 function dlIdPill(e){let t0=e.wtToday??{},t=t0.date&&t0.date!==dlNyDay()?{...t0,due:!1,clean:{...(t0.clean??{}),due:!1},stand:{...(t0.stand??{}),due:!1},training:{...(t0.training??{}),due:!1}}:t0,c=t.clean??{},sd=t.stand??{},tr=t.training??{},sqDue=!!t.due,clDue=!!c.due,stDue=!!sd.due,trDue=!!tr.due,n=sqDue+clDue+stDue+trDue,due=n>0,done=!due&&(!!t.done&&!!t.squad||!!c.done&&!!c.works&&!!c.after||!!sd.need&&!!sd.done||!!tr.on&&!!tr.need&&!!tr.done),clId=c.formId||((e.wtForms??[]).find(x=>WT_CLEAN.test(x.name)))?.id||"";return y`<button type="button" class="qa-id qa-idlog${due?" qa-due":done?" qa-done":""}" data-dailylogs data-lg="${e.id}" data-day="${t0.date||""}" data-missed="${(t0.missed??[]).map(m=>m.date+":"+m.kind).join(",")}" data-tl="${e.trainingOn||wt!=="hosted"&&P.training?.enabled===!0?"1":""}" data-sq="${t.formId||((e.wtForms??[]).find(x=>/squad/i.test(x.name)))?.id||""}" data-squad="${t.squad??""}" data-due="${sqDue?"1":""}" data-cl="${clId}" data-st="${sd.formId||""}" data-stdue="${stDue?"1":""}" data-stdone="${sd.done?"1":""}" data-cldue="${clDue?"1":""}" data-cldone="${c.done?"1":""}" data-sqdone="${t.done?"1":""}" data-sqod="${sqDue&&t.late?"1":""}" data-stod="${stDue&&sd.late?"1":""}" data-sqnote="${dlLsNote(t,t.sched?.checkout)}" data-stnote="${dlLsNote(sd,t.sched?.stand)}" data-trdue="${trDue?"1":""}" data-trdone="${tr.done?"1":""}" data-trnote="${dlLsNote(tr)}" data-clwt="${c.src==="wt"?"1":""}" data-clby="${c.done?[c.by,c.at?"· "+new Date(c.at).toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit",timeZone:"America/New_York"}):""].filter(Boolean).join(" "):""}" aria-label="${e.id}. Daily Logs${due?`: ${n} due`:done?": all complete":""}">${Sr.badge}<span class="qa-idn">${e.id}</span><i class="qa-idvr" aria-hidden="true"></i><span class="qa-idlg">${$(DL_IC.logs)}<small>${due?"Due":done?"Logs Complete":"Logs"}</small></span>${due?y`<b class="qa-iddot" aria-hidden="true">${n}</b>`:""}</button>`}
-function dlClearDue(kind="squad"){Y("[data-dailylogs]").forEach(b=>{kind==="stand"?(b.dataset.stdue="",b.dataset.stdone="1"):kind==="clean"?(b.dataset.cldue="",b.dataset.cldone="1",b.dataset.clby||(b.dataset.clby=`you · ${new Date().toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit",timeZone:"America/New_York"})}`)):b.dataset.due="";if(!b.classList.contains("qa-due"))return;let n=(b.dataset.due==="1")+(b.dataset.cldue==="1")+(b.dataset.stdue==="1")+(b.dataset.trdue==="1"),dot=b.querySelector(".qa-iddot");if(n){dot&&(dot.textContent=String(n));b.setAttribute("aria-label",`${b.dataset.lg}. Daily Logs: ${n} due`);return}b.classList.remove("qa-due");b.classList.add("qa-done");b.setAttribute("aria-label",`${b.dataset.lg}. Daily Logs: all complete`);let t=b.querySelector(".qa-idlg small");t&&(t.textContent="Logs Complete");dot?.remove()})}
+function dlClearDue(kind="squad"){Y("[data-dailylogs]").forEach(b=>{kind==="stand"?(b.dataset.stdue="",b.dataset.stdone="1"):kind==="clean"?(b.dataset.cldue="",b.dataset.cldone="1",b.dataset.clby||(b.dataset.clby=`you · ${new Date().toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit",timeZone:"America/New_York"})}`)):(b.dataset.due="",b.dataset.sqdone="1");if(!b.classList.contains("qa-due"))return;let n=(b.dataset.due==="1")+(b.dataset.cldue==="1")+(b.dataset.stdue==="1")+(b.dataset.trdue==="1"),dot=b.querySelector(".qa-iddot");if(n){dot&&(dot.textContent=String(n));b.setAttribute("aria-label",`${b.dataset.lg}. Daily Logs: ${n} due`);return}b.classList.remove("qa-due");b.classList.add("qa-done");b.setAttribute("aria-label",`${b.dataset.lg}. Daily Logs: all complete`);let t=b.querySelector(".qa-idlg small");t&&(t.textContent="Logs Complete");dot?.remove()})}
 var DL_IC={logs:'<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="3.5" width="14" height="18" rx="2"/><path d="M9 3.5h6v3H9z"/><path d="M8.5 11.5h7M8.5 15h7M8.5 18.5h4"/></svg>',squad:'<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 16.5V8.5a1 1 0 0 1 1-1h10v9"/><path d="M13.5 10.5h4l3.5 3.5v2.5h-1.5"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/><path d="M8.8 16.5h6.4"/><path d="M7.5 10v4M5.5 12h4"/></svg>',atv:'<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5h12"/><rect x="7.5" y="5.5" width="9" height="5" rx=".8"/><path d="M6 10.5h12"/><path d="M8.2 10.5 6.4 20.5M15.8 10.5l1.8 10"/><path d="M4.5 20.5h15"/></svg>'};
 var DL_MINI=(()=>{let w=p=>`<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;return{clean:w('<path d="M9 3h5v4H9z"/><path d="M14 4.5h3l2 2"/><path d="M8.5 7h6l1 3v10a1 1 0 0 1-1 1h-6a1 1 0 0 1-1-1V10z"/><path d="M10.5 13h2"/>'),ski:w('<path d="M3 16.5h15.5l2.5-3H12l-2-3.5H7.5L6 13.5H3z"/><path d="M9 10l1.5-3h2.5"/><path d="M2.5 19.5c2 0 2-1 4-1s2 1 4 1 2-1 4-1 2 1 4 1 2-1 3-1"/>'),boat:w('<path d="M3 13.5h18l-2.5 4.5h-13z"/><path d="M7 13.5V9h7l3 4.5"/><path d="M9.5 9V6.5"/><path d="M2.5 21c2 0 2-1 4-1s2 1 4 1 2-1 4-1 2 1 4 1 2-1 3-1"/>')}})();
 /* Cleaning Log (Joey 2026-12-18): option C. Window 1 = date + fleet list (+ "assets used today" slider, off until the Stand/ATV log exists); window 2 = type of cleaning tiles + "all done" slider; then review + send. */
@@ -5255,11 +5255,13 @@ function lrWeekView(D0,[f]){let on=[],off=[];for(let i=0;i<7;i++){let d=ze(f,i),
 function lrDayView(D0){let r=D0.by.get(LR.at);if(!r||lrOff(r))return y`<p class="muted lr-empty">${r?.why||"Not scheduled"}. No logs.</p>`;
   return y`<p class="lr-post"><b>${r.s==="work"?"Working":r.why||"Not scheduled"}</b>${r.posts?.length?` \xB7 ${r.posts.join(", ")}`:""}</p><div class="lr-dl">${lrKinds(D0).map(([id,name])=>{let l=r.logs?.[id],q=l?"done":r.need?.[id]??"na";
     return y`<div class="lr-li lr-li-${q}"><span class="lr-ic" aria-hidden="true">${q==="done"?L("check",15):q==="missed"?L("x",15):""}</span><div><b>${name}</b>${l?l.map(x=>y`<small>${[lrTime(x),x.t,x.wt?"Watchtower":""].filter(Boolean).join(" \xB7 ")||"Logged"}</small>`):y`<small>${q==="missed"?"Missed":q==="due"?"Due today":q==="disputed"?"Missed, but the guard disputed it":id==="clean"?"Not sent by this guard":r.s==="work"&&r.d<D0.missedFrom?"No log":"Not needed"}</small>`}</div></div>`})}</div>`}
+var SK_FLAME='<svg width="22" height="22" viewBox="3 1 18 22" fill="#ea580c" aria-hidden="true"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg>';
 function lrHtml(pid){let D0=LR.data[pid],head=nav=>y`<div class="lr-head"><h3 class="h3">Log Report</h3><div class="lr-tabs" role="group" aria-label="Show">${LR_V.map(([k,n])=>y`<button type="button" aria-pressed="${LR.view===k}" class="${LR.view===k?"on":""}" data-lrview="${k}">${n}</button>`)}</div>${nav}</div>`;
   if(!D0)return y`${head("")}<p class="muted lr-empty">${LR.err[pid]?y`${LR.err[pid]} <button type="button" class="btn small" data-lrretry>Try again</button>`:"Loading logs\u2026"}</p>`;
   LR.at||(LR.at=D0.today);let R=lrRange(D0),S0=lrSum(D0,R),v=LR.view,pv=lrStep(D0,-1),nx=lrStep(D0,1),cur=R[0]<=D0.today&&R[1]>=D0.today,tot=S0.done+S0.miss,pl=(n,w)=>`${n} ${w}${n===1?"":"s"}`;
   let nav=y`<div class="lr-nav">${v==="all"?"":y`<button type="button" class="icon-btn tc-arr" data-lrgo="${pv}" ${pv?"":$("disabled")} aria-label="Previous ${v}">${L("left",16)}</button>`}<strong>${lrLabel(D0,R)}</strong>${v==="all"?"":y`<button type="button" class="icon-btn tc-arr" data-lrgo="${nx}" ${nx?"":$("disabled")} aria-label="Next ${v}">${L("right",16)}</button><button type="button" class="btn small tw-btn${cur?" tw-on":""}" data-lrgo="${D0.today}" aria-pressed="${cur}">${v==="day"?"Today":`This ${v}`}</button>`}</div>`;
   return y`${head(nav)}
+  ${D0.streak?y`<div class="lr-sk">${$(SK_FLAME)}<b>${D0.streak.current} shift streak</b><small>Best ${D0.streak.best}${D0.streak.freeUsed?" \xB7 Free miss used this month":""}</small></div>`:""}
   ${v==="day"?"":y`<div class="lr-sum"><div class="lr-tot"><b>${tot?`${S0.done} of ${tot}`:"\u2014"}</b><span>due logs done</span><small>${pl(S0.work,"day")} worked${S0.off?` \xB7 ${S0.off} off`:""}${S0.away?` \xB7 ${S0.away} sick, out or time off`:""}</small></div>${lrKinds(D0).map(([id,name,,ch])=>{let z=S0.k[id]??{n:0,miss:0,disp:0};return y`<div class="lr-st"><span>${v==="month"?y`<i class="lr-key" aria-hidden="true">${ch}</i>`:""}${name}</span><b>${z.n}</b><small class="${z.miss?"lr-bad":""}">${z.miss?`${z.miss} missed`:z.disp?`${z.disp} disputed`:z.n?pl(z.n,"day").replace(/^\d+ /,""):"\u2014"}</small></div>`})}</div>`}
   ${v==="day"?lrDayView(D0):v==="week"?lrWeekView(D0,R):v==="month"?lrMonthView(D0,R):lrYears(D0,R)}
   <p class="muted small lr-note">Days off, time off, sick and out days never count as missed.${R[0]<D0.missedFrom?` Missed logs are counted from ${lrShort(D0.missedFrom)}, ${D0.missedFrom.slice(0,4)}; earlier days only show what was logged.`:""}</p>`}
@@ -10638,6 +10640,107 @@ let away=document.visibilityState!=="visible";
 document.addEventListener("visibilitychange",()=>{if(!seen()){away=true;return}if(away){away=false;check(true)}});
 addEventListener("pageshow",e=>{e.persisted&&check(true)});
 addEventListener("online",()=>check(false));
+})();
+</script>
+<style id="sk-css">
+/* Log streak: "on fire" pop-up in My schedule, and the streak line in the admin Log Report */
+.sk-pop{position:fixed;left:50%;top:44%;width:260px;height:300px;margin:-170px 0 0 -130px;z-index:998;pointer-events:none;opacity:0}
+.sk-pop canvas{position:absolute;inset:0;width:260px;height:300px}
+.sk-disc{position:absolute;left:67px;top:142px;width:126px;height:126px;border-radius:50%;background:#fff;box-shadow:0 10px 30px -8px rgba(120,40,8,.45);display:flex;flex-direction:column;align-items:center;justify-content:center;color:#0b2346;overflow:hidden}
+.sk-n{position:relative;height:54px;width:100%;overflow:hidden;font:700 50px/54px Montserrat,sans-serif;text-align:center;font-variant-numeric:tabular-nums}
+.sk-n.sk-big{font-size:40px}
+.sk-n b{position:absolute;left:0;right:0;font-weight:700}
+.sk-disc small{font:700 13px/1.2 'Public Sans',sans-serif;color:#8a2f0c;margin-top:2px}
+.lr-sk{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:11px 14px;border:1px solid var(--line);border-radius:12px}.lr-sk svg{flex:none}.lr-sk b{font-size:17px}.lr-sk small{font-size:13px;color:var(--muted);margin-left:auto}
+</style>
+<script>
+/* Log streak (Joey 2026-12-22): when a guard's last due log of the shift is in, their streak pops up on fire for about
+   4 seconds and is gone. The server counts and saves the streak (POST /public/streak) and says once a day to play it. */
+(function(){
+const DUR=3.8,CX=130,CY=205,R=63,calm=()=>matchMedia("(prefers-reduced-motion:reduce)").matches;
+const c01=x=>Math.max(0,Math.min(1,x)),out=x=>1-Math.pow(1-c01(x),3),back=x=>{x=c01(x)-1;return 1+2.9*x*x*x+1.9*x*x};
+/* one ring of flame tongues around the disc: g = how alive the fire is (0 to 1) */
+function ring(c,t,g,N,H,r,col,ph){
+  const A0=Math.PI*1.12,A1=-Math.PI*.12,at=i=>{const a=A0+(A1-A0)*i/N;return[CX+Math.cos(a)*r,CY-Math.sin(a)*r]};
+  c.beginPath();c.moveTo(...at(0));
+  for(let i=0;i<N;i++){
+    const v=at(i),w=at(i+1),m=at(i+.5),k=Math.sin((i+.5)/N*Math.PI);
+    const h=H*g*(.12+.88*k*k)*(.74+.17*Math.sin(t*9.3+i*2.1+ph)+.13*Math.sin(t*15.7+i*4.3+ph*2));
+    const sw=(7*Math.sin(t*6.1+i*1.7+ph)+(CX-m[0])*.22)*g,x=m[0]+sw,y=m[1]-h;
+    c.bezierCurveTo(v[0]-2,v[1]-h*.42,x-5*g-sw*.25,y+h*.42,x,y);
+    c.bezierCurveTo(x+4*g-sw*.25,y+h*.46,w[0]+2,w[1]-h*.42,w[0],w[1]);
+  }
+  c.arc(CX,CY,r,-A1,-A0+Math.PI*2,false);c.closePath();c.fillStyle=col;c.fill();
+}
+function draw(c,px,t,g){
+  c.setTransform(px,0,0,px,0,0);c.clearRect(0,0,260,300);
+  if(g<=.01)return;
+  const gl=c.createRadialGradient(CX,CY-30,40,CX,CY-30,125);
+  gl.addColorStop(0,`rgba(255,140,50,${.38*g})`);gl.addColorStop(1,"rgba(255,140,50,0)");
+  c.fillStyle=gl;c.fillRect(0,0,260,300);
+  ring(c,t,g,7,122,R+7,"#e5341b",0);ring(c,t,g,7,92,R+5.5,"#fb7a1e",1.3);ring(c,t,g,6,58,R+4,"#ffc53d",2.4);
+  for(let i=0;i<9;i++){
+    const p=(t/(.9+.13*(i%4))+i*.37)%1;
+    c.globalAlpha=g*(1-p)*.95;c.fillStyle=i%2?"#fb7a1e":"#e5341b";
+    c.beginPath();c.arc(CX+((i*47)%90-45)*(1-.3*p)+6*Math.sin(t*5+i),CY-70-p*115,2.6*(1-p*.6),0,7);c.fill();
+  }
+  c.globalAlpha=1;
+}
+let el=null;
+function skPlay(n){
+  el?.remove();
+  const e=el=document.createElement("div"),px=Math.min(3,Math.max(1,window.devicePixelRatio||1)),still=calm(),big=n>999?" sk-big":"";
+  e.className="sk-pop";e.setAttribute("role","status");
+  e.innerHTML=`<canvas width="${260*px}" height="${300*px}" aria-hidden="true"></canvas><div class="sk-disc"><div class="sk-n${big}"><b aria-hidden="true">${n-1}</b><b>${n}</b></div><small>shift streak</small></div>`;
+  document.body.append(e);
+  const c=e.querySelector("canvas").getContext("2d"),[was,now]=e.querySelectorAll(".sk-n b");let t0=0;
+  const frame=ms=>{
+    if(!e.isConnected)return;
+    t0||(t0=ms);const t=(ms-t0)/1e3;
+    if(t>=DUR){e.remove();return}
+    const x=c01((t-3.35)/.4);
+    e.style.opacity=c01(t/.15)*(1-x);
+    if(still){was.hidden=true;if(!e._d){e._d=1;draw(c,px,.95,1)}}
+    else{
+      const r=back((t-.55)/.42),g=out((t-.5)/.45)*(1-c01((t-3)/.4))*(1+.22*Math.exp(-Math.pow((t-.95)/.18,2)));
+      e.style.transform=`translateY(${-14*x}px) scale(${(.6+.4*back(t/.38))*(1-.25*x*x)})`;
+      was.style.transform=`translateY(${-58*r}px)`;now.style.transform=`translateY(${58*(1-r)}px)`;
+      draw(c,px,t,g);
+    }
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+}
+window.skPlay=skPlay;
+/* The page is in front of the guard: no window, menu or welcome screen over the spot where the streak appears. */
+function clear(b){
+  if(document.visibilityState!=="visible"||document.querySelector(".qa-view.open"))return false;
+  const at=document.elementFromPoint(innerWidth/2,innerHeight*.44);
+  return !!at&&!!b.closest(".ld")?.contains(at);
+}
+let asked="",busy=false;
+setInterval(async()=>{
+  const b=document.querySelector(".qa-idlog[data-lg]");if(!b||busy)return;
+  const d=b.dataset,lg=d.lg,day=new Date().toLocaleDateString("en-CA",{timeZone:"America/New_York"});
+  if(d.due||d.stdue||d.trdue){asked="";return}
+  if(d.day!==day||!(d.sqdone||d.stdone||d.trdone||b.classList.contains("qa-done")))return;
+  let seen="";try{seen=localStorage.getItem("bp.streakSeen."+lg)||""}catch{}
+  /* ask once for each state of the due list, so an unfinished shift isn't asked about over and over */
+  const key=[lg,day,d.sqdone,d.stdone,d.trdone,d.squad].join("|");
+  if(seen===day||asked===key||!clear(b))return;
+  let pin="";try{pin=localStorage.getItem("bps-quick-pin")||""}catch{}
+  if(!pin)return;
+  busy=true;asked=key;
+  try{
+    const r=await fetch("/public/streak",{method:"POST",headers:{"content-type":"application/json","x-requested-with":"bps","x-guard-id":lg,"x-access-pin":pin},body:"{}"});
+    if(r.ok){
+      const s=await r.json();
+      if(s.done)try{localStorage.setItem("bp.streakSeen."+lg,day)}catch{}
+      if(s.play&&s.streak>0)skPlay(s.streak);
+    }else if(r.status>=500||r.status===429)setTimeout(()=>{asked=""},6e4);
+  }catch{setTimeout(()=>{asked=""},3e4)}
+  finally{busy=false}
+},1000);
 })();
 </script>
 </body>

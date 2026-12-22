@@ -27782,9 +27782,11 @@ function logReport(db2, pid, me) {
     else if (mine.length) s = "work";
     else if (w && offDay) { s = "off"; why = "Regular day off"; }
     const need = {};
+    let kinds = [];
     if (s === "work") {
       const squad = mine.some((a) => a.kind === "medical" && WT_CHECKOUT_SQUADS.includes(String(a.displayName || a.code).match(/\d+/)?.[0] ?? ""));
       const stand = mine.some((a) => a.kind === "stand" || /\batv\b/i.test(`${a.displayName ?? ""} ${a.code ?? ""}`));
+      kinds = [["checkout", squad && sq], ["stand", stand && st], ["training", true]].filter(([, yes]) => yes).map(([k]) => k);
       for (const [k, yes] of [["checkout", squad && sq], ["stand", stand && st], ["training", true]]) {
         if (!yes || L[k] || !lsDayOn(LS, k, d)) continue;
         if (disp.has(`${d}|${k}`)) need[k] = "disputed";
@@ -27794,9 +27796,96 @@ function logReport(db2, pid, me) {
     }
     if (s === "none" && !Object.keys(L).length) continue;
     const posts = (mine.length ? mine : asgOf(offEntries(w, d, pid))).map((a) => wtStr(a.short || a.displayName || a.code, 60));
-    days.push({ d, s, ...why ? { why } : {}, ...posts.length ? { posts } : {}, ...Object.keys(L).length ? { logs: L } : {}, ...Object.keys(need).length ? { need } : {} });
+    days.push({ d, s, ...why ? { why } : {}, ...posts.length ? { posts } : {}, ...Object.keys(L).length ? { logs: L } : {}, ...Object.keys(need).length ? { need } : {}, ...kinds.length ? { kinds } : {} });
   }
   return { pid: String(pid), lg, today, first, missedFrom: WT_MISSED_FROM, detail, others, days };
+}
+// ---------- Log streak (Joey 2026-12-22): shifts in a row with every log that was due from that guard ----------
+// Guards only see it as a short "on fire" pop-up when their last log of the shift is in; admins see it in the Log Report.
+// Everything is saved so rewards can be added later:
+//   log_streak_days  one row per guard and working day: done / free / missed / skip / open, the logs that were due and
+//                    sent, and the streak after that day
+//   log_streaks      one row per guard: current streak, best ever, shifts completed
+// A day counts when all of the guard's own due logs are in (Cleaning is one send for everyone, so it is left out).
+// Days off, sick, out, time off, unpublished weeks, disputed logs and days with nothing due leave the streak alone.
+// The first missed shift of a calendar month is free (Joey); a second one that month starts the streak over.
+// Which logs were switched on is saved with each day, so a later Log schedule change never rewrites the past, and a
+// past day that counted keeps counting. A missed day is looked at again each time, so back-logging it repairs the streak.
+var SK_KINDS = ["checkout", "stand", "training"];
+var skReady = /* @__PURE__ */ new WeakSet();
+function skTable(db2) {
+  if (skReady.has(db2)) return;
+  db2.exec("CREATE TABLE IF NOT EXISTS log_streak_days (person TEXT NOT NULL, day TEXT NOT NULL, guard TEXT NOT NULL, status TEXT NOT NULL, rule TEXT NOT NULL, due TEXT NOT NULL, sent TEXT NOT NULL, streak INTEGER NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')), shown_at TEXT, PRIMARY KEY (person, day))");
+  db2.exec("CREATE TABLE IF NOT EXISTS log_streaks (person TEXT PRIMARY KEY, guard TEXT NOT NULL, current INTEGER NOT NULL, best INTEGER NOT NULL, best_day TEXT NOT NULL DEFAULT '', shifts INTEGER NOT NULL, synced_day TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT (datetime('now')))");
+  skReady.add(db2);
+}
+// After a stand change the new post's log is due again, which only the due list knows about.
+function skTodayOpen(db2, lg) {
+  const t = wtGuardToday(db2, lg);
+  return !!(t.squad && t.formId && t.on && !t.done || t.stand && t.stand.need && t.stand.on && !t.stand.done);
+}
+// Works out one guard's streak from their whole Log Report and saves it.
+function skSync(db2, pid, rep = logReport(db2, pid, null)) {
+  skTable(db2);
+  const LS = logSched(db2), trainOn = readDoc(db2, "config", "training")?.enabled === true, today = rep.today, person = String(pid);
+  const saved = new Map(all(db2, "SELECT * FROM log_streak_days WHERE person = ?", person).map((r) => [r.day, r]));
+  const live = new Map(rep.days.filter((r) => r.d >= WT_MISSED_FROM).map((r) => [r.d, r]));
+  const days = [.../* @__PURE__ */ new Set([...saved.keys(), ...live.keys()])].sort(), rows = [], freeUsed = /* @__PURE__ */ new Set();
+  let n = 0, best = 0, bestDay = "", shifts = 0;
+  for (const d of days) {
+    const r = live.get(d), old = saved.get(d);
+    if (!old && r?.s !== "work") continue;
+    const rule = old && d < today ? JSON.parse(old.rule) : SK_KINDS.filter((k) => lsDayOn(LS, k, d) && (k !== "training" || trainOn));
+    let due = r?.s === "work" ? (r.kinds ?? []).filter((k) => rule.includes(k)) : [];
+    let sent = SK_KINDS.filter((k) => r?.logs?.[k]), status;
+    const left = due.filter((k) => !sent.includes(k));
+    if (old && old.status === "done" && d < today) { status = "done"; due = JSON.parse(old.due); sent = JSON.parse(old.sent); }
+    else if (!due.length) status = "skip";
+    else if (d === today && (left.length || skTodayOpen(db2, rep.lg))) status = "open";
+    else if (!left.length) status = "done";
+    else if (left.every((k) => r.need?.[k] === "disputed")) status = "skip";
+    else status = freeUsed.has(d.slice(0, 7)) ? "missed" : "free";
+    if (status === "done") { n++; shifts++; }
+    else if (status === "free") freeUsed.add(d.slice(0, 7));
+    else if (status === "missed") n = 0;
+    if (n > best) { best = n; bestDay = d; }
+    rows.push({ d, status, rule: JSON.stringify(rule), due: JSON.stringify(due), sent: JSON.stringify(sent), n, old });
+  }
+  const was = get(db2, "SELECT best, best_day FROM log_streaks WHERE person = ?", person);
+  if (was && was.best >= best) { best = was.best; bestDay = was.best_day; }
+  tx(db2, () => {
+    for (const x of rows) {
+      const o = x.old;
+      if (o && o.status === x.status && o.rule === x.rule && o.due === x.due && o.sent === x.sent && o.streak === x.n && o.guard === rep.lg) continue;
+      run(db2, "INSERT INTO log_streak_days (person, day, guard, status, rule, due, sent, streak) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(person, day) DO UPDATE SET guard = excluded.guard, status = excluded.status, rule = excluded.rule, due = excluded.due, sent = excluded.sent, streak = excluded.streak, updated_at = datetime('now')", person, x.d, rep.lg, x.status, x.rule, x.due, x.sent, x.n);
+    }
+    run(db2, "INSERT INTO log_streaks (person, guard, current, best, best_day, shifts, synced_day) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(person) DO UPDATE SET guard = excluded.guard, current = excluded.current, best = excluded.best, best_day = excluded.best_day, shifts = excluded.shifts, synced_day = excluded.synced_day, updated_at = datetime('now')", person, rep.lg, n, best, bestDay, shifts, today);
+  });
+  const t = rows.find((x) => x.d === today);
+  return { current: n, best, shifts, freeUsed: freeUsed.has(today.slice(0, 7)), today: t?.status ?? "" };
+}
+// The guard's page asks once their due list is empty. play is true once per guard and day.
+function skPublic(db2, gid) {
+  const p = gpPersonByLg(db2, gid);
+  if (!p) throw new HttpErr(404, "We couldn't find that ID.");
+  const pid = gpKey(p), s = skSync(db2, pid), today = beachToday();
+  const play = s.today === "done" && run(db2, "UPDATE log_streak_days SET shown_at = datetime('now') WHERE person = ? AND day = ? AND status = 'done' AND shown_at IS NULL", pid, today).changes > 0;
+  return { date: today, done: s.today === "done", streak: s.current, play };
+}
+// Saves every guard's finished days, a few guards a minute, so the history is complete even for guards who never open the hub.
+function skTick(db2) {
+  try {
+    skTable(db2);
+    const today = beachToday(), done = new Set(all(db2, "SELECT person FROM log_streaks WHERE synced_day = ?", today).map((r) => r.person));
+    if (lsNowHM() < "00:20") return; // let Watchtower's last logs of the day arrive first
+    for (const p of gpPeople(db2).filter((x) => x.active !== false && x.lgNumber && !done.has(gpKey(x))).slice(0, 4)) {
+      try { skSync(db2, gpKey(p)); } catch (e) { console.warn("Log streak:", p.lgNumber, e?.message ?? e); }
+    }
+  } catch (e) { console.warn("Log streaks failed:", e?.message ?? e); }
+}
+function skStart(db2) {
+  const t = setInterval(() => skTick(db2), Number(process.env.STREAK_TICK_MS) || 2e4);
+  t.unref?.();
 }
 // Watchtower Overview (admin): each active guard's assignments for a week and which daily logs were due / sent.
 // Due rules (Joey 2026-12-18): Squad Check-out = on Squad 4/11; Stand/ATV log = on a stand or ATV; Training = every working day.
@@ -27995,7 +28084,10 @@ async function watchtowerRoute(res, path, ctx = {}) {
   if (path === "/store/watchtower/log-report" && method === "GET") {
     const pid = new URL(req.url ?? "/", "http://x").searchParams.get("pid") ?? "";
     await Promise.race([wtPullKick(db2, 6e4), new Promise((r) => setTimeout(r, 5e3))]);
-    return json(res, 200, logReport(db2, pid, me), { "cache-control": "no-store" });
+    const rep = logReport(db2, pid, me);
+    let streak = null;
+    try { streak = skSync(db2, pid, rep); } catch (e) { console.warn("Log streak:", e?.message ?? e); }
+    return json(res, 200, { ...rep, streak }, { "cache-control": "no-store" });
   }
   if (path === "/store/watchtower/overview" && method === "GET") await Promise.race([wtPullKick(db2, 6e4), new Promise((r) => setTimeout(r, 8e3))]);
   if (path === "/store/watchtower/overview" && method === "GET") return json(res, 200, { ...wtOverview(db2, new URL(req.url ?? "/", "http://x").searchParams.get("week")), missingOpen: mpOpenCount(db2) }, { "cache-control": "no-store" });
@@ -29714,6 +29806,7 @@ function arCollect(db2, from, to) {
   const seenIds = new Set(D.wtSends.map((r) => r.watchtowerId).filter(Boolean));
   arTry(() => all(db2, "SELECT id, form_name, day, at, lg, wt_name FROM watchtower_responses WHERE day >= ? AND day <= ? ORDER BY at", from, to), []).forEach((r) => { if (!seenIds.has(String(r.id))) D.wtSends.push({ date: r.day, at: arStr(r.at), form: arStr(r.form_name), guard: arStr(r.lg), name: arStr(r.wt_name) || lgName(r.lg), status: "sent", watchtowerId: arStr(r.id), summary: "", error: "", via: "Watchtower" }); });
   D.wtSends.sort((a, b) => a.at.localeCompare(b.at));
+  D.logStreaks = arTry(() => { skTable(db2); return all(db2, "SELECT day, guard, status, due, sent, streak FROM log_streak_days WHERE day >= ? AND day <= ? ORDER BY day, guard", from, to); }, []).map((r) => ({ date: r.day, guard: arStr(r.guard), name: lgName(r.guard), status: r.status, due: JSON.parse(r.due).join(", "), sent: JSON.parse(r.sent).join(", "), streak: r.streak }));
   // Cleaning
   const cr = arTry(() => wtCleanRange(db2, from, to), null);
   D.cleaning = (cr?.days ?? []).map((d) => ({ date: d.date, published: d.published ? "yes" : "no", guardsWorking: d.working, sent: d.logs.length ? "yes" : "no", sentBy: d.logs.map((l) => `${l.by} ${l.name}`.trim()).join(", "), at: d.logs.map((l) => l.at).join(", ") }));
@@ -29756,7 +29849,7 @@ var AR_FILES = [
   ["schedules", "weeks", "schedules/weeks.csv"], ["schedules", "schedule", "schedules/schedule.csv"], ["schedules", "adminChanges", "schedules/admin-changes.csv"], ["schedules", "scheduleNotes", "schedules/schedule-notes.csv"],
   ["daily", "daily", "daily-changes.csv"], ["swaps", "swaps", "shift-swaps.csv"], ["timeoff", "timeOff", "time-off.csv"], ["timeoff", "requests", "time-off-requests.csv"],
   ["overtime", "overtime", "overtime.csv"], ["fleet", "fleetAssets", "fleet/assets.csv"], ["fleet", "fleetLog", "fleet/change-log.csv"], ["fleet", "fleetNotes", "fleet/notes.csv"],
-  ["watchtower", "wtSends", "watchtower-sends.csv"], ["cleaning", "cleaning", "cleaning-log.csv"],
+  ["watchtower", "wtSends", "watchtower-sends.csv"], ["watchtower", "logStreaks", "log-streaks.csv"], ["cleaning", "cleaning", "cleaning-log.csv"],
   ["training", "trainingPhysical", "training/physical.csv"], ["training", "trainingSkills", "training/skills.csv"], ["training", "trainingNotes", "training/notes.csv"],
   ["push", "pushAlerts", "push-alerts.csv"], ["push", "pushDeliveries", "push-deliveries.csv"], ["personnel", "personnel", "personnel.csv"],
   ["timecard", "timecardWeeks", "timecard-audit/weeks.csv"], ["timecard", "timecardDays", "timecard-audit/days.csv"]
@@ -30165,6 +30258,7 @@ function createHostedServer(db2, opts) {
   pushStart(db2);
   arStart(db2);
   wttStart(db2);
+  skStart(db2);
   const attempts = /* @__PURE__ */ new Map();
   const lookups = /* @__PURE__ */ new Map();
   const pinFails = /* @__PURE__ */ new Map();
@@ -30241,7 +30335,7 @@ function createHostedServer(db2, opts) {
         return json(res, 502, { error: "Conditions are unavailable right now." }, { "cache-control": "no-store" });
       }
     }
-    if ((path === "/public/schedule" || path === "/public/agency" || path === "/public/week" || path === "/public/training" || path === "/public/training/captain" || path === "/public/training/history" || path === "/public/watchtower/form" || path === "/public/watchtower/options" || path === "/public/watchtower/crew" || path === "/public/watchtower/last" || path === "/public/watchtower/fleet" || path === "/public/watchtower/me") && method === "GET" || path === "/public/pin" && method === "GET" || path.startsWith("/public/push/") && (method === "GET" || method === "POST") || (path === "/public/tor" || path === "/public/tor/new" || path === "/public/tor/cancel") && (method === "GET" || method === "POST") || path === "/public/gear" && method === "GET" || path === "/public/gear/sign" && method === "POST" || (path === "/public/ltcheck" || path === "/public/ltcheck/staffing" || path === "/public/ltcheck/log" || path === "/public/ltcheck/report") && method === "GET" || /^\/public\/ltcheck\/(item|done)$/.test(path) && method === "POST" || path === "/public/missing" && method === "GET" || /^\/public\/missing\/(report|update|found|reopen|close|remind|incident|logmark)$/.test(path) && method === "POST" || (path === "/public/training/log" || path === "/public/training/skill" || path === "/public/training/undo" || path === "/public/watchtower/send" || path === "/public/watchtower/dispute" || path === "/public/pin/setup") && method === "POST") {
+    if ((path === "/public/schedule" || path === "/public/agency" || path === "/public/week" || path === "/public/training" || path === "/public/training/captain" || path === "/public/training/history" || path === "/public/watchtower/form" || path === "/public/watchtower/options" || path === "/public/watchtower/crew" || path === "/public/watchtower/last" || path === "/public/watchtower/fleet" || path === "/public/watchtower/me") && method === "GET" || path === "/public/pin" && method === "GET" || path.startsWith("/public/push/") && (method === "GET" || method === "POST") || (path === "/public/tor" || path === "/public/tor/new" || path === "/public/tor/cancel") && (method === "GET" || method === "POST") || path === "/public/gear" && method === "GET" || path === "/public/gear/sign" && method === "POST" || (path === "/public/ltcheck" || path === "/public/ltcheck/staffing" || path === "/public/ltcheck/log" || path === "/public/ltcheck/report") && method === "GET" || /^\/public\/ltcheck\/(item|done)$/.test(path) && method === "POST" || path === "/public/missing" && method === "GET" || /^\/public\/missing\/(report|update|found|reopen|close|remind|incident|logmark)$/.test(path) && method === "POST" || (path === "/public/training/log" || path === "/public/training/skill" || path === "/public/training/undo" || path === "/public/watchtower/send" || path === "/public/watchtower/dispute" || path === "/public/streak" || path === "/public/pin/setup") && method === "POST") {
       if (method === "POST" && req.headers["x-requested-with"] !== "bps") throw new HttpErr(403, "Request refused.");
       const ip = String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "").split(",").pop().trim();
       const now = Date.now();
@@ -30272,6 +30366,9 @@ function createHostedServer(db2, opts) {
         }
         const b2 = await body(req);
         return json(res, 200, gpSetup(db2, normaliseId(String(b2.id ?? "").slice(0, 12)), b2.temp, b2.pin), { "cache-control": "no-store" });
+      }
+      if (path === "/public/streak") {
+        return json(res, 200, skPublic(db2, normaliseId(String(req.headers["x-guard-id"] ?? "").slice(0, 12))), { "cache-control": "no-store" });
       }
       if (path === "/public/agency") {
         const snap = agencySnap(db2, normaliseId(String(req.headers["x-guard-id"] ?? url.searchParams.get("id") ?? "").slice(0, 12)));
