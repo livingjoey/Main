@@ -9292,10 +9292,11 @@ html.tor-lock{overflow:hidden}
 .ai-send:disabled{opacity:.5;cursor:default}
 .ai-note{font-size:12px;color:var(--muted);padding:0 16px 8px}
 .ai-card .sec{font-size:12.5px;font-weight:600;color:var(--muted);margin:10px 0 2px}.ai-card .sec~.ln{font-weight:400}.ai-card .ln.wn{color:var(--warn-ink);font-weight:400;font-size:13.5px}
-/* Command mode (Joey 2026-12-22): speak or type a command, one card, one Confirm. The mic only fills in the text box; nothing is sent until Send. */
-.ai-tabs{display:flex;margin:10px 14px 0;padding:3px;gap:2px;border:1px solid var(--line);border-radius:11px}
-.ai-tabs button{flex:1;height:38px;border:0;border-radius:8px;background:none;color:var(--muted);font:600 14px inherit;font-family:inherit;cursor:pointer}
-.ai-tabs button[aria-pressed=true]{background:var(--accent);color:#fff}
+/* One view for asking and commands (Joey 2026-12-22): Send asks, Command drafts the changes on one card with one Confirm. The mic only fills in the text box. */
+.ai-box{flex:1;min-width:0;position:relative;display:flex}.ai-box textarea{padding-right:48px;min-width:0}
+.ai-box .ai-mic{position:absolute;right:4px;bottom:4px;width:36px;height:36px;border-color:transparent;border-radius:9px}
+.ai-cmdb{height:44px;padding:0 12px;border-radius:12px;border:1.5px solid var(--accent);background:var(--accent-soft);color:var(--accent-ink);font:700 14px inherit;font-family:inherit;cursor:pointer;flex:none}
+.ai-cmdb:disabled{opacity:.5;cursor:default}
 .ai-mic{width:44px;height:44px;border-radius:12px;border:1px solid var(--line2);background:var(--surface);color:var(--accent-ink);display:grid;place-items:center;cursor:pointer;flex:none}
 .ai-mic.on{background:#c62828;border-color:#c62828;color:#fff}
 .ai-mic svg{pointer-events:none}.ai-mic .sq,.ai-mic.on .mc{display:none}.ai-mic.on .sq{display:block}
@@ -9312,10 +9313,9 @@ html.tor-lock{overflow:hidden}
 <script id="ai-js">
 (() => {
   const SPARK = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>';
-  const SUGS = ["Who's on Stand 1 today?", "Which ATVs aren't in service?", "Log LG45 sick today", "Walk me through the Squad Check-out log"];
+  const SUGS = ["Who's on Stand 1 today?", "Which ATVs aren't in service?", "Sick: LG 34, 35, 36. Move 20 to stand 6, assign 21 to squad 4", "Walk me through the Squad Check-out log"];
   const MIC = '<svg class="mc" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg><svg class="sq" width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>';
-  const CSUGS = ["Sick: LG 34, 35, 36. Move 20 to stand 6, assign 21 to squad 4", "Add LG24 to ATV 9-5", "Swap LG22 and LG31"];
-  const S = { conv: null, busy: false, el: null, opened: false, cmd: false, pend: [] };
+  const S = { conv: null, busy: false, el: null, opened: false, pend: [] };
   const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   // Small, safe markdown: escape first, then **bold**, bullet lists, paragraphs.
   function md(t) {
@@ -9342,17 +9342,15 @@ html.tor-lock{overflow:hidden}
     const d = document.createElement("aside");
     d.className = "ai-drawer"; d.setAttribute("role", "dialog"); d.setAttribute("aria-label", "Melvin"); d.setAttribute("aria-hidden", "true");
     d.innerHTML = `<div class="ai-hd"><h2><img src="/melvin-head-96.png" alt="" width="30" height="30">Melvin</h2><button type="button" class="ai-ib" id="ai-siri-b" title="Talk to Melvin with Siri">Siri</button><button type="button" class="ai-ib" id="ai-new" title="Start a new chat">New chat</button><button type="button" class="ai-ib" id="ai-x" aria-label="Close">\u2715</button></div>
-      <div class="ai-tabs"><button type="button" id="ai-t-chat" aria-pressed="true">Ask</button><button type="button" id="ai-t-cmd" aria-pressed="false">Command</button></div>
       <div class="ai-log" id="ai-log" aria-live="polite"></div>
       <div class="ai-note">Only you see your chats with Melvin. Changes are saved only after you confirm.</div>
       <div class="ai-hint" id="ai-hint" role="status" hidden></div>
-      <form class="ai-ft" id="ai-form"><textarea id="ai-in" rows="1" placeholder="Ask Melvin about the schedule or fleet\u2026" aria-label="Message Melvin"></textarea><button type="button" class="ai-mic" id="ai-mic" aria-label="Speak" aria-pressed="false">${MIC}</button><button class="ai-send" id="ai-go" aria-label="Send"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13M13 6l6 6-6 6"/></svg></button></form>`;
+      <form class="ai-ft" id="ai-form"><div class="ai-box"><textarea id="ai-in" rows="1" placeholder="Ask or command\u2026" aria-label="Message Melvin"></textarea><button type="button" class="ai-mic" id="ai-mic" aria-label="Speak" aria-pressed="false">${MIC}</button></div><button type="button" class="ai-cmdb" id="ai-cmd" title="Draft these changes for you to confirm">Command</button><button class="ai-send" id="ai-go" aria-label="Send"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13M13 6l6 6-6 6"/></svg></button></form>`;
     document.body.appendChild(d);
     S.el = d;
     d.querySelector("#ai-x").onclick = close;
     d.querySelector("#ai-siri-b").onclick = () => d.querySelector(".ai-siri") ? d.querySelector(".ai-siri").remove() : siri();
-    d.querySelector("#ai-t-chat").onclick = () => mode(false);
-    d.querySelector("#ai-t-cmd").onclick = () => mode(true);
+    d.querySelector("#ai-cmd").onclick = () => { if (inp.value.trim()) return send(true); hint("Type or speak your changes, then tap Command."); inp.focus(); };
     d.querySelector("#ai-mic").onclick = () => S.rec ? S.rec.stop() : listen();
     d.querySelector("#ai-new").onclick = () => { hush(); hint(""); S.pend = []; S.conv = null; d.querySelector("#ai-log").innerHTML = ""; empty(); d.querySelector("#ai-in").focus(); };
     const inp = d.querySelector("#ai-in");
@@ -9399,7 +9397,7 @@ html.tor-lock{overflow:hidden}
   const scroll = () => { const l = log(); l.scrollTop = l.scrollHeight; };
   function add(cls, html) { const n = document.createElement("div"); n.className = cls; n.innerHTML = html; log().appendChild(n); scroll(); return n; }
   function empty() {
-    const n = add("ai-empty", `<img class="ai-hero" src="/melvin-160.png" alt="Melvin, the Beach Patrol dolphin" width="120" height="120">${S.cmd ? "Tell me what to change, all in one go. I'll put everything on one card, and nothing is saved until you confirm. Stand moves are for today." : "Hi, I'm Melvin! Ask me who's working, about a guard's week, or the fleet. I can also draft daily changes and fleet changes for you to confirm, and walk you through a Daily Log."}<div class="ai-sugs">${(S.cmd ? CSUGS : SUGS).map((s) => `<button type="button">${esc(s)}</button>`).join("")}</div>`);
+    const n = add("ai-empty", `<img class="ai-hero" src="/melvin-160.png" alt="Melvin, the Beach Patrol dolphin" width="120" height="120">Hi, I'm Melvin! Ask me who's working, about a guard's week, or the fleet. To change something, type or speak it all in one go and tap Command. Everything goes on one card, and nothing is saved until you confirm.<div class="ai-sugs">${SUGS.map((s) => `<button type="button">${esc(s)}</button>`).join("")}</div>`);
     n.querySelectorAll("button").forEach((b) => b.onclick = () => { S.el.querySelector("#ai-in").value = b.textContent; send(); });
   }
   const ST = { done: "\u2713 Saved", cancelled: "Cancelled. Nothing was saved.", failed: "Couldn't be saved.", expired: "Expired. Nothing was saved." };
@@ -9437,14 +9435,6 @@ html.tor-lock{overflow:hidden}
   function micUi() { const m = S.el.querySelector("#ai-mic"), on = !!S.rec; m.classList.toggle("on", on); m.setAttribute("aria-pressed", String(on)); m.setAttribute("aria-label", on ? "Stop listening" : "Speak"); }
   function hush() { const r = S.rec; if (!r) return; S.rec = null; try { r.abort(); } catch {} micUi(); }
   function noMic() { hint(/iPhone|iPad|Android/.test(navigator.userAgent) ? "Speaking isn't available here. Tap the box, then the mic on your keyboard." : "This browser can't turn speech into text. Type the command, or open the hub in Chrome."); }
-  function mode(cmd) {
-    if (S.cmd === cmd) return;
-    S.cmd = cmd;
-    S.el.querySelector("#ai-t-chat").setAttribute("aria-pressed", String(!cmd)); S.el.querySelector("#ai-t-cmd").setAttribute("aria-pressed", String(cmd));
-    S.el.querySelector("#ai-in").placeholder = cmd ? "Type or speak a command\u2026" : "Ask Melvin about the schedule or fleet\u2026";
-    if (S.el.querySelector(".ai-empty")) { S.el.querySelector(".ai-empty").remove(); empty(); }
-    scroll();
-  }
   function listen() {
     if (S.busy) return;
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -9462,14 +9452,15 @@ html.tor-lock{overflow:hidden}
     r.onend = () => {
       if (S.rec !== r) return;
       S.rec = null; micUi();
-      if (heard) return hint("Check the text, then tap send.");
+      if (heard) return hint("Check the text, then tap Command or send.");
       if (err === "service-not-allowed" || err === "language-not-supported") return noMic();
       hint(err === "not-allowed" ? "The microphone is blocked. Allow it for this site in your browser settings, or type instead." : err === "audio-capture" ? "No microphone was found. Type instead." : err === "network" ? "Couldn't reach speech recognition. Type instead, or try again." : "I didn't hear anything. Tap the mic to try again.");
     };
     try { r.start(); } catch { S.rec = null; return noMic(); }
     micUi(); hint("Listening\u2026 tap the red button when you're done.");
   }
-  async function send() {
+  // command = sent with the Command button: Melvin drafts the changes right away.
+  async function send(command) {
     const inp = S.el.querySelector("#ai-in"), text = inp.value.trim(), spoken = !!S.spoke;
     if (!text || S.busy) return;
     hush(); hint(""); S.spoke = false;
@@ -9479,15 +9470,15 @@ html.tor-lock{overflow:hidden}
     const yn = S.pend.length ? yesNo(text) : null;
     if (yn != null) return S.pend[S.pend.length - 1].decide(yn);
     S.pend = []; // older cards still work by tapping
-    S.busy = true; S.el.querySelector("#ai-go").disabled = S.el.querySelector("#ai-mic").disabled = true;
+    S.busy = true; S.el.querySelector("#ai-go").disabled = S.el.querySelector("#ai-mic").disabled = S.el.querySelector("#ai-cmd").disabled = true;
     const dots = add("ai-dots", "<i></i><i></i><i></i>"); dots.setAttribute("aria-label", "Melvin is thinking");
     try {
-      const r = await call("/store/claude/chat", { conv: S.conv, text, voice: spoken ? "hub" : void 0 });
+      const r = await call("/store/claude/chat", { conv: S.conv, text, voice: spoken ? "hub" : void 0, command: command === true || void 0 });
       S.conv = r.conv; dots.remove();
       if (r.reply) add("ai-msg ai-bot", md(r.reply));
       for (const p of r.proposals || []) card(p);
     } catch (e) { dots.remove(); add("ai-err", esc(e.message)); }
-    finally { S.busy = false; S.el.querySelector("#ai-go").disabled = S.el.querySelector("#ai-mic").disabled = false; if (!spoken) inp.focus(); }
+    finally { S.busy = false; S.el.querySelector("#ai-go").disabled = S.el.querySelector("#ai-mic").disabled = S.el.querySelector("#ai-cmd").disabled = false; if (!spoken) inp.focus(); }
   }
   async function open() {
     if (!S.el) build();
