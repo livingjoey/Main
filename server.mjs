@@ -26901,7 +26901,8 @@ var wtRespReady = /* @__PURE__ */ new WeakSet();
 function wtRespTable(db2) {
   db2.exec("CREATE TABLE IF NOT EXISTS watchtower_responses (id TEXT PRIMARY KEY, form_id TEXT NOT NULL, form_name TEXT, day TEXT, at TEXT, lg TEXT, wt_user TEXT, wt_name TEXT, seen TEXT NOT NULL DEFAULT (datetime('now')))");
   if (wtRespReady.has(db2)) return;
-  try { db2.exec("ALTER TABLE watchtower_responses ADD COLUMN answers TEXT"); } catch {}
+  // made = when the log was really entered in Watchtower (at is the form's own Date answer); towers = stand numbers picked on it.
+  for (const c of ["answers", "made", "towers"]) try { db2.exec(`ALTER TABLE watchtower_responses ADD COLUMN ${c} TEXT`); } catch {}
   wtRespReady.add(db2);
 }
 var wtNmz = (v) => String(v ?? "").toLowerCase().replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
@@ -26928,6 +26929,18 @@ function wtWhenOf(r) {
   const dt = items.find((i) => i.type === "dateTime" && /date|time|when/i.test(i.label ?? "")) ?? items.find((i) => i.type === "dateTime");
   return (dt && wtDayOf(Array.isArray(dt.value) ? dt.value[0] : dt.value)) || wtDayOf(r.creationDateTime);
 }
+// Stand numbers picked on a pulled log ("Stand 4", "Tower 4", "4"), from its tower / stand question.
+function wtTowersOf(items) {
+  const out = new Set();
+  for (const i of items) {
+    if (i.type !== "positions" && !/\b(tower|stand)\b/i.test(i.label ?? "")) continue;
+    for (const v of [i.value].flat()) {
+      const m = /(?:^|(?:stand|tower)\s*#?\s*)0*(\d{1,2})$/i.exec(String((v && typeof v === "object" ? v.name ?? v.label : v) ?? "").trim());
+      m && out.add(m[1]);
+    }
+  }
+  return [...out];
+}
 var wtPullState = { at: 0, busy: null };
 function wtPullStore(db2, f, people, d) {
   const rows = Array.isArray(d?.data) ? d.data : [];
@@ -26940,7 +26953,7 @@ function wtPullStore(db2, f, people, d) {
     const names = items.filter((i) => i.type === "users").flatMap((i) => Array.isArray(i.value) ? i.value : []);
     let u = r.submittedBy, p = wtPersonFor(people, u);
     if (!p && names[0]) { u = names[0]; p = wtPersonFor(people, u); }
-    run(db2, "INSERT OR REPLACE INTO watchtower_responses (id, form_id, form_name, day, at, lg, wt_user, wt_name, answers) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", wtStr(r.id, 100), f.id, wtStr(r.formName ?? f.name, 200), when.day, when.at, p ? String(p.lgNumber).toUpperCase() : "", wtStr(u?.id ?? "", 100), wtStr(u?.name ?? "", 120), f.report ? JSON.stringify(r.answers ?? []) : null);
+    run(db2, "INSERT OR REPLACE INTO watchtower_responses (id, form_id, form_name, day, at, lg, wt_user, wt_name, answers, made, towers) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", wtStr(r.id, 100), f.id, wtStr(r.formName ?? f.name, 200), when.day, when.at, p ? String(p.lgNumber).toUpperCase() : "", wtStr(u?.id ?? "", 100), wtStr(u?.name ?? "", 120), f.report ? JSON.stringify(r.answers ?? []) : null, wtDayOf(r.creationDateTime)?.at ?? null, wtTowersOf(items).join(",") || null);
   }
   return rows.length;
 }
@@ -27025,16 +27038,18 @@ function wtPullKick(db2, maxAgeMs = 18e4) {
 function wtLogRows(db2, formId, fromDay = addDays(beachToday(), -3)) {
   wtTable(db2); wtRespTable(db2);
   const out = [], ids = new Set();
+  const pulled = all(db2, "SELECT id, day, at, lg, wt_name, made, towers FROM watchtower_responses WHERE form_id = ? AND day >= ?", formId, fromDay);
+  const towers = new Map(pulled.map((r) => [String(r.id), r.towers ? r.towers.split(",") : []]));
   for (const r of all(db2, "SELECT key, at, sent_by, body, response_id, status FROM watchtower_sends WHERE form_id = ? AND status IN ('sent', 'unknown', 'sending') AND at >= datetime(?, '-2 day')", formId, fromDay)) {
     let cdt = null;
     try { cdt = JSON.parse(r.body ?? "{}").creationDateTime ?? null; } catch {}
     const w = (cdt && wtDayOf(cdt)) || wtDayOf(String(r.at).replace(" ", "T") + "Z");
     if (r.response_id) ids.add(String(r.response_id));
-    w && out.push({ by: String(r.sent_by ?? "").toUpperCase(), day: w.day, at: w.at, src: "hub", key: r.key, sent: r.status === "sent" });
+    w && out.push({ by: String(r.sent_by ?? "").toUpperCase(), day: w.day, at: w.at, src: "hub", key: r.key, sent: r.status === "sent", made: String(r.at).replace(" ", "T") + "Z", towers: towers.get(String(r.response_id)) ?? [] });
   }
-  for (const r of all(db2, "SELECT id, day, at, lg, wt_name FROM watchtower_responses WHERE form_id = ? AND day >= ?", formId, fromDay)) {
+  for (const r of pulled) {
     if (ids.has(String(r.id))) continue;
-    out.push({ by: String(r.lg ?? "").toUpperCase(), day: r.day, at: r.at, src: "wt", id: r.id, wtName: r.wt_name });
+    out.push({ by: String(r.lg ?? "").toUpperCase(), day: r.day, at: r.at, src: "wt", id: r.id, wtName: r.wt_name, made: r.made || r.at, towers: towers.get(String(r.id)) });
   }
   return out.sort((a, b) => String(a.at).localeCompare(String(b.at)));
 }
@@ -27542,13 +27557,17 @@ function wtMovedOnto(db2, gid, date, pick) {
   }
   return last;
 }
+// Does a log count after a move at `since`? Yes when it was entered after the move (whatever its Date answer says: a log
+// typed in Watchtower with only a date reads as midnight), or when it already names the stand the guard is on now.
+var wtAfterMove = (r, since, stands = []) => !since || String(r.at) >= since || String(r.made) >= since || (r.towers ?? []).some((n) => stands.includes(n));
 function wtStandToday(db2, gid, asg) {
   const form = wtStandForm(db2);
   if (!form) return null;
   const id = String(gid ?? "").trim().toUpperCase(), today = beachToday();
   const need = asg.some(wtAsgStand);
   const since = need ? wtMovedOnto(db2, id, today, wtAsgStand) : "";
-  const done = wtLogRows(db2, form.id).some((r) => r.by === id && r.day === today && (!since || String(r.at) >= since));
+  const stands = asg.filter((a) => a.kind === "stand").map((a) => /(\d+)\s*$/.exec(a.label || a.code)?.[1]).filter(Boolean).map((n) => String(Number(n)));
+  const done = wtLogRows(db2, form.id).some((r) => r.by === id && r.day === today && wtAfterMove(r, since, stands));
   const L = lsToday(logSched(db2), today).stand;
   return { formId: form.id, need, done, due: need && !done && L.open, on: L.on, later: need && !done && L.on && !L.open, late: L.late, moved: since || "" };
 }
@@ -27581,7 +27600,7 @@ function wtGuardToday(db2, gid) {
   const sqNum = String(sq.squad || sq.code).match(/\d+/)?.[0] ?? "";
   const since = wtMovedOnto(db2, id, today, (a) => a.kind === "medical" && (String(a.code || a.label).match(/\d+/)?.[0] ?? "") === sqNum);
   if (form) {
-    done = wtLogRows(db2, form.id).some((r) => r.by === id && r.day === today && (!since || String(r.at) >= since));
+    done = wtLogRows(db2, form.id).some((r) => r.by === id && r.day === today && wtAfterMove(r, since));
   }
   return { date: today, squad: sq.squad || sq.code, code: sq.code, formId: form?.id ?? "", due: !!form && !done && sc.open, done, on: sc.on, later: !!form && !done && sc.on && !sc.open, late: sc.late, clean, stand, asg, missed, sched };
 }
@@ -30575,7 +30594,15 @@ function createHostedServer(db2, opts) {
       }
       result.trainingOn = (readDoc(db2, "config", "training") ?? {}).enabled === true;
       result.wtForms = wtKeys().id && wtKeys().secret ? wtGuardForms(db2) : [];
-      if (result.found && result.wtForms.length) result.wtToday = wtGuardToday(db2, normaliseId(id2));
+      if (result.found && result.wtForms.length) {
+        const wtG = normaliseId(id2);
+        result.wtToday = wtGuardToday(db2, wtG);
+        // Something still looks due: ask Watchtower first (at most once a minute), so a log just done there shows as done.
+        if (result.wtToday.due || result.wtToday.stand?.due) {
+          await Promise.race([wtPullKick(db2, 6e4), new Promise((r) => setTimeout(r, 2500))]);
+          result.wtToday = wtGuardToday(db2, wtG);
+        }
+      }
       const training = result.found ? trainToday(db2, normaliseId(id2)) : null;
       if (training) result.wtToday = { ...result.wtToday ?? { date: beachToday() }, training };
       return json(res, result.found ? 200 : 404, result, { "cache-control": "no-store" });
