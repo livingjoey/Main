@@ -8922,6 +8922,20 @@ html.tor-lock{overflow:hidden}
 .ai-send{width:44px;height:44px;border-radius:12px;border:0;background:var(--accent);color:#fff;cursor:pointer;display:grid;place-items:center;flex:none}
 .ai-send:disabled{opacity:.5;cursor:default}
 .ai-note{font-size:12px;color:var(--muted);padding:0 16px 8px}
+.ai-card .sec{font-size:12.5px;font-weight:600;color:var(--muted);margin:10px 0 2px}.ai-card .sec~.ln{font-weight:400}.ai-card .ln.wn{color:var(--warn-ink);font-weight:400;font-size:13.5px}
+/* Command mode (Joey 2026-12-22): speak or type a command, one card, one Confirm */
+.ai-tabs{display:flex;margin:10px 14px 0;padding:3px;gap:2px;border:1px solid var(--line);border-radius:11px}
+.ai-tabs button{flex:1;height:38px;border:0;border-radius:8px;background:none;color:var(--muted);font:600 14px inherit;font-family:inherit;cursor:pointer}
+.ai-tabs button[aria-pressed=true]{background:var(--accent);color:#fff}
+.ai-cmd{border-top:1px solid var(--line);padding:12px 16px 4px;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:14px;align-items:center}
+.ai-cmd[hidden]{display:none}
+.ai-mic{width:64px;height:64px;border-radius:50%;border:0;background:var(--accent);color:#fff;display:grid;place-items:center;cursor:pointer}
+.ai-mic.on{background:#c62828;animation:ai-mic 1.4s infinite ease-out}
+.ai-mic:disabled{opacity:.5;cursor:default}
+@keyframes ai-mic{0%{box-shadow:0 0 0 0 rgba(198,40,40,.45)}100%{box-shadow:0 0 0 16px rgba(198,40,40,0)}}
+@media (prefers-reduced-motion:reduce){.ai-mic.on{animation:none;box-shadow:0 0 0 5px rgba(198,40,40,.3)}}
+.ai-cmd b{display:block;font-size:15px}.ai-cmd p{margin:2px 0 0;font-size:13.5px;line-height:1.4;color:var(--muted);overflow-wrap:anywhere;max-height:76px;overflow-y:auto}
+.ai-cmd p.live{color:var(--ink)}
 .ai-siri{position:absolute;inset:61px 0 0;background:var(--surface);overflow-y:auto;padding:16px 18px 24px;font-size:14px;line-height:1.45}
 .ai-siri h3{margin:0 0 6px;font-size:16px}.ai-siri p{margin:0 0 10px}.ai-siri ol{padding-left:20px;margin:6px 0 12px}.ai-siri li{margin:0 0 8px}
 .ai-siri code,.ai-key{font-family:var(--mono);font-size:12.5px;background:var(--surface2);border-radius:6px;padding:1px 5px;overflow-wrap:anywhere}
@@ -8935,7 +8949,8 @@ html.tor-lock{overflow:hidden}
 (() => {
   const SPARK = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>';
   const SUGS = ["Who's on Stand 1 today?", "Which ATVs aren't in service?", "Log LG45 sick today", "Walk me through the Squad Check-out log"];
-  const S = { conv: null, busy: false, el: null, opened: false };
+  const CSUGS = ["Sick: LG 34, 35, 36. Move 20 to stand 6, assign 21 to squad 4", "Add LG24 to ATV 9-5", "Swap LG22 and LG31"];
+  const S = { conv: null, busy: false, el: null, opened: false, cmd: false, pend: [] };
   const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   // Small, safe markdown: escape first, then **bold**, bullet lists, paragraphs.
   function md(t) {
@@ -8961,19 +8976,27 @@ html.tor-lock{overflow:hidden}
   function build() {
     const d = document.createElement("aside");
     d.className = "ai-drawer"; d.setAttribute("role", "dialog"); d.setAttribute("aria-label", "Melvin"); d.setAttribute("aria-hidden", "true");
-    d.innerHTML = `<div class="ai-hd"><h2><img src="/melvin-head-96.png" alt="" width="30" height="30">Ask Melvin</h2><button type="button" class="ai-ib" id="ai-siri-b" title="Talk to Melvin with Siri">Siri</button><button type="button" class="ai-ib" id="ai-new" title="Start a new chat">New chat</button><button type="button" class="ai-ib" id="ai-x" aria-label="Close">\u2715</button></div>
+    d.innerHTML = `<div class="ai-hd"><h2><img src="/melvin-head-96.png" alt="" width="30" height="30">Melvin</h2><button type="button" class="ai-ib" id="ai-siri-b" title="Talk to Melvin with Siri">Siri</button><button type="button" class="ai-ib" id="ai-new" title="Start a new chat">New chat</button><button type="button" class="ai-ib" id="ai-x" aria-label="Close">\u2715</button></div>
+      <div class="ai-tabs"><button type="button" id="ai-t-chat" aria-pressed="true">Ask</button><button type="button" id="ai-t-cmd" aria-pressed="false">Command</button></div>
       <div class="ai-log" id="ai-log" aria-live="polite"></div>
-      <div class="ai-note">Only you see your chats with Melvin. Changes are saved only when you tap Confirm.</div>
+      <div class="ai-note">Only you see your chats with Melvin. Changes are saved only after you confirm.</div>
+      <div class="ai-cmd" id="ai-cmd" hidden><button type="button" class="ai-mic" id="ai-mic"></button><div><b id="ai-c-st"></b><p id="ai-c-tx"></p></div><button type="button" class="ai-ib" id="ai-c-snd"></button></div>
       <form class="ai-ft" id="ai-form"><textarea id="ai-in" rows="1" placeholder="Ask Melvin about the schedule or fleet\u2026" aria-label="Message Melvin"></textarea><button class="ai-send" id="ai-go" aria-label="Send"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13M13 6l6 6-6 6"/></svg></button></form>`;
     document.body.appendChild(d);
     S.el = d;
     d.querySelector("#ai-x").onclick = close;
     d.querySelector("#ai-siri-b").onclick = () => d.querySelector(".ai-siri") ? d.querySelector(".ai-siri").remove() : siri();
-    d.querySelector("#ai-new").onclick = () => { S.conv = null; d.querySelector("#ai-log").innerHTML = ""; empty(); d.querySelector("#ai-in").focus(); };
+    d.querySelector("#ai-t-chat").onclick = () => mode(false);
+    d.querySelector("#ai-t-cmd").onclick = () => mode(true);
+    d.querySelector("#ai-mic").onclick = () => { if (S.rec) return S.rec.stop(); hush(); prime(); listen(); };
+    d.querySelector("#ai-c-snd").onclick = () => { S.mute = !S.mute; try { localStorage.setItem("bps-melvin-mute", S.mute ? "1" : ""); } catch {} if (S.mute) window.speechSynthesis?.cancel(); voiceUi(); };
+    try { S.mute = localStorage.getItem("bps-melvin-mute") === "1"; S.noMic = localStorage.getItem("bps-melvin-nomic") === "1"; } catch {}
+    d.querySelector("#ai-new").onclick = () => { hush(); S.pend = []; S.conv = null; d.querySelector("#ai-log").innerHTML = ""; empty(); d.querySelector("#ai-in").focus(); };
     const inp = d.querySelector("#ai-in");
     inp.addEventListener("input", () => { inp.style.height = "auto"; inp.style.height = Math.min(140, inp.scrollHeight) + "px"; });
     inp.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } });
     d.querySelector("#ai-form").onsubmit = (e) => { e.preventDefault(); send(); };
+    document.addEventListener("visibilitychange", () => { if (document.hidden && S.rec) hush(); });
     document.addEventListener("keydown", (e) => { if (e.key === "Escape" && d.classList.contains("open") && !document.querySelector("#modal:not([hidden]) .dialog")) close(); });
     empty();
   }
@@ -9013,42 +9036,136 @@ html.tor-lock{overflow:hidden}
   const scroll = () => { const l = log(); l.scrollTop = l.scrollHeight; };
   function add(cls, html) { const n = document.createElement("div"); n.className = cls; n.innerHTML = html; log().appendChild(n); scroll(); return n; }
   function empty() {
-    const n = add("ai-empty", `<img class="ai-hero" src="/melvin-160.png" alt="Melvin, the Beach Patrol dolphin" width="120" height="120">Hi, I'm Melvin! Ask me who's working, about a guard's week, or the fleet. I can also draft daily changes and fleet changes for you to confirm, and walk you through a Daily Log.<div class="ai-sugs">${SUGS.map((s) => `<button type="button">${esc(s)}</button>`).join("")}</div>`);
+    const n = add("ai-empty", `<img class="ai-hero" src="/melvin-160.png" alt="Melvin, the Beach Patrol dolphin" width="120" height="120">${S.cmd ? "Tell me what to change, all in one go. I'll put everything on one card, and nothing is saved until you confirm. Stand moves are for today." : "Hi, I'm Melvin! Ask me who's working, about a guard's week, or the fleet. I can also draft daily changes and fleet changes for you to confirm, and walk you through a Daily Log."}<div class="ai-sugs">${(S.cmd ? CSUGS : SUGS).map((s) => `<button type="button">${esc(s)}</button>`).join("")}</div>`);
     n.querySelectorAll("button").forEach((b) => b.onclick = () => { S.el.querySelector("#ai-in").value = b.textContent; send(); });
   }
   const ST = { done: "\u2713 Saved", cancelled: "Cancelled. Nothing was saved.", failed: "Couldn't be saved.", expired: "Expired. Nothing was saved." };
+  const lns = (l) => l.map((x) => `<div class="ln${x.startsWith("Warning:") ? " wn" : ""}">${esc(x)}</div>`).join("");
+  const rows = (p) => p.sections ? p.sections.map((s) => `<div class="sec">${esc(s.h)}</div>${lns(s.lines)}`).join("") : lns(p.lines);
   function card(p) {
-    if (p.status && p.status !== "pending") { const n = add(`ai-card ${p.status === "done" ? "done" : "cancelled"}`, `<div class="eb">${esc(p.title)}</div>${p.lines.map((l) => `<div class="ln">${esc(l)}</div>`).join("")}<div class="st">${ST[p.status] ?? ""}</div>`); return n; }
-    const n = add("ai-card", `<div class="eb">${esc(p.title)}</div>${p.lines.map((l) => `<div class="ln">${esc(l)}</div>`).join("")}<div class="acts"><button type="button" class="go">Confirm</button><button type="button" class="no">Cancel</button></div>`);
+    if (p.status && p.status !== "pending") { const n = add(`ai-card ${p.status === "done" ? "done" : "cancelled"}`, `<div class="eb">${esc(p.title)}</div>${rows(p)}<div class="st">${ST[p.status] ?? ""}</div>`); return n; }
+    const n = add("ai-card", `<div class="eb">${esc(p.title)}</div>${rows(p)}<div class="acts"><button type="button" class="go">${p.kind === "batch" ? `Confirm all ${p.title}` : "Confirm"}</button><button type="button" class="no">Cancel</button></div>`);
     const go = n.querySelector(".go"), no = n.querySelector(".no");
-    const decide = async (ok) => {
-      go.disabled = no.disabled = true;
+    const decide = async (ok, spoken) => {
+      if (go.disabled) return;
+      go.disabled = no.disabled = true; hush(); S.pend = S.pend.filter((x) => x.p.id !== p.id);
       try {
         const r = await call("/store/claude/decide", { id: p.id, ok });
         n.classList.add(r.status); n.querySelector(".acts").outerHTML = `<div class="st">${ok ? "\u2713 Saved" : "Cancelled. Nothing was saved."}</div>`;
+        if (spoken) say(ok ? "Done. It's saved." : "Okay, cancelled. Nothing was saved.");
       } catch (e) {
+        if (spoken) say(e.message);
         go.disabled = no.disabled = false;
         let st = n.querySelector(".st") || n.appendChild(Object.assign(document.createElement("div"), { className: "st" }));
         st.textContent = e.message;
       }
     };
     go.onclick = () => decide(true); no.onclick = () => decide(false);
+    S.pend.push({ p, decide });
   }
-  async function send() {
-    const inp = S.el.querySelector("#ai-in"), text = inp.value.trim();
+  // A spoken or typed answer to the card just shown. Only a short, plain answer counts; anything else goes to Melvin.
+  // A bare yes or no counts only right after "Should I save it?" (asked), since Melvin may have asked something else.
+  function yesNo(t, asked) {
+    const s = t.toLowerCase().replace(/[^a-z' ]/g, " ").replace(/\s+/g, " ").trim();
+    if (!asked && !/confirm|cancel|save/.test(s)) return null;
+    if (/^(yes|yeah|yep|yes please|confirm|confirmed|confirm all|yes confirm|yes save it|save|save it|save them|do it)$/.test(s)) return true;
+    if (/^(no|nope|no thanks|cancel|cancel it|cancel all|no cancel|stop|don't|do not|don't save it|never mind|nevermind)$/.test(s)) return false;
+    return null;
+  }
+  // ----- Voice: the browser turns speech into text and reads answers aloud. Nothing is recorded or kept by the hub. -----
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const micOk = () => !!SR && !S.noMic;
+  const MIC = '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg>';
+  const STOP = '<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>';
+  function voiceUi(live) {
+    const q = (s) => S.el.querySelector(s), mic = q("#ai-mic"), on = !!S.rec;
+    mic.classList.toggle("on", on); mic.innerHTML = on ? STOP : MIC; mic.disabled = S.busy; mic.setAttribute("aria-label", on ? "Stop listening" : "Speak a command");
+    q("#ai-c-snd").textContent = S.mute ? "Voice off" : "Voice on"; q("#ai-c-snd").title = S.mute ? "Melvin doesn't read answers aloud" : "Melvin reads answers aloud";
+    q("#ai-c-st").textContent = S.busy ? "Working on it\u2026" : on ? S.rec.answer ? "Say confirm or cancel" : "Listening\u2026" : S.hint ? S.hint[0] : "Tap and speak";
+    const tx = q("#ai-c-tx"); tx.classList.toggle("live", !!live);
+    tx.textContent = live || (S.busy ? "" : on ? S.rec.answer ? "Or tap a button on the card." : "Tap the red button when you're done." : S.hint ? S.hint[1] : "Or type the command below.");
+  }
+  function mode(cmd) {
+    if (S.cmd === cmd) return;
+    hush(); S.cmd = cmd; S.hint = null;
+    S.el.querySelector("#ai-t-chat").setAttribute("aria-pressed", String(!cmd)); S.el.querySelector("#ai-t-cmd").setAttribute("aria-pressed", String(cmd));
+    S.el.querySelector("#ai-cmd").hidden = !cmd;
+    S.el.querySelector("#ai-in").placeholder = cmd ? "Or type a command\u2026" : "Ask Melvin about the schedule or fleet\u2026";
+    if (S.el.querySelector(".ai-empty")) { S.el.querySelector(".ai-empty").remove(); empty(); }
+    voiceUi(); scroll();
+  }
+  // Stop listening and talking. `turn` makes late events from an earlier turn do nothing.
+  function hush() { S.turn = (S.turn || 0) + 1; const r = S.rec; S.rec = null; try { r?.abort(); } catch {} window.speechSynthesis?.cancel(); if (S.el && S.cmd) voiceUi(); }
+  // iPhones only talk after a tap, so the mic tap says something silent first.
+  function prime() { if (S.mute || !window.speechSynthesis) return; const u = new SpeechSynthesisUtterance(" "); u.volume = 0; speechSynthesis.speak(u); }
+  function say(text, then) {
+    const turn = S.turn, next = () => { if (turn === S.turn) { S.turn++; then?.(); } };
+    if (S.mute || !S.cmd || !window.speechSynthesis) return then?.();
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text.replace(/\*\*/g, "").replace(/\.\./g, ".").replace(/\bLG\s?(\d)/g, "L G $1").replace(/\u2192/g, "to").replace(/\u21C4/g, "with").replace(/\u00B7/g, ","));
+    u.lang = "en-US"; u.onend = () => setTimeout(next, 300); S.utter = u; speechSynthesis.speak(u);
+  }
+  function noMic() {
+    S.noMic = true; try { localStorage.setItem("bps-melvin-nomic", "1"); } catch {}
+    keyboardMic();
+  }
+  function keyboardMic() { S.hint = ["Use your keyboard's microphone", "Tap the box below, tap the mic on the keyboard, speak, then tap send."]; voiceUi(); S.el.querySelector("#ai-in").focus(); }
+  // answer = waiting for a yes or no to the card; retry = already asked again once.
+  function listen(answer, retry) {
+    if (S.busy || !S.cmd) return;
+    S.hint = null;
+    if (!micOk()) { if (!answer) keyboardMic(); return; }
+    const r = new SR(), turn = ++S.turn; let text = "", err = "", quiet;
+    r.lang = "en-US"; r.interimResults = true; r.continuous = !answer; r.answer = !!answer; S.rec = r;
+    const live = () => turn === S.turn && S.rec === r;
+    // A long command has pauses in it, so wait for 2.5 quiet seconds before sending.
+    const wait = () => { clearTimeout(quiet); quiet = setTimeout(() => { if (live()) r.stop(); }, answer ? 1200 : 2500); };
+    r.onresult = (e) => { if (!live()) return; 
+      // Android repeats what it already heard in each new result, so a result that starts with the text so far replaces it.
+      text = Array.from(e.results, (x) => x[0].transcript.trim()).reduce((a, x) => x.toLowerCase().startsWith(a.toLowerCase()) ? x : `${a} ${x}`, "").trim(); voiceUi(text); wait(); };
+    r.onerror = (e) => { err = e.error; };
+    r.onend = () => {
+      clearTimeout(quiet);
+      if (!live()) return;
+      S.rec = null;
+      if (err === "service-not-allowed" || err === "language-not-supported") return noMic();
+      if (err === "not-allowed" || err === "audio-capture") S.hint = ["The microphone is blocked", "Allow it for this site in your browser settings, or type the command below."];
+      else if (err === "network") S.hint = ["Couldn't reach speech recognition", "Check your connection, or type the command below."];
+      else if (!text) S.hint = answer ? ["Waiting for your OK", "Tap a button on the card, or tap the mic and say confirm."] : ["I didn't hear anything", "Tap the mic and try again."];
+      voiceUi();
+      if (!text || S.hint) return;
+      const yn = S.pend.length ? yesNo(text, answer) : null;
+      if (yn != null) return S.pend[S.pend.length - 1].decide(yn, true);
+      if (answer) { if (!retry) return say("Sorry, should I save it, yes or no?", () => listen(true, true)); S.hint = ["Nothing saved yet", "Tap a button on the card."]; return voiceUi(); }
+      send(text);
+    };
+    try { r.start(); } catch { S.rec = null; return noMic(); }
+    voiceUi();
+  }
+  async function send(spoken) {
+    const inp = S.el.querySelector("#ai-in"), text = (spoken || inp.value).trim();
     if (!text || S.busy) return;
+    hush(); S.hint = null;
     S.el.querySelector(".ai-empty")?.remove();
-    add("ai-msg ai-me", esc(text).replace(/\n/g, "<br>"));
-    inp.value = ""; inp.style.height = "";
-    S.busy = true; S.el.querySelector("#ai-go").disabled = true;
+    add("ai-msg ai-me", esc((spoken ? "\u{1F399} " : "") + text).replace(/\n/g, "<br>"));
+    if (!spoken) { inp.value = ""; inp.style.height = ""; }
+    const yn = S.pend.length ? yesNo(text) : null;
+    if (yn != null) return S.pend[S.pend.length - 1].decide(yn);
+    S.pend = []; // older cards still work by tapping
+    S.busy = true; S.el.querySelector("#ai-go").disabled = true; if (S.cmd) voiceUi();
     const dots = add("ai-dots", "<i></i><i></i><i></i>"); dots.setAttribute("aria-label", "Melvin is thinking");
     try {
-      const r = await call("/store/claude/chat", { conv: S.conv, text });
+      const r = await call("/store/claude/chat", { conv: S.conv, text, voice: spoken ? "hub" : void 0 });
       S.conv = r.conv; dots.remove();
       if (r.reply) add("ai-msg ai-bot", md(r.reply));
       for (const p of r.proposals || []) card(p);
-    } catch (e) { dots.remove(); add("ai-err", esc(e.message)); }
-    finally { S.busy = false; S.el.querySelector("#ai-go").disabled = false; inp.focus(); }
+      S.busy = false;
+      if (spoken) {
+        const p = r.proposals?.[0];
+        if (p) say(`${r.reply} ${p.lines.join(". ")}. Should I save ${p.kind === "batch" ? "them" : "it"}?`, () => listen(true)); else say(r.reply);
+      }
+    } catch (e) { dots.remove(); add("ai-err", esc(e.message)); if (spoken) say(e.message); }
+    finally { S.busy = false; S.el.querySelector("#ai-go").disabled = false; if (S.cmd) voiceUi(); if (!spoken) inp.focus(); }
   }
   async function open() {
     if (!S.el) build();
@@ -9062,12 +9179,13 @@ html.tor-lock{overflow:hidden}
         if (h.conv && h.view.length && !S.conv) {
           S.conv = h.conv; log().innerHTML = "";
           for (const v of h.view) v.who === "me" ? add("ai-msg ai-me", esc(v.text).replace(/\n/g, "<br>")) : v.who === "bot" ? add("ai-msg ai-bot", md(v.text)) : card(v);
+          if (h.view[h.view.length - 1].who !== "card") S.pend = [];
         }
       } catch {}
       try { const st = await call("/store/claude/status"); if (!st.connected) add("ai-err", "Melvin isn't connected yet. Add ANTHROPIC_API_KEY in Render (Environment), then redeploy."); } catch {}
     }
   }
-  function close() { S.el?.classList.remove("open"); S.el?.setAttribute("aria-hidden", "true"); document.querySelector(".ai-navi")?.classList.remove("on"); }
+  function close() { if (S.el) hush(); S.el?.classList.remove("open"); S.el?.setAttribute("aria-hidden", "true"); document.querySelector(".ai-navi")?.classList.remove("on"); }
   // Put the button in the rail (above the admin's ID) whenever the admin rail is on screen.
   function mount() {
     const foot = document.querySelector("nav.rail ~ .rail-foot, .rail-foot");
