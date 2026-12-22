@@ -30,3 +30,6 @@ services:
       # Claude (Anthropic API) key from platform.claude.com > API keys. Set the value in the Render dashboard.
       - key: ANTHROPIC_API_KEY
         sync: false
+      # Read-only key that lets Claude look at live hub data (see DEPLOY.md). Set the value in the Render dashboard; remove it to turn it off.
+      - key: HUB_READ_KEY
+        sync: false

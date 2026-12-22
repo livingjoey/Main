@@ -29840,7 +29840,156 @@ async function arRoute(res, path, url, db2, me, method) {
   throw new HttpErr(404, "Not found.");
 }
 
+// ---------- Read-only key (Joey 2026-12-22): lets Claude look at live hub data, never change it ----------
+// GET /ro/... with the header "X-Hub-Read-Key: <key>" ("Authorization: Bearer <key>" works too). The key is the Render
+// env var HUB_READ_KEY; remove it and every /ro/ address answers 404. Four things keep it to looking only:
+//   1. these routes run on their own SQLite connection, opened read-only, so SQLite itself refuses any write;
+//   2. only GET is answered, and nothing here calls Watchtower, sends an alert or reads a request body;
+//   3. each route lists the fields it returns, so a field added to a record later stays private until it is added here;
+//   4. never returned: passwords, PINs, alert subscriptions and keys, pay, time off, form answers, who was sick,
+//      missing persons' names or descriptions, B units' training (captains only), typed notes about people.
+var RO_MIN_KEY = 32, RO_MAX_DAYS = 31, RO_PER_MIN = 60, RO_BAD_MAX = 10, RO_BAD_MS = 15 * 6e4;
+var roKey = () => { const k = (process.env.HUB_READ_KEY ?? "").trim(); return k.length >= RO_MIN_KEY ? k : ""; };
+var roHash = (s) => createHashAi("sha256").update(s).digest();
+var roBad = /* @__PURE__ */ new Map(), roHits = { n: 0, until: 0 };
+var roPick = (o, keys) => Object.fromEntries(keys.filter((k) => o?.[k] !== void 0).map((k) => [k, o[k]]));
+var roList = (v) => (Array.isArray(v) ? v : []).filter((x) => x && typeof x === "object");
+var roVals = (v) => v && typeof v === "object" ? Object.values(v).filter((x) => x && typeof x === "object") : [];
+var roIsDay = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString().slice(0, 10) === v;
+function roRange(q, back = 6) {
+  const f = q.get("from") ?? "", t = q.get("to") ?? "";
+  const to = t || (roIsDay(f) ? addDays(f, back) : beachToday()), from = f || (roIsDay(to) ? addDays(to, -back) : "");
+  if (!roIsDay(from) || !roIsDay(to) || from > to) throw new HttpErr(400, "Use from=YYYY-MM-DD and to=YYYY-MM-DD.");
+  if (addDays(from, RO_MAX_DAYS - 1) < to) throw new HttpErr(400, `Ask for ${RO_MAX_DAYS} days at most.`);
+  return { from, to };
+}
+function roWeek(q) {
+  const d = q.get("week") || beachToday();
+  if (!roIsDay(d)) throw new HttpErr(400, "Use week=YYYY-MM-DD (any day in that week).");
+  return weekStartOf(d);
+}
+function roPeople(db2) {
+  const m = new Map();
+  for (const p of arDocs(db2, "personnel")) m.set(String(p.id ?? p._doc), p);
+  return { list: [...m.values()], lg: (pid) => arStr(m.get(String(pid))?.lgNumber) };
+}
+var roByLg = (a, b) => a.lg.localeCompare(b.lg, void 0, { numeric: true });
+var RO_ROUTES = {
+  "/ro/kits": ["Kits and bags with their audit log", (db2) => {
+    const a = readDoc(db2, "config", "invmed")?.assigned ?? {};
+    return { kits: Object.fromEntries(["airway", "trauma", "bags"].map((k) => [k, roList(a[k]).map((x) => ({ ...roPick(x, ["id", "name", "desc"]), log: roList(x.log).map((l) => roPick(l, ["at", "by", "t", "res", "text"])) }))])) };
+  }],
+  "/ro/inventory": ["Medical and uniform/gear stock counts", (db2) => {
+    const med = readDoc(db2, "config", "invmed"), uni = readDoc(db2, "config", "invuni");
+    const lists = (o) => Object.fromEntries(Object.entries(o ?? {}).filter(([, v]) => Array.isArray(v)).map(([k, v]) => [k, roList(v).map((x) => roPick(x, ["id", "name", "qty", "sizes", "desc"]))]));
+    return { medical: lists(med?.cats), uniform: lists(uni?.lists) };
+  }],
+  "/ro/personnel": ["Roster: number, name, certs, days off, shift hours (no pay or contact details)", (db2) => {
+    const today = beachToday();
+    return { people: roPeople(db2).list.map((p) => {
+      const t = shiftOn(p, today);
+      return { lg: arStr(p.lgNumber), name: arStr(p.name), active: p.active !== false, certs: Array.isArray(p.certs) ? p.certs.map(String) : [], daysOff: [...arDaysOff(p, today)].sort().map((i) => AR_DOW[i]), shift: `${t.start}-${t.end}`, shiftsPerWeek: p.shiftsPerWeek ?? null, partTime: !!p.partTime, newHire: !!p.newHire, captain: p.captain === true };
+    }).sort(roByLg) };
+  }],
+  "/ro/weeks": ["Every week with its status", (db2) => ({ weeks: arDocs(db2, "weeks").map((w) => ({ week: w._doc, status: arStr(w.status || "draft"), version: w.version ?? null, publishedBy: arStr(w.publishedBy), publishedAt: arStr(w.publishedAt), entries: roVals(w.entries).length, editing: !!w.edit })).sort((a, b) => a.week.localeCompare(b.week)) })],
+  "/ro/schedule": ["Who is on which post; ?week=YYYY-MM-DD (default this week)", (db2, q) => {
+    const week = roWeek(q), w = readDoc(db2, "weeks", week), P = roPeople(db2), slots = new Map();
+    for (const a of arDocs(db2, "assignments")) for (const s of roList(a.slots)) slots.set(String(s.id), { a, s });
+    const rows = roVals(w?.entries).map((e) => { const x = slots.get(String(e.slotId)); return { date: arStr(e.date), post: arStr(x?.a.displayName || x?.a.code), kind: arStr(x?.a.kind), slot: arStr(x?.s.name), lg: P.lg(e.personnelId), source: arStr(e.source), backup: !!e.backup, locked: !!e.locked }; });
+    return { week, exists: !!w, status: w ? arStr(w.status || "draft") : null, version: w?.version ?? null, entries: rows.sort((a, b) => a.date.localeCompare(b.date) || a.post.localeCompare(b.post, void 0, { numeric: true }) || a.slot.localeCompare(b.slot, void 0, { numeric: true })) };
+  }],
+  "/ro/daily-changes": ["Daily changes; ?week=YYYY-MM-DD (sick and other absences both show as away)", (db2, q) => {
+    const week = roWeek(q), P = roPeople(db2), known = ["Late In", "Early Out", "No call / No show"];
+    return { week, changes: roVals(readDoc(db2, "weeks", week)?.dailyChanges).filter((c) => c.id).map((c) => {
+      const base = { date: arStr(c.date), lg: P.lg(c.personnelId), by: arStr(c.by), at: arStr(c.at) };
+      if (c.kind === "extra") return { ...base, change: "extra", from: arStr(c.from), to: arStr(c.to), hours: arNum(c.hours) };
+      if (c.kind === "sick" || c.kind === "out") return { ...base, change: "away", ...c.kind === "out" && known.includes(c.reason) ? { reason: c.reason, time: arStr(c.time) } : {} };
+      return { ...base, change: arStr(c.kind) };
+    }).sort((a, b) => a.date.localeCompare(b.date) || a.at.localeCompare(b.at)) };
+  }],
+  "/ro/fleet": ["Units, plus the change log; ?from=&to=", (db2, q) => {
+    const { from, to } = roRange(q, 30), log = [];
+    for (let m = from.slice(0, 7); m <= to.slice(0, 7); m = arNextMonth(m)) log.push(...roVals(readDoc(db2, "config", `fleetlog-${m}`)?.entries));
+    return { saved: !!aiFleetRaw(db2), units: roList(aiFleetRaw(db2)?.assets).map((x) => roPick(x, ["id", "unit", "assetNo", "type", "model", "status", "assigned", "lastService", "usage", "desc"])), from, to, log: log.map((e) => ({ date: arStr(e.date) || arLocal(e.at), at: arStr(e.at), unit: arStr(e.unit || e.assetId), action: arStr(e.action), changes: roList(e.changes).map((c) => roPick(c, ["f", "from", "to"])), reason: arStr(e.reason), by: arStr(e.by) })).filter((e) => e.date >= from && e.date <= to).sort((a, b) => a.at.localeCompare(b.at)) };
+  }],
+  "/ro/log-schedule": ["Which logs are due when, and their reminders", (db2) => ({ sched: logSched(db2) })],
+  "/ro/logs": ["Log status per guard per day; ?week=YYYY-MM-DD", (db2, q) => {
+    const o = wtOverview(db2, roWeek(q));
+    return {
+      week: o.weekStart, published: o.published, forms: o.built,
+      guards: o.guards.map((g) => ({ lg: g.lg, days: g.days.filter((d) => d.asg.length || Object.values(d.sent).some(Boolean)).map((d) => ({ date: d.date, posts: d.asg.map((a) => a.label), due: d.due, sent: d.sent, inWatchtower: d.inWt })) })).filter((g) => g.days.length),
+      cleaning: o.clean.map((d) => ({ date: d.date, working: d.working, logs: d.logs.map((l) => roPick(l, ["by", "at", "src"])) }))
+    };
+  }],
+  "/ro/training": ["Training logs, B units left out; ?from=&to=", (db2, q) => {
+    const { from, to } = roRange(q), lo = addDays(from, -7), out = { from, to, physical: [], skills: [] };
+    const ok = (r) => r.date >= from && r.date <= to && !/^B\s*\d/i.test(r.lg);
+    const types = new Map(roList(readDoc(db2, "config", "training")?.types).map((t) => [String(t.id), t]));
+    const wt = wttRows(db2, from, to);
+    out.physical = [
+      ...all(db2, "SELECT guard, workout, points, created_at FROM training_logs WHERE week >= ? AND week <= ?", lo, to).map((r) => ({ date: arLocal(r.created_at), lg: arStr(r.guard), workout: arStr(types.get(String(r.workout))?.name || r.workout), points: r.points, via: "hub" })),
+      ...wt.physical.map((r) => ({ date: arStr(r.date), lg: arStr(r.guard), workout: arStr(r.cat), points: 0, via: "watchtower" }))
+    ].filter(ok).sort((a, b) => a.date.localeCompare(b.date) || roByLg(a, b));
+    out.skills = [
+      ...all(db2, "SELECT guard, kind, options, created_at FROM training_skill_logs WHERE week >= ? AND week <= ?", lo, to).map((r) => ({ date: arLocal(r.created_at), lg: arStr(r.guard), skill: arStr(r.kind), options: arTry(() => JSON.parse(r.options || "[]"), []), via: "hub" })),
+      ...wt.skills.map((r) => ({ date: arStr(r.date), lg: arStr(r.guard), skill: arStr(r.kind), options: r.kind === "other" ? [] : r.options ?? [], via: "watchtower" }))
+    ].filter(ok).sort((a, b) => a.date.localeCompare(b.date) || roByLg(a, b));
+    return out;
+  }],
+  "/ro/lt-checklist": ["LT Checklist day by day; ?from=&to=", (db2, q) => {
+    const { from, to } = roRange(q), sent = ltSent(db2, from, to), days = [];
+    for (let d = from; d <= to; d = addDays(d, 1)) {
+      const x = ltDay(db2, d, sent);
+      days.push({ day: d, items: Object.fromEntries(Object.entries(x.items).map(([k, v]) => [k, roPick(v, ["by", "at", "src"])])), done: x.done });
+    }
+    return { items: LT_ITEMS.map(([id, label]) => ({ id, label })), days };
+  }],
+  "/ro/missing-persons": ["Missing person events: times, stand and who handled them only", (db2) => ({
+    events: all(db2, "SELECT id, status, by, at, info, found_by, found_at, closed_by, closed_at FROM missing_events ORDER BY id DESC LIMIT 200").map((r) => ({ id: r.id, status: r.status, by: r.by, at: mpIso(r.at), stand: arTry(() => JSON.parse(r.info).stand, null) ?? null, foundBy: r.found_by, foundAt: mpIso(r.found_at), closedBy: r.closed_by, closedAt: mpIso(r.closed_at), updates: all(db2, "SELECT by, at, kind FROM missing_updates WHERE event = ? ORDER BY id", r.id).map((u) => ({ by: u.by, at: mpIso(u.at), kind: u.kind })) }))
+  })],
+  "/ro/push-rules": ["Alert rules", (db2) => ({ rules: roPick(pushRules(db2), [...Object.keys(PUSH_DEF), "svg"]) })]
+};
+function roRoute(req, res, path, url, method, opts, conn) {
+  const ip = String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "").split(",").pop().trim(), now = Date.now();
+  const key = roKey(), route = Object.hasOwn(RO_ROUTES, path) ? path : path === "/ro" ? "/ro" : "";
+  // The access log never holds the key, the query or a mistyped address (someone could paste the key there).
+  const done = (status, value, headers) => { console.log(`[ro] ${method === "GET" ? "GET" : "other method"} ${route || "(unknown address)"} ${status} from ${ip}`); return json(res, status, value, headers); };
+  if (!key) return json(res, 404, { error: "Not found." });
+  if (opts.secureCookies && String(req.headers["x-forwarded-proto"] ?? "").split(",")[0].trim() !== "https") return done(403, { error: "Use https." });
+  const f = roBad.get(ip);
+  if (f && f.until > now && f.n >= RO_BAD_MAX) return done(429, { error: "Too many wrong keys. Wait 15 minutes." });
+  const given = String(req.headers["x-hub-read-key"] ?? "").trim() || String(req.headers.authorization ?? "").replace(/^Bearer\s+/i, "").trim();
+  if (!timingSafeEqual2(roHash(given), roHash(key))) {
+    if (roBad.size > 5e3) for (const [k, v] of roBad) if (v.until < now) roBad.delete(k);
+    roBad.set(ip, { n: (f && f.until > now ? f.n : 0) + 1, until: now + RO_BAD_MS });
+    return done(401, { error: "This read key wasn't accepted." });
+  }
+  if (roHits.until < now) { roHits.n = 0; roHits.until = now + 6e4; }
+  if (++roHits.n > RO_PER_MIN) return done(429, { error: "Too many requests. Wait a minute." });
+  if (method !== "GET") return done(405, { error: "This key can only read." }, { allow: "GET" });
+  if (path === "/ro") return done(200, { today: beachToday(), routes: Object.fromEntries(Object.entries(RO_ROUTES).map(([p, [d]]) => [p, d])) });
+  if (!route) return done(404, { error: "Not found. GET /ro lists the addresses." });
+  try {
+    return done(200, { today: beachToday(), ...RO_ROUTES[route][1](conn(), url.searchParams) });
+  } catch (err) {
+    if (err instanceof HttpErr) return done(err.status, { error: err.message });
+    console.error("[ro]", err);
+    return done(500, { error: "Something went wrong on the server." });
+  }
+}
+
 function createHostedServer(db2, opts) {
+  let roDb = null;
+  const roConn = () => {
+    if (roDb) return roDb;
+    const c = new DatabaseSync(opts.dbPath, { readOnly: true });
+    c.exec("PRAGMA query_only = ON; PRAGMA busy_timeout = 5000;");
+    return roDb = c;
+  };
+  const roSet = (process.env.HUB_READ_KEY ?? "").trim();
+  // These tables are otherwise made on first use, which the read-only connection can't do.
+  if (roKey()) for (const make of [wtTable, wtRespTable, wttTables, wtDispTable, tsCols, mpTable, ltTable]) make(db2);
+  console.log(`[ro] Read-only key: ${roKey() ? "on" : roSet ? `off, HUB_READ_KEY is shorter than ${RO_MIN_KEY} characters` : "off"}`);
   db2.exec(HOSTED_SCHEMA);
   pushStart(db2);
   arStart(db2);
@@ -29865,6 +30014,7 @@ function createHostedServer(db2, opts) {
     const method = req.method ?? "GET";
     for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.setHeader(k, v);
     if (path === "/healthz") return json(res, 200, { ok: true });
+    if (path === "/ro" || path.startsWith("/ro/")) return roRoute(req, res, path, url, method, opts, roConn);
     if (method === "GET" && path === "/public/version") return json(res, 200, { v: existsSync2(opts.pagePath) ? appPage(opts.pagePath).v : null });
     if (method === "GET" && path === "/sw.js") {
       res.writeHead(200, { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-cache" });
@@ -30395,6 +30545,7 @@ var server = createHostedServer(db, {
   authSecret: cfg.authSecret,
   setupCode: (process.env.SETUP_CODE ?? "").trim(),
   pagePath: findPage(),
+  dbPath: cfg.dbPath,
   secureCookies: production || process.env.SECURE_COOKIES === "true",
   tokenTtlHours: cfg.tokenTtlHours,
   api: process.env.ENABLE_REST_API === "true" ? buildServer(db, cfg, { log: false }) : void 0
