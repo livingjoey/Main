@@ -793,7 +793,12 @@ body.fl-dragging .fl-zone { border-color: #d9a400; box-shadow: 0 0 0 4px rgba(25
 body.fl-dragging .fl-ltab[data-flzone] { border-style: dashed; border-color: #d9a400; }
 .fl-ltab[data-flzone].over { background: #fff6d6; border-style: solid; border-color: #d9a400; color: #6b5200; box-shadow: 0 0 0 4px rgba(255, 204, 51, .35); }
 .fl-olab[hidden] { display: none; }
-.fl-why[hidden] { display: none; }
+.fl-why[hidden], .fl-svcask[hidden] { display: none; }
+.fl-svcask { display: grid; gap: 8px; background: #e6effb; border: 1px solid #a9c4ee; border-radius: 10px; padding: 10px 12px; }
+.fl-svcask p { margin: 0; font-size: 13px; font-weight: 600; color: #1d4f9e; } .fl-svcask small { display: block; margin-top: 2px; font-weight: 500; color: #41597c; }
+.fl-svcrow { display: flex; flex-wrap: wrap; gap: 6px; } .fl-svcrow .input { flex: 1 1 150px; width: auto; min-width: 0; } .fl-svcrow .btn { flex: none; } .fl-svcask p.error { color: #b3261e; }
+@media (max-width: 760px) { .fl-svcrow #fl-svcno { flex: 1 1 100%; } }
+.fl-svcrow .btn[aria-pressed="true"] { background: #1d4f9e; border-color: #1d4f9e; color: #fff; }
 .fl-why { background: #fff8eb; border: 1px solid #f0d9a8; border-radius: 10px; padding: 8px 10px; }
 .fl-req { font-size: 10.5px; font-weight: 700; color: #8a3d05; background: #fdf1e4; border-radius: 999px; padding: 1px 7px; margin-left: 4px; text-transform: uppercase; letter-spacing: .04em; }
 .fl-hist { border-top: 1px solid var(--line); padding-top: 8px; display: flex; flex-direction: column; gap: 6px; }
@@ -4490,6 +4495,7 @@ function flSave(list,msg,audit,reason){let old=flAssets(),doc={...(P.fleet??{}),
 function flEdit(id,newType){let all=flAssets(),x=id?all.find(a=>a.id===id):null;if(id&&!x)return;let isNew=!x;x=x?{...x}:flClean({id:"a"+Date.now().toString(36),type:newType||"atv",unit:"",status:"ok"});if(isNew)x.unit="";
   Ke(y`<div class="fl-mh"><span class="fl-gi" id="fl-mi">${$(flIco(x.type,22))}</span><div><div class="eyebrow" id="fl-mt">${isNew?"New asset":flTypeName(x.type)}</div><h2 class="h2 fl-mu">${x.unit||"New asset"}</h2></div><span class="spacer"></span><button type="button" class="icon-btn" data-close aria-label="Close">${L("x",18)}</button></div>
     <fieldset class="fs fl-mst"><legend class="eyebrow">Status</legend><div class="fl-seg3">${FL_ST.map(s=>y`<label class="fl-s fl-s-${s.id}"><input type="radio" name="fl-st" value="${s.id}" ${x.status===s.id?$("checked"):""}><span><i></i>${s.name}</span></label>`)}</div></fieldset>
+    <div class="fl-svcask" id="fl-svcask" role="group" aria-labelledby="fl-svct" hidden><p id="fl-svct">Add the Last Service date?${x.lastService?y`<small>On file now: ${new Date(`${x.lastService}T12:00:00`).toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"})}</small>`:""}</p><div class="fl-svcrow"><input class="input" type="date" id="fl-svcd" max="${ll()}" aria-label="Last service date"><button type="button" class="btn" id="fl-svctd">Today</button><button type="button" class="btn" id="fl-svcno" aria-pressed="false">No service done</button></div><p class="error" id="fl-svcerr" role="alert" hidden></p></div>
     <div class="fl-g2">
       <label class="field"><span>Unit</span><input class="input mono" id="fl-unit" maxlength="20" value="${x.unit}" placeholder="ATV-16"></label>
       <label class="field"><span>Asset number</span><input class="input mono" id="fl-ano" maxlength="30" value="${x.assetNo}" placeholder="e.g. 104523"></label>
@@ -4506,10 +4512,17 @@ function flEdit(id,newType){let all=flAssets(),x=id?all.find(a=>a.id===id):null;
     <p class="error" id="fl-err" role="alert" hidden></p>
     <div class="btn-row fl-mf">${isNew?"":y`<button type="button" class="btn ghost fl-del" id="fl-del">${L("trash",14)} Delete</button>`}<span class="spacer"></span><button type="button" class="btn" data-close>Cancel</button><button type="button" class="btn primary" id="fl-go">${isNew?"Add":"Save"}</button></div>`,(n,close)=>{n.classList.add("fl-modal");
     let ty=D("#fl-type",n);ty.onchange=()=>{D("#fl-mi",n).innerHTML=flIco(ty.value,22);D("#fl-mt",n).textContent=isNew?"New asset":flTypeName(ty.value)};
-    D("#fl-unit",n).oninput=ev=>{D(".fl-mu",n).textContent=ev.target.value.trim()||"New asset"};D("#fl-asel",n).onchange=ev=>{let o=ev.target.value===FL_OTHER;D("#fl-orow",n).hidden=!o;o&&D("#fl-asg",n).focus()};let stNow=()=>D('input[name="fl-st"]:checked',n)?.value,why=()=>!isNew&&stNow()!==x.status;Y('input[name="fl-st"]',n).forEach(i=>i.onchange=()=>{let w=D("#fl-why",n),was=w.hidden;w.hidden=!why();was&&!w.hidden&&D("#fl-reason",n).focus()});
+    D("#fl-unit",n).oninput=ev=>{D(".fl-mu",n).textContent=ev.target.value.trim()||"New asset"};D("#fl-asel",n).onchange=ev=>{let o=ev.target.value===FL_OTHER;D("#fl-orow",n).hidden=!o;o&&D("#fl-asg",n).focus()};let stNow=()=>D('input[name="fl-st"]:checked',n)?.value,why=()=>!isNew&&stNow()!==x.status;Y('input[name="fl-st"]',n).forEach(i=>i.onchange=()=>{let w=D("#fl-why",n),was=w.hidden;w.hidden=!why();ask();was&&!w.hidden&&stNow()!=="pickup"&&D("#fl-reason",n).focus()});
+    /* Ready for Pickup asks for the Last Service date (Joey 2026-12-22): a date, Today, or No service done. */
+    let svc=D("#fl-svc",n),svD=D("#fl-svcd",n),svNo=D("#fl-svcno",n),toPick=()=>stNow()==="pickup"&&(isNew||x.status!=="pickup"),
+      svE=D("#fl-svcerr",n),svErr=t=>{svE.textContent=t;svE.hidden=!1;svD.focus()},skip=v=>{svNo.setAttribute("aria-pressed",String(v));svE.hidden=!0},skipped=()=>svNo.getAttribute("aria-pressed")==="true",
+      setSvc=v=>{svD.value=v;svc.value=v||x.lastService;skip(!1)},
+      ask=()=>{let b=D("#fl-svcask",n);b.hidden=!toPick();b.hidden&&svD.value&&setSvc("")};
+    svD.onchange=()=>setSvc(svD.value);D("#fl-svctd",n).onclick=()=>setSvc(ll());svNo.onclick=()=>{setSvc("");skip(!0)};
+    svc.onchange=()=>{svD.value=svc.value===x.lastService?"":svc.value;skip(!1)};
     let del=D("#fl-del",n);del&&(del.onclick=()=>{if(!del.classList.contains("sure")){del.classList.add("sure");del.textContent=`Tap again to delete ${x.unit}`;return}close();flSave(all.filter(a=>a.id!==x.id),`${x.unit} deleted.`,`Deleted ${x.unit}`)});
     D("#fl-go",n).onclick=()=>{let err=D("#fl-err",n),unit=D("#fl-unit",n).value.trim();if(!unit){err.textContent="Give the asset a unit name.",err.hidden=!1;return}if(all.some(a=>a.id!==x.id&&a.unit.toLowerCase()===unit.toLowerCase())){err.textContent=`There is already a unit called ${unit}.`,err.hidden=!1;return}
-      let asel=D("#fl-asel",n).value,asg=asel===FL_OTHER?D("#fl-asg",n).value.trim():asel;if(asel===FL_OTHER&&!asg){err.textContent="Type a label for the Other location.",err.hidden=!1,D("#fl-asg",n).focus();return}let rs=D("#fl-reason",n).value.trim();if(why()&&rs.length<3){err.textContent="Add a short reason for the status change.",err.hidden=!1,D("#fl-reason",n).focus();return}
+      let asel=D("#fl-asel",n).value,asg=asel===FL_OTHER?D("#fl-asg",n).value.trim():asel;if(asel===FL_OTHER&&!asg){err.textContent="Type a label for the Other location.",err.hidden=!1,D("#fl-asg",n).focus();return}if(toPick()&&!skipped()&&!svD.value){svErr("Add the Last Service date, or tap No service done.");return}if(toPick()&&svD.value>ll()){svErr("The Last Service date can't be in the future.");return}err.hidden=!0;let rs=D("#fl-reason",n).value.trim();if(why()&&rs.length<3){err.textContent="Add a short reason for the status change.",err.hidden=!1,D("#fl-reason",n).focus();return}
       let nx=flClean({...x,unit,assetNo:D("#fl-ano",n).value,type:ty.value,status:D('input[name="fl-st"]:checked',n)?.value,model:D("#fl-model",n).value,assigned:asg,lastService:D("#fl-svc",n).value,usage:D("#fl-use",n).value,desc:D("#fl-desc",n).value}),list=isNew?[...all,nx]:all.map(a=>a.id===x.id?nx:a);
       close();flSave(list,isNew?`${nx.unit} added.`:`${nx.unit} saved.`,`${isNew?"Added":"Edited"} ${nx.unit}: ${flStName(nx.status)}${rs?` (${rs})`:""}`.slice(0,300),why()?rs:"")}})}
 
