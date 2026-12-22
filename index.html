@@ -4580,7 +4580,7 @@ var paEsc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&
 var PA_ST={on:["On","g"],failing:["Not reaching phone","r"],safari:["Safari only","a"],blocked:["Blocked","r"],later:["Said not now","n"],off:["Turned off","n"],unsupported:["Browser can't","n"],none:["Not set up","n"]};
 var PA_HELP={safari:"iPhone, not added to Home Screen yet",blocked:"Tapped Block when the phone asked",later:"Tapped Not now",off:"Turned alerts off",unsupported:"Browser without alerts"};
 var PA_SVK=[["fleet","Fleet changes"],["daily","Daily changes"],["sched","Any schedule change"],["overdue","Overdue logs at noon"],["tor","Time off requests"],["dispute","Log disputes"]],PA_SVR={};
-var PA_TY={logs:["LOGS","#d48806"],clean:["LOGS","#d48806"],overdue:["OVERDUE","#c8102e"],today:["TODAY","#1b6fd8"],sched:["SCHEDULE","#0c1e55"],timeoff:["TIME OFF","#1f9d57"],message:["MESSAGE","#7c4dbd"],missing:["MISSING PERSON","#8a5a00"],test:["TEST","#6b7a8c"],sv_fleet:["SUP · FLEET","#0f766e"],sv_daily:["SUP · DAILY","#0f766e"],sv_sched:["SUP · SCHEDULE","#0f766e"],sv_overdue:["SUP · OVERDUE","#0f766e"],sv_tor:["SUP · TIME OFF","#0f766e"],proj:["PROJECTS","#7c3aed"]};
+var PA_TY={logs:["LOGS","#d48806"],clean:["LOGS","#d48806"],overdue:["OVERDUE","#c8102e"],today:["TODAY","#1b6fd8"],sched:["SCHEDULE","#0c1e55"],timeoff:["TIME OFF","#1f9d57"],message:["MESSAGE","#7c4dbd"],missing:["MISSING PERSON","#8a5a00"],wtlog:["LOG INCIDENT","#8a5a00"],test:["TEST","#6b7a8c"],sv_fleet:["SUP · FLEET","#0f766e"],sv_daily:["SUP · DAILY","#0f766e"],sv_sched:["SUP · SCHEDULE","#0f766e"],sv_overdue:["SUP · OVERDUE","#0f766e"],sv_tor:["SUP · TIME OFF","#0f766e"],proj:["PROJECTS","#7c3aed"]};
 async function paApi(path,body,method){let r=await fetch(path,{method:method||(body?"POST":"GET"),credentials:"same-origin",headers:{"x-requested-with":"bps","content-type":"application/json"},body:body?JSON.stringify(body):void 0}),o=await r.json().catch(()=>null);if(!r.ok||!o){let e=new Error(o?.error??"Couldn't reach the server. Try again.");e.data=o;e.status=r.status;throw e}return o}
 var paTime=at=>at?new Date(String(at).replace(" ","T")+"Z").toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit",timeZone:"America/New_York"}):"";
 var paWhen=at=>{if(!at)return"";let d=new Date(String(at).replace(" ","T")+"Z"),day=d.toLocaleDateString("en-CA",{timeZone:"America/New_York"});return day===PA.ov?.today?paTime(at):`${d.toLocaleDateString("en-US",{month:"short",day:"numeric",timeZone:"America/New_York"})} ${paTime(at)}`};
@@ -4602,7 +4602,7 @@ function paGuards(o){let ok=x=>x?"✓":"–",f=PA.filter,g=o.guards.filter(x=>f=
   </tbody></table></div><p class="pa-note">"Remind" shows the turn-on card again on that guard's My schedule. Only the guard's own phone can allow alerts.</p>`}
 function paSent(o){let L=PA.log,rows=(L?.rows??[]).filter(r=>!PA.type||r.type===PA.type||PA.type==="logs"&&r.type==="clean"||PA.type==="sv"&&r.type.startsWith("sv_"));
   let duty=o.guards.filter(x=>x.duty&&x.phones.length).length,all=o.guards.filter(x=>x.phones.length).length;
-  let opts=[["","All types"],["logs","Logs due"],["overdue","Overdue"],["today","Today"],["sched","Schedule"],["timeoff","Time Off"],["sv","Supervisor"],["message","Messages"],["missing","Missing person"],["test","Tests"]];
+  let opts=[["","All types"],["logs","Logs due"],["overdue","Overdue"],["today","Today"],["sched","Schedule"],["timeoff","Time Off"],["sv","Supervisor"],["message","Messages"],["missing","Missing person"],["wtlog","Log incident"],["test","Tests"]];
   return`<div class="pa-two"><div class="pa-box"><div class="pa-bh"><b>Sent</b><span class="sp"></span><input type="date" class="input pa-in" id="pa-day" value="${paEsc(PA.day||o.today)}"><select class="input pa-in" id="pa-type">${opts.map(([v,l])=>`<option value="${v}"${PA.type===v?" selected":""}>${l}</option>`).join("")}</select></div>
   <div class="pa-tw"><table class="pa-t"><thead><tr><th>Time</th><th>Type</th><th>To</th><th>Alert</th><th>Result</th></tr></thead><tbody>
   ${L?rows.map(r=>`<tr><td class="nw">${paEsc(paTime(r.at))}</td><td>${paTag(r.type)}</td><td>${r.to.length>4?`${r.to.length} guards`:paEsc(r.to.join(", "))}</td><td><b>${paEsc(r.title)}</b><div class="pa-mut">${paEsc(r.body)}${r.by&&r.type!=="message"&&r.type!=="test"?` · by ${paEsc(r.by)}`:""}</div></td><td class="nw">${r.opened?paPill(r.phones>1?`${r.opened} opened`:"opened","g"):r.sent?paPill(r.phones>1?`0 of ${r.sent} opened`:"not opened","n"):""} ${r.failed?paPill(`${r.failed} failed`,"r"):""}</td></tr>`).join("")||`<tr><td colspan="5" class="pa-mut">Nothing sent${PA.type?" of this type":""} on this day.</td></tr>`:`<tr><td colspan="5" class="pa-mut">Loading…</td></tr>`}
@@ -9326,6 +9326,9 @@ let q=0;new MutationObserver(()=>{if(q)return;q=requestAnimationFrame(()=>{q=0;i
 .mp-card i{width:40px;height:40px;border-radius:12px;background:#ffc91f;display:grid;place-items:center;flex:none}
 .mp-card .tx{flex:1;min-width:0}.mp-card b{font-size:16px;display:block}.mp-card .tx span{display:block;margin-top:2px;font-size:13.5px;line-height:1.35;color:#46536a;overflow-wrap:anywhere}.mp-card .op{font-weight:700;font-size:13.5px;color:#1e6fb3}
 .mp-card.found{border-color:#16a34a;background:linear-gradient(180deg,#e8f6ee,#fff)}.mp-card.found i{background:#a9dcc0}
+.mp-rm{max-width:420px;margin:14px auto 0;box-sizing:border-box;border:1.5px solid #f0703a;border-radius:16px;background:linear-gradient(180deg,#fff1ea,#fff);padding:13px 14px 14px;text-align:left;font-family:'Public Sans',system-ui,sans-serif;color:#0b2346}
+.mp-rm b{display:block;font-size:16px}.mp-rm p{margin:2px 0 0;font-size:13.5px;line-height:1.35;color:#46536a}.mp-rm div{display:flex;gap:8px;margin-top:11px}
+.mp-rm button{flex:1 1 auto;min-height:46px;padding:0 10px;white-space:nowrap;border-radius:999px;border:1.5px solid #cfd8e3;background:#fff;color:#0b2346;font:700 14.5px 'Public Sans',system-ui,sans-serif;cursor:pointer}.mp-rm button[data-rm=done]{background:#15803d;border-color:#15803d;color:#fff}.mp-rm button:disabled{opacity:.6}.mp-rm button:focus-visible{outline:3px solid #1e6fb3;outline-offset:2px}
 .mp-ov{position:fixed;inset:0;z-index:2100;display:flex;align-items:flex-end;justify-content:center;background:rgba(9,22,42,.5);color-scheme:light;font-family:'Public Sans',system-ui,sans-serif;color:#0b2346;animation:mpFade .15s}
 .mp-ov.pop{z-index:2110;align-items:center;padding:0 16px;background:rgba(9,22,42,.45)}
 .mp-ov *{box-sizing:border-box}.mp-ov button,.mp-ov input{font-family:inherit;color:inherit;margin:0}.mp-ov button{cursor:pointer;-webkit-tap-highlight-color:transparent}
@@ -9399,6 +9402,12 @@ function refresh(){
   if(S.lg!==lg){S.lg=lg;S.d=null;S.busy=null;S.seen.clear();S.f=null}
   if(S.busy)return S.busy;
   const at=S.at,p=S.busy=api("").then(d=>{if(S.at===at)take(d,lg)}).catch(()=>{if(S.at===at)S.at=Date.now()}).finally(()=>{if(S.busy===p)S.busy=null});return p}
+/* ---------- "Log your Incidents in Watchtower" (4:45 PM, every 5 min until Already Done) ---------- */
+const RM="Log your Incidents in Watchtower",RMB=c=>`<button type="button" class="${c&&c+" gr"}" data-rm="done">Already Done</button><button type="button" class="${c&&c+" o"}" data-rm="snooze">Remind me (5 mins)</button>`;
+async function remindSay(act,el){if(S.sending)return;S.sending=true;const lg=S.lg,bs=el.querySelectorAll("[data-rm]");bs.forEach(b=>b.disabled=true);
+  try{const d=await api("/remind",{act});if(S.pop?.contains(el))unpop();take(d,lg);d.answer.done?toast("Thanks, you’re done","No more reminders for this report."):toast("OK, we’ll remind you",`Again at ${T(d.answer.next)}.`)}
+  catch(er){bs.forEach(b=>b.disabled=false);toast("That didn’t save",`${er.message} Tap it again.`)}finally{S.sending=false}}
+function remindPop(){const P=pop(`${hd(MAG,RM,S.d.remind.text,true)}${RMB("mp-bt")}`);P.onclick=e=>{const b=e.target.closest("button");if(!b)return;"x" in b.dataset?unpop():remindSay(b.dataset.rm,P)};P.querySelector("[data-rm]").focus({preventScroll:true})}
 /* ---------- button + cards on My schedule ---------- */
 const line=e=>e.status==="found"?`By ${e.foundBy} at ${T(e.foundAt)}${e.foundWhere?`, ${e.foundWhere}`:""}. ${S.d.sup?"Needs a supervisor to confirm and close.":"Waiting for a supervisor to close it."}`:[e.wearing,e.swim==="no"?"Not a swimmer":e.swim==="yes"?"Swimmer":"",e.stand||e.loc?`Last seen ${[e.stand?`Stand ${e.stand}`:"",e.loc].filter(Boolean).join(", ")}, ${T(e.at)}`:`Reported ${T(e.at)}`].filter(Boolean).join(". ");
 function paint(){
@@ -9411,8 +9420,8 @@ function paint(){
   let n=b.querySelector(".mp-n");if(!open.length)n?.remove();else{if(!n){n=document.createElement("b");n.className="mp-n";b.append(n)}if(n.textContent!==String(open.length))n.textContent=open.length}
   const al=open.length?`Missing Person, ${open.length} open`:"Missing Person";if(b.getAttribute("aria-label")!==al)b.setAttribute("aria-label",al);
   let box=document.querySelector(".mp-cards");
-  if(!box||box.parentNode!==r.parentNode){box?.remove();box=document.createElement("div");box.className="mp-cards";box.setAttribute("aria-live","polite");box.addEventListener("click",e=>{const c=e.target.closest("[data-ev]");c&&detail(+c.dataset.ev)});r.after(box)}
-  const h=open.map(e=>`<button type="button" class="mp-card ${e.status}" data-ev="${e.id}"><i>${MAG}</i><span class="tx"><b>${e.status==="found"?"Marked found":"Missing"}: ${esc(e.who)}</b><span>${esc(line(e))}</span></span><span class="op">Open</span></button>`).join("");
+  if(!box||box.parentNode!==r.parentNode){box?.remove();box=document.createElement("div");box.className="mp-cards";box.setAttribute("aria-live","polite");box.addEventListener("click",e=>{const m=e.target.closest("[data-rm]");if(m)return remindSay(m.dataset.rm,box);const c=e.target.closest("[data-ev]");c&&detail(+c.dataset.ev)});r.after(box)}
+  const h=open.map(e=>`<button type="button" class="mp-card ${e.status}" data-ev="${e.id}"><i>${MAG}</i><span class="tx"><b>${e.status==="found"?"Marked found":"Missing"}: ${esc(e.who)}</b><span>${esc(line(e))}</span></span><span class="op">Open</span></button>`).join("")+(S.d?.remind&&!S.d.remind.hide?`<div class="mp-rm"><b>${RM}</b><p>${esc(S.d.remind.text)}</p><div>${RMB("")}</div></div>`:"");
   if(box._h!==h){box._h=h;box.innerHTML=h}
 }
 function tap(){const o=S.d?.open??[];if(!o.length)return report();
@@ -9509,12 +9518,13 @@ setInterval(tick,5e3);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden&&row())refresh()});
 "serviceWorker" in navigator&&navigator.serviceWorker.addEventListener("message",e=>{if(e.data&&e.data.pushNew&&row())refresh()});
 addEventListener("hashchange",()=>{if(S.sheet&&!/^#my\//.test(location.hash)){unpop();shut()}});
-let q=0;new MutationObserver(()=>{if(q)return;q=requestAnimationFrame(()=>{q=0;const r=row();if(!r)return;if(lgNow()!==S.lg)refresh();else if(!r.querySelector(".mp-btn")||S.d?.open.length&&!document.querySelector(".mp-cards"))paint()})}).observe(document.body,{childList:true,subtree:true});
-/* A tapped alert: /?pa=missing&ev=12 opens that event on the guard's own schedule. */
-(()=>{const u=new URLSearchParams(location.search);if(u.get("pa")!=="missing")return;const ev=Number(u.get("ev"))||0,id=ls("bps-quick-last-id");
+let q=0;new MutationObserver(()=>{if(q)return;q=requestAnimationFrame(()=>{q=0;const r=row();if(!r)return;if(lgNow()!==S.lg)refresh();else if(!r.querySelector(".mp-btn")||(S.d?.open.length||S.d?.remind&&!S.d.remind.hide)&&!document.querySelector(".mp-cards"))paint()})}).observe(document.body,{childList:true,subtree:true});
+/* A tapped alert: /?pa=missing&ev=12 opens that event on the guard's own schedule; /?pa=wtlog asks the Watchtower
+   question (an iPhone alert has no buttons of its own, so this is where they are). */
+(()=>{const u=new URLSearchParams(location.search);const rm=u.get("pa")==="wtlog";if(!rm&&u.get("pa")!=="missing")return;const ev=Number(u.get("ev"))||0,id=ls("bps-quick-last-id");
   try{id&&sessionStorage.setItem("ag.cap."+id.toUpperCase(),"1")}catch{}
   history.replaceState(null,"",location.pathname+location.hash);if(/^[A-Za-z]{0,3}\d{1,4}$/.test(id)&&ls("bps-quick-pin"))location.hash="#my/"+id;
-  let n=0;const t=setInterval(async()=>{if(!row()){++n>480&&clearInterval(t);return}clearInterval(t);await refresh();if(!S.d)await refresh();if(S.d?.open.some(e=>e.id===ev))detail(ev);else{const c=S.d?.closed.find(x=>x.id===ev);S.d&&toast(c?`Closed: ${c.who}, found`:"This event is closed",c?`${c.closedBy} closed it at ${T(c.closedAt)}. Stop searching.`:"There’s nothing more to do.")}},250)})();
+  let n=0;const t=setInterval(async()=>{if(!row()){++n>480&&clearInterval(t);return}clearInterval(t);await refresh();if(!S.d)await refresh();if(rm){S.d?.remind?remindPop():S.d&&toast("Nothing to answer right now","If a report still needs logging, we’ll remind you again.");return}if(S.d?.open.some(e=>e.id===ev))detail(ev);else{const c=S.d?.closed.find(x=>x.id===ev);S.d&&toast(c?`Closed: ${c.who}, found`:"This event is closed",c?`${c.closedBy} closed it at ${T(c.closedAt)}. Stop searching.`:"There’s nothing more to do.")}},250)})();
 })();
 </script>
 
