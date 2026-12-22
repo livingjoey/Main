@@ -4172,6 +4172,7 @@ function wtStYn(q){if(!q)return;q.classList.add("wt-ynrow");let sel=D("select",q
 function wtStNote(q){if(!q)return;let ta=q.querySelector("textarea,input");if(!ta)return;q.classList.add("wt-notes");let t=document.createElement("button");t.type="button";t.className="wt-addnote";t.textContent="+ Add notes";ta.before(t);ta.placeholder="Optional";t.onclick=()=>{q.classList.add("open");ta.focus()}}
 function wtStMiss(yq,nq,what){if(!yq||!nq)return;let ta=nq.querySelector("textarea,input");if(!ta)return;nq.classList.add("wt-stmiss");let lab=nq.querySelector(":scope>span");lab&&(lab.textContent=`What's missing from the ${what}?`);ta.placeholder="Type what's missing or wrong";yq.after(nq);
   let sync=()=>{let v=D("select",yq)?.value,open=v==="false";nq.classList.toggle("open",open);open&&setTimeout(()=>ta.focus({preventScroll:!0}),80)};yq.addEventListener("click",()=>setTimeout(sync,0));sync()}
+var WT_KITS=[["Airway Kit",'<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v9M12 9l-3 3M12 9l3 3"/><path d="M9 8.5C6 9 3.5 13 3.5 17.5c0 2 1 3 2.5 3s3-1 3-3zM15 8.5c3 .5 5.5 4.5 5.5 9 0 2-1 3-2.5 3s-3-1-3-3z"/></svg>'],["Trauma/AED Kit",'<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20.5S3.5 15.5 3.5 9.2A4.7 4.7 0 0 1 12 6.6a4.7 4.7 0 0 1 8.5 2.6c0 6.3-8.5 11.3-8.5 11.3z"/><path d="m12.8 8.5-2.6 4h3.6l-2.6 4"/></svg>']];
 function wtGroupStand(dlg,f){
   let body=D(".wt-fbody",dlg),secs=f.fields,items=secs.flatMap(x=>x.items.map(i=>Object.assign({},i,{fid:x.id,sec:x.title??""}))).filter(i=>i.submittable),q=i=>i&&D(`.wt-fq[data-it="${i.id}"]`,dlg),
     inSec=re=>items.filter(i=>re.test(i.sec)),twS=inSec(/tower|stand/i),vhS=inSec(/vehicle|atv/i),mdS=inSec(/medic/i),
@@ -4190,6 +4191,8 @@ function wtGroupStand(dlg,f){
   let vq=q(vh),pick=document.createElement("div");pick.className="wt-fq wt-svpick";
   pick.innerHTML=`<span>Vehicle${vh?.required?'<b class="wt-req">*</b>':""}</span><input type="hidden" class="wt-expval" value=""><div class="wt-svchips"></div><button type="button" class="wt-svsel">${flIco("atv",18)}<span>Select vehicle</span></button><p class="wt-clwarn small" hidden></p>`;
   g1.append(pick);vq&&(vq.classList.remove("wt-fq"),vq.classList.add("wt-clhid","wt-svorig"),g1.append(vq));
+  /* kits (Joey 2026-12-22): placeholders until the kit checks are built. Not a .wt-fq, so nothing is asked, required or sent. */
+  g1.insertAdjacentHTML("beforeend",`<div class="wt-kits" role="group" aria-label="Kits">${WT_KITS.map(([n,ic])=>`<button type="button" class="wt-kit" disabled><i>${ic}</i><b>${n}</b><small>Coming soon</small></button>`).join("")}</div>`);
   /* page 2: fully inventoried? */
   let twY=yn(twS).map(q).filter(Boolean),twN=tx(twS).map(q).filter(Boolean),vhY=yn(vhS).map(q).filter(Boolean),vhN=tx(vhS).map(q).filter(Boolean);
   [...twY,...vhY].forEach(x=>{g2.append(x);wtStYn(x)});twY.forEach(x=>{let s=x.querySelector(":scope>span");s&&(s.firstChild.textContent="Tower")});vhY.forEach(x=>{let s=x.querySelector(":scope>span");s&&(s.firstChild.textContent="Vehicle")});
@@ -7646,6 +7649,16 @@ html body .wt-bubbles .wt-taps button.wt-taprt{grid-column:1/-1;justify-self:cen
 .wt-stand .wt-fq.wt-stmiss.open{display:block;margin:-2px 0 10px;padding:10px 12px;border-radius:12px;background:#fef2f2;border:1px solid #fecaca}
 .wt-stmiss.open>span{display:block;font-size:13px;font-weight:700;color:#b91c1c;margin-bottom:6px}
 .wt-stmiss textarea,.wt-stmiss input{width:100%;box-sizing:border-box}
+
+/* kit pills, coming soon (Joey 2026-12-22) */
+.wt-kits{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:12px}
+.dialog.wtb .wt-kits{margin-top:0}
+.wt-kit{box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:104px;padding:12px 6px;border-radius:16px;border:1.5px dashed #c3ccd8;background:#eef1f5;color:#64748b;font:inherit;text-align:center;cursor:not-allowed}
+.wt-kit i{display:grid;opacity:.7}
+.wt-kit b{font-size:16px;font-weight:800;line-height:1.2}
+.wt-kit small{font-size:12px;font-weight:600}
+:root[data-theme="dark"] .wt-kit{border-color:#94a3b8;background:#e8edf3;color:#56647a}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .wt-kit{border-color:#94a3b8;background:#e8edf3;color:#56647a}}
 
 /* missed-log reminder (Joey 2026-12-20) */
 .dl-miss{min-width:min(420px,78vw)}
