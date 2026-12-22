@@ -26902,6 +26902,7 @@ function wtRespTable(db2) {
   db2.exec("CREATE TABLE IF NOT EXISTS watchtower_responses (id TEXT PRIMARY KEY, form_id TEXT NOT NULL, form_name TEXT, day TEXT, at TEXT, lg TEXT, wt_user TEXT, wt_name TEXT, seen TEXT NOT NULL DEFAULT (datetime('now')))");
   if (wtRespReady.has(db2)) return;
   try { db2.exec("ALTER TABLE watchtower_responses ADD COLUMN answers TEXT"); } catch {}
+  try { db2.exec("ALTER TABLE watchtower_responses ADD COLUMN units TEXT"); } catch {}
   wtRespReady.add(db2);
 }
 var wtNmz = (v) => String(v ?? "").toLowerCase().replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
@@ -26928,6 +26929,16 @@ function wtWhenOf(r) {
   const dt = items.find((i) => i.type === "dateTime" && /date|time|when/i.test(i.label ?? "")) ?? items.find((i) => i.type === "dateTime");
   return (dt && wtDayOf(Array.isArray(dt.value) ? dt.value[0] : dt.value)) || wtDayOf(r.creationDateTime);
 }
+// The vehicles named in a pulled log (Joey 2026-12-22): what its asset / vehicle questions say, kept as plain text.
+function wtUnitsOf(items) {
+  const out = [], add = (v) => {
+    if (Array.isArray(v)) v.forEach(add);
+    else if (v && typeof v === "object") Object.entries(v).forEach(([k, x]) => k !== "id" && add(x));
+    else if (typeof v === "string" || typeof v === "number") { const t = wtStr(String(v), 120).trim(); t && !out.includes(t) && out.push(t); }
+  };
+  for (const i of items) if (i && i.type !== "boolean" && i.type !== "dateTime" && i.type !== "users" && (i.type === "assets" || /vehicle|\batvs?\b|\bassets?\b|\bunits?\b/i.test(i.label ?? ""))) add(i.value);
+  return out.slice(0, 20);
+}
 var wtPullState = { at: 0, busy: null };
 function wtPullStore(db2, f, people, d) {
   const rows = Array.isArray(d?.data) ? d.data : [];
@@ -26940,7 +26951,7 @@ function wtPullStore(db2, f, people, d) {
     const names = items.filter((i) => i.type === "users").flatMap((i) => Array.isArray(i.value) ? i.value : []);
     let u = r.submittedBy, p = wtPersonFor(people, u);
     if (!p && names[0]) { u = names[0]; p = wtPersonFor(people, u); }
-    run(db2, "INSERT OR REPLACE INTO watchtower_responses (id, form_id, form_name, day, at, lg, wt_user, wt_name, answers) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", wtStr(r.id, 100), f.id, wtStr(r.formName ?? f.name, 200), when.day, when.at, p ? String(p.lgNumber).toUpperCase() : "", wtStr(u?.id ?? "", 100), wtStr(u?.name ?? "", 120), f.report ? JSON.stringify(r.answers ?? []) : null);
+    run(db2, "INSERT OR REPLACE INTO watchtower_responses (id, form_id, form_name, day, at, lg, wt_user, wt_name, answers, units) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", wtStr(r.id, 100), f.id, wtStr(r.formName ?? f.name, 200), when.day, when.at, p ? String(p.lgNumber).toUpperCase() : "", wtStr(u?.id ?? "", 100), wtStr(u?.name ?? "", 120), f.report ? JSON.stringify(r.answers ?? []) : null, WT_STAND_RE.test(f.name) ? JSON.stringify(wtUnitsOf(items)) : null);
   }
   return rows.length;
 }
@@ -27552,14 +27563,35 @@ function wtStandToday(db2, gid, asg) {
   const L = lsToday(logSched(db2), today).stand;
   return { formId: form.id, need, done, due: need && !done && L.open, on: L.on, later: need && !done && L.on && !L.open, late: L.late, moved: since || "" };
 }
-// Fleet units picked in today's Stand/Vehicle logs (any guard): the Cleaning Log's "assets used today".
+// The Fleet unit a Watchtower vehicle name means. The asset number decides, however the name around it is written; units
+// without one in the name match by unit name. Same rule as wtClHit / wtAnoIn in index.html.
+var WT_FLTW = { boat: ["rb", "rescueboat", "boat"], ski: ["ski", "jetski", "pwc"], atv: ["atv"], truck: ["t", "truck", "vehicle"], trailer: ["trailer", "tr"] };
+function wtFleetHit(fleet, name) {
+  const nz = (v) => String(v ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  const segs = [name, ...String(name ?? "").split(/[()\[\],|\/]| - |#/)].map(nz).filter(Boolean), nums = String(name ?? "").match(/\d+/g) || [];
+  const full = fleet.find((x) => segs.includes(nz(x.unit)));
+  if (full) return full;
+  const byNo = fleet.filter((x) => { const a = String(x.assetNo ?? "").trim(); return a && (segs.includes(nz(a)) || /^\d{4,}$/.test(a) && nums.includes(a)); });
+  if (byNo.length) return byNo.find((x) => x.type !== "trailer") ?? byNo[0];
+  return fleet.find((x) => { const n = (x.unit.match(/\d+/) || [""])[0]; return n && (WT_FLTW[x.type] || []).some((w) => segs.includes(w + n)); }) ?? null;
+}
+// Fleet units used in today's Stand/Vehicle logs (any guard): the Cleaning Log's "assets used today". Counts what was picked
+// in the hub and, since 2026-12-22, the vehicles on logs sent straight in Watchtower.
 function wtUsedToday(db2) {
   const form = wtStandForm(db2);
   if (!form) return [];
-  const today = beachToday(), out = new Set();
-  for (const r of all(db2, "SELECT at, meta FROM watchtower_sends WHERE form_id = ? AND status IN ('sent', 'unknown', 'sending') AND at >= datetime('now', '-2 day')", form.id)) {
-    if (wtSentDay(r) !== today || !r.meta) continue;
+  wtTable(db2); wtRespTable(db2);
+  const today = beachToday(), out = new Set(), hub = new Set();
+  for (const r of all(db2, "SELECT at, meta, response_id FROM watchtower_sends WHERE form_id = ? AND status IN ('sent', 'unknown', 'sending') AND at >= datetime('now', '-2 day')", form.id)) {
+    if (!r.meta) continue;
+    if (r.response_id) hub.add(String(r.response_id));
+    if (wtSentDay(r) !== today) continue;
     try { for (const x of JSON.parse(r.meta).fleet ?? []) out.add(String(x)); } catch {}
+  }
+  const fleet = wtFleetList(db2);
+  for (const r of all(db2, "SELECT id, units FROM watchtower_responses WHERE form_id = ? AND day = ? AND units IS NOT NULL", form.id, today)) {
+    if (hub.has(String(r.id))) continue;
+    try { for (const n of JSON.parse(r.units)) { const x = wtFleetHit(fleet, n); x && out.add(x.id); } } catch {}
   }
   return [...out];
 }
