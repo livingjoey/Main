@@ -29928,6 +29928,12 @@ function arCollect(db2, from, to) {
   Object.assign(D, arTimecard(db2, from, to));
   // Personnel (state when saved)
   D.personnel = people.slice().sort((a, b) => arStr(a.lgNumber).localeCompare(arStr(b.lgNumber), void 0, { numeric: true })).map((p) => ({ id: arStr(p.lgNumber), name: arStr(p.name), active: p.active === false ? "no" : "yes", certs: (p.certs || []).join(" "), daysOff: [...arDaysOff(p, to)].sort().map((i) => AR_DOW[i]).join(" "), shiftsPerWeek: p.shiftsPerWeek ?? "", shiftHours: ((t) => `${t.start}-${t.end}`)(shiftOn(p, to)), partTime: p.partTime ? "yes" : "", newHire: p.newHire ? "yes" : "", captain: p.captain ? "yes" : "", watchtowerId: arStr(p.wtId), $hourly: arRateOn(p, to) ?? "", $otRate: arRateOn(p, to) == null ? "" : arOt(arRateOn(p, to)), $rateHistory: Array.isArray(p.rateHistory) ? p.rateHistory.map((x) => `${x.from} ${x.rate}`).join("; ") : "" }));
+  // Certification records from Personnel > Certifications (hand-entered, separate from the schedule certs)
+  const crDoc = readDoc(db2, "config", "certrec");
+  D.certRecords = D.personnel.flatMap((r) => {
+    const p = people.find((x) => arStr(x.lgNumber) === r.id), mine = crDoc?.rec?.[p?.id] ?? {};
+    return (crDoc?.cats ?? []).flatMap((c) => c.items.filter((i) => mine[i.id]?.v).map((i) => ({ id: r.id, name: r.name, category: arStr(c.name), certification: arStr(i.name), validThrough: mine[i.id].v === "none" ? "No expiry" : arStr(mine[i.id].v), onCurrentList: c.off || i.off ? "no" : "yes", by: arStr(mine[i.id].by), changed: arStr(mine[i.id].at) })));
+  });
   // Raw docs for restoring (pay fields are stripped on download unless asked for)
   const raw = {
     weeks: Object.fromEntries(weeks),
@@ -29936,7 +29942,7 @@ function arCollect(db2, from, to) {
     assignments: asgs,
     presets: arDocs(db2, "presets"),
     layouts: arDocs(db2, "layouts"),
-    config: Object.fromEntries(["certs", "settings", "fleet", "training", "push", "invmed", "invuni"].map((k) => [k, readDoc(db2, "config", k)]).filter(([, v]) => v))
+    config: Object.fromEntries(["certs", "settings", "fleet", "training", "push", "invmed", "invuni", "certrec"].map((k) => [k, readDoc(db2, "config", k)]).filter(([, v]) => v))
   };
   return { from, to, savedAt: (/* @__PURE__ */ new Date()).toISOString(), data: D, raw };
 }
@@ -29946,10 +29952,10 @@ var AR_FILES = [
   ["overtime", "overtime", "overtime.csv"], ["fleet", "fleetAssets", "fleet/assets.csv"], ["fleet", "fleetLog", "fleet/change-log.csv"], ["fleet", "fleetNotes", "fleet/notes.csv"],
   ["watchtower", "wtSends", "watchtower-sends.csv"], ["watchtower", "logStreaks", "log-streaks.csv"], ["cleaning", "cleaning", "cleaning-log.csv"],
   ["training", "trainingPhysical", "training/physical.csv"], ["training", "trainingSkills", "training/skills.csv"], ["training", "trainingNotes", "training/notes.csv"],
-  ["push", "pushAlerts", "push-alerts.csv"], ["push", "pushDeliveries", "push-deliveries.csv"], ["personnel", "personnel", "personnel.csv"],
+  ["push", "pushAlerts", "push-alerts.csv"], ["push", "pushDeliveries", "push-deliveries.csv"], ["personnel", "personnel", "personnel.csv"], ["personnel", "certRecords", "certifications.csv"],
   ["timecard", "timecardWeeks", "timecard-audit/weeks.csv"], ["timecard", "timecardDays", "timecard-audit/days.csv"]
 ];
-var AR_STATE = /* @__PURE__ */ new Set(["fleetAssets", "personnel"]);
+var AR_STATE = /* @__PURE__ */ new Set(["fleetAssets", "personnel", "certRecords"]);
 // Columns that start with $ are pay: left out unless the admin ticks "Include pay rates".
 function arCsv(rows, pay) {
   const cols = [];
@@ -29989,7 +29995,7 @@ function arReadme(title, from, to, sets, pay, parts) {
     ...AR_FILES.filter(([s]) => sets.has(s)).map(([, , f]) => `  ${f}`),
     "  data.json: every row above plus the raw records, for restoring",
     "",
-    "Personnel and fleet/assets show the roster and units as they were when that month was saved."
+    "Personnel, certifications and fleet/assets show the roster, records and units as they were when that month was saved."
   ];
   return lines.join("\r\n") + "\r\n";
 }
