@@ -29171,6 +29171,8 @@ function leadStaff(db2, date) {
   if (!w || w.status !== "published") return { date, published: false, onDuty: 0, changes: 0, groups: [] };
   const byId = new Map(docs("personnel").map((p) => [String(p.id), p]));
   const lg = (pid) => String(byId.get(String(pid))?.lgNumber ?? "").toUpperCase();
+  // The report lists the staff by name, not only by number (Joey 2026-12-22).
+  const nm = (pid) => { const n = wtStr(byId.get(String(pid))?.name ?? "", 60).trim(); return n.toUpperCase() === lg(pid) ? "" : n; };
   const num = (a, b) => a.localeCompare(b, void 0, { numeric: true });
   const asgs = docs("assignments").filter((a) => a.active !== false && (!a.dayOnly || a.dayOnly === date)).sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
   const slotAsg = new Map(), nameOf = (a) => wtStr(a.displayName || a.short || a.code || "", 60);
@@ -29195,14 +29197,14 @@ function leadStaff(db2, date) {
         if (!was.includes(a)) { const now = postsOf(entries, pid), left = was.filter((x) => !now.includes(x)); notes.push(left.length ? `from ${left.map(nameOf).join(", ")}` : "added"); moved.add(pid); }
       }
       for (const c of dc) if (String(c.personnelId) === pid && (c.kind !== "sick" || partSick(c))) notes.push(why(c));
-      return { id: lg(pid), note: notes.join(", ") };
+      return { id: lg(pid), name: nm(pid), note: notes.join(", ") };
     }).sort((x, y) => num(x.id, y.id));
   };
   const isOpen = (a) => { const v = w.dayStatus?.[`${a.id}|${date}`]; return typeof v === "boolean" ? v : a.openByDefault !== false; };
   const groups = [], add = (k, t, rows) => rows.length && groups.push({ k, t, rows });
   const onIds = new Set(entries.map((e) => String(e.personnelId)).filter((pid) => !gone.has(pid)));
-  const sup = [...onIds].map(lg).filter((x) => /^B\d/.test(x)).sort(num);
-  add("sup", "Supervisors", sup.length ? [{ l: "On duty", g: sup.map((id) => ({ id, note: "" })) }] : []);
+  const sup = [...onIds].map((pid) => ({ id: lg(pid), name: nm(pid), note: "" })).filter((x) => /^B\d/.test(x.id)).sort((x, y) => num(x.id, y.id));
+  add("sup", "Supervisors", sup.length ? [{ l: "On duty", g: sup }] : []);
   for (const [k, beach] of [["coq", "Coquina Beach"], ["cor", "Cortez Beach"], ["man", "Manatee Beach"]]) {
     const rows = [], closed = [];
     for (const a of asgs) {
@@ -29218,11 +29220,11 @@ function leadStaff(db2, date) {
   // A supervisor's own post isn't repeated here: they are already under Supervisors.
   const other = asgs.filter((a) => a.kind !== "stand" && a.kind !== "medical").map((a) => ({ l: nameOf(a), g: guards(a) })).filter((x) => x.g.some((g) => !/^B\d/.test(g.id)));
   const extra = dc.filter((c) => c.kind === "extra" && !onIds.has(String(c.personnelId)) && !gone.has(String(c.personnelId)));
-  if (extra.length) other.push({ l: "Extra", g: extra.map((c) => ({ id: idOf(c), note: [why(c), c.where].filter(Boolean).map((x) => wtStr(x, 60)).join(", ") })) });
+  if (extra.length) other.push({ l: "Extra", g: extra.map((c) => ({ id: idOf(c), name: nm(c.personnelId), note: [why(c), c.where].filter(Boolean).map((x) => wtStr(x, 60)).join(", ") })) });
   add("oth", "Other posts", other);
   const offRow = (l, list) => list.length ? [{ l, off: true, g: list.map((c) => {
     const was = [...new Set([...at(c.off).map((e) => slotAsg.get(String(e.slotId))), ...gone.has(String(c.personnelId)) ? postsOf(entries, c.personnelId) : []])].map(nameOf);
-    return { id: idOf(c), note: [l === "Sick" ? partSick(c) ? why(c) : "" : why(c), was.length ? `was ${was.join(", ")}` : ""].filter(Boolean).join(", ") };
+    return { id: idOf(c), name: nm(c.personnelId), note: [l === "Sick" ? partSick(c) ? why(c) : "" : why(c), was.length ? `was ${was.join(", ")}` : ""].filter(Boolean).join(", ") };
   }) }] : [];
   const away = (c) => gone.has(String(c.personnelId)) || !onIds.has(String(c.personnelId));
   add("off", "Off today's schedule", [...offRow("Sick", dc.filter((c) => c.kind === "sick" && away(c))), ...offRow("Out", dc.filter((c) => c.kind === "out" && away(c)))]);
