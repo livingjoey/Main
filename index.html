@@ -4077,7 +4077,10 @@ function wtGroupLt(dlg,f,lg){let items=f.fields.flatMap(x=>x.items).filter(i=>i.
     /* a select's change would jump to the next window, so only the name card is told */
     (c||nb).dispatchEvent(new Event("change",{bubbles:!0}))}).catch(()=>{})}
 /* Called by the LT Checklist. Resolves once the form is open; closed(sent) runs when its window goes away. */
-window.wtLtOpen=async(item,lg,closed)=>{wtG={lg,pin:$i()};let d=await wtReq("",`/public/watchtower/form?${wtQ({form:"lt-"+item})}`),m=D("#modal");wtS.detail[d.form.id]={form:d.form};wtFill(d.form.id,lg);
+window.wtLtOpen=async(item,lg,closed)=>{wtG={lg,pin:$i()};let d=await wtReq("",`/public/watchtower/form?${wtQ({form:"lt-"+item})}`),m=D("#modal");
+  /* the Mote report has its own pages (window.moteOpen, near the end of this file); false = the form in Watchtower no longer looks like it */
+  if(item==="mote"&&window.moteOpen&&await window.moteOpen({form:d.form,lg,me:()=>wtReq("",`/public/watchtower/me?${wtQ({form:d.form.id})}`),opts:id=>wtItemOpts(d.form.id,id),send:pay=>wtReq("","/public/watchtower/send",{method:"POST",body:JSON.stringify(pay)}),toast:X,closed}))return;
+  wtS.detail[d.form.id]={form:d.form};wtFill(d.form.id,lg);
   let sent=!1,dlg=D(".dialog",m),mo=new MutationObserver(()=>{sent=sent||!!dlg?._ltSent;/* the Mobile view switch closes and reopens it */setTimeout(()=>{let n=D("form.wt-lt",m)?.closest(".dialog");if(n)return void(dlg=n);if(!mo)return;mo.disconnect();mo=null;closed(sent)},30)});mo.observe(m,{childList:!0})};
 async function wtGuardOpen(fid,lg,btn,pin){wtG={lg,pin};btn&&(btn.disabled=!0);try{let d=await wtReq("",`/public/watchtower/form?${wtQ({form:fid})}`);wtS.detail[fid]={form:d.form};wtFill(fid,lg)}catch(e){X(e?.message||"Couldn't open the form.","error")}finally{btn&&(btn.disabled=!1)}}
 document.addEventListener("click",e=>{let b=e.target.closest?.("[data-wtguard]");b&&(e.preventDefault(),wtGuardOpen(b.dataset.wtguard,b.dataset.lg,b))});
@@ -9892,7 +9895,7 @@ function open(){S.back=document.activeElement;S.view="list";S.err="";S.ask="";co
 function shut(){S.ov?.remove();S.ov=null;S.view=null;S.log=null;document.documentElement.classList.remove("tor-lock");(S.back?.isConnected?S.back:document.querySelector(".lt-b"))?.focus({preventScroll:true});S.back=null}
 const err=()=>S.err?`<p class="lt-er" role="alert">${esc(S.err)}</p>`:"";
 function draw(){
-  if(!S.ov)return;const h=S.view==="log"?logH():listH();if(S.ov._h===h)return;
+  if(!S.ov)return;const h=S.view==="log"?logH():S.view==="rep"?repH():listH();if(S.ov._h===h)return;
   const a=document.activeElement,k=S.ov.contains(a)?a.dataset.k:null,y=S.ov.firstElementChild?.scrollTop??0;
   S.ov._h=h;S.ov.innerHTML=h;S.ov.firstElementChild.scrollTop=y;
   if(k!=null){const e=S.ov.querySelector(`[data-k="${k}"]`);(e&&!e.disabled?e:S.ov.querySelector("[data-x]")).focus({preventScroll:true})}}
@@ -9911,13 +9914,21 @@ function logH(){
   // before the checklist existed / still to come: nothing to show, not "missed"
   const kind=d=>!g.first||d.day<g.first||d.day>g.today?"fu":d.done?"ok":d.day===g.today?"to":"mi";
   const nav=`<div class="lt-wk"><button type="button" class="lt-c" data-w="${shift(g.week,-7)}" data-k="prev" aria-label="Week before"${g.older?"":" disabled"}>${chev(1)}</button><b>${D(g.week,MD)} – ${D(shift(g.week,6),MD)}</b><button type="button" class="lt-c" data-w="${shift(g.week,7)}" data-k="next" aria-label="Next week"${g.current?" disabled":""}>${chev(0)}</button></div>`;
+  const rl=(d,id,c)=>c?.src&&g.items.find(i=>i.id===id)?.report?`<button type="button" class="lt-rl" data-r="${d.day}" data-ri="${id}" data-k="r-${d.day}-${id}">See report ${chev(0)}</button>`:"";
   const s=g.days.find(d=>d.day===S.sel)||g.days[0],sk=kind(s),wd=d=>D(d,{weekday:"short"}).toUpperCase();
   const strip=`<div class="lt-ds">${g.days.map(d=>{const k=kind(d),n=num(d);return`<button type="button" class="${k}${d===s?" on":""}" data-s="${d.day}" data-k="${d.day}" aria-pressed="${d===s}" aria-label="${D(d.day,{weekday:"long",...MD})}${k==="fu"?"":k==="ok"?", done":`, ${n} of ${N} checked`}"><small>${wd(d.day)}</small><b>${+d.day.slice(8)}</b><i>${k==="fu"?"":k==="ok"?ok(15):`${n}/${N}`}</i></button>`}).join("")}</div>`;
-  const rows=`<div class="lt-l">${g.items.map(({id,label})=>{const c=s.items[id],m=!c&&(sk==="mi"||sk==="ok");return`<div class="lt-r${c?" k":m?" ms":""}"><i>${c?ok(17,3.2):m?X(14):""}</i><span>${esc(label)}${src(c)}</span>${c?`<em>${by(c)}<br>${tm(c)}</em>`:m?"<em><b>Missed</b></em>":""}</div>`}).join("")}</div>`,left=N-num(s);
+  const rows=`<div class="lt-l">${g.items.map(({id,label})=>{const c=s.items[id],m=!c&&(sk==="mi"||sk==="ok");return`<div class="lt-r${c?" k":m?" ms":""}"><i>${c?ok(17,3.2):m?X(14):""}</i><span>${esc(label)}${src(c)}${rl(s,id,c)}</span>${c?`<em>${by(c)}<br>${tm(c)}</em>`:m?"<em><b>Missed</b></em>":""}</div>`}).join("")}</div>`,left=N-num(s);
   const foot=s.done?`<div class="lt-dn">${ok(24,2.6)}<div>Marked done<small>${esc(s.done.by)} at ${T(s.done.at)}</small></div></div>`:sk==="mi"?`<div class="lt-dn no">${X(20)}<div>Never marked done<small>${left?`${left} ${left===1?"item was":"items were"} missed`:"Every item was checked"}</small></div></div>`:"";
-  const td=(d,c,no)=>{const k=kind(d);return c?`<td class="y">${by(c)}<small>${tm(c)}</small></td>`:k==="mi"||k==="ok"?`<td class="m"><b>${no}</b></td>`:`<td${d.day===g.today?' class="t"':""}></td>`};
-  const grid=`<table class="lt-t"><tr><td style="background:none"></td>${g.days.map(d=>`<th scope="col"${d.day===g.today?' class="t"':""}>${wd(d.day)}<small>${+d.day.slice(5,7)}/${+d.day.slice(8)}</small></th>`).join("")}</tr>${g.items.map(i=>`<tr><th scope="row">${esc(i.label)}</th>${g.days.map(d=>td(d,d.items[i.id],"Missed")).join("")}</tr>`).join("")}<tr><th scope="row"><b>Marked done</b></th>${g.days.map(d=>td(d,d.done,"Not done")).join("")}</tr></table>`;
+  const td=(d,c,no,id)=>{const k=kind(d);return c?`<td class="y">${by(c)}<small>${tm(c)}</small>${id?rl(d,id,c):""}</td>`:k==="mi"||k==="ok"?`<td class="m"><b>${no}</b></td>`:`<td${d.day===g.today?' class="t"':""}></td>`};
+  const grid=`<table class="lt-t"><tr><td style="background:none"></td>${g.days.map(d=>`<th scope="col"${d.day===g.today?' class="t"':""}>${wd(d.day)}<small>${+d.day.slice(5,7)}/${+d.day.slice(8)}</small></th>`).join("")}</tr>${g.items.map(i=>`<tr><th scope="row">${esc(i.label)}</th>${g.days.map(d=>td(d,d.items[i.id],"Missed",i.id)).join("")}</tr>`).join("")}<tr><th scope="row"><b>Marked done</b></th>${g.days.map(d=>td(d,d.done,"Not done")).join("")}</tr></table>`;
   return w(`${nav}<div class="lt-ph">${strip}${rows}${foot}</div>${grid}`)}
+/* ---------- one day's report, from the weekly log ---------- */
+async function openRep(day,item){
+  const w=S.rep={day,item,d:null};S.view="rep";S.err="";draw();S.ov.firstElementChild.scrollTop=0;
+  try{const d=await api(`/report?item=${item}&day=${day}`);if(S.rep!==w)return;w.d=d}catch(e){if(S.rep!==w)return;S.err=e.message}draw()}
+function repH(){
+  const r=S.rep,d=r.d,ans=a=>a.date?new Date(a.a).toLocaleString("en-US",{...MD,hour:"numeric",minute:"2-digit",timeZone:"America/New_York"}):a.a.replace(/\bIntnese\b/g,"Intense").replace(/macroalge\b/g,"macroalgae");
+  return`<div class="lt-s" role="dialog" aria-modal="true" aria-label="Report"><div class="lt-h"><button type="button" class="lt-c" data-rb data-k="rb" aria-label="Back to the weekly log">${chev(1)}</button><div><h3>${esc(S.log.d.items.find(i=>i.id===r.item)?.label)}</h3><span>${D(r.day,{weekday:"long",...MD})}</span></div><button type="button" class="lt-c" data-x data-k="x" aria-label="Close">${X(18)}</button></div>${!d?S.err?`${err()}<div class="lt-ft"><button type="button" class="lt-log" data-r="${r.day}" data-ri="${r.item}" data-k="again">Try again</button></div>`:'<p class="lt-m">Loading…</p>':d.reports.map(p=>`<div class="lt-rp"><b>${esc(p.by)}</b>${p.at?` at ${T(p.at)}`:""} · ${p.src==="wt"?"Done in Watchtower":"Sent from the hub"}</div>${p.answers.length?`<dl class="lt-qa">${p.answers.map(a=>`<div><dt>${esc(a.q)}</dt><dd>${esc(ans(a))}</dd></div>`).join("")}</dl>`:'<p class="lt-m">The answers aren\'t here yet. Open it in Watchtower.</p>'}`).join("")||'<p class="lt-m">No report found for this day.</p>'}</div>`}
 let askT=0;
 /* the form opens over the page, and the checklist comes back when it closes, sent or not */
 async function fill(id){
@@ -9927,6 +9938,7 @@ async function fill(id){
 function click(e){
   const b=e.target.closest("button");if(!b||b.disabled)return;const x=b.dataset,d=S.d;
   if("x" in x)return shut();if("back" in x){S.view="list";S.log=null;S.err="";draw();return void refresh()}
+  if("rb" in x){S.view="log";S.rep=null;S.err="";return draw()}if("r" in x)return void openRep(x.r,x.ri);
   if("log" in x)return void openLog();if("w" in x)return void openLog(x.w);if("s" in x){S.sel=x.s;return draw()}
   if("go" in x)return save("/done",{day:d.day,on:true},"*");if("u" in x)return save("/done",{day:d.day,on:false},"*");
   if("f" in x)return void fill(x.f);
@@ -9941,6 +9953,261 @@ setInterval(()=>{if(document.hidden||S.busy.size||!S.ov&&!row())return;if(lgNow(
 document.addEventListener("visibilitychange",()=>{if(!document.hidden&&row()&&!S.busy.size)refresh()});
 addEventListener("hashchange",()=>{if(S.ov)shut()});
 let q=0;new MutationObserver(()=>{if(q)return;q=requestAnimationFrame(()=>{q=0;const r=row();if(!r)return;if(lgNow()!==S.lg)refresh();else if(S.lg&&S.no!==S.lg&&!r.querySelector(".lt-b"))S.at&&Date.now()-S.at<6e4?paint():refresh()})}).observe(document.body,{childList:true,subtree:true});
+})();
+</script>
+
+<style id="mt-css">
+.mt-ov{position:fixed;inset:0;z-index:2100;display:flex;justify-content:center;background:#fff;color-scheme:light;font-family:'Public Sans',system-ui,sans-serif;color:#0b2346}
+.mt-ov *{box-sizing:border-box}.mt-ov button,.mt-ov input,.mt-ov textarea,.mt-ov select{font-family:inherit;margin:0;-webkit-tap-highlight-color:transparent}.mt-ov button{cursor:pointer;color:inherit}
+.mt-ov button:focus-visible,.mt-ov select:focus-visible,.mt-ov input[type=range]:focus-visible{outline:3px solid #1e6fb3;outline-offset:2px}
+.mt-d{display:flex;flex-direction:column;width:100%;height:100%;background:#fff;border-top:6px solid #0a5c8f;padding-top:env(safe-area-inset-top);overflow:hidden}
+.mt-h{display:flex;align-items:center;gap:12px;padding:14px 12px 14px 16px;border-bottom:1px solid #dbe3ec;background:linear-gradient(90deg,#fff,#dcebf6);flex:none}
+.mt-h h2{margin:0;flex:1;min-width:0;font:700 17px/1.25 Montserrat,sans-serif;color:#0b2346}
+.mt-x,.mt-bk{width:46px;height:46px;border-radius:50%;border:1.5px solid #d3dbe5;background:#fff;display:grid;place-items:center;padding:0;flex:none}
+.mt-p{padding:10px 16px 12px;flex:none}.mt-p span{display:block;font-size:13px;font-weight:700;color:#56657a;margin-bottom:7px}.mt-p div{height:6px;border-radius:9px;background:#e2e8f0;overflow:hidden}.mt-p i{display:block;height:100%;border-radius:9px;background:#f0703a;transition:width .25s}
+.mt-b{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:4px 16px 16px;display:flex;flex-direction:column;gap:8px}.mt-b>*{flex:none}
+.mt-q{font:700 22px/1.25 Montserrat,sans-serif;margin:16px 4px 8px}
+.mt-pill{display:flex;align-items:center;justify-content:center;width:100%;min-height:120px;margin-bottom:6px;padding:0 60px;border-radius:999px;border:2px solid #0a5c8f;background:#e6f0f7;font:700 23px/1.2 Montserrat,sans-serif!important;position:relative}.mt-pill svg{position:absolute;right:30px}.mt-ov .mt-pill.on{background:#0a5c8f;color:#fff}
+.mt-c{--h:#0a5c8f;--b:#e4f0f8;--e:#a5cbe3;min-width:0;margin:0;border:1px solid var(--e);border-radius:16px;background:#fbfcfe;padding:7px 12px 7px}
+.mt-c.ok{background:var(--b)}.mt-c.sub{border-left:5px solid var(--h)}
+.mt-c.gr{--h:#0b2346;--b:#e9f6ec;--e:#a9d9b5}.mt-c.gr:not(.ok){--e:#dbe3ec}.mt-c.al{--h:#0f766e;--b:#e2f4f1;--e:#8fcfc4}.mt-c.db{--h:#95560f;--b:#fbf1df;--e:#e3c78f}.mt-c.ir{--h:#a8283f;--b:#fcebee;--e:#ecb9c2}.mt-c.je{--h:#6a3fa0;--b:#f1eafa;--e:#cdb8e6}.mt-c.sk{--h:#46607c;--b:#edf1f6;--e:#b9c7d6}.mt-c.hz{--h:#b34708;--b:#fdf0e4;--e:#f0c49c}.mt-c.no{--h:#33475f;--b:#eef2f7;--e:#c3ccd7}
+.mt-t{display:flex;align-items:center;flex-wrap:wrap;gap:2px 8px;margin:0 0 6px;font:700 15.5px/1.25 Montserrat,sans-serif;color:var(--h)}.mt-t small{font:600 13px 'Public Sans',sans-serif;color:#4a5a70}
+.mt-g{display:grid;gap:6px}
+.mt-g button{min-width:0;min-height:70px;padding:6px 2px;border-radius:12px;border:1.5px solid #c3ccd7;background:#fff;color:#0b2346;font-weight:700;font-size:13.5px;line-height:1.1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px}
+.mt-g svg{flex:none}.mt-ov .mt-g .on{background:var(--on,#0a5c8f);border-color:var(--on,#0a5c8f);color:#fff}.mt-c:not(.gr) .mt-g{--on:var(--h)}.mt-ov .mt-g.oc .on{background:#fff;color:#0b2346;border:3px solid #0b2346}.mt-g .on [stroke="#2492d1"]{stroke:#a9dcff}
+.mt-g.big button{min-height:84px;font-size:15px}.mt-g.big svg{width:34px;height:32px}.mt-g.txt button{min-height:58px;font:700 17px Montserrat,sans-serif}
+.mt-o{width:100%;min-height:46px;margin-top:6px;border-radius:12px;border:1.5px solid #c3ccd7;background:#fff;font-weight:700;font-size:14px}
+.mt-in{display:block;width:100%;min-height:46px;margin-top:6px;border-radius:12px;border:1.5px solid #8a9db2;background:#fff;color:#0b2346;padding:10px 14px;font-size:16px;font-weight:600;line-height:1.4}.mt-in:focus,.mt-n:focus{outline:0;border-color:#0a5c8f;box-shadow:0 0 0 3px #cfe3f2}.mt-in::placeholder{color:#5b6b80;font-weight:500}textarea.mt-in{min-height:112px;font-weight:500;resize:none}
+.mt-ov .mt-g+.mt-in,.mt-ov .mt-o{margin-top:6px}
+.mt-s{display:flex;align-items:center;gap:10px}.mt-s b{flex:1;font:700 17px Montserrat,sans-serif}
+.mt-n{width:84px;height:44px;padding:0 6px;border:1.5px solid #8a9db2;border-radius:11px;background:#fff;text-align:center;font:700 21px Montserrat,sans-serif!important;color:#0b2346}
+.mt-m{height:44px;padding:0 14px;border-radius:999px;border:1.5px solid #0a5c8f;background:#e6f0f7;font-weight:700;font-size:14px}.mt-ov .mt-m{color:#0a5c8f}.mt-ov .mt-m.on{background:#0a5c8f;color:#fff}
+.mt-r{-webkit-appearance:none;appearance:none;display:block;width:100%;height:44px;margin:0!important;padding:0;background:none;border:0;touch-action:pan-y;cursor:pointer}
+.mt-r::-webkit-slider-runnable-track{height:10px;border-radius:9px;background:linear-gradient(90deg,#0a5c8f var(--p),#d3dce6 var(--p))}.mt-r::-moz-range-track{height:10px;border-radius:9px;background:linear-gradient(90deg,#0a5c8f var(--p),#d3dce6 var(--p))}
+.mt-r::-webkit-slider-thumb{-webkit-appearance:none;width:34px;height:34px;margin-top:-12px;border-radius:50%;background:#fff;border:3px solid #0a5c8f;box-shadow:0 3px 9px rgba(9,22,42,.25)}.mt-r::-moz-range-thumb{width:34px;height:34px;box-sizing:border-box;border-radius:50%;background:#fff;border:3px solid #0a5c8f;box-shadow:0 3px 9px rgba(9,22,42,.25)}
+.mt-l{position:relative;height:17px;margin:-3px 17px 0}.mt-l span{position:absolute;transform:translateX(-50%);font-size:13px;font-weight:600;color:#4a5a70}
+.mt-v{--h:#0a5c8f;border:1px solid #dbe3ec;border-left:5px solid var(--h);border-radius:14px;padding:4px 12px 9px}.mt-v h3{display:flex;align-items:center;margin:0;font:700 14.5px Montserrat,sans-serif;color:var(--h)}.mt-v h3 button{margin:0 -8px 0 auto;min-height:40px;padding:0 8px;border:0;background:none;font-weight:700;font-size:14.5px;color:#0a5c8f}
+.mt-v dl{display:grid;grid-template-columns:1fr 1fr;gap:5px 14px;margin:0}.mt-v dl div{min-width:0}.mt-v .w{grid-column:1/-1}.mt-v dt{font-size:13px;line-height:1.25;color:#4a5a70}.mt-v dd{margin:0;font-weight:600;font-size:14.5px;line-height:1.3;overflow-wrap:anywhere;white-space:pre-line}
+.mt-e{margin:0;padding:0 16px 10px;color:#b91c1c;font-weight:600;font-size:14.5px;flex:none}
+.mt-f{display:flex;gap:10px;padding:12px 16px calc(12px + env(safe-area-inset-bottom));border-top:1px solid #e6ecf2;flex:none}
+.mt-nx{flex:1;min-height:52px;border-radius:999px;border:0;background:#0b2346;font-weight:700;font-size:16px;display:flex;align-items:center;justify-content:center;gap:9px}.mt-ov .mt-nx{color:#fff}.mt-ov .mt-nx:disabled{background:#eef2f6;color:#5b6b80;border:1.5px dashed #a9b8c8;cursor:default}
+.mt-ov .mt-nx.send{background:linear-gradient(180deg,#dcebff,#bfd9fb);border:1.5px solid #8db8ee;color:#1743b8}
+.mt-in2{animation:mtIn .22s ease-out}@keyframes mtIn{from{opacity:0;transform:translateY(-8px)}}
+@media (max-width:374px){.mt-b,.mt-f,.mt-p{padding-left:10px;padding-right:10px}.mt-c{padding-left:8px;padding-right:8px}.mt-g{gap:4px}.mt-g button{font-size:12.5px;padding:6px 0}.mt-g.big button{font-size:13.5px}}
+@media (min-width:700px){.mt-ov{align-items:center;padding:20px;background:rgba(9,22,42,.5)}.mt-d{width:560px;height:min(860px,100%);border-radius:22px}}
+@media (prefers-reduced-motion:reduce){.mt-in2{animation:none}.mt-p i{transition:none}}
+/* a report opened from the weekly log */
+.lt-rl{display:flex;align-items:center;gap:3px;min-height:32px;padding:0;border:0;background:none;font-weight:700;font-size:14px;text-decoration:underline;text-underline-offset:3px}.lt-ov .lt-rl{color:#0a5c8f}.lt-rl svg{width:14px;height:14px}.lt-t .lt-rl{margin:auto;min-height:28px;font-size:13px}.lt-t td:has(.lt-rl){padding:5px 0 0}
+.lt-qa{margin:0;border:1px solid #dbe3ec;border-radius:14px;padding:4px 14px}.lt-qa div{display:flex;gap:14px;justify-content:space-between;padding:9px 0;border-top:1px solid #e6ecf2}.lt-qa div:first-child{border-top:0}.lt-qa dt{color:#4a5a70;font-size:14px}.lt-qa dd{margin:0;font-weight:700;font-size:14.5px;text-align:right;overflow-wrap:anywhere;white-space:pre-line;max-width:65%}.lt-rp{display:flex;align-items:center;gap:4px;margin:14px 0 8px;font-size:14px;color:#4a5a70}.lt-rp b{color:#0b2346}
+</style>
+<script>
+/* ---------- M.O.T.E. - Conditions Report (Joey 2026-12-22) ----------
+   The "Mote Marine Report" item of the LT Checklist. Joey laid the pages out one by one, so this form has its own windows
+   instead of the usual step-by-step one. The questions are found in the Watchtower form by name; what is sent is always
+   Watchtower's own option text. Follow-up questions show only when the question above them isn't None. No signing. */
+(()=>{
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const I=(b,w=18,s=2)=>`<svg width="${w}" height="${w}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${s}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${b}</svg>`;
+const OK=I('<path d="M5 12.5l4.5 4.5L19 7.5"/>',28,3),X=I('<path d="M6 6l12 12M18 6L6 18"/>'),BACK=I('<path d="M15 5l-7 7 7 7"/>',20,2.4),FWD=I('<path d="M5 5l7 7-7 7M13 5l7 7-7 7"/>',20,2.4),TOWER=I('<path d="M7 3h10v6H7zM6 9h12M8.5 9L7 21M15.5 9L17 21M8 14h8M7.5 18h9"/>');
+/* ---------- icons ---------- */
+const J=b=>`<svg width="28" height="26" viewBox="0 0 28 26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${b}</svg>`;
+const at=(x,y,k,b)=>`<g transform="translate(${x} ${y}) scale(${k})" stroke-width="${2/k}">${b}</g>`;
+const flag=(...c)=>{const w=c.length>1?46:28,f=c.length>1?14:19;return`<svg width="${w}" height="32" viewBox="0 0 ${w} 32" fill="none" aria-hidden="true">${c.map((k,i)=>`<g transform="translate(${i*21} 0)"><path d="M4 2v28" stroke="#4a5a70" stroke-width="2.6" stroke-linecap="round"/><path d="M5.5 3.5h${f}v13h-${f}z" fill="${k}" stroke="rgba(0,0,0,.28)"/></g>`).join("")}</svg>`};
+const EYE='<path d="M2.5 13S7 5.5 14 5.5 25.5 13 25.5 13 21 20.5 14 20.5 2.5 13 2.5 13z"/>',PUPIL='<circle cx="14" cy="13" r="3.6"/>';
+const man=y=>J(`<circle cx="14" cy="4" r="2.6"/><path d="M14 7v9M9.5 10.5h9M14 16l-3.5 8M14 16l3.5 8"/><path d="M1.5 ${y}q3-2.6 6 0" stroke="#2492d1" stroke-width="2.6"/><path d="M20.5 ${y}q3-2.6 6 0" stroke="#2492d1" stroke-width="2.6"/>`);
+const drop=f=>J(`<path d="M14 2.5c4 5 7.5 8.7 7.5 13a7.5 7.5 0 0 1-15 0c0-4.3 3.5-8 7.5-13z" fill="${f}"/>`);
+const NONE=J('<circle cx="14" cy="13" r="9.5"/><path d="M7.5 6.5l13 13"/>'),frond=(x,h)=>`<path d="M${x} 24v-${h}M${x} ${24-h*.35}q-4-1-4-5M${x} ${24-h*.6}q4-1 4-5"/>`;
+const weed=c=>J(`<g stroke="${c}" stroke-width="2.6"><path d="M14 24V4M14 19q-7 0-7.5-7M14 19q7 0 7.5-7M14 12q-4.5 0-5-5M14 12q4.5 0 5-5"/></g>`);
+const SAND='<path d="M2 23.5q6-4 12-4t12 4"/>',WAVE='<path d="M2 22q3-3 6 0t6 0 6 0 6 0"/>',BOTH='<path d="M2 17q6-4 12-4t12 4M2 23q3-3 6 0t6 0 6 0 6 0"/>',PLANT='<path d="M14 15V3M14 12q-5 0-5.5-5M14 12q5 0 5.5-5"/>';
+const CUP='<path d="M2 7h12l-1.5 14h-9zM1 7h14M8 7l2-6h3"/>',LEAF='<path d="M3 20C1 9 7 3 19 2c1 11-4 17-13 16M1 23C4 15 8 11 13 8"/>',FISH='<path d="M1 9q7-8 16 0q-9 8-16 0zM17 9l6-5v10zM4.5 7l2.5 2.5M7 7l-2.5 2.5"/>',JELLY='<path d="M2 11C2 4 6 1.5 11 1.5S20 4 20 11zM5 14q2 2.5 0 5M9 14q2 3.5 0 8M13 14q2 3.5 0 8M17 14q2 2.5 0 5"/>',CLOUD='<path d="M6 19h13a5 5 0 0 0 .5-10 7.5 7.5 0 0 0-14.3 1.5A4.3 4.3 0 0 0 6 19z"/>';
+const face=m=>J(`<circle cx="14" cy="13" r="10.5"/><path d="M10 10.5v.4M18 10.5v.4" stroke-width="3"/>${m}`);
+const BREAK=J('<path d="M2 17C4 8 11 3 17 6c4 2 4 7 .5 8-2.5.6-4-1.5-3-3.3M2 23h24M17.5 14c1 2.5 4 4 8 4"/>');
+/* ---------- the pages ----------
+   k key, t title shown, re finds the question in Watchtower, o options [shown, icon, how to find it in Watchtower],
+   on: the question it follows, opt: may stay empty, multi: more than one can be picked, other: has a box to type in */
+const COUNT=[["None",NONE],["Some"],["Many"]],count=(a,b)=>[COUNT[0],["Some",a],["Many",b]],place=(a,b,c)=>[["Beach",a,/^(on )?(the )?beach$/i],["Water",b,/^(in )?(the )?water$/i],["Beach and Water",c,/beach.*water|both/i]];
+const PAGES=[
+ {id:"loc",t:"Location",hue:"#0b2346",q:[{k:"loc",t:"Location",re:/location|beach|site|where/i,o:[["Manatee Beach","",/manatee/i],["Coquina Beach","",/coquina/i]]}]},
+ {id:"att",t:"Attendance",hue:"#0a5c8f",q:[
+  {k:"swim",t:"Swimmers",re:/swimmer/i,num:1},{k:"surf",t:"Surfers",re:/surfer/i,num:1},{k:"sand",t:"Sand",re:/\bsand\b/i,num:1},
+  {k:"crowd",t:"Crowds",re:/^crowds?\b/i,c:"gr",big:"txt",o:[["None"],["Some"],["Many"]]}]},
+ {id:"srf",t:"Surf Conditions",hue:"#0a5c8f",q:[
+  {k:"flag",t:"Flag Color",re:/flag/i,c:"gr",oc:1,o:[["Green",flag("#1f9d4d")],["Yellow",flag("#f7c600")],["Red",flag("#d81e2c"),/^red/i],["Double Red",flag("#d81e2c","#d81e2c"),/double/i],["Purple",flag("#7a3db8")]]},
+  {k:"int",t:"Surf Intensity",re:/intensity/i,c:"gr",o:[["Calm",J('<path d="M3 10h22M6 16h16"/>')],["Wind Chop",J('<path d="M2 21l4-5 4 5 4-5 4 5 4-5 4 5M3 6h12a2.5 2.5 0 1 0-2.5-2.5M3 11h17a2.3 2.3 0 1 1-2.3 2.3"/>')],["Shore Break",BREAK],["Ground Swell",J('<path d="M1.5 17c4.5 0 6-9 12.5-9s8 9 12.5 9M1.5 23c4.5 0 6-4 12.5-4s8 4 12.5 4"/>')],["Heavy Surf",J('<path d="M2 14C3 6 9 1.5 15 3.5c4.5 1.5 4.5 7 1 7.7-2.3.4-3.5-1.4-2.7-3M16 11.2c1.5 2.6 5 3.3 9.5 2.8M2 19q3-3 6 0t6 0 6 0 6 0M2 24q3-3 6 0t6 0 6 0 6 0"/>')]]},
+  {k:"vis",t:"Water Visibility",re:/visib/i,c:"gr",o:[["Excellent",J(EYE+'<circle cx="14" cy="13" r="3.6" fill="currentColor"/><path d="M23.5 1.5v5M21 4h5"/>')],["Good",J(EYE+PUPIL)],["Moderate",J(EYE.replace("/>",' stroke-dasharray="3 3.6"/>')+'<circle cx="14" cy="13" r="3"/>')],["Poor",J(EYE+PUPIL+'<path d="M5 23L23 3"/>')]]},
+  {k:"hgt",t:"Surf Height",re:/height/i,c:"gr",o:[["0 - 1 ft",man(23),/^0/],["1 - 2 ft",man(19),/^1/],["2 - 4 ft",man(14),/^2/],["> 4 ft",man(6),/^(>|over|above|4|more)/i]]},
+  {k:"col",t:"Water Color",re:/colou?r/i,c:"gr",o:[["Clear",drop("#e3f4fc")],["Moderate",drop("#6fae9f")],["Dark",drop("#5b4630")]]}]},
+ {id:"alg",t:"Algae and Debris",hue:"#0f766e",q:[
+  {k:"alg",t:"Drift Algae Present",re:/algae(?!.*(loc|type))/i,c:"al",g:"Algae",o:[["None",NONE],["Some",J(frond(14,17))],["Thick",J(frond(5.5,14)+frond(14,19)+frond(22.5,14))]]},
+  {k:"algl",t:"Drift Algae Location",re:/algae.*loc/i,on:"alg",c:"al",g:"Algae",o:place(J(PLANT+SAND),J(PLANT+WAVE),J('<path d="M14 11V2M14 9q-4 0-4.5-4M14 9q4 0 4.5-4"/>'+BOTH))},
+  {k:"algt",t:"Drift Algae Type",re:/algae.*type/i,on:"alg",c:"al",g:"Algae",oc:1,other:"below",o:[["Red macroalgae",weed("#c4283a"),/^red/i],["Green macroalgae",weed("#1f8f49"),/^green/i],["Brown macroalgae",weed("#7a5230"),/^brown/i]]},
+  {k:"deb",t:"Beach Debris",re:/^(?!.*(loc|anthro|biogen)).*debris/i,c:"db",g:"Debris",h:"#95560f",o:count(J('<path d="M11 2h4v3l2 3v14h-8V8l2-3z"/>'),J('<path d="M4.5 8h3v3l1.5 2v9H3v-9l1.5-2zM12 12h6v10h-6zM12 15h6M22.5 6v16M20 22h5M20.5 6h4"/>'))},
+  {k:"debl",t:"Beach Debris Location",re:/debris.*loc/i,on:"deb",c:"db",g:"Debris",o:place(J('<path d="M11 1h4v3l2 3v11h-8V7l2-3z"/>'+SAND),J('<path d="M12 1h3v3l2 2.5v9h-7v-9l2-2.5z"/>'+WAVE),J('<path d="M12.5 1h3v2.5l1.5 2v6h-6v-6l1.5-2z"/>'+BOTH))},
+  {k:"ant",t:"Anthropogenic Debris",hint:"man-made",re:/anthro/i,on:"deb",c:"db",g:"Debris",o:count(J(at(6,2,1,CUP)),J(at(0,9,.68,CUP)+at(9,3,.85,CUP)+at(20,11,.55,CUP)))},
+  {k:"bio",t:"Biogenic Debris",hint:"natural",re:/biogen/i,on:"deb",c:"db",g:"Debris",o:count(J(at(4,1,1,LEAF)),J(at(0,8,.62,LEAF)+at(9,1,.7,LEAF)+at(16,11,.58,LEAF)))}]},
+ {id:"sky",t:"Beach and Sky",hue:"#46607c",q:[
+  {k:"irr",t:"Respiratory Irritation",re:/respir|irritat/i,c:"ir",o:[["None",face('<path d="M9.5 15.5q4.5 4 9 0"/>')],["Slight",face('<path d="M10 17h8"/>')],["Moderate",face('<path d="M10 18q4-3.5 8 0"/>')],["Intense",J('<circle cx="12" cy="13" r="10"/><path d="M6.5 9l3 1.5-3 1.5M17 9l-3 1.5 3 1.5"/><circle cx="12" cy="17.5" r="2.3"/><path d="M24.5 12h2M24 17l2 1M24 7l2-1"/>'),/^int|severe|high/i]]},
+  /* Watchtower titles both fish questions "Dead Fish", so the choices tell them apart */
+  {k:"fish",t:"Dead Fish",re:/dead fish/i,has:/none/i,o:count(J(at(2,4,1,FISH)),J(at(0,0,.62,FISH)+at(12,7,.62,FISH)+at(1,14,.62,FISH)))},
+  {k:"fishl",t:"Dead Fish Location",re:/dead fish/i,has:/beach|water/i,on:"fish",o:place(J(at(4.5,3,.8,FISH)+SAND),J(at(4.5,3,.8,FISH)+WAVE),J(at(6,0,.65,FISH)+BOTH))},
+  {k:"jel",t:"Jellyfish",re:/jelly/i,c:"je",o:count(J(at(3,1,1,JELLY)),J(at(0,8,.55,JELLY)+at(8,0,.55,JELLY)+at(16,9,.55,JELLY)))},
+  {k:"sky",t:"Skies",re:/\bsk(y|ies)\b/i,c:"sk",other:"in",w:".85fr .95fr 1.25fr .8fr .85fr",o:[["Clear",J('<circle cx="14" cy="13" r="5"/><path d="M14 2v2.5M14 21.5V24M3 13h2.5M22.5 13H25M6.2 5.2L8 7M20 19l1.8 1.8M6.2 20.8L8 19M20 7l1.8-1.8"/>')],["Partly Cloudy",J('<path d="M9 9a4.5 4.5 0 0 1 8.5-1M12.5 1v1.5M5.5 4l1.2 1.2M19.5 4l-1.2 1.2M3 9.5h1.5"/>'+at(3.5,6,.95,CLOUD))],["Overcast",J(at(1.5,1,1,CLOUD))],["Rain",J(at(1.5,-3,1,CLOUD)+'<path d="M8.5 19l-1.5 4M14 19l-1.5 4M19.5 19L18 23"/>')]]}]},
+ {id:"haz",t:"Hazards and Notes",hue:"#b34708",q:[
+  {k:"haz",t:"Other Hazards",hint:"pick any that apply",re:/hazard/i,c:"hz",opt:1,multi:1,cols:2,big:"big",other:"below",o:[["Marine Life Present",J('<path d="M2 21q3-3 6 0t6 0 6 0 6 0M6 17C8 9 13 4 20 3c-2 4-1 9 2 14"/>'),/marine/i],["Strong Rip / Current",J('<path d="M14 24V4M9 9l5-5.5L19 9M2 12q3.5-3 7 0M19 12q3.5-3 7 0M2 18q3.5-3 7 0M19 18q3.5-3 7 0"/>'),/\brip\b|current/i],["Dangerous Shorebreak",BREAK,/shore/i],["High Surf Warning",J('<path d="M14 2.5L26 23H2z"/><path d="M8 19q2-2.5 4 0t4 0 4 0M14 8.5v5"/>'),/high surf/i]]},
+  {k:"note",t:"Other Notes",hint:"optional",re:/note|comment/i,c:"no",opt:1,area:1}]}];
+const PEN=J('<path d="M17.5 4.5l5 5L10 22H5v-5z"/>'),REC=/^(users|positions|assets)$/;
+/* the slider gives small numbers more room */
+const STOP=[0,5,10,15,20,25,50,75,100,150,200,300,400,500,750,1000],MARK=[0,20,100,500,1000],near=v=>STOP.reduce((b,s,i)=>Math.abs(s-v)<Math.abs(STOP[b]-v)?i:b,0);
+const nz=s=>String(s??"").toLowerCase().replace(/feet/g,"ft").replace(/[^a-z0-9]+/g,"");
+const drafts={};// a form closed half way comes back as it was, until it is sent
+
+/* Matches the pages to the real form. Returns null when it doesn't look like this form, so the usual window is used. */
+async function plan(form,opts){
+  const items=form.fields.flatMap(x=>x.items.filter(i=>i.submittable).map(i=>({...i,fid:x.id,title:x.title}))),used=new Set();
+  const recs=items.filter(i=>/^(positions|assets)$/.test(i.type));
+  await Promise.all(recs.map(async i=>{i.rec=await opts(i.id)}));
+  const names=i=>i.rec?i.rec.map(o=>o.name):i.options||[];
+  const take=f=>{const i=items.find(i=>!used.has(i)&&f(i));i&&used.add(i);return i};
+  const user=take(i=>i.type==="users"&&/name|lieut|\blt\b|supervis|leader|complet|submit|guard/i.test(i.label))??take(i=>i.type==="users"),dates=items.filter(i=>i.type==="dateTime");dates.forEach(i=>used.add(i));
+  const all=PAGES.flatMap(p=>p.q),Q={};let hit=0;
+  for(const q of all){
+    const fits=i=>i.type!=="users"&&(!q.has||names(i).some(n=>q.has.test(n)));
+    let i=q.k==="loc"?take(i=>names(i).some(n=>/manatee/i.test(n))&&names(i).some(n=>/coquina/i.test(n)))??take(i=>/^(beach )?location$/i.test(i.label.trim())&&!names(i).length)
+      :take(i=>fits(i)&&q.re.test(i.label))??take(i=>fits(i)&&!q.re.test(i.label)&&!all.some(z=>z!==q&&z.re.test(i.label))&&q.re.test(i.title));
+    if(!i){q.k!=="loc"&&console.warn("Mote report: no question in Watchtower for",q.t);continue}
+    hit++;const real=i.rec?i.rec.map(o=>({v:o.id,n:o.name})):(i.options||[]).map(o=>({v:o,n:o})),left=new Set(real);
+    let o=(q.o||[]).map(([l,ic,re])=>{const c=[...left].filter(r=>nz(r.n)===nz(l)).concat([...left].filter(r=>re?re.test(r.n.trim()):0)).concat([]),r=c[0]&&(nz(c[0].n)===nz(l)?c[0]:c.sort((a,b)=>a.n.length-b.n.length)[0]);if(r)left.delete(r);else if(real.length&&(i.rec||!i.allowOther))return null;return{l,ic:ic||"",v:r?r.v:l}}).filter(Boolean);
+    // a choice added in Watchtower later still shows, without an icon
+    if(q.o&&q.k!=="loc")o=o.concat([...left].map(r=>({l:r.n,ic:"",v:r.v})));
+    Q[q.k]={...q,it:i,o,many:i.multiple,multi:q.multi&&i.multiple,other:i.allowOther||!real.length?q.other:null,hint:q.multi&&!i.multiple?"pick one":q.hint}}
+  if(hit<12)return null;
+  // A required question Joey didn't lay out would block the send, so it gets a page of its own.
+  const more=items.filter(i=>i.required&&!used.has(i));
+  await Promise.all(more.filter(i=>i.type==="users").map(async i=>{i.rec=await opts(i.id)}));
+  more.forEach((i,n)=>{const real=i.rec?i.rec.map(o=>({l:o.name,v:o.id})):i.type==="boolean"?[{l:"Yes",v:true},{l:"No",v:false}]:(i.options||[]).map(o=>({l:o,v:o}));Q["x"+n]={k:"x"+n,t:i.label||i.title||"Question",it:i,c:"gr",big:"txt",cols:2,o:real.map(o=>({...o,ic:""})),many:i.multiple,multi:i.multiple,other:i.allowOther?"below":null,area:!real.length,list:real.length>12}});
+  return{Q,user,dates,more:more.length}}
+
+window.moteOpen=async({form,lg,me,opts,send,toast,closed})=>{
+  const P=await plan(form,opts);if(!P)return false;
+  const Q=P.Q,day=()=>new Date().toLocaleDateString("en-CA",{timeZone:"America/New_York"}),dk=lg+day();
+  const pages=PAGES.map(p=>({...p,q:p.q.map(q=>q.k==="loc"?Q.loc||{...q,it:null,o:q.o.map(o=>({l:o[0],ic:"",v:o[0]}))}:Q[q.k]).filter(Boolean)})).filter(p=>p.q.length);
+  if(P.more)pages.push({id:"more",t:"More questions",hue:"#33475f",q:Object.values(Q).filter(q=>/^x\d/.test(q.k))});
+  const all=pages.flatMap(p=>p.q);
+  const A=drafts[dk]||={v:{},o:{},when:null,user:"",page:0,seen:0},key=()=>A.key||=(crypto.randomUUID?.()??Date.now()+"-"+Math.random().toString(36).slice(2)).replace(/[^A-Za-z0-9-]/g,"");
+  all.forEach(q=>{if(q.num&&A.v[q.k]==null)A.v[q.k]=0});
+  let users=[],uok=!P.user,sending=false,err="",back=null,shown=new Set(),dead=false;
+  const who=()=>P.user?users.find(u=>u.id===A.user)?.name||"":"";
+  if(P.user)Promise.all([me(),opts(P.user.id)]).then(([m,l])=>{users=l;const n=nz(m.wt),t=nz(m.name),w=String(m.name||"").toLowerCase().split(/\s+/);A.user||=(l.find(u=>m.wt&&(u.id===m.wt||nz(u.name)===n))||l.find(u=>t&&nz(u.name)===t)||l.find(u=>{const z=u.name.toLowerCase().split(/[^a-z0-9'-]+/);return w.length>1&&z.includes(w[0])&&z.includes(w[w.length-1])}))?.id||""}).catch(e=>{err=e?.message||"Couldn't load the names."}).finally(()=>{uok=true;if(cur().id==="rep"||cur().id==="rv")draw()});
+  /* ---------- answers ---------- */
+  const none=q=>/^none$/i.test(q?.o.find(o=>o.v===A.v[q.k])?.l||"");
+  const vis=q=>!q.on||!Q[q.on]||A.v[q.on]!=null&&A.v[q.on]!==""&&!none(Q[q.on]);
+  const picks=q=>{const v=A.v[q.k];return Array.isArray(v)?v:v==null||v===""?[]:[v]};
+  const typed=q=>A.o[q.k]!=null?A.o[q.k].trim():"";
+  const done=q=>q.opt||q.num||(A.o[q.k]!=null&&!q.multi?!!typed(q):picks(q).length>0||!!typed(q))||q.area&&!!String(A.v[q.k]||"").trim();
+  const text=q=>q.num?Number(A.v[q.k]||0).toLocaleString("en-US"):q.area?String(A.v[q.k]||"").trim():[...picks(q).map(v=>q.o.find(o=>o.v===v)?.l??v),typed(q)].filter(Boolean).join(", ");
+  const when=()=>A.when?new Date(A.when):new Date(),local=d=>new Date(d.getTime()-d.getTimezoneOffset()*6e4).toISOString().slice(0,16);
+  function set(q,v){
+    if(q.k==="flag"&&q.many){// Purple can fly with one other flag
+      const pu=q.o.find(o=>o.l==="Purple")?.v,p=picks(q);A.v[q.k]=p.includes(v)?p.filter(x=>x!==v):v===pu?[...p,v]:[v,...p.filter(x=>x===pu)]}
+    else if(q.multi){const p=picks(q);A.v[q.k]=p.includes(v)?p.filter(x=>x!==v):[...p,v]}
+    else{A.v[q.k]=q.opt&&A.v[q.k]===v?null:v;delete A.o[q.k]}
+    all.filter(z=>z.on===q.k&&!vis(z)).forEach(z=>{delete A.v[z.k];delete A.o[z.k]})}
+  function value(q){// what goes to Watchtower, or null
+    const i=q.it;
+    if(q.num){const n=Number(A.v[q.k]||0);return i.type==="number"?n:i.multiple?[String(n)]:String(n)}
+    if(q.area){const s=String(A.v[q.k]||"").trim();return s===""?null:i.type==="number"?Number(s):s}
+    const p=picks(q),t=typed(q);if(i.rec)return p.length?p.map(id=>({id})):null;
+    if(i.type==="boolean")return p.length?p[0]:null;
+    const l=t?[...p,t]:p;return!l.length?null:i.multiple?l:i.type==="number"?Number(l[0]):String(l[0])}
+  function payload(){
+    const by={},put=(i,v)=>{(by[i.fid]||=[]).push({itemId:i.id,value:v})},w=when();w.setSeconds(0,0);
+    if(P.user&&A.user)put(P.user,[{id:A.user}]);P.dates.forEach(i=>put(i,w.toISOString()));
+    let lost="";
+    for(const q of all){if(!vis(q))continue;if(!q.it){lost=`Location: ${text(q)}`;continue}const v=value(q);v!==null&&put(q.it,v)}
+    // No Location question in the form: the beach still has to be in the report.
+    if(lost&&Q.note){const n=Q.note.it,l=by[n.fid]||=[],e=l.find(x=>x.itemId===n.id);e?e.value=`${lost}\n${e.value}`:l.push({itemId:n.id,value:lost})}
+    return{id:lg,form:form.id,key:key(),formName:form.name,summary:["loc","flag","irr"].map(k=>all.find(q=>q.k===k)).filter(Boolean).map(text).filter(Boolean).join(" · "),answers:form.fields.filter(x=>by[x.id]).map(x=>({fieldId:x.id,items:by[x.id]})),creationDateTime:w.toISOString()}}
+  /* ---------- drawing ---------- */
+  const REP={id:"rep",t:"Name and date"},RV={id:"rv",t:"Review"},cur=()=>A.edit==="rep"?REP:A.page>=pages.length?RV:pages[A.page];
+  const ready=p=>p.id==="rv"?true:p.id==="rep"?(!P.user||!!A.user)&&(!P.dates.length||!A.when||!isNaN(new Date(A.when))):p.q.filter(vis).every(done);
+  const ov=document.createElement("div");ov.className="mt-ov";
+  ov.innerHTML=`<div class="mt-d" role="dialog" aria-modal="true" aria-label="${esc(form.name)}"><div class="mt-h"><h2></h2><button type="button" class="mt-x" data-x aria-label="Close">${X}</button></div><div class="mt-p"><span></span><div><i></i></div></div><div class="mt-b"></div><p class="mt-e" role="alert" hidden></p><div class="mt-f"><button type="button" class="mt-bk" data-b aria-label="Back">${BACK}</button><button type="button" class="mt-nx" data-n></button></div></div>`;
+  const $=s=>ov.querySelector(s),body=$(".mt-b");
+  const box=(q,o)=>{const on=picks(q).includes(o.v);return`<button type="button" class="${on?"on":""}" data-q="${q.k}" data-o="${q.o.indexOf(o)}" aria-pressed="${on}">${o.ic}<span>${esc(o.l)}</span></button>`};
+  function card(q){
+    const ot=A.o[q.k]!=null,c=`mt-c ${q.c||(q.num?"gr":"")}${q.num?+A.v[q.k]?" ok":"":(q.opt?text(q):done(q))?" ok":""}${q.on?" sub":""}${!shown.has(q.k)&&q.on?" mt-in2":""}`,t=`<div class="mt-t" id="mt-${q.k}">${esc(q.t)}${q.hint?`<small>${q.hint}</small>`:""}${q.k==="sky"&&A.sky&&picks(q)[0]===A.sky?"<small>from today's forecast, tap to change</small>":""}</div>`;
+    if(q.num){const v=+A.v[q.k]||0;return`<div class="${c}"><div class="mt-s"><b id="mt-${q.k}">${q.t}</b><button type="button" class="mt-m${v>1000?" on":""}" data-more="${q.k}" aria-label="${q.t}: more than 1000">1000+</button><input class="mt-n" inputmode="numeric" autocomplete="off" maxlength="6" data-num="${q.k}" aria-label="${q.t}, number" value="${v}"></div><input type="range" class="mt-r" min="0" max="${STOP.length-1}" step="1" data-rng="${q.k}" aria-label="${q.t}" aria-valuetext="${v}" value="${near(v)}"><div class="mt-l" aria-hidden="true">${MARK.map(m=>`<span style="left:${STOP.indexOf(m)/(STOP.length-1)*100}%">${m}</span>`).join("")}</div></div>`}
+    if(q.area)return`<div class="${c}">${t}<textarea class="mt-in" maxlength="2000" data-area="${q.k}" aria-labelledby="mt-${q.k}" placeholder="Tap to type">${esc(A.v[q.k]||"")}</textarea></div>`;
+    if(q.list)return`<div class="${c}">${t}<select class="mt-in" data-sel="${q.k}" aria-labelledby="mt-${q.k}"><option value="">Choose…</option>${q.o.map((o,i)=>`<option value="${i}"${picks(q).includes(o.v)?" selected":""}>${esc(o.l)}</option>`).join("")}</select></div>`;
+    const n=q.o.length+(q.other==="in"?1:0),cols=q.w&&n===5?q.w:`repeat(${q.cols||(n>5?3:n)},minmax(0,1fr))`,inp=ot?`<input class="mt-in" maxlength="300" autocomplete="off" data-oth="${q.k}" aria-label="${esc(q.t)}: other" placeholder="Type it here" value="${esc(A.o[q.k])}">`:"";
+    return`<div class="${c}" role="group" aria-labelledby="mt-${q.k}">${t}<div class="mt-g ${q.big||""}${q.oc?" oc":""}" style="grid-template-columns:${cols}">${q.o.map(o=>box(q,o)).join("")}${q.other==="in"?`<button type="button" class="${ot?"on":""}" data-ob="${q.k}" aria-pressed="${ot}">${PEN}<span>Other</span></button>`:""}</div>${q.other==="below"&&!ot?`<button type="button" class="mt-o" data-ob="${q.k}">Other</button>`:""}${inp}</div>`}
+  function review(){
+    const sec=(t,h,to,r)=>`<section class="mt-v" style="--h:${h}"><h3>${t}<button type="button" data-go="${to}" aria-label="Change ${t}">Change</button></h3><dl>${r.map(([a,b,w])=>`<div${w?' class="w"':""}><dt>${esc(a)}</dt><dd>${esc(b||"None")}</dd></div>`).join("")}</dl></section>`,w=when();
+    const rep=[...P.user?[["Name",uok?who()||"Pick your name":"Loading…"]]:[],["Date",w.toLocaleString("en-US",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})]];
+    return sec("Report","#0b2346","rep",rep)+pages.map((p,i)=>{const g=[];p.q.filter(vis).forEach(q=>{const n=q.g||p.t;(g.find(x=>x.n===n)||(g.push({n,h:q.h||p.hue,q:[]}),g[g.length-1])).q.push(q)});
+      return g.map(x=>sec(x.n,x.h,i,x.q.map(q=>[p.id==="loc"?"Beach":q.t,text(q),q.area||q.multi]))).join("")}).join("")}
+  function draw(top){
+    if(dead)return;const p=cur(),rv=p.id==="rv",f=document.activeElement,fk=body.contains(f)?["q","o","ob","go"].map(k=>f.dataset[k]!=null?`[data-${k}="${f.dataset[k]}"]`:"").join(""):"";
+    $(".mt-h h2").textContent=rv?"Check and send":form.name;$(".mt-p span").textContent=p.t;$(".mt-p i").style.width=(rv?100:p.id==="rep"?100:Math.round((A.page+1)/(pages.length+1)*100))+"%";
+    if(p.id==="loc"){const q=p.q[0];body.innerHTML=`<div class="mt-q" id="mt-loc">Which beach?</div>${q.o.map((o,i)=>{const on=picks(q).includes(o.v);return`<button type="button" class="mt-pill${on?" on":""}" data-q="loc" data-o="${i}" aria-pressed="${on}">${esc(o.l)}${on?OK:""}</button>`}).join("")}`}
+    else if(p.id==="rep")body.innerHTML=`${P.user?`<div class="mt-c gr${A.user?" ok":""}"><div class="mt-t" id="mt-us">Name</div><select class="mt-in" data-us aria-labelledby="mt-us"><option value="">${uok?"Choose your name…":"Loading names…"}</option>${users.map(u=>`<option value="${esc(u.id)}"${u.id===A.user?" selected":""}>${esc(u.name)}</option>`).join("")}</select></div>`:""}<div class="mt-c gr ok"><div class="mt-t" id="mt-wh">Date and time</div><input type="datetime-local" class="mt-in" data-wh aria-labelledby="mt-wh" max="${local(new Date())}" value="${local(when())}"></div>`;
+    else body.innerHTML=rv?review():p.q.filter(vis).map(card).join("");
+    body.querySelectorAll(".mt-r").forEach(fillBar);
+    if(top)body.scrollTop=0;else if(p.q){const nw=[...body.querySelectorAll(".mt-in2")].pop();nw&&nw.scrollIntoView({block:"nearest",behavior:matchMedia("(prefers-reduced-motion:reduce)").matches?"auto":"smooth"})}
+    shown=new Set((p.q||[]).filter(vis).map(q=>q.k));
+    if(fk)body.querySelector(fk)?.focus({preventScroll:true});foot()}
+  function foot(){const p=cur(),rv=p.id==="rv",n=$(".mt-nx"),ed=A.edit!=null;
+    $(".mt-bk").style.visibility=A.page===0&&!ed?"hidden":"";$(".mt-f").style.display=p.id==="loc"&&!ed&&!picks(p.q[0]).length?"none":"";
+    n.className="mt-nx"+(rv?" send":"");const h=rv?sending?"Sending…":`${TOWER}Send to Watchtower`:ed?"Done":`Next ${FWD}`;if(n._h!==h){n._h=h;n.innerHTML=h}n.disabled=sending||rv&&!uok||!ready(p);
+    const e=$(".mt-e");e.hidden=!err;e.textContent=err}
+  const fillBar=r=>{const k=r.value/r.max;r.style.setProperty("--p",`calc(17px + ${k} * (100% - 34px))`)};
+  const tint=(el,on)=>el.closest(".mt-c")?.classList.toggle("ok",on);
+  function go(n){err="";A.edit=null;A.page=Math.max(0,Math.min(pages.length,n));shown=new Set();if(A.page===pages.length){// the forecast only suggests; the review is where a missing name shows
+    }draw(true);$(".mt-h h2").setAttribute("tabindex","-1");$(".mt-h h2").focus({preventScroll:true})}
+  /* the sky from the hub's own weather, when it says something this form has a box for */
+  async function sky(){const q=Q.sky;if(!q||A.skyAt||done(q))return;A.skyAt=1;try{const b=/coquina/i.test(text(all.find(z=>z.k==="loc")))?"coquina":"manatee",r=await fetch("/public/conditions?beach="+b,{cache:"no-store",credentials:"omit"}),s=r.ok?(await r.json()).sky||"":"";
+    const l=/chance|isolated|scattered|likely/i.test(s)&&/rain|shower|storm/i.test(s)||/fog|haze|smoke/i.test(s)?"":/rain|shower|storm|drizzle/i.test(s)?"Rain":/partly|mostly (sunny|clear)/i.test(s)?"Partly Cloudy":/cloud|overcast/i.test(s)?"Overcast":/sunny|clear|fair/i.test(s)?"Clear":"",o=q.o.find(o=>o.l===l);
+    if(o&&!dead&&!done(q)&&A.o.sky==null){A.sky=A.v.sky=o.v;if(cur().id==="sky")draw()}}catch{}}
+  async function submit(){
+    if(sending)return;if(P.user&&!A.user){A.edit="rep";err="";return draw(true)}
+    const miss=pages.findIndex(p=>!ready(p));if(miss>=0){go(miss);err="Answer everything on this page first.";return foot()}
+    sending=true;err="";foot();
+    try{await send(payload());delete drafts[dk];toast(`Sent to Watchtower: ${form.name}`);sending=false;close(true)}
+    catch(e){sending=false;err=e?.message||"Couldn't send. Try again.";foot()}}
+  let t=0;
+  function click(e){
+    const b=e.target.closest("button");if(!b||b.disabled||sending)return;const x=b.dataset;
+    if("x" in x)return close(false);
+    if("b" in x){if(A.edit!=null)return go(pages.length);return go(A.page-1)}
+    if("n" in x){const p=cur();if(p.id==="rv")return void submit();navigator.vibrate?.(8);return go(A.edit!=null?pages.length:A.page+1)}
+    if("go" in x){if(x.go==="rep"){A.edit="rep";err="";return draw(true)}go(+x.go);A.edit=+x.go;return foot()}
+    if("more" in x){const i=body.querySelector(`[data-num="${x.more}"]`);i.focus();i.select();return}
+    if("ob" in x){const q=Q[x.ob];if(A.o[q.k]!=null){delete A.o[q.k];return draw()}A.o[q.k]="";if(!q.multi)delete A.v[q.k];draw();body.querySelector(`[data-oth="${q.k}"]`)?.focus();return}
+    if("q" in x){const q=all.find(z=>z.k===x.q);
+      if(q.k==="loc"){if(t)return;A.v.loc=q.o[+x.o].v;draw();navigator.vibrate?.(8);sky();t=setTimeout(()=>{t=0;if(!dead)go(A.edit!=null?pages.length:1)},260);return}
+      set(q,q.o[+x.o].v);navigator.vibrate?.(6);draw()}}
+  function input(e){
+    const el=e.target,x=el.dataset;
+    if("rng" in x){const v=STOP[+el.value];A.v[x.rng]=v;fillBar(el);el.setAttribute("aria-valuetext",v);const n=body.querySelector(`[data-num="${x.rng}"]`);n.value=v;body.querySelector(`[data-more="${x.rng}"]`).classList.remove("on");tint(el,v>0)}
+    else if("num" in x){el.value=el.value.replace(/\D/g,"");const v=+el.value||0;A.v[x.num]=v;const r=body.querySelector(`[data-rng="${x.num}"]`);r.value=near(v);r.setAttribute("aria-valuetext",v);fillBar(r);body.querySelector(`[data-more="${x.num}"]`).classList.toggle("on",v>1000);tint(el,v>0)}
+    else if("oth" in x){A.o[x.oth]=el.value;const q=Q[x.oth];tint(el,q.opt?!!text(q):done(q))}
+    else if("area" in x){A.v[x.area]=el.value;tint(el,!!el.value.trim())}
+    else if("sel" in x){const q=Q[x.sel];if(el.value==="")delete A.v[q.k];else A.v[q.k]=q.multi?[q.o[+el.value].v]:q.o[+el.value].v;tint(el,done(q))}
+    else if("us" in x){A.user=el.value;tint(el,!!A.user)}
+    else if("wh" in x)A.when=el.value||null;
+    foot()}
+  function close(sent){if(dead)return;dead=true;clearTimeout(t);ov.remove();document.documentElement.classList.remove("tor-lock");document.removeEventListener("keydown",keys,true);removeEventListener("hashchange",bye);closed(sent)}
+  const bye=()=>{if(!sending)close(false)};
+  function keys(e){
+    if(e.key==="Escape"){e.stopPropagation();bye()}
+    else if(e.key==="Enter"&&e.target.matches?.(".mt-ov input:not([type=range])")){e.preventDefault();e.target.blur()}
+    else if(e.key==="Tab"){const f=[...ov.querySelectorAll("button:not(:disabled),input,textarea,select")].filter(b=>b.offsetParent),i=f.indexOf(document.activeElement);if(i<0||e.shiftKey&&i===0||!e.shiftKey&&i===f.length-1){e.preventDefault();f[e.shiftKey?f.length-1:0]?.focus()}}}
+  ov.addEventListener("click",click);ov.addEventListener("input",input);ov.addEventListener("focusin",e=>{if(e.target.matches("[data-num]"))e.target.select()});ov.addEventListener("focusout",e=>{if(e.target.matches("[data-num]"))e.target.value=A.v[e.target.dataset.num]||0});
+  document.addEventListener("keydown",keys,true);addEventListener("hashchange",bye);
+  A.edit=null;if(A.page>pages.length)A.page=0;draw(true);document.body.append(ov);
+  // the checklist closes right after this and lets go of the page scroll and the focus
+  setTimeout(()=>{if(dead)return;document.documentElement.classList.add("tor-lock");$(".mt-x").focus({preventScroll:true})},60);
+  return true};
 })();
 </script>
 
