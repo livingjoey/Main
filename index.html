@@ -9504,6 +9504,42 @@ let q=0;new MutationObserver(()=>{if(q)return;q=requestAnimationFrame(()=>{q=0;i
 .mp-toast{position:fixed;z-index:2200;left:50%;top:calc(12px + env(safe-area-inset-top));transform:translateX(-50%);width:min(420px,calc(100% - 20px));box-sizing:border-box;border-radius:18px;background:#fff;border:1.5px solid #e0a800;box-shadow:0 8px 30px rgba(9,22,42,.3);padding:12px 14px;font:500 14px/1.4 'Public Sans',system-ui,sans-serif;color:#0b2346}.mp-toast b{display:block;font-size:15px}
 @keyframes mpFade{from{opacity:0}}
 @media (max-height:740px){.mp-rep{padding:8px 12px 8px}.mp-rep .mp-hd{margin-bottom:7px}.mp-rep .mp-x{width:40px;height:40px}.mp-rep .mp-g,.mp-rep .mp-two{gap:6px}.mp-rep .mp-t{padding:7px 9px 8px}.mp-rep h4{margin-bottom:4px}.mp-rep .mp-st{gap:5px;margin-bottom:5px}.mp-rep .mp-st button,.mp-rep .mp-ch button,.mp-rep input,.mp-rep .mp-age{height:40px}.mp-rep .mp-cl button{min-height:54px;gap:1px}.mp-rep .mp-sl{margin-top:7px;height:54px}.mp-kp button{height:52px}.mp-rd{height:52px}}
+/* Swipe right on the button: red "Report Incident" slides over it (--p 0..1) */
+.qa-idrow .mp-btn{--p:0;display:block;padding:0;touch-action:pan-y;user-select:none;-webkit-user-select:none}
+.qa-idrow .mp-btn:active{transform:none}
+.mp-clip{position:relative;display:flex;height:100%;overflow:hidden;border-radius:12px}
+.mp-y,.mp-r{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px}
+.mp-y{flex:1;padding:8px 11px 8px 21px;transform:translateX(calc(var(--p)*40%))}
+.mp-r{position:absolute;inset:0;background:linear-gradient(180deg,#dc2438,#b90d28);color:#fff;transform:translateX(calc(-100% + 13px + var(--p)*(100% - 13px)));box-shadow:3px 0 8px rgba(80,0,10,calc(var(--p)*.6))}
+.mp-tab{position:absolute;right:0;top:0;bottom:0;width:13px;display:grid;place-items:center;opacity:calc(1 - var(--p)*2)}
+.mp-btn.snap .mp-y,.mp-btn.snap .mp-r{transition:transform .22s cubic-bezier(.2,.8,.3,1)}
+.qa-idrow .mp-btn.red{border-color:#b90d28}.qa-idrow .mp-btn.hot{box-shadow:0 0 0 4px rgba(200,16,46,.22)}
+.qa-idrow .mp-btn.pulse{animation:mpRed .38s ease-out 2;z-index:3}
+@keyframes mpRed{0%{box-shadow:0 0 0 0 rgba(220,20,50,.75);transform:scale(1)}35%{transform:scale(1.07)}100%{box-shadow:0 0 0 18px rgba(220,20,50,0);transform:scale(1)}}
+@media (max-width:560px){.qa-idrow:has(.ag-btn) .mp-btn{padding:0}.qa-idrow:has(.ag-btn) .mp-y{padding:8px 7px 8px 19px}.qa-idrow:has(.ag-btn) .mp-btn small{text-align:center}}
+@media (max-width:345px){.mp-btn small{white-space:normal;width:min-content;text-align:center}}
+/* Incident window, Watchtower notice, today's Log */
+.mp-alt{display:block;width:100%;min-height:38px;margin-top:4px!important;border:0;background:none;font-weight:700;font-size:14px;color:#a50d26!important}
+.inc .mp-sh{border-top-color:#c8102e}.inc .mp-hd>i{background:linear-gradient(180deg,#dc2438,#b90d28);border-color:#b90d28;color:#fff}.inc .mp-hd span{font-weight:700;color:#a50d26;line-height:1.25;margin-top:2px}
+.mp-ov.inc.pop .mp-hd span{font-weight:500;color:#56627a}
+.inc .mp-sl{background:#fde6e9;border-color:#d9475b;color:#7c0a1d}.inc .mp-sl button{background:#c8102e}
+.inc-ty{display:grid;grid-template-columns:1fr 1fr;gap:8px}.inc-ty button{min-height:84px;border:1.5px solid #cfd8e3;border-radius:14px;background:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;font-weight:700;font-size:16px;padding:4px}
+.mp-ov .inc-ty .on,.mp-ov .inc-ago .on{background:#c8102e!important;border-color:#c8102e!important}
+.inc-pf{text-align:left;cursor:pointer}.inc-pf h4 em{color:#1e6fb3;font-weight:700!important}.inc-pf b{display:block;font:700 19px/1.25 Montserrat,sans-serif}.inc-pf small{display:block;font-size:12.5px;color:#56627a;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mp-ov textarea{display:block;width:100%;height:92px;resize:none;margin:0;border:1.5px solid #cfd8e3;border-radius:12px;padding:10px 11px;font:600 16px/1.35 'Public Sans',system-ui,sans-serif;color:inherit;background:#fff}.mp-ov textarea::placeholder{color:#6d7a90;font-weight:500;opacity:1}.mp-ov textarea:focus-visible{outline:3px solid #1e6fb3;outline-offset:2px}
+.inc-ago{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.inc-ago button{min-height:56px;border:1.5px solid #cfd8e3;border-radius:14px;background:#fff;font-weight:700;font-size:13.5px;padding:3px}.inc-ago small{display:block;font-size:12px;font-weight:600}
+.inc .mp-bt.rd{background:#c8102e}.inc-nx{margin:4px 0 6px;font-size:17px;line-height:1.45;font-weight:600}
+.mp-lgl{display:flex!important;align-items:center;justify-content:center;gap:6px;width:100%;height:42px;margin-top:4px!important;border:0;background:none;font-weight:700;font-size:14.5px;color:#1e5f9b!important}
+.mp-ccs{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px!important}.mp-ov .mp-ccs{margin:0 0 4px!important}.mp-ccs span{padding:4px 9px;border-radius:99px;background:#fff;border:1px solid #e3b7a2;font-weight:700;font-size:12.5px;color:#0b2346}.mp-ccs .m{background:#fff0bd;border-color:#e0a800}
+.mp-rm .vlog{display:flex;align-items:center;justify-content:center;gap:7px;width:100%;margin-top:11px;background:#0b2346;border-color:#0b2346;color:#fff}.mp-rm .vlog+div{margin-top:8px}
+@media (max-width:350px){.mp-rm div{flex-wrap:wrap}}
+.lgv .mp-sh{border-top-color:#0b2346;background:#f4f7fa;padding-top:0;max-height:94%}.lgv .lh{position:sticky;top:0;background:#f4f7fa;padding:12px 0 1px;z-index:2}.lgv .mp-hd>i{background:#0b2346;border-color:#0b2346;color:#fff}
+.lgv section{background:#fff;border:1px solid #dbe2ea;border-radius:16px;margin-bottom:10px;overflow:hidden}.lgv h5{margin:0;display:flex;align-items:center;gap:8px;padding:9px 12px;font:700 15px Montserrat,sans-serif;letter-spacing:0;text-transform:none;background:#fdecee;color:#8a0c20}.lgv .ymp h5{background:#fff0bd;color:#4a3600}.lgv h5 em{margin-left:auto;font-style:normal;font-size:14px}
+.lg-e{padding:10px 12px 11px;border-top:1px solid #e4e9ef}.lg-t{font-size:14.5px;color:#46536a;overflow-wrap:anywhere}.lg-t b{color:#0b2346;font-size:15.5px;margin-right:4px}.lg-t p{margin:3px 0 0;font-size:15px;line-height:1.35;color:#0b2346}.lg-b{display:flex;gap:7px;margin-top:9px}.lg-b button{height:44px;border:1.5px solid #cfd8e3;border-radius:12px;background:#fff;font-weight:700;font-size:14px;flex:1;padding:0 4px}.lg-b button+button{flex:1.7}.lg-b button:disabled{opacity:.6}
+.lg-e.dn .lg-b button+button{background:#e8f6ee;border-color:#15803d;color:#0f6a35}.lg-e.dn .lg-t{opacity:.65}.lg-n{margin:2px 4px 6px;font-size:13.5px;color:#56627a}
+@media (max-height:740px){.inc:not(.pop) .mp-sh{padding:7px 10px 7px}.inc:not(.pop) .mp-hd{margin-bottom:5px}.inc .mp-g{gap:5px}.inc .mp-g .mp-t{padding:5px 8px 6px}.inc h4{margin-bottom:3px}.inc:not(.pop) .mp-sl{margin-top:6px;height:54px}}
+@media (max-height:600px){.inc-ty button{min-height:66px}.inc textarea{height:70px}}
+@media (prefers-reduced-motion:reduce){.qa-idrow .mp-btn.pulse{animation:none;box-shadow:0 0 0 6px rgba(220,20,50,.4)}.mp-btn.snap .mp-y,.mp-btn.snap .mp-r{transition:none}}
 @media (prefers-reduced-motion:reduce){.mp-btn.live,.mp-ov{animation:none}.mp-btn.live{box-shadow:0 0 12px rgba(240,180,0,.7)}}
 </style>
 <script>
@@ -9512,6 +9548,8 @@ let q=0;new MutationObserver(()=>{if(q)return;q=requestAnimationFrame(()=>{q=0;i
 (()=>{
 const I=(b,w=24)=>`<svg width="${w}" height="${w}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${b}</svg>`;
 const MAG=I('<circle class="mp-lens" cx="10.5" cy="10.5" r="7.5" fill="#ffc91f"/><path d="M16 16l5 5" stroke-width="2.6"/><circle cx="10.5" cy="8.6" r="1.9"/><path d="M7 14.3c.5-1.8 1.7-2.8 3.5-2.8s3 1 3.5 2.8"/>');
+const ALT=I('<path d="M12 3.500L2.500 20h19z"/><path d="M12 10v4.500M12 17.300v.1" stroke-width="2.400"/>'),LOG=I('<rect x="5" y="3.500" width="14" height="17" rx="2"/><path d="M9 3.500h6v3H9zM9 11h6M9 15h6"/>',20);
+const INC={Contact:'<path d="M4 5h16v11H11l-4.500 4v-4H4z"/><path d="M8 9h8M8 12h5"/>',Enforcement:'<path d="M12 3l7.500 2.500v5.500c0 5-3.200 8.300-7.500 10-4.300-1.700-7.500-5-7.500-10V5.500z"/><path d="M12 8l1.200 2.500 2.700.3-2 1.900.500 2.700-2.400-1.300-2.400 1.300.500-2.700-2-1.900 2.700-.3z"/>',Medical:'<rect x="3.500" y="3.500" width="17" height="17" rx="4"/><path d="M12 8v8M8 12h8"/>',Rescue:'<circle cx="12" cy="12" r="8.500"/><circle cx="12" cy="12" r="3.500"/><path d="M6 6l3.500 3.500M18 6l-3.500 3.500M6 18l3.500-3.500M18 18l-3.500-3.500"/>'};
 const ARR=I('<path d="M9 5.5l6.5 6.5L9 18.500" stroke-width="2.6"/>',22);
 const WEAR={
 hat:["Hat",I('<path d="M5 15v-3a7 7 0 0 1 14 0v3"/><path d="M5 15c4-1.5 10-1.5 14 0l2.5 2.500c-6-2-13-2-19 0z"/><path d="M12 5V3.800"/>'),["Cap","Bucket hat","Sun hat","Visor"]],
@@ -9524,7 +9562,7 @@ const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&
 const ls=k=>{try{return localStorage.getItem(k)||""}catch{return""}};
 const T=iso=>{const d=new Date(iso);return isNaN(+d)?"":d.toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit",timeZone:"America/New_York"})};
 const row=()=>{const r=document.querySelector(".qa .qa-idrow");return r&&!r.closest(".tl-page, .tl")?r:null};
-const S={lg:null,d:null,at:0,busy:null,f:null,sheet:null,pop:null,ev:null,sending:false,seen:new Set()};
+const S={lg:null,d:null,at:0,busy:null,f:null,inc:null,log:null,hint:false,sheet:null,pop:null,ev:null,sending:false,seen:new Set()};
 function lgNow(){if(!/^#my\//.test(location.hash))return null;const b=document.querySelector(".qa .qa-idrow [data-lg]");if(b&&b.dataset.lg)return b.dataset.lg.toUpperCase();const m=location.hash.match(/^#my\/([A-Za-z]{0,3}\d{1,4})/);return m?m[1].toUpperCase():null}
 async function api(path,body){
   const c=new AbortController(),t=setTimeout(()=>c.abort(),15e3);let r,o;
@@ -9536,47 +9574,65 @@ function take(d,lg){
   S.d=d;S.at=Date.now();
   for(const c of d.closed)if(S.seen.has(c.id)){S.seen.delete(c.id);if(c.closedBy!==d.me)toast(`Closed: ${c.who}, found`,`${c.closedBy} closed the event at ${T(c.closedAt)}. Stop searching.`)}
   for(const e of d.open)S.seen.add(e.id);
-  paint();
+  paint();S.log?.();
   if(S.ev!=null&&!S.pop){const e=d.open.find(x=>x.id===S.ev);e?detail(e.id):shut()}
 }
 function refresh(){
   const lg=lgNow();if(!lg||!ls("bps-quick-pin")){S.lg=null;S.d=null;paint();return Promise.resolve()}
-  if(S.lg!==lg){S.lg=lg;S.d=null;S.busy=null;S.seen.clear();S.f=null}
+  if(S.lg!==lg){S.lg=lg;S.d=null;S.busy=null;S.seen.clear();S.f=null;S.inc=null}
   if(S.busy)return S.busy;
   const at=S.at,p=S.busy=api("").then(d=>{if(S.at===at)take(d,lg)}).catch(()=>{if(S.at===at)S.at=Date.now()}).finally(()=>{if(S.busy===p)S.busy=null});return p}
 /* ---------- "Log your Incidents in Watchtower" (4:45 PM, every 5 min until Already Done) ---------- */
 const RM="Log your Incidents in Watchtower",RMB=c=>`<button type="button" class="${c&&c+" gr"}" data-rm="done">Already Done</button><button type="button" class="${c&&c+" o"}" data-rm="snooze">Remind me (5 mins)</button>`;
 async function remindSay(act,el){if(S.sending)return;S.sending=true;const lg=S.lg,bs=el.querySelectorAll("[data-rm]");bs.forEach(b=>b.disabled=true);
-  try{const d=await api("/remind",{act});if(S.pop?.contains(el))unpop();take(d,lg);d.answer.done?toast("Thanks, you’re done","No more reminders for this report."):toast("OK, we’ll remind you",`Again at ${T(d.answer.next)}.`)}
+  try{const d=await api("/remind",{act});if(S.pop?.contains(el))unpop();take(d,lg);d.answer.done?toast("Thanks, you’re done","Everything from today is marked as submitted."):toast("OK, we’ll remind you",`Again at ${T(d.answer.next)}.`)}
   catch(er){bs.forEach(b=>b.disabled=false);toast("That didn’t save",`${er.message} Tap it again.`)}finally{S.sending=false}}
-function remindPop(){const P=pop(`${hd(MAG,RM,S.d.remind.text,true)}${RMB("mp-bt")}`);P.onclick=e=>{const b=e.target.closest("button");if(!b)return;"x" in b.dataset?unpop():remindSay(b.dataset.rm,P)};P.querySelector("[data-rm]").focus({preventScroll:true})}
+const counts=()=>`<p class="mp-ccs">${(S.d?.remind?.counts??[]).map(x=>`<span class="${x.c==="Missing Person"?"m":""}">${x.n} ${esc(x.c)}</span>`).join("")}</p>`;
+function remindPop(){const P=pop(`${hd(ALT,RM,S.d.remind.text,true)}${counts()}<button type="button" class="mp-bt" data-log>Open my Log</button>${RMB("mp-bt")}`);P.onclick=e=>{const b=e.target.closest("button");if(!b)return;"log" in b.dataset?(unpop(),logView()):"x" in b.dataset?unpop():remindSay(b.dataset.rm,P)};P.querySelector("[data-rm]").focus({preventScroll:true})}
 /* ---------- button + cards on My schedule ---------- */
 const line=e=>e.status==="found"?`By ${e.foundBy} at ${T(e.foundAt)}${e.foundWhere?`, ${e.foundWhere}`:""}. ${S.d.sup?"Needs a supervisor to confirm and close.":"Waiting for a supervisor to close it."}`:[e.wearing,e.swim==="no"?"Not a swimmer":e.swim==="yes"?"Swimmer":"",e.stand||e.loc?`Last seen ${[e.stand?`Stand ${e.stand}`:"",e.loc].filter(Boolean).join(", ")}, ${T(e.at)}`:`Reported ${T(e.at)}`].filter(Boolean).join(". ");
 function paint(){
   const r=row();if(!r||!S.lg){document.querySelectorAll(".mp-btn,.mp-cards").forEach(x=>x.remove());return}
   const pill=r.querySelector(".qa-id");if(!pill)return;
   let b=r.querySelector(".mp-btn");
-  if(!b){b=document.createElement("button");b.type="button";b.className="mp-btn";b.innerHTML=`${MAG}<small>Missing Person</small>`;b.addEventListener("click",tap);pill.after(b)}
-  const open=S.d?.open??[],live=open.some(e=>e.status==="live"),cls="mp-btn"+(live?" live":open.length?" wait":"");
-  if(b.className!==cls)b.className=cls;
+  if(!b){b=document.createElement("button");b.type="button";b.className="mp-btn";b.innerHTML=`<span class="mp-clip"><span class="mp-y">${MAG}<small>Missing Person</small></span><span class="mp-r" aria-hidden="true">${ALT}<small>Report Incident</small><span class="mp-tab"><svg width="7" height="12" viewBox="0 0 7 12" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1.500 1.500L5.500 6l-4 4.500"/></svg></span></span></span>`;swipe(b);pill.after(b);hint(b)}
+  const open=S.d?.open??[],live=open.some(e=>e.status==="live");
+  b.classList.toggle("live",live);b.classList.toggle("wait",!live&&!!open.length);
   let n=b.querySelector(".mp-n");if(!open.length)n?.remove();else{if(!n){n=document.createElement("b");n.className="mp-n";b.append(n)}if(n.textContent!==String(open.length))n.textContent=open.length}
   const al=open.length?`Missing Person, ${open.length} open`:"Missing Person";if(b.getAttribute("aria-label")!==al)b.setAttribute("aria-label",al);
   let box=document.querySelector(".mp-cards");
-  if(!box||box.parentNode!==r.parentNode){box?.remove();box=document.createElement("div");box.className="mp-cards";box.setAttribute("aria-live","polite");box.addEventListener("click",e=>{const m=e.target.closest("[data-rm]");if(m)return remindSay(m.dataset.rm,box);const c=e.target.closest("[data-ev]");c&&detail(+c.dataset.ev)});r.after(box)}
-  const h=open.map(e=>`<button type="button" class="mp-card ${e.status}" data-ev="${e.id}"><i>${MAG}</i><span class="tx"><b>${e.status==="found"?"Marked found":"Missing"}: ${esc(e.who)}</b><span>${esc(line(e))}</span></span><span class="op">Open</span></button>`).join("")+(S.d?.remind&&!S.d.remind.hide?`<div class="mp-rm"><b>${RM}</b><p>${esc(S.d.remind.text)}</p><div>${RMB("")}</div></div>`:"");
+  if(!box||box.parentNode!==r.parentNode){box?.remove();box=document.createElement("div");box.className="mp-cards";box.setAttribute("aria-live","polite");box.addEventListener("click",e=>{const m=e.target.closest("[data-rm]");if(m)return remindSay(m.dataset.rm,box);if(e.target.closest("[data-log]"))return logView();const c=e.target.closest("[data-ev]");c&&detail(+c.dataset.ev)});r.after(box)}
+  const h=open.map(e=>`<button type="button" class="mp-card ${e.status}" data-ev="${e.id}"><i>${MAG}</i><span class="tx"><b>${e.status==="found"?"Marked found":"Missing"}: ${esc(e.who)}</b><span>${esc(line(e))}</span></span><span class="op">Open</span></button>`).join("")+(S.d?.remind&&!S.d.remind.hide?`<div class="mp-rm"><b>${RM}</b><p>${esc(S.d.remind.text)}</p>${counts()}<button type="button" class="vlog" data-log>${LOG}Open my Log</button><div>${RMB("")}</div></div>`:"");
   if(box._h!==h){box._h=h;box.innerHTML=h}
 }
+/* ---------- swipe right = Report Incident (Joey 2026-12-22) ---------- */
+/* The red side follows the finger. Let go past 60% and it pulses red, then the incident window opens; before that it slides back. */
+function setP(b,p){b.style.setProperty("--p",p);b.classList.toggle("red",p>0);b.classList.toggle("hot",p>=.6)}
+function swipe(b){let x0=null,y0=0,p=0,mv=false,busy=false;
+  b.addEventListener("pointerdown",e=>{if(busy||e.button)return;x0=e.clientX;y0=e.clientY;p=0;mv=false});
+  b.addEventListener("pointermove",e=>{if(x0==null)return;const dx=e.clientX-x0,dy=e.clientY-y0;
+    if(!mv){if(dx<10||dx<Math.abs(dy)*1.5)return;mv=true;b.classList.remove("snap");b.setPointerCapture(e.pointerId)}
+    const q=Math.max(0,Math.min(1,dx/b.clientWidth));if(p<.6&&q>=.6)navigator.vibrate?.(12);p=q;setP(b,p)});
+  const end=ok=>{if(x0==null)return;x0=null;if(!mv)return;b.classList.add("snap");if(!ok||p<.6)return setP(b,0);
+    busy=true;setP(b,1);try{localStorage.setItem("bp.incHint","9")}catch{}
+    setTimeout(()=>{b.classList.remove("hot");b.classList.add("pulse");navigator.vibrate?.([15,60,15])},180);
+    setTimeout(()=>{busy=false;b.classList.remove("pulse");if(!S.sheet&&!S.pop&&lgNow()===S.lg&&row())incident();else setP(b,0)},960)};
+  b.addEventListener("pointerup",()=>end(true));b.addEventListener("pointercancel",()=>end(false));
+  b.addEventListener("click",()=>{if(mv){mv=false;return}busy||tap()})}
+/* The first three visits the button leans right once, so the red side shows. A finished swipe ends that. */
+function hint(b){const n=Number(ls("bp.incHint"))||0;if(S.hint||n>=3||matchMedia("(prefers-reduced-motion:reduce)").matches)return;S.hint=true;try{localStorage.setItem("bp.incHint",n+1)}catch{}
+  const lean=p=>{if(b.isConnected&&!b.classList.contains("red"))b.style.setProperty("--p",p)};b.classList.add("snap");[[900,.22],[1250,0],[1600,.22],[1950,0]].forEach(([t,p])=>setTimeout(lean,t,p))}
 function tap(){const o=S.d?.open??[];if(!o.length)return report();
-  const p=pop(`${hd(MAG,"Missing Person",`${o.length} open`,true)}${o.map(e=>`<button type="button" class="mp-bt o" data-ev="${e.id}">${esc(e.who)}${e.status==="found"?" · marked found":""}</button>`).join("")}<button type="button" class="mp-bt" data-new>Report someone else</button>`);
-  p.onclick=e=>{const b=e.target.closest("button");if(!b)return;unpop();if(b.dataset.ev)detail(+b.dataset.ev);else if("new" in b.dataset)report()}}
+  const p=pop(`${hd(MAG,"Missing Person",`${o.length} open`,true)}${o.map(e=>`<button type="button" class="mp-bt o" data-ev="${e.id}">${esc(e.who)}${e.status==="found"?" · marked found":""}</button>`).join("")}<button type="button" class="mp-bt" data-new>Report someone else</button><button type="button" class="mp-alt" data-inc>Not a missing person? Report an incident</button>`);
+  p.onclick=e=>{const b=e.target.closest("button");if(!b)return;unpop();if(b.dataset.ev)detail(+b.dataset.ev);else if("new" in b.dataset)report();else if("inc" in b.dataset)incident()}}
 /* ---------- windows ---------- */
 const hd=(ic,t,s,x,sm)=>`<div class="mp-hd"><i>${ic}</i><div><h3${sm?' class="sm"':""}>${esc(t)}</h3><span>${esc(s)}</span></div>${x?'<button type="button" class="mp-x" data-x aria-label="Close">✕</button>':""}</div>`;
 function layer(cls,h,label){const o=document.createElement("div");o.className="mp-ov"+cls;o.innerHTML=`<div class="mp-sh" role="dialog" aria-modal="true" aria-label="${label}">${h}</div>`;document.body.append(o);document.documentElement.classList.add("tor-lock");return o}
-function shut(){S.sheet?.remove();S.sheet=null;S.ev=null;S.pop||document.documentElement.classList.remove("tor-lock");if(S.back?.isConnected)S.back.focus();S.back=null}
+function shut(){if(S.sheet?.classList.contains("inc")){const b=document.querySelector(".mp-btn");if(b){b.classList.add("snap");setP(b,0)}}S.sheet?.remove();S.sheet=null;S.ev=null;S.log=null;S.pop||document.documentElement.classList.remove("tor-lock");if(S.back?.isConnected)S.back.focus();S.back=null}
 function unpop(){const p=S.pop;S.pop=null;p?.remove();p?._from?.isConnected&&p._from.focus();S.sheet||document.documentElement.classList.remove("tor-lock")}
-function pop(h){const f=document.activeElement;unpop();S.pop=layer(" pop",h,"Missing Person");S.pop._from=f;(S.pop.querySelector("[data-x]")||S.pop.querySelector("button"))?.focus({preventScroll:true});return S.pop.firstElementChild}
+function pop(h,cls="",label="Missing Person"){const f=document.activeElement;unpop();S.pop=layer(" pop"+cls,h,label);S.pop._from=f;(S.pop.querySelector("[data-x]")||S.pop.querySelector("button"))?.focus({preventScroll:true});return S.pop.firstElementChild}
 document.addEventListener("keydown",e=>{const o=S.pop||S.sheet;if(!o)return;if(e.key==="Escape"){e.stopPropagation();S.pop?unpop():shut()}
-  else if(e.key==="Tab"){const f=[...o.querySelectorAll("button:not(:disabled),input")];if(!f.length)return;const i=f.indexOf(document.activeElement);if(i<0||e.shiftKey&&i===0||!e.shiftKey&&i===f.length-1){e.preventDefault();f[e.shiftKey?f.length-1:0].focus()}}},true);
+  else if(e.key==="Tab"){const f=[...o.querySelectorAll("button:not(:disabled),input,textarea")];if(!f.length)return;const i=f.indexOf(document.activeElement);if(i<0||e.shiftKey&&i===0||!e.shiftKey&&i===f.length-1){e.preventDefault();f[e.shiftKey?f.length-1:0].focus()}}},true);
 function toast(t,x){document.querySelector(".mp-toast")?.remove();const d=document.createElement("div");d.className="mp-toast";d.setAttribute("role","status");d.innerHTML=`<b>${esc(t)}</b>${esc(x)}`;d.onclick=()=>d.remove();document.body.append(d);setTimeout(()=>d.remove(),9e3)}
 /* Slide to confirm: drag the knob across, or focus it and press Enter. */
 const slider=t=>`<div class="mp-sl"><button type="button" aria-label="${t}. Slide across, or press Enter">${ARR}</button><span>${t}</span></div>`;
@@ -9599,7 +9655,7 @@ function report(){
 <div class="mp-two"><div class="mp-t"><h4>Sex</h4><div class="mp-ch" data-pick="sex">${[["male","Male"],["female","Female"]].map(([v,l])=>`<button type="button" data-v="${v}" ${on(f.sex,v)}>${l}</button>`).join("")}</div></div><div class="mp-t"><h4>Swimmer</h4><div class="mp-ch" data-pick="swim">${[["yes","Yes"],["no","No"]].map(([v,l])=>`<button type="button" data-v="${v}" ${on(f.swim,v)}>${l}</button>`).join("")}</div></div></div>
 <div class="mp-t mp-w"><h4>Clothing <em>All optional</em></h4><div class="mp-cl"></div></div>
 <div class="mp-t mp-w"><h4>Last seen · Stand number</h4><div class="mp-st" data-pick="stand">${nums.map(n=>`<button type="button" data-v="${n}" aria-label="Stand ${n}" ${on(f.stand,n)}>${n}</button>`).join("")}</div><input data-in="loc" maxlength="120" autocomplete="off" aria-label="Other location" placeholder="Other location" value="${esc(f.loc)}"></div></div>
-${slider("Slide to alert everyone on duty")}`,"Report a missing person");
+${slider("Slide to alert everyone on duty")}<button type="button" class="mp-alt" data-inc>Not a missing person? Report an incident</button>`,"Report a missing person");
   const sh=S.sheet.firstElementChild;sh.classList.add("mp-rep");
   const age=()=>{const a=sh.querySelector("[data-age]");a.textContent=f.age||"Tap";a.className="mp-age"+(f.age?" v":"")+(f.age==="Under 1"?" lg":"");a.setAttribute("aria-label",f.age?`Age ${f.age}, change`:"Age, not set")};
   const cl=()=>{sh.querySelector(".mp-cl").innerHTML=Object.entries(WEAR).map(([k,[n,i]])=>{const s=sum(f.wear[k]);return`<button type="button" data-k="${k}" class="${s?"has":""}">${i}<span>${n}</span>${s?`<small>${esc(s)}</small>`:""}</button>`}).join("")};
@@ -9607,6 +9663,7 @@ ${slider("Slide to alert everyone on duty")}`,"Report a missing person");
   sh.oninput=e=>{const k=e.target.dataset.in;if(k)f[k]=e.target.value};
   sh.onclick=e=>{const b=e.target.closest("button");if(!b)return;const p=b.closest("[data-pick]");
     if("x" in b.dataset)return shut();
+    if("inc" in b.dataset)return incident();
     if(p){const k=p.dataset.pick,v=k==="stand"?+b.dataset.v:b.dataset.v;f[k]=f[k]===v?k==="stand"?null:"":v;p.querySelectorAll("button").forEach(x=>{const o=String(f[k])===x.dataset.v;x.classList.toggle("on",o);x.setAttribute("aria-pressed",o)})}
     else if("age" in b.dataset)agePad(f,age);else if(b.dataset.k)wearPop(b.dataset.k,f,()=>{cl();sh.querySelector(`[data-k="${b.dataset.k}"]`)?.focus({preventScroll:true})})};
   slide(sh.querySelector(".mp-sl"),async()=>{
@@ -9630,6 +9687,57 @@ function wearPop(k,f,done){const[n,i,tags]=WEAR[k],w=f.wear[k],a={col:w?.col||""
     if(c){a.col=a.col===c?"":c;P.querySelectorAll("[data-c]").forEach(x=>x.setAttribute("aria-pressed",x.dataset.c===a.col))}
     else if(t){a.tags=a.tags.includes(t)?a.tags.filter(x=>x!==t):[...a.tags,t];const o=a.tags.includes(t);b.classList.toggle("on",o);b.setAttribute("aria-pressed",o)}
     else if("x" in b.dataset)unpop();else ok()}}
+/* ---------- incident: a reminder for this guard only, it still has to go into Watchtower ---------- */
+function incident(){
+  shut();S.back=document.querySelector(".mp-btn");const btn=S.back;if(btn){btn.classList.add("snap");setP(btn,1);btn.classList.remove("hot")}
+  const f=S.inc??={key:uid(),cat:"",stand:null,own:false,loc:"",note:"",at:null,ago:0};
+  // Until the guard changes them, stand and time follow today's schedule and the clock.
+  if(!f.ago)f.at=new Date().toISOString();
+  S.sheet=layer(" inc",`${hd(ALT,"Report incident","Do not submit HIPAA Protected Information",true)}
+<div class="mp-g"><div class="mp-t mp-w"><h4>Type of incident</h4><div class="inc-ty">${Object.entries(INC).map(([c,i])=>`<button type="button" data-cat="${c}" class="${f.cat===c?"on":""}" aria-pressed="${f.cat===c}">${I(i,30)}<span>${c}</span></button>`).join("")}</div></div>
+<div class="mp-w mp-d2"><button type="button" class="mp-t inc-pf" data-where></button><button type="button" class="mp-t inc-pf" data-when></button></div>
+<div class="mp-t mp-w"><h4>Short description</h4><textarea maxlength="200" aria-label="Short description" placeholder="What happened and what you did">${esc(f.note)}</textarea></div></div>
+${slider("Slide to Remind Me")}<button type="button" class="mp-lgl" data-log></button>`,"Report an incident");
+  const sheet=S.sheet,sh=sheet.firstElementChild,q=x=>sh.querySelector(x);
+  const fill=()=>{if(!f.own)f.stand=S.d?.stand??null;
+    q("[data-where]").innerHTML=`<h4>Where <em>Change</em></h4><b>${f.stand?`Stand ${f.stand}`:f.loc?"Other location":"Tap to add"}</b><small>${f.loc?esc(f.loc):f.stand&&!f.own?"From your schedule":f.stand?"Changed":"Stand or location"}</small>`;
+    q("[data-when]").innerHTML=`<h4>Time <em>Change</em></h4><b>${T(f.at)}</b><small>${f.ago?`${f.ago} min ago`:"Now"}</small>`;
+    q("[data-log]").innerHTML=`${LOG}See today’s log (${S.d?.log?.length??0})`};
+  fill();if(!S.d)refresh().then(()=>{S.sheet===sheet&&fill()});
+  sh.oninput=e=>{f.note=e.target.value};
+  sh.onclick=e=>{const b=e.target.closest("button");if(!b)return;const d=b.dataset;
+    if("x" in d)shut();else if("log" in d)logView(incident);
+    else if(d.cat){f.cat=d.cat;fail(sh);sh.querySelectorAll("[data-cat]").forEach(x=>{const o=x===b;x.classList.toggle("on",o);x.setAttribute("aria-pressed",o)})}
+    else if("where" in d)wherePop(f,fill);else if("when" in d)whenPop(f,fill)};
+  slide(q(".mp-sl"),()=>{if(!f.cat)return fail(sh,"Pick a type first.");notice(f)});
+  q("[data-x]").focus({preventScroll:true});
+}
+function notice(f){const P=pop(`${hd(ALT,"Submit it in Watchtower","",true)}<p class="inc-nx">All Incidents in the Hub are for reminders only. You must submit all incidents to Watchtower.</p><button type="button" class="mp-bt rd" data-ok>I understand, Remind Me</button><button type="button" class="mp-bt o" data-x>Go back</button>`," inc","Submit it in Watchtower");
+  P.onclick=e=>{const b=e.target.closest("button");if(!b)return;if("x" in b.dataset)return unpop();
+    send(P,"/incident",{key:f.key,cat:f.cat,stand:f.stand,loc:f.loc,note:f.note,at:f.at},()=>{S.inc=null;shut();const w=S.d?.when;toast("Reminder set",w?`We’ll remind you at ${w} to submit it in Watchtower.`:"It’s in your Log and on My schedule tonight. Submit it in Watchtower.")})}}
+function wherePop(f,done){let n=f.stand;const nums=S.d?.stands?.length?S.d.stands:[1,2,3,4,5,6,7,8,9,10,11];
+  const P=pop(`${hd(ALT,"Where did it happen?","Pick a stand, type a location, or both.",true)}<h4>Stand number</h4><div class="mp-st">${nums.map(x=>`<button type="button" data-v="${x}" aria-label="Stand ${x}" class="${x===n?"on":""}" aria-pressed="${x===n}">${x}</button>`).join("")}</div><input maxlength="120" autocomplete="off" aria-label="Other location" placeholder="Other location" value="${esc(f.loc)}"><button type="button" class="mp-bt" data-ok>Done</button>`," inc","Where did it happen?");
+  const ok=()=>{if(n!==f.stand)f.own=true;f.stand=n;f.loc=P.querySelector("input").value.trim();unpop();done()};
+  P.onkeydown=e=>{if(e.key==="Enter"&&e.target.tagName==="INPUT"){e.preventDefault();ok()}};
+  P.onclick=e=>{const b=e.target.closest("button");if(!b)return;if("x" in b.dataset)unpop();else if("ok" in b.dataset)ok();else{n=n===+b.dataset.v?null:+b.dataset.v;P.querySelectorAll("[data-v]").forEach(x=>{const o=+x.dataset.v===n;x.classList.toggle("on",o);x.setAttribute("aria-pressed",o)})}}}
+function whenPop(f,done){const now=Date.now(),t=a=>new Date(now-a*6e4).toISOString();
+  const P=pop(`${hd(ALT,"When did it happen?","A best guess is fine.",true)}<div class="inc-ago">${[0,5,10,15,30,45,60,90,120].map(a=>`<button type="button" data-a="${a}" class="${f.ago===a?"on":""}" aria-pressed="${f.ago===a}">${a?a<60?`${a} min ago`:a===60?"1 hour ago":`${a/60} hours ago`:"Just now"}<small>${T(t(a))}</small></button>`).join("")}</div>`," inc","When did it happen?");
+  P.onclick=e=>{const b=e.target.closest("button");if(!b)return;if(b.dataset.a){f.ago=+b.dataset.a;f.at=t(f.ago)}unpop();done()}}
+/* ---------- today's Log: what this guard entered, by category, to copy into Watchtower ---------- */
+function logView(from){
+  shut();S.back=document.querySelector(".mp-btn");
+  S.sheet=layer(" lgv","","My Log today");const sh=S.sheet.firstElementChild,cats=["Missing Person",...Object.keys(INC)];let busy=null;
+  const draw=()=>{const L=S.d?.log??[],left=L.filter(e=>!e.done).length,none=cats.filter(c=>!L.some(e=>e.cat===c)),y=sh.scrollTop,a=document.activeElement,fk=sh.contains(a)&&(a.dataset.copy?`[data-copy="${a.dataset.copy}"]`:a.dataset.mark?`[data-mark="${a.dataset.mark}"]`:"");
+    const h=`<div class="lh">${hd(LOG,"My Log today",`${new Date().toLocaleDateString("en-US",{weekday:"long",month:"short",day:"numeric",timeZone:"America/New_York"})}${L.length?` · ${left?`${left} of ${L.length} to submit`:"All submitted"}`:""}`,true)}</div>${cats.filter(c=>!none.includes(c)).map(c=>{const E=L.filter(e=>e.cat===c).sort((a,b)=>a.at<b.at?-1:1);return`<section class="${INC[c]?"":"ymp"}"><h5>${INC[c]?I(INC[c],20):MAG}${c}<em>${E.length}</em></h5>${E.map(e=>`<div class="lg-e${e.done?" dn":""}"><div class="lg-t"><b>${T(e.at)}</b> ${esc(e.where||"No location")}<p>${esc(e.text||"No description")}</p></div><div class="lg-b"><button type="button" data-copy="${e.k}">Copy</button><button type="button" data-mark="${e.k}" aria-pressed="${e.done}"${busy===e.k?" disabled":""}>${e.done?"✓ Submitted":"Mark as submitted"}</button></div></div>`).join("")}</section>`}).join("")}<p class="lg-n">${!S.d?"Loading…":L.length?none.length?`None today: ${none.join(", ")}`:"":"Nothing entered today. Missing person reports and incidents you enter show up here."}</p>`;
+    if(sh._h===h)return;sh._h=h;sh.innerHTML=h;sh.scrollTop=y;fk&&sh.querySelector(fk)?.focus({preventScroll:true})};
+  S.log=draw;draw();if(!S.d)refresh();
+  sh.onclick=async e=>{const b=e.target.closest("button");if(!b)return;const d=b.dataset;
+    if("x" in d){shut();return from?.()}
+    const x=S.d?.log?.find(l=>l.k===(d.copy||d.mark));if(!x)return;
+    if(d.copy){const day=new Date(x.at).toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric",timeZone:"America/New_York"});
+      try{await navigator.clipboard.writeText([`${x.cat}, ${day}, ${T(x.at)}`,x.where,x.text].filter(Boolean).join("\n"));b.textContent="Copied";setTimeout(()=>{if(b.isConnected)b.textContent="Copy"},1600)}catch{toast("Couldn’t copy","Press and hold the text to copy it instead.")}}
+    else if(!busy){busy=x.k;draw();const lg=S.lg;try{const r=await api("/logmark",{k:x.k,on:!x.done});busy=null;take(r,lg);S.log===draw&&draw()}catch(er){busy=null;S.log===draw&&draw();toast("That didn’t save",`${er.message} Tap it again.`)}}};
+  sh.querySelector("[data-x]").focus({preventScroll:true})}
 /* ---------- details, found, close ---------- */
 const UP={report:()=>"Reported",look:()=>"Is looking",found:t=>"Marked found"+(t?`, ${t}`:""),reopen:()=>"Not found, keep searching",close:t=>"Closed"+(t?`, ${t}`:""),note:t=>t};
 function detail(id){
