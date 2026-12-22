@@ -4128,7 +4128,13 @@ var DL_MINI=(()=>{let w=p=>`<svg width="22" height="22" viewBox="0 0 24 24" fill
 var WT_CLEAN=/clean/i,WT_CLTW={boat:["rb","rescueboat","boat"],ski:["ski","jetski","pwc"],atv:["atv"],truck:["t","truck","vehicle"],trailer:["trailer","tr"]};
 var wtClNz=s=>String(s??"").toLowerCase().replace(/[^a-z0-9]/g,"");
 function wtClHit(x,name){let n=(x.unit.match(/\d+/)||[""])[0],k=[wtClNz(x.unit)];x.assetNo&&k.push(wtClNz(x.assetNo));n&&(WT_CLTW[x.type]||[]).forEach(w=>k.push(w+n));k=k.filter(Boolean);
-  let segs=[name,...String(name??"").split(/[()\[\],|\/]| - |#/)].map(wtClNz).filter(Boolean);return segs.some(s=>k.includes(s))}
+  let segs=[name,...String(name??"").split(/[()\[\],|\/]| - |#/)].map(wtClNz).filter(Boolean);return segs.some(s=>k.includes(s))||wtAnoIn(x,name)}
+/* Joey 2026-12-22: the asset number is what ties a Fleet unit to Watchtower's list and to the logs, however the name around it is written ("Gator 67251 (small)"). Same rule as wtFleetHit in server.mjs. */
+function wtAnoIn(x,name){let a=String(x.assetNo??"").trim();return/^\d{4,}$/.test(a)&&(String(name??"").match(/\d+/g)||[]).includes(a)}
+/* the asset number next to a unit, unless its name already says it */
+function wtAno(x){return x.assetNo&&!wtAnoIn(x,x.unit)?`<small class="wt-ano">#${dl(x.assetNo)}</small>`:""}
+/* the same as plain text, for what is written into Watchtower */
+function wtUnitNo(x){return x.assetNo&&!wtAnoIn(x,x.unit)?`${x.unit} #${x.assetNo}`:x.unit}
 function wtClSlider(txt,done){let bar=document.createElement("div");bar.className="wt-ynbar wt-clbar";bar.innerHTML=`<div><b></b><span></span></div><button type="button" class="wt-allyes" data-swt="${txt}" data-swd="${done}">${done}</button>`;wtSwipe(bar.querySelector(".wt-allyes"));return bar}
 function wtGroupClean(dlg,f){
   let body=D(".wt-fbody",dlg),items=f.fields.flatMap(x=>x.items.map(i=>Object.assign({},i,{fid:x.id}))).filter(i=>i.submittable),q=i=>i&&D(`.wt-fq[data-it="${i.id}"]`,dlg),
@@ -4164,20 +4170,20 @@ function wtGroupClean(dlg,f){
   let sel=new Set(),used=[],fleet=[],list=D(".wt-cllist",aq),wrap=D(".wt-clusedwrap",aq),warn=D(".wt-clwarn",aq),ev=D(".wt-expval",aq),opts=null,
     ubar=wtClSlider("Slide to add today's assets","Assets used today");ubar.classList.add("wt-clusebar","off");D(".wt-swipe",ubar).tabIndex=-1;D("div>span",ubar).textContent="Turns on with the Stand/ATV log";wrap.before(ubar);
   let rows=()=>{let ord=FL_GRPS.map(g=>g.id),gp=x=>(FL_TYPES.find(t=>t.id===x.type)||FL_TYPES[1]).grp,bad=flDown,srt=(a,b)=>a.unit.localeCompare(b.unit,void 0,{numeric:!0}),
-      tile=x=>`<button type="button" class="wt-clt${sel.has(x.id)?" on":""}${bad(x)?" bad":""}" data-cl="${dl(x.id)}" aria-pressed="${sel.has(x.id)}"><span class="wt-clti">${flIco(x.type,18)}</span><b>${dl(x.unit.toUpperCase())}</b>${x.status==="out"?'<em class="wt-clb out">Out of service</em>':x.status==="shop"?'<em class="wt-clb shop">In the shop</em>':x.status==="pickup"?'<em class="wt-clb pickup">Ready for pickup</em>':""}</button>`,
+      tile=x=>`<button type="button" class="wt-clt${sel.has(x.id)?" on":""}${bad(x)?" bad":""}" data-cl="${dl(x.id)}" aria-pressed="${sel.has(x.id)}"><span class="wt-clti">${flIco(x.type,18)}</span><b>${dl(x.unit.toUpperCase())}</b>${wtAno(x)}${x.status==="out"?'<em class="wt-clb out">Out of service</em>':x.status==="shop"?'<em class="wt-clb shop">In the shop</em>':x.status==="pickup"?'<em class="wt-clb pickup">Ready for pickup</em>':""}</button>`,
       vis=fleet.filter(x=>!used.includes(x.id)),good=vis.filter(x=>!bad(x)),grps=ord.map(g=>[FL_GRPS.find(z=>z.id===g),good.filter(x=>gp(x)===g).sort(srt)]).filter(([,a])=>a.length),low=vis.filter(bad).sort((a,b)=>FL_DOWN.indexOf(a.status)-FL_DOWN.indexOf(b.status)||srt(a,b));
     list.innerHTML=(used.length?'<p class="wt-clmore">Also cleaned?</p>':"")+grps.map(([g,a])=>`<div class="wt-clsec" data-g="${g.id}"><h4>${flIco(g.icon,15)} ${dl(g.name)}</h4><div class="wt-cltiles">${a.map(tile).join("")}</div></div>`).join("")+(low.length?`<div class="wt-clsec wt-cllow"><h4>Out of service · In the shop · Ready for pickup</h4><div class="wt-cltiles">${low.map(tile).join("")}</div></div>`:"")+(fleet.length?"":'<span class="muted small">No vehicles in the Fleet tab yet.</span>');if(fq){let vs=Y(".wt-clsec",list).find(x=>x.dataset.g==="vessels");vs?vs.append(fq):(g1.append(fq))}
     Y("[data-cl]",list).forEach(b=>b.onclick=()=>{let id=b.dataset.cl;sel.has(id)?sel.delete(id):sel.add(id);b.classList.toggle("on",sel.has(id));b.setAttribute("aria-pressed",String(sel.has(id)));push()})},
-    usedPill=()=>{let u=fleet.filter(x=>used.includes(x.id));ubar.hidden=!!u.length;wrap.innerHTML=u.length?`<div class="wt-clused"><span class="wt-clusedck">✓</span><span><b>Assets used today</b><small>${u.map(x=>dl(x.unit.toUpperCase())).join(" · ")}</small></span><button type="button" class="wt-clundo">Undo</button></div>`:"";
+    usedPill=()=>{let u=fleet.filter(x=>used.includes(x.id));ubar.hidden=!!u.length;wrap.innerHTML=u.length?`<div class="wt-clused"><span class="wt-clusedck">✓</span><span><b>Assets used today</b><small>${u.map(x=>`<span>${dl(x.unit.toUpperCase())}${wtAno(x)}</span>`).join(" · ")}</small></span><button type="button" class="wt-clundo">Undo</button></div>`:"";
       let un=D(".wt-clundo",wrap);un&&(un.onclick=()=>{used.forEach(id=>sel.delete(id));used=[];ubar.classList.remove("done");usedPill();rows();push()})},
     push=()=>{let picked=fleet.filter(x=>sel.has(x.id)),miss=[];ev.value=picked.map(x=>x.unit).join(", ");ev.dataset.label=ev.value;
       if(vq){let ves=fleet.filter(x=>(x.type==="boat"||x.type==="ski")&&!flDown(x));D("select",vq).value=ves.length&&ves.every(x=>sel.has(x.id))?"true":"false"}
       let rec=hq&&D("[data-wtrec]",hq),chk=hq&&D("[data-wtchecks]",hq);
       if(rec){let cks=Y("input[type=checkbox]",rec),s=D("select",rec);if(!cks.length&&!s)return;let names=cks.length?cks.map(c=>[c,c.parentNode.textContent.trim()]):[...s.options].filter(o=>o.value).map(o=>[o,o.textContent.trim()]);
         picked.forEach(x=>names.some(([,n])=>wtClHit(x,n))||miss.push(x));if(cks.length)names.forEach(([c,n])=>c.checked=picked.some(x=>wtClHit(x,n)));else{let h=names.find(([,n])=>picked.some(x=>wtClHit(x,n)));s.value=h?h[0].value:""}}
-      else if(chk){let cks=Y("input[type=checkbox]",chk);cks.forEach(c=>c.checked=picked.some(x=>wtClHit(x,c.value)));picked.forEach(x=>cks.some(c=>wtClHit(x,c.value))||miss.push(x));let o=D("[data-other]",chk);o&&(o.value=miss.map(x=>x.unit).join(", "),miss=o?[]:miss)}
+      else if(chk){let cks=Y("input[type=checkbox]",chk);cks.forEach(c=>c.checked=picked.some(x=>wtClHit(x,c.value)));picked.forEach(x=>cks.some(c=>wtClHit(x,c.value))||miss.push(x));let o=D("[data-other]",chk);o&&(o.value=miss.map(wtUnitNo).join(", "),miss=o?[]:miss)}
       else if(hq){let s=D("select",hq),inp=D("input,textarea",hq);if(s){let o=[...s.options].find(o=>o.value&&picked.some(x=>wtClHit(x,o.textContent)));s.value=o?o.value:""}else if(inp)inp.value=picked.map(x=>x.unit).join(", ")}
-      let ot=oq&&D("input,textarea",oq);if(ot){ot.value=miss.map(x=>x.unit).join(", ");warn.hidden=!miss.length;warn.textContent=miss.length?`Sent as "Other": ${miss.map(x=>x.unit).join(", ")} (not in Watchtower's list).`:""}
+      let ot=oq&&D("input,textarea",oq);if(ot){ot.value=miss.map(wtUnitNo).join(", ");warn.hidden=!miss.length;warn.textContent=miss.length?`Sent as "Other": ${miss.map(wtUnitNo).join(", ")} (not in Watchtower's list).`:""}
       else{warn.hidden=!miss.length;warn.textContent=miss.length?`Not in Watchtower's list, so it won't be sent: ${miss.map(x=>x.unit).join(", ")}.`:""}};
   D(".wt-allyes",ubar).onclick=()=>{let ids=used.length?used:(ubar._ids||[]);if(!ids.length)return;ids.forEach(id=>sel.add(id));Y("[data-cl]",list).forEach(b=>{ids.includes(b.dataset.cl)&&(b.classList.add("on","wt-clglow"),b.setAttribute("aria-pressed","true"))});push();
     let rm=matchMedia("(prefers-reduced-motion: reduce)").matches;setTimeout(()=>{Y(".wt-clglow",list).forEach(b=>b.classList.add("wt-clgone"));setTimeout(()=>{used=ids;usedPill();rows();let p=D(".wt-clused",wrap);p&&!rm&&p.classList.add("wt-clin")},rm?0:420)},rm?0:950)};
@@ -4240,10 +4246,10 @@ function wtGroupStand(dlg,f){
       else if(s){let o=picked.length?[...s.options].find(o=>o.value&&wtClHit(picked[0],o.textContent)):null;s.value=o?o.value:"";if(s.options.length>1)miss=picked.filter(x=>![...s.options].some(o=>o.value&&wtClHit(x,o.textContent)))}
       else{let inp=D("input,textarea",vq);inp&&(inp.value=picked.map(x=>x.unit).join(", "))}
       let single=!!s&&!cks.length,extra=single?picked.slice(1):[];
-      if(vnote){let cur=vnote.value.replace(extraTag,"").trim();extraTag=extra.length?`Also used: ${extra.map(x=>x.unit).join(", ")}.`:"";vnote.value=[extraTag,cur].filter(Boolean).join(" ")}
+      if(vnote){let cur=vnote.value.replace(extraTag,"").trim();extraTag=extra.length?`Also used: ${extra.map(wtUnitNo).join(", ")}.`:"";vnote.value=[extraTag,cur].filter(Boolean).join(" ")}
       if(miss.length){vq.classList.toggle("wt-clhid",!s||s.value!=="");warn.hidden=!1;warn.textContent=`${miss.map(x=>x.unit).join(", ")} isn't in Watchtower's list.${s&&!s.value?" Pick it below.":""}`}else vq.classList.add("wt-clhid")},
     paint=()=>{dlg._wtFleet=picked.map(x=>x.id);ev.value=picked.map(x=>x.unit).join(", ");ev.dataset.label=ev.value;
-      chips.innerHTML=picked.map(x=>`<span class="wt-svchip"><i>${flIco(x.type,15)}</i><b>${dl(x.unit.toUpperCase())}</b>${x.auto?'<small>your squad</small>':""}<button type="button" data-rm="${dl(x.id)}" aria-label="Remove ${dl(x.unit)}">×</button></span>`).join("");
+      chips.innerHTML=picked.map(x=>`<span class="wt-svchip"><i>${flIco(x.type,15)}</i><b>${dl(x.unit.toUpperCase())}</b>${wtAno(x)}${x.auto?'<small>your squad</small>':""}<button type="button" data-rm="${dl(x.id)}" aria-label="Remove ${dl(x.unit)}">×</button></span>`).join("");
       Y("[data-rm]",chips).forEach(b=>b.onclick=()=>{picked=picked.filter(x=>x.id!==b.dataset.rm);paint()});
       D("span",sel).textContent=picked.length?"+ Add another vehicle":"Select vehicle";sel.classList.toggle("more",!!picked.length);banner();match()},
     open=()=>{let ok=fleet.filter(x=>!flDown(x)&&!picked.some(p=>p.id===x.id)),local=home?ok.filter(x=>x.assigned.trim().toLowerCase()===home.toLowerCase()):[],all=!local.length,
@@ -7561,6 +7567,7 @@ html body .wt-bubbles .wt-taps button.wt-taprt{grid-column:1/-1;justify-self:cen
 .wt-classets>span:first-child{display:block;font-weight:700;margin-bottom:8px}
 .wt-clbar{margin:4px 0 10px}
 .wt-clbar>div:first-child:has(span:empty){display:none}
+.dialog .wt-clusebar[hidden]{display:none!important}
 .wt-clusebar.off{background:#f1f5f9!important;border-color:#e2e8f0!important;filter:grayscale(1);opacity:.6}
 .wt-clusebar.off .wt-swipe{pointer-events:none}
 .wt-clusebar.off>div:first-child span{color:#64748b!important}
@@ -7585,10 +7592,13 @@ html body .wt-bubbles .wt-taps button.wt-taprt{grid-column:1/-1;justify-self:cen
 .wt-clt.wt-clglow b,.wt-clt.wt-clglow .wt-clti{color:#15803d!important}
 .wt-clt.wt-clgone{transition:transform .4s cubic-bezier(.5,0,.75,0),opacity .4s;transform:translateY(-24px) scale(.6);opacity:0}
 @keyframes wtClGlow{0%{box-shadow:0 0 0 0 rgba(34,197,94,0)}50%{box-shadow:0 0 0 6px rgba(34,197,94,.3),0 0 26px rgba(34,197,94,.7)}100%{box-shadow:0 0 0 3px rgba(34,197,94,.25),0 0 18px rgba(34,197,94,.55)}}
-.wt-clused{display:flex;align-items:center;gap:10px;margin:2px 0 6px;padding:10px 12px;border-radius:999px;background:linear-gradient(180deg,#f0fdf4,#dcfce7);border:1.5px solid #22c55e;box-shadow:0 0 14px rgba(34,197,94,.35)}
+.wt-clused{display:flex;align-items:center;gap:10px;margin:2px 0 6px;padding:10px 12px;border-radius:26px;background:linear-gradient(180deg,#f0fdf4,#dcfce7);border:1.5px solid #22c55e;box-shadow:0 0 14px rgba(34,197,94,.35)}
 .wt-clused>span:nth-child(2){flex:1;min-width:0}
 .wt-clused b{display:block;font-size:14px;color:#14532d}
-.wt-clused small{display:block;font-size:12.5px;font-weight:700;letter-spacing:.05em;color:#15803d;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wt-clused small{display:block;font-size:12.5px;font-weight:700;letter-spacing:.05em;color:#15803d;line-height:1.45}
+.wt-clused small>span{white-space:nowrap}
+.wt-clused small .wt-ano{display:inline;margin-left:4px;font-size:inherit}
+.wt-clt .wt-ano{font-size:12px;font-weight:700;color:#64748b}
 .wt-clusedck{flex:none;display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:#22c55e;color:#fff;font-weight:900}
 .wt-clundo{all:unset;cursor:pointer;font-size:13px;font-weight:600;color:#1d4ed8;padding:4px 6px}
 .wt-clused.wt-clin{animation:wtClIn .5s cubic-bezier(.34,1.56,.64,1)}
