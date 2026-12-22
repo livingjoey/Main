@@ -28495,6 +28495,11 @@ function mpTable(db2) {
     found_by TEXT, found_at TEXT, found_where TEXT, closed_by TEXT, closed_at TEXT, close_note TEXT)`);
   db2.exec("CREATE TABLE IF NOT EXISTS missing_updates (id INTEGER PRIMARY KEY AUTOINCREMENT, event INTEGER NOT NULL, by TEXT NOT NULL, at TEXT NOT NULL DEFAULT (datetime('now')), kind TEXT NOT NULL, text TEXT NOT NULL DEFAULT '')");
   db2.exec("CREATE INDEX IF NOT EXISTS missing_updates_event ON missing_updates (event)");
+  // Incidents a guard notes so the hub can remind them (Joey 2026-12-22). day = the day it was entered, at = when it
+  // happened. wt_submitted: the guard says it is in Watchtower (kind m = missing_events, i = incident_notes).
+  db2.exec("CREATE TABLE IF NOT EXISTS incident_notes (id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL UNIQUE, by TEXT NOT NULL, day TEXT NOT NULL, at TEXT NOT NULL, cat TEXT NOT NULL, stand INTEGER, loc TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', created TEXT NOT NULL DEFAULT (datetime('now')))");
+  db2.exec("CREATE INDEX IF NOT EXISTS incident_notes_by ON incident_notes (by, day)");
+  db2.exec("CREATE TABLE IF NOT EXISTS wt_submitted (kind TEXT NOT NULL, ref INTEGER NOT NULL, at TEXT NOT NULL DEFAULT (datetime('now')), PRIMARY KEY (kind, ref))");
   mpReady.add(db2);
 }
 var mpStr = (v, n) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, n);
@@ -28566,34 +28571,52 @@ function mpAlert(db2, r, guards, title, text, by) {
   const ids = to.length ? all(db2, `SELECT DISTINCT guard FROM push_subs WHERE guard IN (${to.map(() => "?").join(",")})`, ...to).length : 0;
   return { people: to.length, phones: ids };
 }
-// "Log your Incidents in Watchtower" (Joey 2026-12-22): whoever sent a Missing Person report today is reminded at
-// 4:45 PM, then every 5 minutes until they tap Already Done. A report sent after 4:45 starts 5 minutes later.
-// Pushes stop at 8 PM (like the log reminders) and in quiet hours; the card on My schedule stays until midnight.
-// State per guard per day in push_state, M|guard|date: ev = newest report, done = newest report when they tapped
-// Already Done (a later report starts it again), next = not before (ms), snooze = card hidden until then.
+// "Log your Incidents in Watchtower" (Joey 2026-12-22): whoever sent a Missing Person report or noted an incident today
+// is reminded at 4:45 PM, then every 5 minutes until everything is marked submitted (one by one in their Log, or all at
+// once with Already Done). One entered after 4:45 starts 5 minutes later. Incidents are reminders only: nobody else
+// is alerted. Pushes stop at 8 PM (like the log reminders) and in quiet hours; the card on My schedule stays until
+// midnight. State per guard per day in push_state, M|guard|date: next = not before (ms), sent = reminders so far,
+// snooze = card hidden until then.
+var INC_CATS = ["Contact", "Enforcement", "Medical", "Rescue"];
 var MPR_FROM = "16:45", MPR_TO = "20:00", MPR_MS = 5 * 6e4;
 var MPR_ACTS = [{ action: "done", title: "Already Done" }, { action: "snooze", title: "Remind me (5 mins)" }];
 var mprKey = (gid) => `M|${gid}|${beachToday()}`;
-function mprReport(db2, gid, id) {
-  const s = pst(db2, mprKey(gid)) ?? { done: 0, next: 0 }, waiting = s.ev > s.done;
-  pstSet(db2, mprKey(gid), { ...s, ev: id, next: waiting ? s.next : pushHM() < MPR_FROM ? 0 : Date.now() + MPR_MS, snooze: false });
+// The guard's own Log: everything they entered today, with whether they marked it submitted.
+function mprLog(db2, gid) {
+  mpTable(db2);
+  const today = beachToday(), sub = (k, id) => !!get(db2, "SELECT 1 AS y FROM wt_submitted WHERE kind = ? AND ref = ?", k, id);
+  const dot = (t) => t.filter(Boolean).map((x) => /[.!?]$/.test(x) ? x : `${x}.`).join(" ");
+  const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+  const missing = all(db2, "SELECT * FROM missing_events WHERE by = ? AND at >= datetime('now', '-26 hours') ORDER BY id", gid).filter((r) => beachToday(new Date(mpIso(r.at))) === today).map((r) => {
+    const i = JSON.parse(r.info), sp = mpWear(i, "sp"), wear = mpWearing(i);
+    return { k: `m${r.id}`, cat: "Missing Person", at: mpIso(r.at), where: mpSeen(i), done: sub("m", r.id), text: dot([
+      cap(mpWho(i)), i.name ? `Name: ${i.name}` : "", wear ? `Wearing: ${wear}` : "", i.swim === "no" ? "Not a swimmer" : i.swim === "yes" ? "Swimmer" : "", sp ? `Special considerations: ${sp}` : "",
+      r.found_at ? `Found ${mpTime(r.found_at)}${r.found_where ? `, ${r.found_where}` : ""}` : "", r.status === "closed" ? `Closed ${mpTime(r.closed_at)} by ${r.closed_by}${r.close_note ? `: ${r.close_note}` : ""}` : r.found_at ? "" : "Still missing"]) };
+  });
+  const notes = all(db2, "SELECT * FROM incident_notes WHERE by = ? AND day = ? ORDER BY at, id", gid, today).map((r) => ({ k: `i${r.id}`, cat: r.cat, at: r.at, where: mpSeen(r), text: r.note, done: sub("i", r.id) }));
+  return [...missing, ...notes];
 }
-function mprText(db2, gid, s) {
-  const mine = all(db2, "SELECT at FROM missing_events WHERE by = ? AND id > ? AND id <= ? ORDER BY id", gid, s.done, s.ev).filter((r) => beachToday(new Date(mpIso(r.at))) === beachToday());
-  return mine.length > 1 ? `You sent ${mine.length} missing person reports today.` : mine.length ? `You reported a missing person at ${mpTime(mine[0].at)}.` : "You reported a missing person today.";
+var mprOwed = (db2, gid) => mprLog(db2, gid).filter((e) => !e.done);
+// Something new to submit. had = it already had others waiting, so the reminders keep their own pace.
+function mprOwe(db2, gid, had) {
+  const s = pst(db2, mprKey(gid)) ?? {};
+  pstSet(db2, mprKey(gid), had ? { ...s, next: s.next || 0, snooze: false } : { next: pushHM() < MPR_FROM ? 0 : Date.now() + MPR_MS, sent: 0, snooze: false });
 }
+var mprCounts = (owed) => ["Missing Person", ...INC_CATS].map((c) => ({ c, n: owed.filter((e) => e.cat === c).length })).filter((x) => x.n);
+var mprText = (owed) => `${owed.length} from today still to submit`;
 // What My schedule shows, or null when nothing is owed (or it isn't time yet). hide = snoozed: no card, but a
 // tap on a reminder still on the lock screen can answer it.
-function mprView(db2, gid) {
-  const s = pst(db2, mprKey(gid));
-  if (!s || !(s.ev > s.done) || pushHM() < MPR_FROM || !s.sent && !s.snooze && Date.now() < s.next) return null;
-  return { text: mprText(db2, gid, s), hide: !!s.snooze && Date.now() < s.next };
+function mprView(db2, gid, log) {
+  const s = pst(db2, mprKey(gid)), owed = log.filter((e) => !e.done);
+  if (!s || !owed.length || pushHM() < MPR_FROM || !s.sent && !s.snooze && Date.now() < s.next) return null;
+  return { text: mprText(owed), counts: mprCounts(owed), hide: !!s.snooze && Date.now() < s.next };
 }
+var mprMark = (db2, k) => run(db2, "INSERT OR IGNORE INTO wt_submitted (kind, ref) VALUES (?, ?)", k[0], Number(k.slice(1)));
 function mprAnswer(db2, gid, act) {
   if (act !== "done" && act !== "snooze") throw new HttpErr(400, "Bad answer.");
-  const s = pst(db2, mprKey(gid));
-  if (!s || !(s.ev > s.done)) return { ok: true, done: true };
-  if (act === "done") { pstSet(db2, mprKey(gid), { ...s, done: s.ev, sent: 0, snooze: false }); return { ok: true, done: true }; }
+  const s = pst(db2, mprKey(gid)) ?? {}, owed = mprOwed(db2, gid);
+  if (!owed.length) return { ok: true, done: true };
+  if (act === "done") { for (const e of owed) mprMark(db2, e.k); pstSet(db2, mprKey(gid), { ...s, sent: 0, snooze: false }); return { ok: true, done: true }; }
   const next = Date.now() + MPR_MS;
   pstSet(db2, mprKey(gid), { ...s, next, snooze: true });
   return { ok: true, next: new Date(next).toISOString() };
@@ -28603,11 +28626,13 @@ async function mpRemindTick(db2, today, now, quiet) {
   mpTable(db2);
   for (const r of all(db2, "SELECT k, v FROM push_state WHERE k LIKE 'M|%' AND substr(k, -10) = ?", today)) {
     const s = JSON.parse(r.v), g = r.k.split("|")[1];
-    if (!(s.ev > s.done) || Date.now() < s.next) continue;
+    if (Date.now() < s.next) continue;
+    const owed = mprOwed(db2, g);
+    if (!owed.length) continue;
     // Saved before sending, so a tap that lands mid-send isn't overwritten. Half a tick early keeps it at 5 minutes.
     pstSet(db2, r.k, { ...s, sent: (s.sent || 0) + 1, next: Date.now() + MPR_MS - 15e3, snooze: false });
     // Short ttl: a phone that was off gets the latest reminder, not a pile of old ones.
-    await pushSend(db2, { type: "wtlog", guards: [g], tag: "wtlog", ttl: 300, acts: MPR_ACTS, url: `/?pa=wtlog#my/${g}`, title: "Log your Incidents in Watchtower", body: mprText(db2, g, s) });
+    await pushSend(db2, { type: "wtlog", guards: [g], tag: "wtlog", ttl: 300, acts: MPR_ACTS, url: `/?pa=wtlog#my/${g}`, title: "Log your Incidents in Watchtower", body: `${mprText(owed)}: ${mprCounts(owed).map((x) => `${x.n} ${x.c}`).join(", ")}.` });
   }
 }
 async function mpPublic(res, path, db2, req, method, gid) {
@@ -28622,11 +28647,39 @@ async function mpPublic(res, path, db2, req, method, gid) {
     const num = (a) => Number(String(a.displayName ?? a.label ?? a.code ?? "").match(/(\d+)\s*$/)?.[1] ?? 0);
     const stands = [...new Set(all(db2, "SELECT data FROM app_docs WHERE collection = 'assignments' AND data IS NOT NULL").map((r) => JSON.parse(r.data)).filter((a) => a.active !== false && a.kind === "stand").map(num).filter(Boolean))].sort((a, b) => a - b);
     const mine = wtGuardAsg(db2, gid, beachToday()).find((a) => a.kind === "stand");
-    return json(res, 200, { me: gid, sup, open, closed, stands, stand: mine ? num(mine) || null : null, remind: mprView(db2, gid), ...extra }, nc);
+    const log = mprLog(db2, gid);
+    return json(res, 200, { me: gid, sup, open, closed, stands, stand: mine ? num(mine) || null : null, log, remind: mprView(db2, gid, log), ...extra }, nc);
   };
   if (method === "GET") return state();
   const b = await body(req);
   if (path === "/public/missing/remind") { const answer = mprAnswer(db2, gid, b.act); return state({ answer }); }
+  if (path === "/public/missing/incident") {
+    const key = String(b.key ?? ""), cat = String(b.cat ?? "");
+    if (!/^[A-Za-z0-9-]{8,60}$/.test(key)) throw new HttpErr(400, "Reload the page and try again.");
+    if (!INC_CATS.includes(cat)) throw new HttpErr(400, "Pick a type first.");
+    // A resend after a dropped connection must not make a second one.
+    const had = get(db2, "SELECT by FROM incident_notes WHERE key = ?", key);
+    if (had && had.by !== gid) throw new HttpErr(409, "Reload the page and try again.");
+    if (!had) {
+      if (get(db2, "SELECT COUNT(*) AS n FROM incident_notes WHERE by = ? AND created >= datetime('now', '-10 minutes')", gid).n >= 20) throw new HttpErr(429, "That's a lot of incidents in a few minutes. Try again shortly.");
+      const now = Date.now(), t = Date.parse(String(b.at ?? "")), stand = Math.round(Number(b.stand)), waiting = mprOwed(db2, gid).length > 0;
+      run(db2, "INSERT INTO incident_notes (key, by, day, at, cat, stand, loc, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", key, gid, beachToday(), new Date(t > now - 864e5 && t < now ? t : now).toISOString(), cat, stand >= 1 && stand <= 99 ? stand : null, mpStr(b.loc, 120), mpStr(b.note, 200));
+      mprOwe(db2, gid, waiting);
+    }
+    const s = pst(db2, mprKey(gid)), hm = pushHM();
+    return state({ when: hm < MPR_FROM ? "4:45 PM" : hm < MPR_TO ? new Date(Math.max(s?.next || 0, Date.now() + 6e4)).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/New_York" }) : null });
+  }
+  if (path === "/public/missing/logmark") {
+    // Only the guard's own entries from today.
+    const log = mprLog(db2, gid), e = log.find((x) => x.k === b.k);
+    if (!e) throw new HttpErr(404, "That one isn't in today's Log.");
+    if (b.on === true) mprMark(db2, e.k);
+    else if (e.done) {
+      run(db2, "DELETE FROM wt_submitted WHERE kind = ? AND ref = ?", e.k[0], Number(e.k.slice(1)));
+      mprOwe(db2, gid, log.some((x) => !x.done));
+    }
+    return state();
+  }
   const note = (id, kind, text = "") => run(db2, "INSERT INTO missing_updates (event, by, kind, text) VALUES (?, ?, ?, ?)", id, gid, kind, text);
   if (path === "/public/missing/report") {
     const key = String(b.key ?? "");
@@ -28635,10 +28688,10 @@ async function mpPublic(res, path, db2, req, method, gid) {
     const had = get(db2, "SELECT id, by FROM missing_events WHERE key = ?", key);
     if (had) { if (had.by !== gid) throw new HttpErr(409, "Reload the page and try again."); return state({ id: had.id, again: true }); }
     if (get(db2, "SELECT COUNT(*) AS n FROM missing_events WHERE by = ? AND at >= datetime('now', '-10 minutes')", gid).n >= 5) throw new HttpErr(429, "That's a lot of reports in a few minutes. Radio a supervisor.");
-    const i = mpInfo(b);
+    const i = mpInfo(b), waiting = mprOwed(db2, gid).length > 0;
     const id = Number(run(db2, "INSERT INTO missing_events (key, by, info) VALUES (?, ?, ?)", key, gid, JSON.stringify(i)).lastId);
     note(id, "report");
-    mprReport(db2, gid, id);
+    mprOwe(db2, gid, waiting);
     const seen = mpSeen(i), text = [mpWearing(i), i.swim === "no" ? "Not a swimmer" : i.swim === "yes" ? "Swimmer" : ""].filter(Boolean).join(". ");
     const sent = mpAlert(db2, { id }, duty.all, `Missing: ${mpWho(i)}${i.stand ? `, Stand ${i.stand}` : ""}`, [text, i.loc ? `Last seen ${seen}` : ""].filter(Boolean).join(". ") || `Reported by ${gid}. Open for details.`, gid);
     return state({ id, sent });
@@ -29677,7 +29730,7 @@ function createHostedServer(db2, opts) {
         return json(res, 502, { error: "Conditions are unavailable right now." }, { "cache-control": "no-store" });
       }
     }
-    if ((path === "/public/schedule" || path === "/public/agency" || path === "/public/week" || path === "/public/training" || path === "/public/training/captain" || path === "/public/training/history" || path === "/public/watchtower/form" || path === "/public/watchtower/options" || path === "/public/watchtower/crew" || path === "/public/watchtower/last" || path === "/public/watchtower/fleet" || path === "/public/watchtower/me") && method === "GET" || path === "/public/pin" && method === "GET" || path.startsWith("/public/push/") && (method === "GET" || method === "POST") || (path === "/public/tor" || path === "/public/tor/new" || path === "/public/tor/cancel") && (method === "GET" || method === "POST") || path === "/public/gear" && method === "GET" || path === "/public/gear/sign" && method === "POST" || (path === "/public/ltcheck" || path === "/public/ltcheck/log") && method === "GET" || /^\/public\/ltcheck\/(item|done)$/.test(path) && method === "POST" || path === "/public/missing" && method === "GET" || /^\/public\/missing\/(report|update|found|reopen|close|remind)$/.test(path) && method === "POST" || (path === "/public/training/log" || path === "/public/training/skill" || path === "/public/training/undo" || path === "/public/watchtower/send" || path === "/public/watchtower/dispute" || path === "/public/pin/setup") && method === "POST") {
+    if ((path === "/public/schedule" || path === "/public/agency" || path === "/public/week" || path === "/public/training" || path === "/public/training/captain" || path === "/public/training/history" || path === "/public/watchtower/form" || path === "/public/watchtower/options" || path === "/public/watchtower/crew" || path === "/public/watchtower/last" || path === "/public/watchtower/fleet" || path === "/public/watchtower/me") && method === "GET" || path === "/public/pin" && method === "GET" || path.startsWith("/public/push/") && (method === "GET" || method === "POST") || (path === "/public/tor" || path === "/public/tor/new" || path === "/public/tor/cancel") && (method === "GET" || method === "POST") || path === "/public/gear" && method === "GET" || path === "/public/gear/sign" && method === "POST" || (path === "/public/ltcheck" || path === "/public/ltcheck/log") && method === "GET" || /^\/public\/ltcheck\/(item|done)$/.test(path) && method === "POST" || path === "/public/missing" && method === "GET" || /^\/public\/missing\/(report|update|found|reopen|close|remind|incident|logmark)$/.test(path) && method === "POST" || (path === "/public/training/log" || path === "/public/training/skill" || path === "/public/training/undo" || path === "/public/watchtower/send" || path === "/public/watchtower/dispute" || path === "/public/pin/setup") && method === "POST") {
       if (method === "POST" && req.headers["x-requested-with"] !== "bps") throw new HttpErr(403, "Request refused.");
       const ip = String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "").split(",").pop().trim();
       const now = Date.now();
