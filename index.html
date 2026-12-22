@@ -4046,14 +4046,14 @@ async function wtPrefill(dlg,f,lg){let items=f.fields.flatMap(x=>x.items.map(i=>
   if(mine){pickSquad(mine);apply(mine)}else if(squads.length===1&&!sqIt)apply(squads[0]);
   sqBox&&sqBox.addEventListener("change",()=>{let s=D("select",sqBox),name=s?.selectedOptions[0]?.textContent,n=wtSqNum(name);apply(n?squads.find(q=>wtSqNum(q.squad||q.code)===n):null)})}
 function wtFill(fid,lg){wtG=lg?{lg,pin:wtG?.pin}:null;let f=wtS.detail[fid]?.form;if(!f)return;let key=(crypto.randomUUID?.()??`${Date.now()}-${Math.random().toString(36).slice(2)}`).replace(/[^A-Za-z0-9-]/g,"");
-  Ke(y`<form class="wt-fill" autocomplete="off" novalidate><div class="wt-fh"><div><div class="eyebrow wt-eb">Send to Watchtower</div><h2 class="h2">${f.name}</h2></div><span class="spacer"></span><button type="button" class="icon-btn" data-close aria-label="Close">${L("x",18)}</button></div>
+  Ke(y`<form class="wt-fill${f.lt?" wt-lt":""}" autocomplete="off" novalidate><div class="wt-fh"><div><div class="eyebrow wt-eb">Send to Watchtower</div><h2 class="h2">${f.name}</h2></div><span class="spacer"></span><button type="button" class="icon-btn" data-close aria-label="Close">${L("x",18)}</button></div>
     <div class="wt-fbody"><label class="wt-fq"><span>When it happened</span><input type="datetime-local" name="wt__when" value="${wtLocalNow()}"><small class="muted">Watchtower records the form at this time.</small></label>
     ${f.fields.map(x=>y`<fieldset class="wt-fs"><legend>${x.title||"Details"}${x.repeatable?y` <span class="wt-tag">One entry for now</span>`:""}</legend>${x.items.map(i=>y`<div class="wt-fq" data-it="${i.id}"><span>${i.label||"(no label)"}${i.required&&i.submittable?y`<b class="wt-req">*</b>`:""}</span>${wtInput(f,x,i)}</div>`)}</fieldset>`)}</div>
     <p class="wt-ferr" role="alert" hidden></p>
     <div class="wt-ff"><span class="muted small">${lg?`Sent from ${lg}.`:"Sent as the Watchtower user who made the API key."}</span><span class="spacer"></span><button type="button" class="btn" data-close>Cancel</button><button type="submit" class="btn primary wt-go">Send to Watchtower</button></div></form>`,(dlg,close)=>{
-    let form=D("form",dlg),err=D(".wt-ferr",dlg),go=D(".wt-go",dlg);WT_CLEAN.test(f.name)?wtGroupClean(dlg,f):wtIsStand(f)?wtGroupStand(dlg,f):(wtGroup1(dlg,f),wtGroupVeh(dlg,f),wtGroupBag(dlg,f),wtGroupAed(dlg,f),wtOrderGrps(dlg,f),wtSquadMark(dlg,f));Y(".wt-allyes",dlg).forEach(wtSwipe);Y("input[type=datetime-local]",dlg).forEach(wtDateUI);wtMvTog(dlg,f,fid,lg,close);(matchMedia("(max-width: 760px)").matches||wtMvOn())&&(matchMedia("(max-width: 760px)").matches||(dlg.classList.add("wt-mv"),wtMvCss()),wtSteps(dlg));
+    let form=D("form",dlg),err=D(".wt-ferr",dlg),go=D(".wt-go",dlg);f.lt?wtGroupLt(dlg,f,lg):WT_CLEAN.test(f.name)?wtGroupClean(dlg,f):wtIsStand(f)?wtGroupStand(dlg,f):(wtGroup1(dlg,f),wtGroupVeh(dlg,f),wtGroupBag(dlg,f),wtGroupAed(dlg,f),wtOrderGrps(dlg,f),wtSquadMark(dlg,f));Y(".wt-allyes",dlg).forEach(wtSwipe);Y("input[type=datetime-local]",dlg).filter(i=>!f.lt||i.required||i.closest(".wt-grp")).forEach(wtDateUI);wtMvTog(dlg,f,fid,lg,close);(matchMedia("(max-width: 760px)").matches||wtMvOn())&&(matchMedia("(max-width: 760px)").matches||(dlg.classList.add("wt-mv"),wtMvCss()),wtSteps(dlg));
     Y("[data-wtrec]",dlg).forEach(async box=>{let multi=!!box.dataset.multi,it=f.fields.flatMap(x=>x.items).find(i=>i.id===box.dataset.i),req=it?.required;try{let opts=await wtItemOpts(f.id,box.dataset.i);box.innerHTML=multi?y`<input class="wt-recq" placeholder="Search ${opts.length} names…"><div class="wt-checks wt-recl">${opts.map(o=>y`<label><input type="checkbox" value="${o.id}"> ${o.name}</label>`)}</div>`.value:y`<select ${req?$("required"):""}><option value="">Choose…</option>${opts.map(o=>y`<option value="${o.id}">${o.name}</option>`)}</select>`.value;let q=D(".wt-recq",box);q&&(q.oninput=()=>{let s=q.value.trim().toLowerCase();Y("label",box).forEach(l=>l.hidden=!!s&&!l.textContent.toLowerCase().includes(s))})}catch(e){box.innerHTML=`<span class="wt-err small">${dl(e?.message||"Couldn't load the list.")}</span>`}});
-    wtIsStand(f)||wtPrefill(dlg,f,lg);
+    f.lt||wtIsStand(f)||wtPrefill(dlg,f,lg);
     form.onsubmit=async ev=>{ev.preventDefault();err.hidden=!0;let answers=[],missing=[],sum=[];
       for(let x of f.fields){let items=[];for(let i of x.items){if(!i.submittable)continue;let n=`wt_${x.id}_${i.id}`,v=null;
         if(WT_REC[i.type]){let box=D(`[data-wtrec="${n}"]`,dlg),ids=box.dataset.multi?Y("input[type=checkbox]:checked",box).map(c=>c.value):[D("select",box)?.value].filter(Boolean);v=ids.length?ids.map(id=>({id})):null;ids.length&&sum.length<3&&sum.push(Y("input[type=checkbox]:checked",box).map(c=>c.parentNode.textContent.trim()).join(", ")||D("select",box)?.selectedOptions[0]?.textContent)}
@@ -4064,7 +4064,21 @@ function wtFill(fid,lg){wtG=lg?{lg,pin:wtG?.pin}:null;let f=wtS.detail[fid]?.for
       if(missing.length){err.textContent=`Fill in: ${missing.slice(0,4).join(", ")}${missing.length>4?` and ${missing.length-4} more`:""}.`;err.hidden=!1;return}
       if(!answers.length){err.textContent="Fill in at least one answer.";err.hidden=!1;return}
       let when=wtWhenVal(dlg),pay={id:wtG?.lg,form:f.id,key,formName:f.name,summary:sum.join(" · "),answers,...(dlg._wtFleet?.length?{fleet:dlg._wtFleet}:{}),...(when?{creationDateTime:new Date(when).toISOString()}:{})};
+      if(f.lt){if(go.disabled)return;let h=go.innerHTML;go.disabled=!0;go.textContent="Sending…";try{await wtReq(`/store/watchtower/forms/${encodeURIComponent(f.id)}/responses`,"/public/watchtower/send",{method:"POST",body:JSON.stringify(pay)});dlg._ltSent=!0;close();X(`Sent to Watchtower: ${f.name}`)}catch(e){go.disabled=!1;go.innerHTML=h;err.textContent=e?.message||"Couldn't send. Try again.";err.hidden=!1}finally{wtG||wtLoadSends()}return}
       wtAttest(dlg,async(pin,as)=>{try{await wtReq(`/store/watchtower/forms/${encodeURIComponent(f.id)}/responses`,"/public/watchtower/send",{method:"POST",body:JSON.stringify({...pay,attest:{agree:!0,pin,...(as?{as}:{})}})})}finally{wtG||wtLoadSends()}wtG&&(/squad/i.test(f.name)?dlClearDue():WT_CLEAN.test(f.name)?dlClearDue("clean"):wtIsStand(f)&&dlClearDue("stand"));close();X(`Sent to Watchtower: ${f.name}`)})}},!0)}
+/* Forms linked from the LT Checklist (Joey 2026-12-22): no signing. First window = the supervisor's name + the date; every other question as Watchtower has it. */
+function wtGroupLt(dlg,f,lg){let items=f.fields.flatMap(x=>x.items).filter(i=>i.submittable),
+  nm=items.find(i=>i.type==="users"&&/\bname\b|lieutenant|\blt\b|supervisor|leader|completed|submitted/i.test(i.label)),dt=items.find(i=>i.type==="dateTime"&&/\bdate\b/i.test(i.label));
+  wtGroup1(dlg,{...f,fields:f.fields.map(x=>({...x,items:x.items.filter(i=>i===nm||i===dt)}))});
+  let lgd=D(".wt-grp legend",dlg);lgd&&(lgd.textContent=nm?"Name and date":"Date");
+  let nb=nm&&D(`.wt-fq[data-it="${nm.id}"] [data-wtrec]`,dlg);if(!nb||!lg)return;
+  Promise.all([wtReq("",`/public/watchtower/me?${wtQ({form:f.id})}`),wtItemOpts(f.id,nm.id)]).then(async([me,opts])=>{let o=opts.find(o=>wtUserHit(o,me))??opts.find(o=>wtNameHit(o.name,me.name));if(!o)return;await new Promise(r=>setTimeout(r,60));
+    let s=D("select",nb),cs=Y("input[type=checkbox]",nb);if(s?s.value:cs.some(c=>c.checked))return;nb.dataset.first=o.id;s?s.value=o.id:cs.forEach(c=>{c.checked=c.value===o.id});let c=cs.find(c=>c.checked);
+    /* a select's change would jump to the next window, so only the name card is told */
+    (c||nb).dispatchEvent(new Event("change",{bubbles:!0}))}).catch(()=>{})}
+/* Called by the LT Checklist. Resolves once the form is open; closed(sent) runs when its window goes away. */
+window.wtLtOpen=async(item,lg,closed)=>{wtG={lg,pin:$i()};let d=await wtReq("",`/public/watchtower/form?${wtQ({form:"lt-"+item})}`),m=D("#modal");wtS.detail[d.form.id]={form:d.form};wtFill(d.form.id,lg);
+  let sent=!1,dlg=D(".dialog",m),mo=new MutationObserver(()=>{sent=sent||!!dlg?._ltSent;/* the Mobile view switch closes and reopens it */setTimeout(()=>{let n=D("form.wt-lt",m)?.closest(".dialog");if(n)return void(dlg=n);if(!mo)return;mo.disconnect();mo=null;closed(sent)},30)});mo.observe(m,{childList:!0})};
 async function wtGuardOpen(fid,lg,btn,pin){wtG={lg,pin};btn&&(btn.disabled=!0);try{let d=await wtReq("",`/public/watchtower/form?${wtQ({form:fid})}`);wtS.detail[fid]={form:d.form};wtFill(fid,lg)}catch(e){X(e?.message||"Couldn't open the form.","error")}finally{btn&&(btn.disabled=!1)}}
 document.addEventListener("click",e=>{let b=e.target.closest?.("[data-wtguard]");b&&(e.preventDefault(),wtGuardOpen(b.dataset.wtguard,b.dataset.lg,b))});
 /* Joey 2026-12-20: due flags only count for the day they were for; a missed log becomes a one-time "back-log it" reminder */
@@ -8335,7 +8349,7 @@ kick();
 .dialog.wtb{--wtb-ink:#0b2346;--wtb-mut:#5a6778;--wtb-fnt:#8a96a6;--wtb-tl:#e1e7ee;--wtb-tb:#fbfcfe;--wtb-gbg:#e8f6ee;--wtb-gbd:#a9dcc0;--wtb-gc:#0f7a43;--wtb-rbg:#fde8eb;--wtb-rbd:#f3b4bf;--wtb-rc:#c8102e;--wtb-band:#0b2346;--wtb-disp:var(--ld-display,'Montserrat'),'Public Sans',system-ui,sans-serif;background:#fff;color:var(--wtb-ink)}
 .dialog.wtb .wt-fh{position:relative;padding-top:20px;align-items:center}
 .dialog.wtb .wt-fh::before{content:"";position:absolute;left:0;right:0;top:0;height:6px;background:var(--wtb-band);border-radius:inherit;border-bottom-left-radius:0;border-bottom-right-radius:0}
-.dialog.wtb form.wt-clean .wt-fh{--wtb-band:#0f766e}.dialog.wtb .wt-fh[data-sq="4"]{--wtb-band:#c8102e}.dialog.wtb .wt-fh[data-sq="11"]{--wtb-band:#1e6fb3}.dialog.wtb .wt-fh[data-sq="rt"]{--wtb-band:#0f7a43}
+.dialog.wtb form.wt-clean .wt-fh{--wtb-band:#0f766e}.dialog.wtb form.wt-lt .wt-fh{--wtb-band:#0a5c8f;background:linear-gradient(90deg,#fff,#dcebf6);padding-left:14px;padding-right:12px}.wt-lt .wtb-prob{display:none}.dialog.wtb .wt-fh[data-sq="4"]{--wtb-band:#c8102e}.dialog.wtb .wt-fh[data-sq="11"]{--wtb-band:#1e6fb3}.dialog.wtb .wt-fh[data-sq="rt"]{--wtb-band:#0f7a43}
 .dialog.wtb .wt-fh .wt-eb,.dialog.wtb .wt-fh .h2{display:none}
 .dialog.wtb .wtb-t{font-family:var(--wtb-disp);font-weight:700;font-size:16px;letter-spacing:.02em;color:var(--wtb-ink);line-height:1.2}
 .dialog.wtb .wt-fh .wt-sqmark{opacity:.55}
@@ -8503,14 +8517,14 @@ const FUEL='<svg viewBox="0 0 24 24"><path d="M4 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 
 const cap=s=>s&&(/^[A-Z0-9]{2,5}$/.test(s)?s:s[0].toUpperCase()+s.slice(1).toLowerCase());
 function ynState(q){let s=$("select",q);return s&&s.value==="true"?"ok":s&&s.value==="false"?"bad":""}
 function setSt(el,st){el.classList.toggle("wtb-ok",st==="ok");el.classList.toggle("wtb-bad",st==="bad")}
-function wiz(dlg){if(dlg._wtb)return;let form=$("form.wt-wiz",dlg),h2=$(".wt-fh .h2",dlg);if(!form||!h2||!(/squad/i.test(h2.textContent)||form.classList.contains("wt-stand")||form.classList.contains("wt-clean"))||dark())return;dlg._wtb=1;dlg.classList.add("wtb");
+function wiz(dlg){if(dlg._wtb)return;let form=$("form.wt-wiz",dlg),h2=$(".wt-fh .h2",dlg);if(!form||!h2||!(/squad/i.test(h2.textContent)||form.classList.contains("wt-stand")||form.classList.contains("wt-clean")||form.classList.contains("wt-lt"))||dark())return;dlg._wtb=1;dlg.classList.add("wtb");
   let fh=$(".wt-fh",dlg),t=document.createElement("span");t.className="wtb-t";h2.after(t);
   let pill=document.createElement("div");pill.className="wtb-pill";pill.innerHTML=`<span class="wtb-dot">${TRUCK}</span><span class="wtb-sq"></span><span class="wtb-sep s2"></span><span class="wtb-fu">${FUEL}<span></span></span><span class="wtb-sep s3"></span><span class="wtb-miss"></span>`;($(".wt-prog",dlg)||fh).after(pill);
   /* Lights/Siren status words */
   $$(".wt-veh:not(.wt-bag)>.wt-ynrow",dlg).forEach(q=>{let st=document.createElement("b");st.className="wtb-st";$(".wt-taps",q)?.before(st)});
   let q=0,sync=()=>{q=0;
     let on=$(".wt-fbody>.wt-fq.on",dlg),last=on?.classList.contains("wt-review"),pn=$(".wt-pn",dlg)?.textContent||"";
-    t.textContent=last?"Check and send":/^check[\s-]*out$/i.test(on?.dataset.sec||"")?h2.textContent.replace(/check\s*out/i,"Check-out"):on?.dataset.sec?cap(on.dataset.sec):h2.textContent;
+    t.textContent=last?"Check and send":form.classList.contains("wt-lt")?h2.textContent:/^check[\s-]*out$/i.test(on?.dataset.sec||"")?h2.textContent.replace(/check\s*out/i,"Check-out"):on?.dataset.sec?cap(on.dataset.sec):h2.textContent;
     let sq=fh.dataset.sq||"",n=Number(sq);pill.style.setProperty("--wtb-band",n===4?"#c8102e":n===11?"#1e6fb3":sq==="rt"?"#0f7a43":"#0b2346");
     $(".wtb-sq",pill).textContent=n?`SQUAD ${n}`:"";$(".wtb-sq",pill).hidden=!n;$(".wtb-dot",pill).hidden=!n;
     let fu=$(".wt-fuel input[name]",dlg),fv=fu?.value.trim()||"";$(".wtb-fu span",pill).textContent=fv||"–";$(".wtb-fu",pill).classList.toggle("no",!fv);$(".wtb-fu",pill).hidden=!fu;$(".s2",pill).hidden=!fu||!n;
@@ -9809,6 +9823,10 @@ let q=0;new MutationObserver(()=>{if(q)return;q=requestAnimationFrame(()=>{q=0;c
 .lt-r>i{width:26px;height:26px;border-radius:8px;border:2px solid #8a9db2;display:grid;place-items:center;color:#fff;flex:none}.lt-r.k>i{background:#1b8a3d;border-color:#1b8a3d}
 .lt-r>span{line-height:1.25}.lt-r em{margin-left:auto;font-style:normal;font-size:13px;line-height:1.25;color:#4a5a70;text-align:right;white-space:nowrap}.lt-r em b{font-size:14px;color:#0b2346}.lt-r em.q{color:#b91c1c;font-weight:700}
 .lt-r.ms{color:#b91c1c}.lt-r.ms>i{border-color:#dc2626;color:#dc2626}.lt-r.ms em b{color:#b91c1c}
+.lt-rw{display:flex;align-items:center;padding-right:12px;border-top:1px solid #e6ecf2}.lt-rw .lt-r{flex:1;width:auto;min-width:0}
+.lt-ov .lt-fo{flex:none;display:inline-flex;align-items:center;gap:4px;min-height:44px;margin:5px 0;padding:0 11px 0 16px;border-radius:999px;border:1.5px solid #0a5c8f;background:#e6f0f7;color:#0a5c8f;font-weight:700;font-size:14.5px;white-space:nowrap}.lt-ov .lt-fo:disabled{opacity:.6;cursor:default}.lt-fo svg{width:16px;height:16px}
+.lt-r small.fs{display:block;margin-top:2px;font-size:13px;font-weight:600;color:#14602c}.lt-r em .nm{display:inline-block;max-width:120px;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom}
+.lt-ov .wo-inwt{margin:0 0 0 5px;color:#dc2626}
 .lt-ft{display:flex;gap:10px;margin-top:14px}
 .lt-go,.lt-log{flex:1;min-height:50px;border-radius:999px;font-weight:700;font-size:16px;display:flex;align-items:center;justify-content:center;gap:8px}
 .lt-ov .lt-go{border:0;background:#0b2346;color:#fff}.lt-ov .lt-go:disabled{background:#e4eaf1;color:#56657a;cursor:default}
@@ -9822,7 +9840,7 @@ let q=0;new MutationObserver(()=>{if(q)return;q=requestAnimationFrame(()=>{q=0;c
 .lt-ds .ok{background:#e3f5e7;border-color:#b5dfc0}.lt-ds .ok i{color:#1b8a3d}.lt-ds .mi{background:#fdecec;border-color:#f3c0c0}.lt-ds .mi i{color:#b91c1c}.lt-ds .fu b,.lt-ds .fu small{color:#6d7c90}.lt-ds .fu{cursor:default}.lt-ds .on{box-shadow:0 0 0 2.5px #0b2346;border-color:transparent}
 .lt-t{display:none;width:100%;border-collapse:separate;border-spacing:5px;table-layout:fixed}
 .lt-t th{font:700 13px Montserrat,sans-serif;padding:4px 0;text-align:center}.lt-t th small{display:block;font:600 13px 'Public Sans',sans-serif;color:#4a5a70}.lt-t tr>:first-child{width:236px;text-align:left}.lt-t th.t{background:#c9ebd0;border-radius:10px}.lt-t th[scope=row]{font:600 15px 'Public Sans',sans-serif}
-.lt-t td{height:46px;border-radius:10px;text-align:center;padding:0;font-size:14px;background:#f3f6f9}.lt-t td small{display:block;font-size:12.5px;color:#33543f}.lt-t .y{background:#e3f5e7;color:#14602c}.lt-t .m{background:#fdecec;color:#b91c1c;border:1.5px solid #f0b4b4}.lt-t .t:is(td){background:#fff;border:1.5px dashed #a9b8c8}
+.lt-t td{height:46px;border-radius:10px;text-align:center;padding:0;font-size:14px;background:#f3f6f9}.lt-t td .nm{display:inline-block;max-width:78px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom}.lt-t td small{display:block;font-size:12.5px;color:#33543f}.lt-t .y{background:#e3f5e7;color:#14602c}.lt-t .m{background:#fdecec;color:#b91c1c;border:1.5px solid #f0b4b4}.lt-t .t:is(td){background:#fff;border:1.5px dashed #a9b8c8}
 @media (min-width:900px){.lt-s.wide{max-width:1060px;padding:20px 24px 24px}.lt-s.wide .lt-t{display:table}.lt-s.wide .lt-wk{justify-content:center;gap:16px;margin-top:-44px}.lt-s.wide .lt-ph{display:none}}
 </style>
 <script>
@@ -9836,8 +9854,11 @@ const ls=k=>{try{return localStorage.getItem(k)||""}catch{return""}};
 const T=iso=>new Date(iso).toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit",timeZone:"America/New_York"});
 const D=(d,o)=>new Date(d+"T12:00:00Z").toLocaleDateString("en-US",{...o,timeZone:"UTC"}),MD={month:"short",day:"numeric"};
 const nyDay=()=>new Date().toLocaleDateString("en-CA",{timeZone:"America/New_York"});
+// Watchtower's tower mark (same as WO_INWT in Overview): the form was done straight in Watchtower, not from the hub.
+const WTI='<em class="wo-inwt" role="img" title="Done in Watchtower" aria-label="Done in Watchtower"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4h10l-1 4H8zM8 8l-2 13M16 8l2 13M7.2 15h9.6M12 4V2"/></svg></em>';
+const by=c=>`<b class="nm">${esc(c.by)}</b>${c.src==="wt"?WTI:""}`,tm=c=>c.at?T(c.at):"",src=c=>c?.src?`<small class="fs">${c.src==="wt"?"Done in Watchtower":"Sent from the hub"}</small>`:"";
 // S.d = today's checklist; S.view = null | "list" | "log"; S.no = guard id the server refused (bad PIN, not a supervisor)
-const S={lg:null,d:null,at:0,n:0,view:null,ov:null,busy:new Set(),ask:"",err:"",log:null,sel:"",no:"",back:null};
+const S={lg:null,d:null,at:0,n:0,view:null,ov:null,busy:new Set(),ask:"",open:"",err:"",log:null,sel:"",no:"",back:null};
 let chain=Promise.resolve();
 function lgNow(){const m=location.hash.match(/^#my\/([A-Za-z]{0,3}\d{1,4})/),id=(m?m[1]:ls("bps-quick-last-id")).toUpperCase();return/^B\d{1,4}$/.test(id)&&ls("bps-quick-pin")?id:null}
 const row=()=>document.querySelector(".qa .lt-row");
@@ -9877,7 +9898,7 @@ function draw(){
   if(k!=null){const e=S.ov.querySelector(`[data-k="${k}"]`);(e&&!e.disabled?e:S.ov.querySelector("[data-x]")).focus({preventScroll:true})}}
 function listH(){
   const d=S.d,n=d?cnt(d):0,t=d?d.list.length:0,dn=d?.done,sv=S.busy.has("*");
-  return`<div class="lt-s${dn?" done":""}" role="dialog" aria-modal="true" aria-label="LT Checklist"><div class="lt-h"><i>${dn?ok(24,2.6):list(23)}</i><div><h3>LT Checklist</h3><span>${d?`${D(d.day,{weekday:"long",...MD})} · ${n} of ${t} checked`:"Today"}</span></div><button type="button" class="lt-c" data-x data-k="x" aria-label="Close">${X(18)}</button></div>${!d?S.err?err():'<p class="lt-m">Loading…</p>':`<div class="lt-bar"><i style="width:${n/t*100}%"></i></div><div class="lt-l">${d.list.map(({id,label})=>{const c=d.items[id],b=S.busy.has(id);return`<button type="button" class="lt-r${c?" k":""}${b?" busy":""}" data-i="${id}" data-k="${id}" role="checkbox" aria-checked="${!!c}"${dn?" disabled":""}><i>${c?ok(17,3.2):""}</i><span>${esc(label)}</span>${b?"<em>Saving…</em>":c?S.ask===id?'<em class="q">Tap again<br>to uncheck</em>':`<em><b>${esc(c.by)}</b><br>${T(c.at)}</em>`:""}</button>`}).join("")}</div>${dn?`<div class="lt-dn">${ok(24,2.6)}<div>Done for today<small>Marked by ${esc(dn.by)} at ${T(dn.at)}</small></div><button type="button" data-u data-k="u"${sv?" disabled":""}>Undo</button></div>`:""}${err()}${dn&&!d.captain?"":`<div class="lt-ft">${d.captain?`<button type="button" class="lt-log" data-log data-k="log">${HIST}Log</button>`:""}${dn?"":`<button type="button" class="lt-go" data-go data-k="go"${n<t||sv||S.busy.size?" disabled":""}>${sv?"Saving…":"Done"}</button>`}</div>`}`}</div>`}
+  return`<div class="lt-s${dn?" done":""}" role="dialog" aria-modal="true" aria-label="LT Checklist"><div class="lt-h"><i>${dn?ok(24,2.6):list(23)}</i><div><h3>LT Checklist</h3><span>${d?`${D(d.day,{weekday:"long",...MD})} · ${n} of ${t} checked`:"Today"}</span></div><button type="button" class="lt-c" data-x data-k="x" aria-label="Close">${X(18)}</button></div>${!d?S.err?err():'<p class="lt-m">Loading…</p>':`<div class="lt-bar"><i style="width:${n/t*100}%"></i></div><div class="lt-l">${d.list.map(({id,label,form})=>{const c=d.items[id],b=S.busy.has(id),fo=form&&!c&&!b&&!dn,r=`<button type="button" class="lt-r${c?" k":""}${b?" busy":""}" data-i="${id}" data-k="${id}" role="checkbox" aria-checked="${!!c}"${dn||c?.src?" disabled":""}><i>${c?ok(17,3.2):""}</i><span>${esc(label)}${src(c)}</span>${b?"<em>Saving…</em>":c?S.ask===id?'<em class="q">Tap again<br>to uncheck</em>':`<em>${by(c)}<br>${tm(c)}</em>`:""}</button>`;return fo?`<div class="lt-rw">${r}<button type="button" class="lt-fo" data-f="${id}" data-k="f-${id}" aria-label="Fill out the form for ${esc(label)}"${S.open?" disabled":""}>${S.open===id?"Opening…":`Fill out ${chev(0)}`}</button></div>`:r}).join("")}</div>${dn?`<div class="lt-dn">${ok(24,2.6)}<div>Done for today<small>Marked by ${esc(dn.by)} at ${T(dn.at)}</small></div><button type="button" data-u data-k="u"${sv?" disabled":""}>Undo</button></div>`:""}${err()}${dn&&!d.captain?"":`<div class="lt-ft">${d.captain?`<button type="button" class="lt-log" data-log data-k="log">${HIST}Log</button>`:""}${dn?"":`<button type="button" class="lt-go" data-go data-k="go"${n<t||sv||S.busy.size?" disabled":""}>${sv?"Saving…":"Done"}</button>`}</div>`}`}</div>`}
 /* ---------- weekly log (Captain Privileges) ---------- */
 async function openLog(week){
   const w=S.log={want:week||"",d:null};S.view="log";S.err="";draw();
@@ -9892,17 +9913,23 @@ function logH(){
   const nav=`<div class="lt-wk"><button type="button" class="lt-c" data-w="${shift(g.week,-7)}" data-k="prev" aria-label="Week before"${g.older?"":" disabled"}>${chev(1)}</button><b>${D(g.week,MD)} – ${D(shift(g.week,6),MD)}</b><button type="button" class="lt-c" data-w="${shift(g.week,7)}" data-k="next" aria-label="Next week"${g.current?" disabled":""}>${chev(0)}</button></div>`;
   const s=g.days.find(d=>d.day===S.sel)||g.days[0],sk=kind(s),wd=d=>D(d,{weekday:"short"}).toUpperCase();
   const strip=`<div class="lt-ds">${g.days.map(d=>{const k=kind(d),n=num(d);return`<button type="button" class="${k}${d===s?" on":""}" data-s="${d.day}" data-k="${d.day}" aria-pressed="${d===s}" aria-label="${D(d.day,{weekday:"long",...MD})}${k==="fu"?"":k==="ok"?", done":`, ${n} of ${N} checked`}"><small>${wd(d.day)}</small><b>${+d.day.slice(8)}</b><i>${k==="fu"?"":k==="ok"?ok(15):`${n}/${N}`}</i></button>`}).join("")}</div>`;
-  const rows=`<div class="lt-l">${g.items.map(({id,label})=>{const c=s.items[id],m=!c&&(sk==="mi"||sk==="ok");return`<div class="lt-r${c?" k":m?" ms":""}"><i>${c?ok(17,3.2):m?X(14):""}</i><span>${esc(label)}</span>${c?`<em><b>${esc(c.by)}</b><br>${T(c.at)}</em>`:m?"<em><b>Missed</b></em>":""}</div>`}).join("")}</div>`,left=N-num(s);
+  const rows=`<div class="lt-l">${g.items.map(({id,label})=>{const c=s.items[id],m=!c&&(sk==="mi"||sk==="ok");return`<div class="lt-r${c?" k":m?" ms":""}"><i>${c?ok(17,3.2):m?X(14):""}</i><span>${esc(label)}${src(c)}</span>${c?`<em>${by(c)}<br>${tm(c)}</em>`:m?"<em><b>Missed</b></em>":""}</div>`}).join("")}</div>`,left=N-num(s);
   const foot=s.done?`<div class="lt-dn">${ok(24,2.6)}<div>Marked done<small>${esc(s.done.by)} at ${T(s.done.at)}</small></div></div>`:sk==="mi"?`<div class="lt-dn no">${X(20)}<div>Never marked done<small>${left?`${left} ${left===1?"item was":"items were"} missed`:"Every item was checked"}</small></div></div>`:"";
-  const td=(d,c,no)=>{const k=kind(d);return c?`<td class="y"><b>${esc(c.by)}</b><small>${T(c.at)}</small></td>`:k==="mi"||k==="ok"?`<td class="m"><b>${no}</b></td>`:`<td${d.day===g.today?' class="t"':""}></td>`};
+  const td=(d,c,no)=>{const k=kind(d);return c?`<td class="y">${by(c)}<small>${tm(c)}</small></td>`:k==="mi"||k==="ok"?`<td class="m"><b>${no}</b></td>`:`<td${d.day===g.today?' class="t"':""}></td>`};
   const grid=`<table class="lt-t"><tr><td style="background:none"></td>${g.days.map(d=>`<th scope="col"${d.day===g.today?' class="t"':""}>${wd(d.day)}<small>${+d.day.slice(5,7)}/${+d.day.slice(8)}</small></th>`).join("")}</tr>${g.items.map(i=>`<tr><th scope="row">${esc(i.label)}</th>${g.days.map(d=>td(d,d.items[i.id],"Missed")).join("")}</tr>`).join("")}<tr><th scope="row"><b>Marked done</b></th>${g.days.map(d=>td(d,d.done,"Not done")).join("")}</tr></table>`;
   return w(`${nav}<div class="lt-ph">${strip}${rows}${foot}</div>${grid}`)}
 let askT=0;
+/* the form opens over the page, and the checklist comes back when it closes, sent or not */
+async function fill(id){
+  if(S.open)return;S.open=id;S.err="";S.ask="";draw();const o=S.ov,lg=S.lg,back=S.back;
+  try{await window.wtLtOpen(id,lg,()=>{if(lgNow()===lg&&!S.ov&&row()){open();S.back=back}});S.open="";if(S.ov===o){shut();document.querySelector("#modal .icon-btn[data-close]")?.focus({preventScroll:true})}}
+  catch(e){S.open="";S.err=e?.message||"Couldn't open the form. Try again.";draw()}}
 function click(e){
   const b=e.target.closest("button");if(!b||b.disabled)return;const x=b.dataset,d=S.d;
   if("x" in x)return shut();if("back" in x){S.view="list";S.log=null;S.err="";draw();return void refresh()}
   if("log" in x)return void openLog();if("w" in x)return void openLog(x.w);if("s" in x){S.sel=x.s;return draw()}
   if("go" in x)return save("/done",{day:d.day,on:true},"*");if("u" in x)return save("/done",{day:d.day,on:false},"*");
+  if("f" in x)return void fill(x.f);
   if(!x.i)return;clearTimeout(askT);
   if(d.items[x.i]&&S.ask!==x.i){S.ask=x.i;askT=setTimeout(()=>{S.ask="";draw()},4e3);return draw()}
   save("/item",{day:d.day,item:x.i,on:!d.items[x.i]},x.i)}

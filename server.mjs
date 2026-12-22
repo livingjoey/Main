@@ -26680,7 +26680,8 @@ function wtAttestCheck(db2, b, by, guard) {
   return JSON.stringify({ v: WT_ATTEST_V, at: new Date().toISOString(), by: String(by ?? ""), as: String(p.lgNumber ?? as), name: String(p.name ?? ""), pinChecked: true, personal: true });
 }
 async function wtSend(db2, formId, b, by, guard) {
-  const attest = wtAttestCheck(db2, b, by, guard);
+  // Forms linked from the LT Checklist are sent without signing (Joey 2026-12-22).
+  const attest = ltItemOf(db2, formId) ? null : wtAttestCheck(db2, b, by, guard);
   const key = String(b.key ?? "");
   if (!/^[A-Za-z0-9-]{8,64}$/.test(key)) throw new HttpErr(400, "Missing send key.");
   if (!Array.isArray(b.answers) || !b.answers.length) throw new HttpErr(400, "Fill in the form first.");
@@ -26779,6 +26780,11 @@ async function wtPull(db2) {
     console.warn("Watchtower form list failed:", e?.message ?? e);
     wtTrainFormMemo.form && forms.push({ ...wtTrainFormMemo.form, training: true });
   }
+  // Forms linked from the LT Checklist: read too, so one done straight in Watchtower checks its item.
+  for (const item of Object.keys(LT_FORMS)) {
+    const lf = ltForm(db2, item);
+    lf && !forms.some((f) => f.id === lf.id) && forms.push(lf);
+  }
   const people = all(db2, "SELECT data FROM app_docs WHERE collection = 'personnel' AND data IS NOT NULL").map((r) => JSON.parse(r.data)).filter((p) => p.lgNumber).sort((a, b) => (b.active !== false) - (a.active !== false));
   const now = Date.now(), since = wtIso(now - 9 * 864e5), pause = () => new Promise((r) => setTimeout(r, 150));
   const q = (f, extra, page) => `/v2/forms/${encodeURIComponent(f.id)}/responses?${extra}&limit=100&page=${page}`;
@@ -26844,12 +26850,12 @@ function wtPullKick(db2, maxAgeMs = 18e4) {
 function wtLogRows(db2, formId, fromDay = addDays(beachToday(), -3)) {
   wtTable(db2); wtRespTable(db2);
   const out = [], ids = new Set();
-  for (const r of all(db2, "SELECT at, sent_by, body, response_id FROM watchtower_sends WHERE form_id = ? AND status IN ('sent', 'unknown', 'sending') AND at >= datetime(?, '-2 day')", formId, fromDay)) {
+  for (const r of all(db2, "SELECT at, sent_by, body, response_id, status FROM watchtower_sends WHERE form_id = ? AND status IN ('sent', 'unknown', 'sending') AND at >= datetime(?, '-2 day')", formId, fromDay)) {
     let cdt = null;
     try { cdt = JSON.parse(r.body ?? "{}").creationDateTime ?? null; } catch {}
     const w = (cdt && wtDayOf(cdt)) || wtDayOf(String(r.at).replace(" ", "T") + "Z");
     if (r.response_id) ids.add(String(r.response_id));
-    w && out.push({ by: String(r.sent_by ?? "").toUpperCase(), day: w.day, at: w.at, src: "hub" });
+    w && out.push({ by: String(r.sent_by ?? "").toUpperCase(), day: w.day, at: w.at, src: "hub", sent: r.status === "sent" });
   }
   for (const r of all(db2, "SELECT id, day, at, lg, wt_name FROM watchtower_responses WHERE form_id = ? AND day >= ?", formId, fromDay)) {
     if (ids.has(String(r.id))) continue;
@@ -26876,6 +26882,7 @@ async function wtTrainForm(force = false) {
     }
     const form = forms.find((f) => WT_TRAIN_RE.test(f.name)) ?? forms.find((f) => /training\s*log/i.test(f.name)) ?? null;
     wtTrainFormMemo.form = form;
+    wtTrainFormMemo.all = forms;
     wtTrainFormMemo.at = Date.now();
     return form;
   })().finally(() => { wtTrainFormMemo.busy = null; });
@@ -27452,10 +27459,23 @@ async function watchtowerPublic(res, path, url, db2, req, method) {
   if (!person) return json(res, 404, { error: "We couldn't find that ID." }, { "cache-control": "no-store" });
   if (path === "/public/watchtower/dispute" && method === "POST") return json(res, 200, await wtDispute(db2, gid, person, b), { "cache-control": "no-store" });
   const forms = k.id && k.secret ? wtGuardForms(db2) : [];
-  const formId = String((method === "POST" ? b.form : url.searchParams.get("form")) ?? "");
-  const allowed = forms.find((f) => f.id === formId);
+  let formId = String((method === "POST" ? b.form : url.searchParams.get("form")) ?? "");
+  // The LT Checklist asks for its form by item ("lt-ltlog"); it is found by name in Watchtower, supervisors only.
+  if (/^lt-/.test(formId) && method === "GET") {
+    if (!pushIsSv(gid)) throw new HttpErr(403, "That form is for supervisors only.");
+    formId = (await ltFormFind(db2, formId.slice(3))).id;
+  }
+  const ltItem = ltItemOf(db2, formId);
+  if (ltItem && !pushIsSv(gid)) throw new HttpErr(403, "That form is for supervisors only.");
+  // Nothing is signed on these, so the ID that sends must be the one whose PIN was just checked.
+  if (ltItem && gid !== normaliseId(String(req.headers["x-guard-id"] ?? url.searchParams.get("id") ?? "").slice(0, 12))) throw new HttpErr(403, "Sign in again to send this form.");
+  const allowed = ltItem ? k.id && k.secret ? ltForm(db2, ltItem) : null : forms.find((f) => f.id === formId);
   if (path !== "/public/watchtower/crew" && !allowed) throw new HttpErr(403, "That form isn't available here.");
-  if (path === "/public/watchtower/form" && method === "GET") return json(res, 200, { form: await wtFormDetail(formId) }, { "cache-control": "no-store" });
+  if (path === "/public/watchtower/form" && method === "GET") {
+    const form = await wtFormDetail(formId);
+    if (ltItem && (!form.submittable || form.requiresIncident)) throw new HttpErr(409, `Watchtower doesn't let the hub send "${form.name}". Fill it out in Watchtower.`);
+    return json(res, 200, { form: { ...form, lt: ltItem } }, { "cache-control": "no-store" });
+  }
   if (path === "/public/watchtower/options" && method === "GET") {
     const item = String(url.searchParams.get("item") ?? "");
     if (!/^[A-Za-z0-9_-]{1,100}$/.test(item)) throw new HttpErr(400, "Bad question.");
@@ -27832,7 +27852,7 @@ async function watchtowerRoute(res, path, ctx = {}) {
     return json(res, 200, { forms }, { "cache-control": "no-store" });
   }
   const m = path.match(/^\/store\/watchtower\/forms\/([A-Za-z0-9_-]{1,100})$/);
-  if (m) return json(res, 200, { form: await wtFormDetail(m[1]) }, { "cache-control": "no-store" });
+  if (m) return json(res, 200, { form: { ...await wtFormDetail(m[1]), lt: ltItemOf(db2, m[1]) } }, { "cache-control": "no-store" });
   throw new HttpErr(404, "Not found.");
 }
 // ---------- Push alerts (Joey 2026-12-19): Web Push to guards' phones, no app store ----------
@@ -28747,6 +28767,51 @@ async function mpPublic(res, path, db2, req, method, gid) {
 // Each check keeps who and when. Done needs all of them. A guard with Captain Privileges can read the weekly log.
 // Item ids are stored, so a label can be reworded without losing history.
 var LT_ITEMS = [["assign", "Update Assignments for the Day"], ["roster", "Daily Roster (ECC)"], ["open", "Open Stands (Watchtower)"], ["mote", "Mote Marine Report"], ["ltlog", "Daily LT Log"], ["close", "Close Stands (Watchtower)"], ["oos", "Out Of Service"]];
+// Items filled out as a Watchtower form (Joey 2026-12-22): item id -> the form, found by name in Watchtower's form list.
+// Sending it, or doing it straight in Watchtower, checks the item. To link another item, add a line here.
+var LT_FORMS = { ltlog: { name: "BP Leadership Daily Updates", re: /leadership/i } };
+var ltFormMemo = /* @__PURE__ */ new Map();
+function ltForm(db2, item) {
+  const L = Object.hasOwn(LT_FORMS, item) ? LT_FORMS[item] : null;
+  if (!L) return null;
+  if (wtTrainFormMemo.all) {
+    const f = wtTrainFormMemo.all.find((x) => L.re.test(x.name));
+    f ? ltFormMemo.set(item, f) : ltFormMemo.delete(item);
+    return f ?? null;
+  }
+  // Before the form list is read (after a restart, or Watchtower is down): the form the stored logs came from.
+  if (!ltFormMemo.has(item)) {
+    wtTable(db2); wtRespTable(db2);
+    const f = all(db2, "SELECT form_id AS id, form_name AS name, MAX(at) AS at FROM (SELECT form_id, form_name, at FROM watchtower_sends UNION ALL SELECT form_id, form_name, at FROM watchtower_responses) GROUP BY form_id, form_name ORDER BY at DESC").find((x) => L.re.test(x.name ?? ""));
+    ltFormMemo.set(item, f ? { id: f.id, name: f.name } : null);
+  }
+  return ltFormMemo.get(item);
+}
+var ltItemOf = (db2, formId) => formId ? Object.keys(LT_FORMS).find((i) => ltForm(db2, i)?.id === formId) ?? null : null;
+async function ltFormFind(db2, item) {
+  if (!Object.hasOwn(LT_FORMS, item)) throw new HttpErr(404, "Reload the page and try again.");
+  if (!wtKeys().id || !wtKeys().secret) throw new HttpErr(503, "Watchtower isn't connected to the hub.");
+  await wtTrainForm();
+  // A form made or renamed since the list was last read.
+  if (!ltForm(db2, item) && Date.now() - wtTrainFormMemo.at > 3e4) await wtTrainForm(true);
+  const f = ltForm(db2, item);
+  if (!f) throw new HttpErr(404, `Couldn't find a form named "${LT_FORMS[item].name}" in Watchtower.`);
+  return f;
+}
+// day -> item -> the first form sent for that day.
+function ltSent(db2, from, to) {
+  const out = {};
+  for (const item of Object.keys(LT_FORMS)) {
+    const f = ltForm(db2, item);
+    if (!f) continue;
+    for (const r of wtLogRows(db2, f.id, from)) {
+      if (r.day > to || r.src === "hub" && !r.sent) continue;
+      // A date-only answer in Watchtower has no real time (wtDayOf stores noon UTC for those).
+      (out[r.day] ??= {})[item] ??= { by: r.by || r.wtName || "Watchtower", at: r.src === "wt" && /T12:00:00\.000Z$/.test(r.at) ? null : r.at, src: r.src };
+    }
+  }
+  return out;
+}
 var ltReady = /* @__PURE__ */ new WeakSet();
 function ltTable(db2) {
   if (ltReady.has(db2)) return;
@@ -28754,13 +28819,14 @@ function ltTable(db2) {
   db2.exec("CREATE TABLE IF NOT EXISTS lt_checks (day TEXT NOT NULL, item TEXT NOT NULL, by TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (day, item))");
   ltReady.add(db2);
 }
-function ltDay(db2, day) {
+function ltDay(db2, day, sent = ltSent(db2, day, day)) {
   const items = {};
   let done = null;
   for (const r of all(db2, "SELECT item, by, at FROM lt_checks WHERE day = ?", day)) {
     if (r.item === "*") done = { by: r.by, at: r.at };
     else items[r.item] = { by: r.by, at: r.at };
   }
+  Object.assign(items, sent[day]);
   return { day, items, done };
 }
 async function ltPublic(res, path, url, db2, req, method, gid) {
@@ -28768,14 +28834,16 @@ async function ltPublic(res, path, url, db2, req, method, gid) {
   const nc = { "cache-control": "no-store" };
   const me = pushIsSv(gid) ? gpPersonByLg(db2, gid) : null;
   if (!me) return json(res, 403, { error: "The LT Checklist is for supervisors only." }, nc);
-  const captain = me.captain === true, items = LT_ITEMS.map(([id, label]) => ({ id, label }));
+  const captain = me.captain === true, items = LT_ITEMS.map(([id, label]) => ({ id, label, form: Object.hasOwn(LT_FORMS, id) }));
+  if (method === "GET") wtPullKick(db2);
   if (path === "/public/ltcheck/log") {
     if (!captain) return json(res, 403, { error: "The weekly log needs Captain Privileges." }, nc);
     const today2 = beachToday(), cur = weekStartOf(today2), q = String(url.searchParams.get("week") ?? "");
     const asked = /^\d{4}-\d{2}-\d{2}$/.test(q) && !Number.isNaN(Date.parse(q)) ? weekStartOf(q) : cur, week = asked > cur ? cur : asked;
     // Days before the checklist was first used are not "missed".
     const first = get(db2, "SELECT MIN(day) AS d FROM lt_checks")?.d ?? null;
-    return json(res, 200, { items, today: today2, week, current: week === cur, first, older: !!first && first < week, days: Array.from({ length: 7 }, (_, i) => ltDay(db2, addDays(week, i))) }, nc);
+    const sent = ltSent(db2, week, addDays(week, 6));
+    return json(res, 200, { items, today: today2, week, current: week === cur, first, older: !!first && first < week, days: Array.from({ length: 7 }, (_, i) => ltDay(db2, addDays(week, i), sent)) }, nc);
   }
   const state = () => json(res, 200, { me: gid, captain, list: items, ...ltDay(db2, beachToday()) }, nc);
   if (method === "GET") return state();
@@ -28791,6 +28859,7 @@ async function ltPublic(res, path, url, db2, req, method, gid) {
       const id = String(b.item ?? "");
       if (!LT_ITEMS.some((x) => x[0] === id) || typeof b.on !== "boolean") throw new HttpErr(400, "Reload the page and try again.");
       if (cur.done && !b.on) throw new HttpErr(409, `${cur.done.by} already marked today done. Undo that first.`);
+      if (cur.items[id]?.src) throw new HttpErr(409, "That form was already sent, so the item stays checked.");
       if (b.on) put(id);
       else run(db2, "DELETE FROM lt_checks WHERE day = ? AND item = ?", day, id);
     } else if (b.on === true) {
