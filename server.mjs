@@ -26001,6 +26001,7 @@ function aiDcBuild(db2, input, by) {
   if (dup) throw new Error(`${aiLg(p)} already has a daily change that day: ${aiDcText(dup, ctx)}. To change it, an admin edits it in Daily changes.`);
   const lines = [`${c.who}${c.where ? ` \xB7 ${c.where}` : ""}`, aiNice(c.date), kind === "sick" ? "Sick" : kind === "extra" ? `Extra time: ${c.reason}${c.from && c.to ? `, ${ai12(c.from)}\u2013${ai12(c.to)}` : ""}, +${c.hours} h` : `Out: ${c.reason}${c.time ? `, ${ai12(c.time)}` : ""}`];
   if (det) lines.push(det);
+  if (kind !== "extra" && posts.length) lines.push(`Comes off ${[...new Set(posts.map((x) => x.where.split(" \xB7 ")[0]))].join(", ")} for the day`);
   return { kind: "daily", data: c, title: "Log a daily change", lines };
 }
 function aiFlBuild(db2, input) {
@@ -26031,7 +26032,21 @@ function aiApply(db2, pr, me) {
     aiDcBuild(db2, { date: c.date, guard: String(aiCtx(db2).byId.get(String(c.personnelId))?.lgNumber ?? ""), kind: c.kind, reason: c.reason, time: c.time, from: c.from, to: c.to, hours: c.hours, details: c.details }, by); // re-check against current data
     tx(db2, () => {
       const ws = weekStartOf(c.date), w = readDoc(db2, "weeks", ws) ?? { status: "draft", publishedAt: null, publishedBy: null, entries: {}, dayStatus: {}, slotCounts: {} };
-      writeDoc(db2, "weeks", ws, { ...w, dailyChanges: { ...w.dailyChanges ?? {}, [c.id]: c } });
+      const next = { ...w, entries: { ...w.entries ?? {} } };
+      const off = c.kind === "extra" ? [] : Object.entries(next.entries).filter(([, e]) => e && e.date === c.date && String(e.personnelId) === String(c.personnelId));
+      if (off.length) {
+        // Same as the Stand changes window: off every post that day, kept in `off` so clearing the log puts them back.
+        c.off = Object.fromEntries(off);
+        for (const [k] of off) next.entries[k] = null;
+        if (c.date === beachToday()) {
+          const ctx = aiCtx(db2), dm = w.dayMoves?.[c.date], mid = aiId();
+          const names = [...new Set(off.map(([, e]) => ctx.slotAsg.get(String(e.slotId))?.a.displayName).filter(Boolean))];
+          const text = `${ctx.byId.get(String(c.personnelId))?.lgNumber ?? c.who} off ${names.join(", ")} (${c.kind === "sick" ? "Sick" : c.reason || "Out"})`;
+          const original = dm?.original ?? { savedAt: c.at, savedBy: by, entries: Object.fromEntries(Object.entries(w.entries ?? {}).filter(([, e]) => e && e.date === c.date)) };
+          next.dayMoves = { ...w.dayMoves ?? {}, [c.date]: { ...dm ?? {}, original, moves: { ...dm?.moves ?? {}, [mid]: { id: mid, at: c.at, by, k: "off", text, keys: Object.fromEntries(off.map(([k, e]) => [k, { b: e, a: null }])), ds: {}, sc: {}, dc: { [c.id]: { b: null, a: c } } } } } };
+        }
+      }
+      writeDoc(db2, "weeks", ws, { ...next, dailyChanges: { ...w.dailyChanges ?? {}, [c.id]: c } });
     });
     aiAudit(db2, by, c.kind === "sick" ? "Logged sick" : c.kind === "extra" ? "Logged extra time" : "Logged out", `${c.date} \xB7 ${c.who} \xB7 ${c.where || ""} (via Claude)`);
     return `Logged: ${pr.lines.join(", ")}.`;
@@ -26057,7 +26072,7 @@ var AI_TOOLS = [
   { name: "get_guard", description: "Look up one guard by LG number (LG45 or 45) or name: certifications, regular days off, time off, their shifts this week and next, and their daily changes.", input_schema: { type: "object", properties: { guard: { type: "string" } }, required: ["guard"] } },
   { name: "get_fleet", description: "Read the fleet (vehicles, ATVs, boats, jet skis, trailers): status, assigned location, last service, miles/hours, notes, and the 15 latest fleet changes.", input_schema: { type: "object", properties: { type: { type: "string", enum: ["truck", "atv", "boat", "ski", "trailer"] }, status: { type: "string", enum: ["ok", "due", "shop", "out"] } } } },
   { name: "get_log_form", description: "List the Daily Logs forms, or read one form's sections and fields (labels, required, options) to walk the admin through filling it in.", input_schema: { type: "object", properties: { form: { type: "string", description: "Part of the form name, e.g. 'squad', 'stand', 'clean'. Leave out to list forms." } } } },
-  { name: "propose_daily_change", description: "Draft a daily change (log only; it never changes the schedule). The admin sees a card and must tap Confirm before it is saved. sick: no reason. out: reason Late In / Early Out (need time) / No call / No show / Other (needs details). extra: reason Early In (came in before the shift) / Late Out (stayed after the shift) / Called in / Other, plus hours or from+to.", input_schema: { type: "object", properties: { date: { type: "string", description: "YYYY-MM-DD" }, guard: { type: "string" }, kind: { type: "string", enum: ["sick", "out", "extra"] }, reason: { type: "string" }, time: { type: "string", description: "For Late In / Early Out, e.g. 9:30 AM" }, from: { type: "string" }, to: { type: "string" }, hours: { type: "number" }, details: { type: "string" } }, required: ["date", "guard", "kind"] } },
+  { name: "propose_daily_change", description: "Draft a daily change. sick and out also take the guard off their stand and any other post for that day (an admin can put them back); extra never changes the schedule. The admin sees a card and must tap Confirm before it is saved. sick: no reason. out: reason Late In / Early Out (need time) / No call / No show / Other (needs details). extra: reason Early In (came in before the shift) / Late Out (stayed after the shift) / Called in / Other, plus hours or from+to.", input_schema: { type: "object", properties: { date: { type: "string", description: "YYYY-MM-DD" }, guard: { type: "string" }, kind: { type: "string", enum: ["sick", "out", "extra"] }, reason: { type: "string" }, time: { type: "string", description: "For Late In / Early Out, e.g. 9:30 AM" }, from: { type: "string" }, to: { type: "string" }, hours: { type: "number" }, details: { type: "string" } }, required: ["date", "guard", "kind"] } },
   { name: "propose_fleet_change", description: "Draft a change to one fleet unit. The admin sees a card and must tap Confirm before it is saved. Only send the fields that change. status: ok = In Service, due = Maintenance Due, shop = In the Shop, out = Out of Service.", input_schema: { type: "object", properties: { unit: { type: "string", description: "Unit name like ATV-3 or RB-11, or its asset number" }, status: { type: "string", enum: ["ok", "due", "shop", "out"] }, assigned: { type: "string", description: "Location, e.g. Headquarters or Manatee Beach" }, last_service: { type: "string", description: "YYYY-MM-DD" }, usage: { type: "number", description: "Miles (vehicles, trailers) or hours (ATVs, vessels)" }, add_note: { type: "string", description: "A line to add to the unit's notes" }, reason: { type: "string", description: "Why, especially for a status change" } }, required: ["unit"] } }
 ];
 var AI_SYSTEM = `You are Melvin, the friendly dolphin lifeguard who is the assistant inside the Manatee County Beach Patrol Hub (built on Claude by Anthropic). Be warm and a little upbeat, but keep it brief and professional, talking with a signed-in admin (a supervisor).
@@ -27412,6 +27427,8 @@ function agencySnap(db2, gid) {
     return { kind: a.kind, label: String(a.short ?? a.displayName ?? a.code), open: isOpen(a), guards: ids.map(chip), logs: a.kind === "medical" ? logsFor(ids, "checkout") : { need: 0, sent: 0, late: false } };
   }).filter((u) => u.guards.length);
   const onIds = new Set(entries.map((e) => e.personnelId).filter((pid) => byId.has(pid)));
+  // Sick / Out guards come off their post (Joey 2026-12-22) but still count as scheduled today.
+  const schedIds = new Set([...onIds, ...dc.filter((c) => c.off && byId.has(c.personnelId)).map((c) => c.personnelId)]);
   const openStands = stands.filter((s) => s.open);
   const missing = [];
   for (const s of stands) if (s.logs.need > s.logs.sent) missing.push({ where: s.label, kind: "stand", n: s.logs.need - s.logs.sent, late: lt.stand.late, due: LS.stand.due, overdue: LS.stand.overdue, who: s.guards.filter((g) => !g.sick && logOf.get(g.id)?.stand === false).map((g) => g.id) });
@@ -27448,7 +27465,7 @@ function agencySnap(db2, gid) {
   return {
     today, weekStart: ws, at: new Date().toISOString(), published, late, overdueAt,
     me: { id: gid, name: String(me.name ?? ""), captain: me.captain === true },
-    staff: { onDuty: [...onIds].filter((pid) => !sick.has(pid)).length, scheduled: onIds.size, sick: [...onIds].filter((pid) => sick.has(pid)).length, out: changes.filter((c) => c.kind === "out").length, supervisors: [...onIds].map(lgOf).filter((x) => /^B\d/.test(x)).sort((a, b) => a.localeCompare(b, void 0, { numeric: true })) },
+    staff: { onDuty: [...onIds].filter((pid) => !sick.has(pid)).length, scheduled: schedIds.size, sick: [...schedIds].filter((pid) => sick.has(pid)).length, out: changes.filter((c) => c.kind === "out").length, supervisors: [...onIds].map(lgOf).filter((x) => /^B\d/.test(x)).sort((a, b) => a.localeCompare(b, void 0, { numeric: true })) },
     stands: { open: openStands.length, total: stands.length, staffed: openStands.filter((s) => s.guards.some((g) => !g.sick)).length },
     beaches, units, changes, moves,
     logs: { built: !!(ov && (ov.built.stand || ov.built.checkout)), missing, clean, sched: { checkout: ov?.built.checkout ? lt.checkout : null, stand: ov?.built.stand ? lt.stand : null } },
@@ -27732,6 +27749,11 @@ function pushCtx(db2) {
     slotAsg: (id) => slotAsg.get(id),
     person: (g) => people.find((p) => p.active !== false && String(p.lgNumber ?? "").toUpperCase() === g),
     // null = week not published (unknown: never alert on it), else this guard's posts that day
+    // Why a guard has no post: they were logged Sick or Out / Other and came off their stand (Joey 2026-12-22).
+    offWhy(p, date) {
+      const c = Object.values(weeks.get(weekStartOf(date))?.dailyChanges ?? {}).find((x) => x && x.off && x.date === date && String(x.personnelId) === String(p.id));
+      return !c ? "" : c.kind === "sick" ? "You're logged as sick." : `You're logged as ${c.reason === "Other" || !c.reason ? "out" : c.reason}${c.time ? ` (${c.time})` : ""}.${c.reason === "Late In" ? " Check with your supervisor for your post when you arrive." : ""}`;
+    },
     asg(p, date) {
       const ws = weekStartOf(date);
       if (!weeks.has(ws)) weeks.set(ws, readDoc(db2, "weeks", ws));
@@ -27836,12 +27858,12 @@ async function pushSchedTick(db2, R, guards, today, quiet) {
           // Style B (Joey, 2026-12-19): title = what changed and where; body = the old post and any logs now due.
           if (sq && old.length === 0 && cur.length === 1) title = `Today: you're on ${sq.l}`, text = dueTxt.trim() || "Added to today's schedule.";
           else if (!old.length) title = `Today: you're on ${L(cur)}`, text = `Added to today's schedule.${dueTxt}`;
-          else if (!cur.length) title = `Off ${L(old)} today`, text = "You've been taken off today's schedule.";
+          else if (!cur.length) title = `Off ${L(old)} today`, text = ctx.offWhy(p, d) || "You've been taken off today's schedule.";
           else if (old.every((o) => cur.some((x) => x.l === o.l))) title = `Today: added to ${L(added)}`, text = `You're on ${L(cur)}.${dueTxt}`;
           else if (cur.every((x) => old.some((o) => o.l === x.l))) title = `Off ${L(old.filter((o) => !cur.some((x) => x.l === o.l)))} today`, text = `Still on ${L(cur)}.`;
           else title = `Move to ${L(cur)}`, text = `Today. Was ${L(old)}.${dueTxt}`;
         } else {
-          if (!cur.length) title = "Off tomorrow", text = `${pushDay(d)}. Taken off ${L(old)}.`;
+          if (!cur.length) title = "Off tomorrow", text = `${pushDay(d)}. Taken off ${L(old)}. ${ctx.offWhy(p, d)}`.trim();
           else title = `Tomorrow: ${L(cur)}`, text = `${pushDay(d)}.${old.length ? ` Was ${L(old)}.` : ""}`;
         }
         await pushSend(db2, { type: isToday ? "today" : "sched", guards: [g], url, title, body: text, by: by() });
@@ -28553,6 +28575,11 @@ function arShift(lg, spw) {
 }
 var arMin = (s) => { const [h, m] = s.split(":").map(Number); return h * 60 + (m || 0); };
 var arQ = (h) => Math.round(h * 4) / 4;
+// Joey 2026-12-22: a guard logged Sick / Out is taken off their post; the log keeps the removed entries in `off`.
+// Hours still start from the shift they were scheduled for, then take off the sick / late / early time.
+function offEntries(w, date, pid) {
+  return Object.values(w?.dailyChanges ?? {}).filter((c) => c && c.off && c.date === date && String(c.personnelId) === String(pid)).flatMap((c) => Object.values(c.off)).filter(Boolean);
+}
 function arHours(sh, onShift, evs) {
   if (evs.some((c) => c?.whole)) { onShift = true; evs = evs.filter((c) => !c?.whole); }
   const iv = evs.filter((c) => !!c && /^\d{1,2}:\d{2}$/.test(c.start) && /^\d{1,2}:\d{2}$/.test(c.end)).map((c) => { const a = arMin(c.start); let b = arMin(c.end); if (b <= a) b += 1440; return [a, b]; }).sort((a, b) => a[0] - b[0]);
@@ -28600,7 +28627,7 @@ function arTimecard(db2, from, to) {
     for (let d = weekStartOf(from); d <= to; d = addDays(d, 1)) {
       const ws = weekStartOf(d), w = wmap.get(ws), pre = d < from;
       if (d === ws) cum = 0;
-      const uniq = [...new Map((w ? Object.values(w.entries ?? {}) : []).filter((e) => e && e.date === d && String(e.personnelId) === String(p.id)).map((e) => slotInfo.get(String(e.slotId))).filter(Boolean).map((a) => [String(a.id), a])).values()];
+      const uniq = [...new Map((w ? [...Object.values(w.entries ?? {}), ...offEntries(w, d, p.id)] : []).filter((e) => e && e.date === d && String(e.personnelId) === String(p.id)).map((e) => slotInfo.get(String(e.slotId))).filter(Boolean).map((a) => [String(a.id), a])).values()];
       const chg = w ? Object.values(w.dailyChanges ?? {}).filter((c) => c && c.id && c.date === d && String(c.personnelId) === String(p.id)) : [];
       const tod = mine.filter((t) => t.startDate <= d && t.endDate >= d);
       const toff = tod.find((t) => t.type !== "extra_workday" && t.type !== "swap_in")?.type ?? "";
@@ -28721,7 +28748,7 @@ function arCollect(db2, from, to) {
     const mine = allToff.filter((t) => String(t.personnelId) === String(p.id));
     for (let d = from; d <= to; d = addDays(d, 1)) {
       const w = wmap.get(weekStartOf(d));
-      const posts = w ? Object.values(w.entries ?? {}).filter((e) => e && e.date === d && String(e.personnelId) === String(p.id)).map((e) => slotInfo.get(String(e.slotId))?.a).filter(Boolean) : [];
+      const posts = w ? [...Object.values(w.entries ?? {}), ...offEntries(w, d, p.id)].filter((e) => e && e.date === d && String(e.personnelId) === String(p.id)).map((e) => slotInfo.get(String(e.slotId))?.a).filter(Boolean) : [];
       const uniq = [...new Map(posts.map((a) => [String(a.id), a])).values()];
       const chg = w ? Object.values(w.dailyChanges ?? {}).filter((c) => c && c.date === d && String(c.personnelId) === String(p.id)) : [];
       const xt = arNum(chg.filter((c) => c.kind === "extra").reduce((s, c) => s + (Number(c.hours) || 0), 0));
