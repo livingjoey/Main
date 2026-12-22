@@ -4545,7 +4545,7 @@ var paEsc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&
 var PA_ST={on:["On","g"],failing:["Not reaching phone","r"],safari:["Safari only","a"],blocked:["Blocked","r"],later:["Said not now","n"],off:["Turned off","n"],unsupported:["Browser can't","n"],none:["Not set up","n"]};
 var PA_HELP={safari:"iPhone, not added to Home Screen yet",blocked:"Tapped Block when the phone asked",later:"Tapped Not now",off:"Turned alerts off",unsupported:"Browser without alerts"};
 var PA_SVK=[["fleet","Fleet changes"],["daily","Daily changes"],["sched","Any schedule change"],["overdue","Overdue logs at noon"],["tor","Time off requests"],["dispute","Log disputes"]],PA_SVR={};
-var PA_TY={logs:["LOGS","#d48806"],clean:["LOGS","#d48806"],overdue:["OVERDUE","#c8102e"],today:["TODAY","#1b6fd8"],sched:["SCHEDULE","#0c1e55"],timeoff:["TIME OFF","#1f9d57"],message:["MESSAGE","#7c4dbd"],test:["TEST","#6b7a8c"],sv_fleet:["SUP · FLEET","#0f766e"],sv_daily:["SUP · DAILY","#0f766e"],sv_sched:["SUP · SCHEDULE","#0f766e"],sv_overdue:["SUP · OVERDUE","#0f766e"],sv_tor:["SUP · TIME OFF","#0f766e"],proj:["PROJECTS","#7c3aed"]};
+var PA_TY={logs:["LOGS","#d48806"],clean:["LOGS","#d48806"],overdue:["OVERDUE","#c8102e"],today:["TODAY","#1b6fd8"],sched:["SCHEDULE","#0c1e55"],timeoff:["TIME OFF","#1f9d57"],message:["MESSAGE","#7c4dbd"],missing:["MISSING PERSON","#8a5a00"],test:["TEST","#6b7a8c"],sv_fleet:["SUP · FLEET","#0f766e"],sv_daily:["SUP · DAILY","#0f766e"],sv_sched:["SUP · SCHEDULE","#0f766e"],sv_overdue:["SUP · OVERDUE","#0f766e"],sv_tor:["SUP · TIME OFF","#0f766e"],proj:["PROJECTS","#7c3aed"]};
 async function paApi(path,body,method){let r=await fetch(path,{method:method||(body?"POST":"GET"),credentials:"same-origin",headers:{"x-requested-with":"bps","content-type":"application/json"},body:body?JSON.stringify(body):void 0}),o=await r.json().catch(()=>null);if(!r.ok||!o){let e=new Error(o?.error??"Couldn't reach the server. Try again.");e.data=o;e.status=r.status;throw e}return o}
 var paTime=at=>at?new Date(String(at).replace(" ","T")+"Z").toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit",timeZone:"America/New_York"}):"";
 var paWhen=at=>{if(!at)return"";let d=new Date(String(at).replace(" ","T")+"Z"),day=d.toLocaleDateString("en-CA",{timeZone:"America/New_York"});return day===PA.ov?.today?paTime(at):`${d.toLocaleDateString("en-US",{month:"short",day:"numeric",timeZone:"America/New_York"})} ${paTime(at)}`};
@@ -4567,7 +4567,7 @@ function paGuards(o){let ok=x=>x?"✓":"–",f=PA.filter,g=o.guards.filter(x=>f=
   </tbody></table></div><p class="pa-note">"Remind" shows the turn-on card again on that guard's My schedule. Only the guard's own phone can allow alerts.</p>`}
 function paSent(o){let L=PA.log,rows=(L?.rows??[]).filter(r=>!PA.type||r.type===PA.type||PA.type==="logs"&&r.type==="clean"||PA.type==="sv"&&r.type.startsWith("sv_"));
   let duty=o.guards.filter(x=>x.duty&&x.phones.length).length,all=o.guards.filter(x=>x.phones.length).length;
-  let opts=[["","All types"],["logs","Logs due"],["overdue","Overdue"],["today","Today"],["sched","Schedule"],["timeoff","Time Off"],["sv","Supervisor"],["message","Messages"],["test","Tests"]];
+  let opts=[["","All types"],["logs","Logs due"],["overdue","Overdue"],["today","Today"],["sched","Schedule"],["timeoff","Time Off"],["sv","Supervisor"],["message","Messages"],["missing","Missing person"],["test","Tests"]];
   return`<div class="pa-two"><div class="pa-box"><div class="pa-bh"><b>Sent</b><span class="sp"></span><input type="date" class="input pa-in" id="pa-day" value="${paEsc(PA.day||o.today)}"><select class="input pa-in" id="pa-type">${opts.map(([v,l])=>`<option value="${v}"${PA.type===v?" selected":""}>${l}</option>`).join("")}</select></div>
   <div class="pa-tw"><table class="pa-t"><thead><tr><th>Time</th><th>Type</th><th>To</th><th>Alert</th><th>Result</th></tr></thead><tbody>
   ${L?rows.map(r=>`<tr><td class="nw">${paEsc(paTime(r.at))}</td><td>${paTag(r.type)}</td><td>${r.to.length>4?`${r.to.length} guards`:paEsc(r.to.join(", "))}</td><td><b>${paEsc(r.title)}</b><div class="pa-mut">${paEsc(r.body)}${r.by&&r.type!=="message"&&r.type!=="test"?` · by ${paEsc(r.by)}`:""}</div></td><td class="nw">${r.opened?paPill(r.phones>1?`${r.opened} opened`:"opened","g"):r.sent?paPill(r.phones>1?`0 of ${r.sent} opened`:"not opened","n"):""} ${r.failed?paPill(`${r.failed} failed`,"r"):""}</td></tr>`).join("")||`<tr><td colspan="5" class="pa-mut">Nothing sent${PA.type?" of this type":""} on this day.</td></tr>`:`<tr><td colspan="5" class="pa-mut">Loading…</td></tr>`}
@@ -4647,7 +4647,7 @@ document.addEventListener("change",ev=>{let t=ev.target;if(!t.closest?.("#pa-adm
    something changed, and waits while a window (Daily Logs, a form, Settings) is open. */
 var gvr={busy:!1,pend:!1,at:0};
 function gvrKey(){let m=location.hash.match(/^#my\/([^/]+)(?:\/(\d{4}-\d{2}-\d{2}))?$/);return m?{id:decodeURIComponent(m[1]),week:m[2]??null,k:`${decodeURIComponent(m[1])}|${m[2]??""}`}:null}
-function gvrBusyUI(){let md=document.getElementById("modal");return!!(md&&!md.hidden)||!!document.querySelector(".pa-ov:not([hidden]),.bwx-panel:not([hidden]),.tor-ov:not([hidden])")}
+function gvrBusyUI(){let md=document.getElementById("modal");return!!(md&&!md.hidden)||!!document.querySelector(".pa-ov:not([hidden]),.bwx-panel:not([hidden]),.tor-ov:not([hidden]),.mp-ov")}
 function gvrPaint(){if(!gvr.pend)return;if(gvrBusyUI()||document.visibilityState!=="visible")return;gvr.pend=!1;Yn()}
 async function gvrCheck(force){if(gvr.busy||wt!=="hosted"||Qe&&!location.hash.startsWith("#my/"))return;let q=gvrKey();if(!q)return;let c=hn.get(q.k);if(!c||c.state!=="done"||!c.result?.found)return;if(Date.now()-gvr.at<(force?1e4:55e3))return;gvr.busy=!0,gvr.at=Date.now();try{let r=await fg(q.id,q.week,$i()),cur=hn.get(q.k);if(!cur||cur.state!=="done")return;let strip=x=>JSON.stringify(x,(k,v)=>k==="today"&&typeof v==="string"?void 0:v);if(strip(r)!==strip(cur.result)){hn.set(q.k,{state:"done",result:r,at:Date.now()});gvr.pend=!0;gvrPaint()}else cur.at=Date.now()}catch{}finally{gvr.busy=!1}}
 setInterval(()=>{document.visibilityState==="visible"&&(gvrCheck(!1),gvrPaint())},5e3);
@@ -9211,6 +9211,222 @@ let q=0;new MutationObserver(()=>{if(q)return;q=requestAnimationFrame(()=>{q=0;i
 .gi-stmt{font-size:13px;color:#5b6b80;text-align:center;margin:12px 0 0}
 .qa-vi.gi-menu .tor-cnt{margin-left:auto}
 </style>
+<style id="mp-css">
+.qa-idrow .mp-btn{position:relative;font-family:inherit;cursor:pointer;display:inline-flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:8px 13px;border:1.5px solid #e9b500;border-radius:14px;background:linear-gradient(180deg,#fffaea,#fff0bd);color:#0b2346;-webkit-tap-highlight-color:transparent;transition:transform .1s}
+.qa-idrow .mp-btn:active{transform:scale(.98)}
+.qa-idrow .mp-btn:focus-visible,.mp-card:focus-visible,.mp-ov button:focus-visible,.mp-ov input:focus-visible{outline:3px solid #1e6fb3;outline-offset:2px}
+.mp-btn small{font-size:11px;line-height:1.15;font-weight:700;letter-spacing:0;white-space:nowrap}
+.mp-btn.live{border-color:#e0a800;background:#ffc91f;animation:mpPulse 1.6s ease-in-out infinite}
+.mp-btn.wait{background:#ffc91f}
+.mp-btn.live .mp-lens,.mp-btn.wait .mp-lens,.mp-card .mp-lens{fill:#fff}
+.mp-btn .mp-n{position:absolute;top:-8px;right:-8px;min-width:22px;height:22px;padding:0 6px;box-sizing:border-box;border-radius:999px;background:#0b2346;color:#fff;border:2px solid #fff;font-size:12px;font-weight:800;display:grid;place-items:center}
+@keyframes mpPulse{0%,100%{box-shadow:0 0 0 0 rgba(240,180,0,.55)}50%{box-shadow:0 0 0 6px rgba(240,180,0,0),0 0 18px rgba(240,180,0,.6)}}
+@media (max-width:560px){
+ .qa-idrow:has(.mp-btn){flex-wrap:nowrap;gap:8px}
+ .qa-idrow:has(.mp-btn) .qa-idlog{gap:10px;padding:10px 14px}
+ .qa-idrow:has(.mp-btn) .qa-idlg small{white-space:nowrap}
+ .qa-idrow:has(.mp-btn) .qa-idlog.qa-done .qa-idlg small{white-space:normal;width:min-content;line-height:1.1;text-align:center}
+ .qa-idrow .mp-btn{flex:none}
+ .qa-idrow:has(.ag-btn) .mp-btn{padding:8px 9px}.qa-idrow:has(.ag-btn) .mp-btn small{white-space:normal;width:min-content}
+ .qa-idrow:has(.mp-btn) .ag-btn{padding:6px 9px;font-size:12px}
+}
+@media (max-width:389px){.qa-idrow:has(.ag-btn):has(.mp-btn) .qa-idlog>svg{display:none}}
+.mp-cards:empty{display:none}
+.mp-card{width:100%;max-width:420px;margin:14px auto 0;box-sizing:border-box;border:1.5px solid #e0a800;border-radius:16px;background:linear-gradient(180deg,#fff6d6,#fff);padding:12px 14px;display:flex;gap:12px;align-items:center;text-align:left;font-family:'Public Sans',system-ui,sans-serif;color:#0b2346;cursor:pointer}
+.mp-card i{width:40px;height:40px;border-radius:12px;background:#ffc91f;display:grid;place-items:center;flex:none}
+.mp-card .tx{flex:1;min-width:0}.mp-card b{font-size:16px;display:block}.mp-card .tx span{display:block;margin-top:2px;font-size:13.5px;line-height:1.35;color:#46536a;overflow-wrap:anywhere}.mp-card .op{font-weight:700;font-size:13.5px;color:#1e6fb3}
+.mp-card.found{border-color:#16a34a;background:linear-gradient(180deg,#e8f6ee,#fff)}.mp-card.found i{background:#a9dcc0}
+.mp-ov{position:fixed;inset:0;z-index:2100;display:flex;align-items:flex-end;justify-content:center;background:rgba(9,22,42,.5);color-scheme:light;font-family:'Public Sans',system-ui,sans-serif;color:#0b2346;animation:mpFade .15s}
+.mp-ov.pop{z-index:2110;align-items:center;padding:0 16px;background:rgba(9,22,42,.45)}
+.mp-ov *{box-sizing:border-box}.mp-ov button,.mp-ov input{font-family:inherit;color:inherit;margin:0}.mp-ov button{cursor:pointer;-webkit-tap-highlight-color:transparent}
+.mp-sh{width:100%;max-width:440px;max-height:100%;overflow-y:auto;overscroll-behavior:contain;background:#fff;border-radius:22px 22px 0 0;border-top:6px solid #ffc91f;padding:12px 14px calc(14px + env(safe-area-inset-bottom));text-align:left}
+.mp-ov.pop .mp-sh{border-radius:20px;padding:14px 16px 16px;max-width:400px}
+@media (min-width:700px){.mp-ov{align-items:center;padding:16px}.mp-sh{border-radius:20px}}
+.mp-hd{display:flex;align-items:center;gap:11px;margin-bottom:10px}.mp-hd>i{width:40px;height:40px;border-radius:12px;border:1.5px solid #e9b500;background:linear-gradient(180deg,#fffaea,#fff0bd);display:grid;place-items:center;flex:none}
+.mp-hd h3{font:700 19px/1.2 Montserrat,'Public Sans',sans-serif;margin:0;letter-spacing:0}.mp-hd h3.sm{font-size:16px}.mp-hd span{font-size:12.5px;color:#56627a;display:block}
+.mp-x{margin-left:auto!important;width:44px;height:44px;border:1.5px solid #d3dbe5;border-radius:50%;background:#fff;color:#56627a;flex:none;font-size:15px;padding:0}
+.mp-g{display:grid;grid-template-columns:84px 1fr;gap:8px}.mp-t{border:1px solid #e1e7ee;border-radius:14px;padding:9px 10px 10px;background:#fbfcfe;min-width:0}.mp-w{grid-column:1/-1}
+.mp-two{grid-column:1/-1;display:grid;grid-template-columns:1.25fr 1fr;gap:8px}.mp-d2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.mp-ov h4{margin:0 0 6px;font:700 10.5px/1.3 'Public Sans',sans-serif;letter-spacing:.1em;text-transform:uppercase;color:#5c6a80;display:flex;justify-content:space-between;align-items:center}.mp-ov h4 em{font-style:normal;text-transform:none;letter-spacing:0;font-size:12px;font-weight:500}
+.mp-ov input{width:100%;height:44px;border:1.5px solid #cfd8e3;border-radius:12px;background:#fff;padding:0 11px;font-size:16px;font-weight:600}.mp-ov input::placeholder{color:#6d7a90;font-weight:500;opacity:1}
+.mp-ch{display:flex;gap:6px}.mp-ch button{flex:1;height:44px;border:1.5px solid #cfd8e3;border-radius:12px;background:#fff;font-weight:700;font-size:14px;padding:0 4px;white-space:nowrap}
+.mp-ov .on{background:#0b2346!important;border-color:#0b2346!important;color:#fff!important}
+.mp-age{width:100%;height:44px;border:1.5px solid #cfd8e3;border-radius:12px;background:#fff;font-size:16px;font-weight:500;color:#5c6a80!important;padding:0}.mp-age.v{font:700 18px Montserrat,sans-serif;color:#0b2346!important}.mp-age.lg{font-size:13px}
+.mp-cl{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}.mp-cl button{grid-column:span 2;min-height:62px;border:1.5px solid #cfd8e3;border-radius:14px;background:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:4px;font-weight:700;font-size:13px;min-width:0}.mp-cl button:nth-child(n+4){grid-column:span 3}
+.mp-cl small{font-size:11.5px;font-weight:600;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mp-cl .has{background:#fffaea;border-color:#e0a800}
+.mp-st{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin-bottom:7px}.mp-st button{height:44px;border:1.5px solid #cfd8e3;border-radius:12px;background:#fff;font:700 16px Montserrat,sans-serif;padding:0}
+.mp-sl{position:sticky;bottom:0;z-index:2;margin-top:10px;height:56px;border-radius:999px;background:#fff3c4;border:1.5px solid #e9b500;display:grid;place-items:center;font-weight:700;font-size:15.5px;touch-action:none;user-select:none;-webkit-user-select:none;padding-left:44px;overflow:hidden}
+.mp-sl button{position:absolute;left:4px;top:50%;margin-top:-23px!important;width:46px;height:46px;border:0;border-radius:50%;background:#0b2346;color:#fff!important;display:grid;place-items:center;cursor:grab;touch-action:none;padding:0}.mp-sl.busy{opacity:.65}
+.mp-err{margin:10px 0 0;padding:9px 12px;border-radius:12px;background:#fde8eb;border:1px solid #f3b4bf;color:#a50d26;font-weight:600;font-size:14px;line-height:1.35}
+.mp-sw{display:grid;grid-template-columns:repeat(6,1fr);gap:8px 4px;margin-bottom:12px}.mp-sw button{border:0;background:none;padding:2px 0;font-size:11.5px;font-weight:600;display:grid;justify-items:center;gap:3px;border-radius:10px}.mp-sw i{width:36px;height:36px;border-radius:50%;border:1.5px solid rgba(11,35,70,.25)}.mp-sw [aria-pressed=true] i{box-shadow:0 0 0 2.5px #fff,0 0 0 5px #0b2346}
+.mp-qk{display:flex;flex-wrap:wrap;gap:7px;margin-bottom:12px}.mp-qk button{height:44px;border:1.5px solid #cfd8e3;border-radius:12px;background:#fff;font-weight:700;font-size:14px;padding:0 12px}
+.mp-bt{width:100%;min-height:50px;border-radius:999px;border:0;font-weight:700;font-size:15.5px;background:#0b2346;color:#fff!important;margin-top:12px!important}.mp-bt.gr{background:#15803d}.mp-bt.o{background:#fff;color:#0b2346!important;border:1.5px solid #cfd8e3;margin-top:8px!important}.mp-bt:disabled{opacity:.6;cursor:default}
+.mp-v{font:700 16px/1.3 Montserrat,sans-serif;overflow-wrap:anywhere}.mp-up{font-size:14px;line-height:1.5;overflow-wrap:anywhere}.mp-ul{max-height:168px;overflow-y:auto}.mp-lnk{border:0;background:none;padding:6px 0 6px 12px;font:700 13px 'Public Sans',sans-serif;letter-spacing:0;text-transform:none;color:#1e6fb3!important;margin:-6px 0!important}
+.mp-t.fd{background:#e8f6ee;border-color:#a9dcc0}.mp-t.fd h4{color:#0f7a43}.mp-t.sp{background:#fffaea;border-color:#e0a800}
+.mp-p{margin:0 0 12px;font-size:15px;line-height:1.45}
+.mp-rd{height:64px;display:grid;place-items:center;font:700 40px Montserrat,sans-serif;margin-bottom:8px}.mp-rd.no{color:#8a96a8}.mp-rd.wd{font-size:28px}
+.mp-kp{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.mp-kp button{height:60px;border:1.5px solid #cfd8e3;border-radius:16px;background:#fff;font:700 24px Montserrat,sans-serif;padding:0;touch-action:manipulation}.mp-kp button:active{background:#fff0bd}.mp-kp .tx{font:700 15px 'Public Sans',sans-serif;background:#f3f6fa}
+.mp-toast{position:fixed;z-index:2200;left:50%;top:calc(12px + env(safe-area-inset-top));transform:translateX(-50%);width:min(420px,calc(100% - 20px));box-sizing:border-box;border-radius:18px;background:#fff;border:1.5px solid #e0a800;box-shadow:0 8px 30px rgba(9,22,42,.3);padding:12px 14px;font:500 14px/1.4 'Public Sans',system-ui,sans-serif;color:#0b2346}.mp-toast b{display:block;font-size:15px}
+@keyframes mpFade{from{opacity:0}}
+@media (max-height:740px){.mp-rep{padding:8px 12px 8px}.mp-rep .mp-hd{margin-bottom:7px}.mp-rep .mp-x{width:40px;height:40px}.mp-rep .mp-g,.mp-rep .mp-two{gap:6px}.mp-rep .mp-t{padding:7px 9px 8px}.mp-rep h4{margin-bottom:4px}.mp-rep .mp-st{gap:5px;margin-bottom:5px}.mp-rep .mp-st button,.mp-rep .mp-ch button,.mp-rep input,.mp-rep .mp-age{height:40px}.mp-rep .mp-cl button{min-height:54px;gap:1px}.mp-rep .mp-sl{margin-top:7px;height:54px}.mp-kp button{height:52px}.mp-rd{height:52px}}
+@media (prefers-reduced-motion:reduce){.mp-btn.live,.mp-ov{animation:none}.mp-btn.live{box-shadow:0 0 12px rgba(240,180,0,.7)}}
+</style>
+<script>
+/* Missing person, guard side (Joey 2026-12-22). Yellow button right of the ID pill opens a one-screen quick alert.
+   While someone is missing the button pulses and a card stays up. Guards can mark as found; only supervisors (B units) close. */
+(()=>{
+const I=(b,w=24)=>`<svg width="${w}" height="${w}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${b}</svg>`;
+const MAG=I('<circle class="mp-lens" cx="10.5" cy="10.5" r="7.5" fill="#ffc91f"/><path d="M16 16l5 5" stroke-width="2.6"/><circle cx="10.5" cy="8.6" r="1.9"/><path d="M7 14.3c.5-1.8 1.7-2.8 3.5-2.8s3 1 3.5 2.8"/>');
+const ARR=I('<path d="M9 5.5l6.5 6.5L9 18.500" stroke-width="2.6"/>',22);
+const WEAR={
+hat:["Hat",I('<path d="M5 15v-3a7 7 0 0 1 14 0v3"/><path d="M5 15c4-1.5 10-1.5 14 0l2.5 2.500c-6-2-13-2-19 0z"/><path d="M12 5V3.800"/>'),["Cap","Bucket hat","Sun hat","Visor"]],
+top:["Top",I('<path d="M8.500 4L3 7l2 4 2-1v10h10V10l2 1 2-4-5.500-3a3.500 3.500 0 0 1-7 0z"/>'),["T-shirt","Rash guard","Tank top","Swim top","No shirt"]],
+bot:["Bottoms",I('<path d="M5 4h14l1.500 15H14l-2-8-2 8H3.500z"/><path d="M5 7.500h14"/>'),["Swim shorts","Swim bottoms","Shorts","Pants","Dress"]],
+oth:["Other",I('<path d="M3 10h18"/><circle cx="7" cy="13" r="3.500"/><circle cx="17" cy="13" r="3.500"/><path d="M10.500 12.500c1-.8 2-.8 3 0"/>'),["Glasses","Shoes","Life jacket","Floatie","Jewelry"]],
+sp:["Special Considerations",I('<path d="M12 20s-8-4.700-8-10.500A4.500 4.500 0 0 1 12 7a4.500 4.500 0 0 1 8 2.500C20 15.300 12 20 12 20z"/><path d="M12 10v3M12 15.600v.1"/>'),["Language Barrier","Medical condition","Other"]]};
+const COL={Black:"#1b1b1f",White:"#fff",Gray:"#8b93a0",Red:"#d7263d",Orange:"#f58220",Yellow:"#ffd12e",Green:"#2f9e44",Blue:"#1f6fd6",Navy:"#13294f",Purple:"#7b4bd1",Pink:"#f58fb4",Tan:"#c9a577"};
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const ls=k=>{try{return localStorage.getItem(k)||""}catch{return""}};
+const T=iso=>{const d=new Date(iso);return isNaN(+d)?"":d.toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit",timeZone:"America/New_York"})};
+const row=()=>{const r=document.querySelector(".qa .qa-idrow");return r&&!r.closest(".tl-page, .tl")?r:null};
+const S={lg:null,d:null,at:0,busy:null,f:null,sheet:null,pop:null,ev:null,sending:false,seen:new Set()};
+function lgNow(){if(!/^#my\//.test(location.hash))return null;const b=document.querySelector(".qa .qa-idrow [data-lg]");if(b&&b.dataset.lg)return b.dataset.lg.toUpperCase();const m=location.hash.match(/^#my\/([A-Za-z]{0,3}\d{1,4})/);return m?m[1].toUpperCase():null}
+async function api(path,body){
+  const c=new AbortController(),t=setTimeout(()=>c.abort(),15e3);let r,o;
+  try{r=await fetch("/public/missing"+path,{method:body?"POST":"GET",cache:"no-store",credentials:"omit",signal:c.signal,headers:{"x-requested-with":"bps","content-type":"application/json","x-access-pin":ls("bps-quick-pin"),"x-guard-id":S.lg||""},body:body?JSON.stringify(body):void 0});o=await r.json().catch(()=>null)}
+  catch{throw new Error("No connection.")}finally{clearTimeout(t)}
+  if(!r.ok||!o)throw Object.assign(new Error(o?.error??"Couldn't reach the server."),{status:r.status});return o}
+function take(d,lg){
+  if(S.lg!==lg)return;
+  S.d=d;S.at=Date.now();
+  for(const c of d.closed)if(S.seen.has(c.id)){S.seen.delete(c.id);if(c.closedBy!==d.me)toast(`Closed: ${c.who}, found`,`${c.closedBy} closed the event at ${T(c.closedAt)}. Stop searching.`)}
+  for(const e of d.open)S.seen.add(e.id);
+  paint();
+  if(S.ev!=null&&!S.pop){const e=d.open.find(x=>x.id===S.ev);e?detail(e.id):shut()}
+}
+function refresh(){
+  const lg=lgNow();if(!lg||!ls("bps-quick-pin")){S.lg=null;S.d=null;paint();return Promise.resolve()}
+  if(S.lg!==lg){S.lg=lg;S.d=null;S.busy=null;S.seen.clear();S.f=null}
+  if(S.busy)return S.busy;
+  const at=S.at,p=S.busy=api("").then(d=>{if(S.at===at)take(d,lg)}).catch(()=>{if(S.at===at)S.at=Date.now()}).finally(()=>{if(S.busy===p)S.busy=null});return p}
+/* ---------- button + cards on My schedule ---------- */
+const line=e=>e.status==="found"?`By ${e.foundBy} at ${T(e.foundAt)}${e.foundWhere?`, ${e.foundWhere}`:""}. ${S.d.sup?"Needs a supervisor to confirm and close.":"Waiting for a supervisor to close it."}`:[e.wearing,e.swim==="no"?"Not a swimmer":e.swim==="yes"?"Swimmer":"",e.stand||e.loc?`Last seen ${[e.stand?`Stand ${e.stand}`:"",e.loc].filter(Boolean).join(", ")}, ${T(e.at)}`:`Reported ${T(e.at)}`].filter(Boolean).join(". ");
+function paint(){
+  const r=row();if(!r||!S.lg){document.querySelectorAll(".mp-btn,.mp-cards").forEach(x=>x.remove());return}
+  const pill=r.querySelector(".qa-id");if(!pill)return;
+  let b=r.querySelector(".mp-btn");
+  if(!b){b=document.createElement("button");b.type="button";b.className="mp-btn";b.innerHTML=`${MAG}<small>Missing Person</small>`;b.addEventListener("click",tap);pill.after(b)}
+  const open=S.d?.open??[],live=open.some(e=>e.status==="live"),cls="mp-btn"+(live?" live":open.length?" wait":"");
+  if(b.className!==cls)b.className=cls;
+  let n=b.querySelector(".mp-n");if(!open.length)n?.remove();else{if(!n){n=document.createElement("b");n.className="mp-n";b.append(n)}if(n.textContent!==String(open.length))n.textContent=open.length}
+  const al=open.length?`Missing Person, ${open.length} open`:"Missing Person";if(b.getAttribute("aria-label")!==al)b.setAttribute("aria-label",al);
+  let box=document.querySelector(".mp-cards");
+  if(!box||box.parentNode!==r.parentNode){box?.remove();box=document.createElement("div");box.className="mp-cards";box.setAttribute("aria-live","polite");box.addEventListener("click",e=>{const c=e.target.closest("[data-ev]");c&&detail(+c.dataset.ev)});r.after(box)}
+  const h=open.map(e=>`<button type="button" class="mp-card ${e.status}" data-ev="${e.id}"><i>${MAG}</i><span class="tx"><b>${e.status==="found"?"Marked found":"Missing"}: ${esc(e.who)}</b><span>${esc(line(e))}</span></span><span class="op">Open</span></button>`).join("");
+  if(box._h!==h){box._h=h;box.innerHTML=h}
+}
+function tap(){const o=S.d?.open??[];if(!o.length)return report();
+  const p=pop(`${hd(MAG,"Missing Person",`${o.length} open`,true)}${o.map(e=>`<button type="button" class="mp-bt o" data-ev="${e.id}">${esc(e.who)}${e.status==="found"?" · marked found":""}</button>`).join("")}<button type="button" class="mp-bt" data-new>Report someone else</button>`);
+  p.onclick=e=>{const b=e.target.closest("button");if(!b)return;unpop();if(b.dataset.ev)detail(+b.dataset.ev);else if("new" in b.dataset)report()}}
+/* ---------- windows ---------- */
+const hd=(ic,t,s,x,sm)=>`<div class="mp-hd"><i>${ic}</i><div><h3${sm?' class="sm"':""}>${esc(t)}</h3><span>${esc(s)}</span></div>${x?'<button type="button" class="mp-x" data-x aria-label="Close">✕</button>':""}</div>`;
+function layer(cls,h,label){const o=document.createElement("div");o.className="mp-ov"+cls;o.innerHTML=`<div class="mp-sh" role="dialog" aria-modal="true" aria-label="${label}">${h}</div>`;document.body.append(o);document.documentElement.classList.add("tor-lock");return o}
+function shut(){S.sheet?.remove();S.sheet=null;S.ev=null;S.pop||document.documentElement.classList.remove("tor-lock");if(S.back?.isConnected)S.back.focus();S.back=null}
+function unpop(){const p=S.pop;S.pop=null;p?.remove();p?._from?.isConnected&&p._from.focus();S.sheet||document.documentElement.classList.remove("tor-lock")}
+function pop(h){const f=document.activeElement;unpop();S.pop=layer(" pop",h,"Missing Person");S.pop._from=f;(S.pop.querySelector("[data-x]")||S.pop.querySelector("button"))?.focus({preventScroll:true});return S.pop.firstElementChild}
+document.addEventListener("keydown",e=>{const o=S.pop||S.sheet;if(!o)return;if(e.key==="Escape"){e.stopPropagation();S.pop?unpop():shut()}
+  else if(e.key==="Tab"){const f=[...o.querySelectorAll("button:not(:disabled),input")];if(!f.length)return;const i=f.indexOf(document.activeElement);if(i<0||e.shiftKey&&i===0||!e.shiftKey&&i===f.length-1){e.preventDefault();f[e.shiftKey?f.length-1:0].focus()}}},true);
+function toast(t,x){document.querySelector(".mp-toast")?.remove();const d=document.createElement("div");d.className="mp-toast";d.setAttribute("role","status");d.innerHTML=`<b>${esc(t)}</b>${esc(x)}`;d.onclick=()=>d.remove();document.body.append(d);setTimeout(()=>d.remove(),9e3)}
+/* Slide to confirm: drag the knob across, or focus it and press Enter. */
+const slider=t=>`<div class="mp-sl"><button type="button" aria-label="${t}. Slide across, or press Enter">${ARR}</button><span>${t}</span></div>`;
+function slide(s,fire){const k=s.querySelector("button");let x0=null,m=0;const max=()=>s.clientWidth-54;
+  k.onpointerdown=e=>{if(S.sending)return;x0=e.clientX;k.setPointerCapture(e.pointerId)};
+  k.onpointermove=e=>{if(x0==null)return;m=Math.max(0,Math.min(max(),e.clientX-x0));k.style.transform=`translateX(${m}px)`};
+  const end=ok=>{const go=ok&&x0!=null&&m>max()-34;x0=null;m=0;k.style.transform="";if(go){navigator.vibrate?.(15);fire()}};
+  k.onpointerup=()=>end(true);k.onpointercancel=()=>end(false);
+  k.onkeydown=e=>{if(e.key==="Enter"&&!e.repeat&&!S.sending){e.preventDefault();fire()}}}
+const fail=(el,t)=>{let p=el.querySelector(".mp-err");if(!t)return p?.remove();if(!p){p=document.createElement("p");p.className="mp-err";p.setAttribute("role","alert");el.querySelector(".mp-sl,.mp-bt").before(p)}p.textContent=t};
+/* ---------- quick alert ---------- */
+const uid=()=>crypto.randomUUID?crypto.randomUUID():[...crypto.getRandomValues(new Uint8Array(16))].map(b=>b.toString(16).padStart(2,"0")).join("");
+const sum=w=>{if(!w)return"";const t=w.tags.join(", ");return[[w.col,w.col&&t?t.toLowerCase():t].filter(Boolean).join(" "),w.txt].filter(Boolean).join(", ")};
+function report(){
+  shut();S.back=document.activeElement;
+  const f=S.f??={key:uid(),age:"",name:"",sex:"",swim:"",wear:{},stand:S.d?.stand??null,loc:"",at:new Date().toISOString()};
+  const nums=S.d?.stands?.length?S.d.stands:[1,2,3,4,5,6,7,8,9,10,11],on=(a,b)=>`class="${a===b?"on":""}" aria-pressed="${a===b}"`;
+  S.sheet=layer("",`${hd(MAG,"Missing person",[S.lg,S.d?.stand?`Stand ${S.d.stand}`:"",T(f.at)].filter(Boolean).join(" · "),true)}
+<div class="mp-g"><div class="mp-t"><h4>Age</h4><button type="button" class="mp-age" data-age></button></div><div class="mp-t"><h4>Name</h4><input data-in="name" maxlength="80" autocomplete="off" aria-label="Name" placeholder="First and last" value="${esc(f.name)}"></div>
+<div class="mp-two"><div class="mp-t"><h4>Sex</h4><div class="mp-ch" data-pick="sex">${[["male","Male"],["female","Female"]].map(([v,l])=>`<button type="button" data-v="${v}" ${on(f.sex,v)}>${l}</button>`).join("")}</div></div><div class="mp-t"><h4>Swimmer</h4><div class="mp-ch" data-pick="swim">${[["yes","Yes"],["no","No"]].map(([v,l])=>`<button type="button" data-v="${v}" ${on(f.swim,v)}>${l}</button>`).join("")}</div></div></div>
+<div class="mp-t mp-w"><h4>Clothing <em>All optional</em></h4><div class="mp-cl"></div></div>
+<div class="mp-t mp-w"><h4>Last seen · Stand number</h4><div class="mp-st" data-pick="stand">${nums.map(n=>`<button type="button" data-v="${n}" aria-label="Stand ${n}" ${on(f.stand,n)}>${n}</button>`).join("")}</div><input data-in="loc" maxlength="120" autocomplete="off" aria-label="Other location" placeholder="Other location" value="${esc(f.loc)}"></div></div>
+${slider("Slide to alert everyone on duty")}`,"Report a missing person");
+  const sh=S.sheet.firstElementChild;sh.classList.add("mp-rep");
+  const age=()=>{const a=sh.querySelector("[data-age]");a.textContent=f.age||"Tap";a.className="mp-age"+(f.age?" v":"")+(f.age==="Under 1"?" lg":"");a.setAttribute("aria-label",f.age?`Age ${f.age}, change`:"Age, not set")};
+  const cl=()=>{sh.querySelector(".mp-cl").innerHTML=Object.entries(WEAR).map(([k,[n,i]])=>{const s=sum(f.wear[k]);return`<button type="button" data-k="${k}" class="${s?"has":""}">${i}<span>${n}</span>${s?`<small>${esc(s)}</small>`:""}</button>`}).join("")};
+  age();cl();
+  sh.oninput=e=>{const k=e.target.dataset.in;if(k)f[k]=e.target.value};
+  sh.onclick=e=>{const b=e.target.closest("button");if(!b)return;const p=b.closest("[data-pick]");
+    if("x" in b.dataset)return shut();
+    if(p){const k=p.dataset.pick,v=k==="stand"?+b.dataset.v:b.dataset.v;f[k]=f[k]===v?k==="stand"?null:"":v;p.querySelectorAll("button").forEach(x=>{const o=String(f[k])===x.dataset.v;x.classList.toggle("on",o);x.setAttribute("aria-pressed",o)})}
+    else if("age" in b.dataset)agePad(f,age);else if(b.dataset.k)wearPop(b.dataset.k,f,()=>{cl();sh.querySelector(`[data-k="${b.dataset.k}"]`)?.focus({preventScroll:true})})};
+  slide(sh.querySelector(".mp-sl"),async()=>{
+    S.sending=true;fail(sh);const s=sh.querySelector(".mp-sl"),t=s.querySelector("span"),lg=S.lg;s.classList.add("busy");t.textContent="Sending…";
+    try{const d=await api("/report",f);S.f=null;if(S.sheet?.firstElementChild===sh)shut();take(d,lg);const n=d.sent;
+      toast("Alert sent",n?`${n.people} ${n.people===1?"person":"people"} on duty, ${n.phones} with phone alerts on. Radio it in too.`:"Everyone on duty was already alerted.")}
+    catch(er){fail(sh,`Not sent. ${er.message} Radio it in, then slide again.`);s.classList.remove("busy");t.textContent="Slide to alert everyone on duty"}
+    finally{S.sending=false}});
+  sh.querySelector("[data-x]").focus({preventScroll:true});
+  if(!S.d)refresh();
+}
+function agePad(f,done){let v=f.age;const P=pop(`${hd(MAG,"Age","A best guess is fine.",true)}<div class="mp-rd" aria-live="polite"></div><div class="mp-kp">${[1,2,3,4,5,6,7,8,9].map(n=>`<button type="button" data-n="${n}">${n}</button>`).join("")}<button type="button" class="tx" data-n="u">Under 1</button><button type="button" data-n="0">0</button><button type="button" class="tx" data-n="d" aria-label="Delete">⌫</button></div><button type="button" class="mp-bt" data-n="ok">Done</button>`),R=P.querySelector(".mp-rd");
+  const show=()=>{R.textContent=v||"––";R.className="mp-rd"+(v?"":" no")+(v==="Under 1"?" wd":"")},key=n=>{if(n==="ok"){f.age=v==="0"?"Under 1":v;unpop();return done()}if(n==="u")v="Under 1";else if(n==="d")v=v==="Under 1"?"":v.slice(0,-1);else{const t=v==="Under 1"||v==="0"?n:v+n;if(+t<=120)v=t}show()};
+  show();P.onclick=e=>{const b=e.target.closest("button");if(!b)return;"x" in b.dataset?unpop():key(b.dataset.n)};
+  P.onkeydown=e=>{if(/^\d$/.test(e.key))key(e.key);else if(e.key==="Backspace")key("d")}}
+function wearPop(k,f,done){const[n,i,tags]=WEAR[k],w=f.wear[k],a={col:w?.col||"",tags:[...w?.tags||[]],txt:w?.txt||""},sp=k==="sp";
+  const P=pop(`${hd(i,n,"Optional. Tap what fits or type it.",true,sp)}${sp?"":`<h4>Color</h4><div class="mp-sw">${Object.entries(COL).map(([c,h])=>`<button type="button" data-c="${c}" aria-pressed="${a.col===c}"><i style="background:${h}"></i>${c}</button>`).join("")}</div>`}<h4>${sp?"What should guards know?":"Type"}</h4><div class="mp-qk">${tags.map(t=>`<button type="button" data-t="${t}" class="${a.tags.includes(t)?"on":""}" aria-pressed="${a.tags.includes(t)}">${t}</button>`).join("")}</div><h4>Quick description</h4><input maxlength="80" autocomplete="off" aria-label="Quick description" placeholder="${sp?"Language, condition, other details":"Stripes, logo, brand…"}" value="${esc(a.txt)}"><button type="button" class="mp-bt" data-ok>Done</button>`);
+  const ok=()=>{a.txt=P.querySelector("input").value.trim();if(a.col||a.tags.length||a.txt)f.wear[k]=a;else delete f.wear[k];unpop();done()};
+  P.onkeydown=e=>{if(e.key==="Enter"&&e.target.tagName==="INPUT"){e.preventDefault();ok()}};
+  P.onclick=e=>{const b=e.target.closest("button");if(!b)return;const{c,t}=b.dataset;
+    if(c){a.col=a.col===c?"":c;P.querySelectorAll("[data-c]").forEach(x=>x.setAttribute("aria-pressed",x.dataset.c===a.col))}
+    else if(t){a.tags=a.tags.includes(t)?a.tags.filter(x=>x!==t):[...a.tags,t];const o=a.tags.includes(t);b.classList.toggle("on",o);b.setAttribute("aria-pressed",o)}
+    else if("x" in b.dataset)unpop();else ok()}}
+/* ---------- details, found, close ---------- */
+const UP={report:()=>"Reported",look:()=>"Is looking",found:t=>"Marked found"+(t?`, ${t}`:""),reopen:()=>"Not found, keep searching",close:t=>"Closed"+(t?`, ${t}`:""),note:t=>t};
+function detail(id){
+  const e=S.d?.open.find(x=>x.id===id);if(!e)return shut();
+  const f=e.status==="found",sup=S.d.sup,mine=e.updates.some(u=>u.kind==="look"&&u.by===S.d.me),box=(t,v,c="",s="")=>`<div class="mp-t ${c}"><h4>${t}</h4><div class="mp-v">${esc(v)}</div>${s?`<div class="mp-up">${esc(s)}</div>`:""}</div>`;
+  const h=`${hd(MAG,`Missing: ${e.who}`,`Reported by ${e.by} · ${T(e.at)}`,true)}<div class="mp-d2">${f?box("Marked found",`By ${e.foundBy} at ${T(e.foundAt)}`,"mp-w fd",(e.foundWhere?e.foundWhere+". ":"")+(sup?"Confirm it to close the event.":"Supervisors were notified. One of them has to close the event.")):""}${box("Wearing",e.wearing||"Not given","mp-w")}${box("Last seen",e.stand?`Stand ${e.stand}`:e.loc||"Not given","",e.stand?e.loc:"")}${box("Swimmer",e.swim==="yes"?"Yes":e.swim==="no"?"No":"Not given")}${e.name?box("Name",e.name,"mp-w"):""}${e.special?box("Special considerations",e.special,"mp-w sp"):""}<div class="mp-t mp-w"><h4>Updates <button type="button" class="mp-lnk" data-a="add">Add update</button></h4><div class="mp-up mp-ul">${e.updates.map(u=>`<div><b>${T(u.at)}</b> ${esc(u.by)} · ${esc((UP[u.kind]??UP.note)(u.text))}</div>`).join("")}</div></div></div>${sup?`<button type="button" class="mp-bt gr" data-a="close">Confirm found and close</button>`:f?"":`<button type="button" class="mp-bt gr" data-a="found">Mark as found</button>`}${f?sup?`<button type="button" class="mp-bt o" data-a="reopen">Not found, keep searching</button>`:"":`<button type="button" class="mp-bt o" data-a="look"${mine?" disabled":""}>${mine?"You’re looking":"I’m looking"}</button>`}`;
+  if(S.sheet&&S.ev===id){if(S.sheet._h===h)return;const s=S.sheet.firstElementChild,y=s.scrollTop,a=document.activeElement?.dataset?.a;s.innerHTML=h;S.sheet._h=h;s.scrollTop=y;a&&s.querySelector(`[data-a="${a}"]`)?.focus({preventScroll:true});return}
+  shut();S.back=document.activeElement;S.ev=id;S.sheet=layer("",h,"Missing person details");S.sheet._h=h;
+  S.sheet.firstElementChild.onclick=ev=>{const b=ev.target.closest("button");if(!b)return;const a=b.dataset.a;if("x" in b.dataset)return shut();
+    const cur=S.d?.open.find(x=>x.id===id);if(!cur)return shut();
+    if(a==="add")ask(id,"Add an update",cur.who,"Everyone searching can see it.","Update","Checked Stand 4, not here","Post update","/update","text",true);
+    else if(a==="found")ask(id,"Mark as found?",cur.who,"Supervisors will be notified. The event stays open until a supervisor closes it.","Where were they found? Optional","Stand or location","Yes, mark as found","/found","where");
+    else if(a==="close"){const P=pop(`${hd(MAG,"Close this event?",`${cur.who} · Closing as ${S.d.me}`,true)}<p class="mp-p">This ends the search and takes the alert off everyone’s screen.</p><h4>Closing note. Optional</h4><input maxlength="300" autocomplete="off" aria-label="Closing note" placeholder="Reunited with family at Stand 2">${slider("Slide to close the event")}`);
+      P.onclick=e=>{e.target.closest("[data-x]")&&unpop()};slide(P.querySelector(".mp-sl"),()=>send(P,"/close",{id,note:P.querySelector("input").value},()=>toast("Event closed","Everyone on duty was told to stop searching.")))}
+    else if(a==="look"||a==="reopen"){b.disabled=true;send(S.sheet.firstElementChild,a==="look"?"/update":"/reopen",{id,look:a==="look"}).then(()=>{b.isConnected&&S.d?.open.find(x=>x.id===id)&&a!=="look"&&(b.disabled=false)})}};
+  S.sheet.querySelector("[data-x]").focus({preventScroll:true})}
+function ask(id,t,who,p,lab,ph,go,path,field,need){const P=pop(`${hd(MAG,t,who,false)}<p class="mp-p">${p}</p><h4>${lab}</h4><input maxlength="${need?200:120}" autocomplete="off" aria-label="${lab}" placeholder="${ph}"><button type="button" class="mp-bt gr" data-ok>${go}</button><button type="button" class="mp-bt o" data-x>Cancel</button>`),i=P.querySelector("input");
+  const ok=()=>{if(need&&!i.value.trim())return i.focus();send(P,path,{id,[field]:i.value})};
+  P.onkeydown=e=>{if(e.key==="Enter"&&e.target===i&&need){e.preventDefault();ok()}};
+  P.onclick=e=>{const b=e.target.closest("button");if(b)"x" in b.dataset?unpop():ok()};need&&i.focus()}
+async function send(el,path,body,done){if(S.sending)return;S.sending=true;fail(el);const lg=S.lg,g=el.querySelector("[data-ok]");g&&(g.disabled=true);el.querySelector(".mp-sl")?.classList.add("busy");
+  try{const d=await api(path,body);if(S.pop?.firstElementChild===el)unpop();take(d,lg);done?.()}
+  catch(er){fail(el,er.message);g&&(g.disabled=false);el.querySelector(".mp-sl")?.classList.remove("busy");if(er.status===409||er.status===404){S.at=0;refresh()}}
+  finally{S.sending=false}}
+/* ---------- keeping it fresh ---------- */
+function tick(){if(document.hidden)return;const lg=lgNow();if(!row()&&!S.sheet)return;const every=S.d?.open.length?15e3:6e4;if(lg!==S.lg||Date.now()-S.at>every)refresh()}
+setInterval(tick,5e3);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden&&row())refresh()});
+"serviceWorker" in navigator&&navigator.serviceWorker.addEventListener("message",e=>{if(e.data&&e.data.pushNew&&row())refresh()});
+addEventListener("hashchange",()=>{if(S.sheet&&!/^#my\//.test(location.hash)){unpop();shut()}});
+let q=0;new MutationObserver(()=>{if(q)return;q=requestAnimationFrame(()=>{q=0;const r=row();if(!r)return;if(lgNow()!==S.lg)refresh();else if(!r.querySelector(".mp-btn")||S.d?.open.length&&!document.querySelector(".mp-cards"))paint()})}).observe(document.body,{childList:true,subtree:true});
+/* A tapped alert: /?pa=missing&ev=12 opens that event on the guard's own schedule. */
+(()=>{const u=new URLSearchParams(location.search);if(u.get("pa")!=="missing")return;const ev=Number(u.get("ev"))||0,id=ls("bps-quick-last-id");
+  try{id&&sessionStorage.setItem("ag.cap."+id.toUpperCase(),"1")}catch{}
+  history.replaceState(null,"",location.pathname+location.hash);if(/^[A-Za-z]{0,3}\d{1,4}$/.test(id)&&ls("bps-quick-pin"))location.hash="#my/"+id;
+  let n=0;const t=setInterval(async()=>{if(!row()){++n>480&&clearInterval(t);return}clearInterval(t);await refresh();if(!S.d)await refresh();if(S.d?.open.some(e=>e.id===ev))detail(ev);else{const c=S.d?.closed.find(x=>x.id===ev);S.d&&toast(c?`Closed: ${c.who}, found`:"This event is closed",c?`${c.closedBy} closed it at ${T(c.closedAt)}. Stop searching.`:"There’s nothing more to do.")}},250)})();
+})();
+</script>
 
 </body>
 </html>
