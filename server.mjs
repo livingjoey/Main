@@ -27557,7 +27557,8 @@ async function watchtowerRoute(res, path, ctx = {}) {
     return json(res, 200, wtCleanRange(db2, from, to), { "cache-control": "no-store" });
   }
   if (path === "/store/watchtower/overview" && method === "GET") await Promise.race([wtPullKick(db2, 6e4), new Promise((r) => setTimeout(r, 8e3))]);
-  if (path === "/store/watchtower/overview" && method === "GET") return json(res, 200, wtOverview(db2, new URL(req.url ?? "/", "http://x").searchParams.get("week")), { "cache-control": "no-store" });
+  if (path === "/store/watchtower/overview" && method === "GET") return json(res, 200, { ...wtOverview(db2, new URL(req.url ?? "/", "http://x").searchParams.get("week")), missingOpen: mpOpenCount(db2) }, { "cache-control": "no-store" });
+  if (path === "/store/watchtower/missing" && method === "GET") return json(res, 200, mpLog(db2), { "cache-control": "no-store" });
   if (path === "/store/watchtower/sends" && method === "GET") {
     const rows = all(db2, "SELECT key, form_id, form_name, sent_by, at, status, response_id, error, summary FROM watchtower_sends ORDER BY at DESC LIMIT 50");
     return json(res, 200, { sends: rows.map((r) => ({ key: r.key, formId: r.form_id, formName: r.form_name, by: r.sent_by, at: r.at, status: r.status, responseId: r.response_id, error: r.error, summary: r.summary })) }, { "cache-control": "no-store" });
@@ -28282,9 +28283,19 @@ function mpView(db2, r) {
   const i = JSON.parse(r.info);
   return {
     id: r.id, status: r.status, by: r.by, at: mpIso(r.at), who: mpWho(i), name: i.name, swim: i.swim, wearing: mpWearing(i), special: mpWear(i, "sp"), stand: i.stand, loc: i.loc,
-    foundBy: r.found_by, foundAt: mpIso(r.found_at), foundWhere: r.found_where || "", closedBy: r.closed_by, closedAt: mpIso(r.closed_at),
+    foundBy: r.found_by, foundAt: mpIso(r.found_at), foundWhere: r.found_where || "", closedBy: r.closed_by, closedAt: mpIso(r.closed_at), closeNote: r.close_note || "",
     updates: all(db2, "SELECT by, at, kind, text FROM missing_updates WHERE event = ? ORDER BY id DESC LIMIT 60", r.id).map((u) => ({ by: u.by, at: mpIso(u.at), kind: u.kind, text: u.text }))
   };
+}
+// Admin side: Watchtower Overview > Missing Persons Log (every event, newest first; read only).
+function mpOpenCount(db2) {
+  mpTable(db2);
+  return get(db2, "SELECT COUNT(*) AS n FROM missing_events WHERE status != 'closed'").n;
+}
+function mpLog(db2) {
+  mpTable(db2);
+  const names = new Map(gpPeople(db2).map((p) => [String(p.lgNumber ?? "").toUpperCase(), String(p.name ?? "")]));
+  return { events: all(db2, "SELECT * FROM missing_events ORDER BY id DESC LIMIT 1000").map((r) => ({ ...mpView(db2, r), day: beachToday(new Date(mpIso(r.at))), byName: names.get(r.by) ?? "", closedName: names.get(r.closed_by) ?? "" })) };
 }
 // Who is on duty today: on the published schedule and not logged sick. If this week isn't published nobody can be
 // ruled out, so everyone counts. If no supervisor is on duty, every supervisor does: someone has to close the event.
