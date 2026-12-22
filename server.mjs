@@ -27557,7 +27557,8 @@ async function watchtowerRoute(res, path, ctx = {}) {
     return json(res, 200, wtCleanRange(db2, from, to), { "cache-control": "no-store" });
   }
   if (path === "/store/watchtower/overview" && method === "GET") await Promise.race([wtPullKick(db2, 6e4), new Promise((r) => setTimeout(r, 8e3))]);
-  if (path === "/store/watchtower/overview" && method === "GET") return json(res, 200, wtOverview(db2, new URL(req.url ?? "/", "http://x").searchParams.get("week")), { "cache-control": "no-store" });
+  if (path === "/store/watchtower/overview" && method === "GET") return json(res, 200, { ...wtOverview(db2, new URL(req.url ?? "/", "http://x").searchParams.get("week")), missingOpen: mpOpenCount(db2) }, { "cache-control": "no-store" });
+  if (path === "/store/watchtower/missing" && method === "GET") return json(res, 200, mpLog(db2), { "cache-control": "no-store" });
   if (path === "/store/watchtower/sends" && method === "GET") {
     const rows = all(db2, "SELECT key, form_id, form_name, sent_by, at, status, response_id, error, summary FROM watchtower_sends ORDER BY at DESC LIMIT 50");
     return json(res, 200, { sends: rows.map((r) => ({ key: r.key, formId: r.form_id, formName: r.form_name, by: r.sent_by, at: r.at, status: r.status, responseId: r.response_id, error: r.error, summary: r.summary })) }, { "cache-control": "no-store" });
@@ -27729,11 +27730,11 @@ var pushForget = (db2, g) => run(db2, "DELETE FROM push_state WHERE k LIKE ? OR 
 // Watch-friendly extras (Joey picked style B, 2026-12-19): today/tomorrow alerts replace their older card, one action chip
 // on Android/Wear OS (iPhone ignores it), high urgency for overdue and same-day changes.
 var PUSH_TAG = { today: "today", sched: "tmrw", sv_overdue: "sv_overdue" };
-var PUSH_ACT = { logs: "Open log", overdue: "Open log", clean: "Open log", today: "My schedule", sched: "My schedule", timeoff: "My schedule", sv_fleet: "Open Fleet", sv_daily: "Open schedule", sv_sched: "Open schedule", sv_overdue: "Open Watchtower", sv_tor: "Open requests", sv_dispute: "Open Watchtower", gear: "Sign for it", proj: "Open Projects" };
-var PUSH_HIGH = /* @__PURE__ */ new Set(["overdue", "message", "today", "sv_overdue"]);
+var PUSH_ACT = { logs: "Open log", overdue: "Open log", clean: "Open log", today: "My schedule", sched: "My schedule", timeoff: "My schedule", sv_fleet: "Open Fleet", sv_daily: "Open schedule", sv_sched: "Open schedule", sv_overdue: "Open Watchtower", sv_tor: "Open requests", sv_dispute: "Open Watchtower", gear: "Sign for it", missing: "Open", proj: "Open Projects" };
+var PUSH_HIGH = /* @__PURE__ */ new Set(["missing", "overdue", "message", "today", "sv_overdue"]);
 async function pushSend(db2, { type, guards, title, body: text, url = "/", by = "", tag = "", act = "" }) {
   tag = tag || PUSH_TAG[type] || "", act = act || PUSH_ACT[type] || "";
-  const R = pushRules(db2), always = type === "message" || type === "test";
+  const R = pushRules(db2), always = type === "message" || type === "test" || type === "missing";
   if (!always && (!R.enabled || !type.startsWith("sv_") && R.types[type === "clean" ? "logs" : type] === false)) return null;
   let ids = [...new Set(guards.map((g) => String(g).toUpperCase()))];
   if (type.startsWith("sv_")) ids = ids.filter((g) => R.svg[g]?.[type.slice(3)] === true);
@@ -28211,6 +28212,7 @@ self.addEventListener("push", (e) => {
   if (d.act) o.actions = [{ action: "open", title: d.act }];
   if (d.tag) { o.tag = d.tag; o.renotify = true; }
   e.waitUntil(self.registration.showNotification(d.title || "Beach Patrol", o));
+  self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((ws) => ws.forEach((c) => c.postMessage({ pushNew: true }))).catch(() => {});
 });
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();
@@ -28228,6 +28230,162 @@ self.addEventListener("notificationclick", (e) => {
   })());
 });
 `;
+
+// ---------- Missing person (Joey 2026-12-22): yellow button beside the guard's ID pill ----------
+// A report alerts everyone on duty, supervisors (B units) included. A guard's "Mark as found" only tells supervisors
+// and the event stays open; only a supervisor can close it (or send everyone back to searching). These alerts ignore
+// the alert rules and each phone's switches. The person's name and special
+// considerations are never put in a push (it shows on lock screens).
+var MP_KINDS = ["hat", "top", "bot", "oth", "sp"];
+var mpReady = /* @__PURE__ */ new WeakSet();
+function mpTable(db2) {
+  if (mpReady.has(db2)) return;
+  db2.exec(`CREATE TABLE IF NOT EXISTS missing_events (id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL UNIQUE, status TEXT NOT NULL DEFAULT 'live', by TEXT NOT NULL, at TEXT NOT NULL DEFAULT (datetime('now')), info TEXT NOT NULL,
+    found_by TEXT, found_at TEXT, found_where TEXT, closed_by TEXT, closed_at TEXT, close_note TEXT)`);
+  db2.exec("CREATE TABLE IF NOT EXISTS missing_updates (id INTEGER PRIMARY KEY AUTOINCREMENT, event INTEGER NOT NULL, by TEXT NOT NULL, at TEXT NOT NULL DEFAULT (datetime('now')), kind TEXT NOT NULL, text TEXT NOT NULL DEFAULT '')");
+  db2.exec("CREATE INDEX IF NOT EXISTS missing_updates_event ON missing_updates (event)");
+  mpReady.add(db2);
+}
+var mpStr = (v, n) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, n);
+var mpIso = (t) => t ? `${String(t).replace(" ", "T")}Z` : null;
+function mpInfo(b) {
+  const age = b.age === "Under 1" ? "Under 1" : /^\d{1,3}$/.test(String(b.age ?? "")) && Number(b.age) <= 120 ? String(Number(b.age)) : "";
+  const wear = {};
+  for (const k of MP_KINDS) {
+    const w = b.wear?.[k];
+    if (!w || typeof w !== "object") continue;
+    const x = { col: k === "sp" ? "" : mpStr(w.col, 12), tags: (Array.isArray(w.tags) ? w.tags : []).slice(0, 6).map((t) => mpStr(t, 30)).filter(Boolean), txt: mpStr(w.txt, 80) };
+    if (x.col || x.tags.length || x.txt) wear[k] = x;
+  }
+  const stand = Math.round(Number(b.stand));
+  return { age, name: mpStr(b.name, 80), sex: ["male", "female"].includes(b.sex) ? b.sex : "", swim: ["yes", "no"].includes(b.swim) ? b.swim : "", wear, stand: stand >= 1 && stand <= 99 ? stand : null, loc: mpStr(b.loc, 120) };
+}
+function mpWho(i) {
+  const n = i.age === "Under 1" ? 0 : i.age === "" ? null : Number(i.age);
+  const m = i.sex === "male", f = i.sex === "female";
+  const w = n === null ? m ? "male" : f ? "female" : "person" : n === 0 ? m ? "baby boy" : f ? "baby girl" : "baby" : n < 13 ? m ? "boy" : f ? "girl" : "child" : n < 18 ? m ? "teen boy" : f ? "teen girl" : "teen" : m ? "man" : f ? "woman" : "adult";
+  return n ? `${w}, ${n}` : i.age === "Under 1" ? `${w}, under 1` : w;
+}
+function mpWear(i, k) {
+  const w = i.wear?.[k];
+  if (!w) return "";
+  const t = w.tags.join(", ");
+  return [[w.col, w.col && t ? t.toLowerCase() : t].filter(Boolean).join(" "), w.txt].filter(Boolean).join(", ");
+}
+function mpWearing(i) {
+  const label = { hat: " hat", top: " top", bot: " bottoms", oth: "" };
+  const t = ["hat", "top", "bot", "oth"].map((k) => { const s = mpWear(i, k), w = i.wear?.[k]; return !s ? "" : w.tags.length || !label[k] ? s : w.col && !w.txt ? s + label[k] : `${label[k].trim()}: ${s}`; }).filter(Boolean).map((s, n) => n ? s.charAt(0).toLowerCase() + s.slice(1) : s).join("; ");
+  return t ? t.charAt(0).toUpperCase() + t.slice(1) : "";
+}
+var mpSeen = (i) => [i.stand ? `Stand ${i.stand}` : "", i.loc].filter(Boolean).join(", ");
+var mpTime = (t) => new Date(mpIso(t)).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/New_York" });
+function mpView(db2, r) {
+  const i = JSON.parse(r.info);
+  return {
+    id: r.id, status: r.status, by: r.by, at: mpIso(r.at), who: mpWho(i), name: i.name, swim: i.swim, wearing: mpWearing(i), special: mpWear(i, "sp"), stand: i.stand, loc: i.loc,
+    foundBy: r.found_by, foundAt: mpIso(r.found_at), foundWhere: r.found_where || "", closedBy: r.closed_by, closedAt: mpIso(r.closed_at), closeNote: r.close_note || "",
+    updates: all(db2, "SELECT by, at, kind, text FROM missing_updates WHERE event = ? ORDER BY id DESC LIMIT 60", r.id).map((u) => ({ by: u.by, at: mpIso(u.at), kind: u.kind, text: u.text }))
+  };
+}
+// Admin side: Watchtower Overview > Missing Persons Log (every event, newest first; read only).
+function mpOpenCount(db2) {
+  mpTable(db2);
+  return get(db2, "SELECT COUNT(*) AS n FROM missing_events WHERE status != 'closed'").n;
+}
+function mpLog(db2) {
+  mpTable(db2);
+  const names = new Map(gpPeople(db2).map((p) => [String(p.lgNumber ?? "").toUpperCase(), String(p.name ?? "")]));
+  return { events: all(db2, "SELECT * FROM missing_events ORDER BY id DESC LIMIT 1000").map((r) => ({ ...mpView(db2, r), day: beachToday(new Date(mpIso(r.at))), byName: names.get(r.by) ?? "", closedName: names.get(r.closed_by) ?? "" })) };
+}
+// Who is on duty today: on the published schedule and not logged sick. If this week isn't published nobody can be
+// ruled out, so everyone counts. If no supervisor is on duty, every supervisor does: someone has to close the event.
+function mpDuty(db2) {
+  const ctx = pushCtx(db2), today = beachToday(), ids = /* @__PURE__ */ new Set();
+  const people = ctx.people.filter((p) => p.active !== false && p.lgNumber);
+  const lg = (p) => String(p.lgNumber).toUpperCase();
+  const sick = new Set(Object.values(readDoc(db2, "weeks", weekStartOf(today))?.dailyChanges ?? {}).filter((c) => c && c.date === today && c.kind === "sick").map((c) => String(c.personnelId)));
+  for (const p of people) { const a = ctx.asg(p, today); if (a === null || a.length && !sick.has(String(p.id))) ids.add(lg(p)); }
+  const sups = people.map(lg).filter(pushIsSv), on = sups.filter((g) => ids.has(g));
+  const sv = on.length ? on : sups;
+  return { all: [.../* @__PURE__ */ new Set([...ids, ...sv])], sv, on: ids };
+}
+function mpAlert(db2, r, guards, title, text, by) {
+  const to = guards.filter((g) => g !== by);
+  pushSend(db2, { type: "missing", guards: to, title: pushClip(title, 110), body: pushClip(text, 300), url: `/?pa=missing&ev=${r.id}`, by, tag: `missing-${r.id}` }).catch((e) => console.warn("Missing person alert failed:", e?.message ?? e));
+  const ids = to.length ? all(db2, `SELECT DISTINCT guard FROM push_subs WHERE guard IN (${to.map(() => "?").join(",")})`, ...to).length : 0;
+  return { people: to.length, phones: ids };
+}
+async function mpPublic(res, path, db2, req, method, gid) {
+  mpTable(db2);
+  const nc = { "cache-control": "no-store" };
+  if (!gpPersonByLg(db2, gid)) return json(res, 404, { error: "We couldn't find that ID." }, nc);
+  const sup = pushIsSv(gid), duty = mpDuty(db2);
+  const sees = (r) => sup || duty.on.has(gid) || r.by === gid;
+  const state = (extra = {}) => {
+    const open = all(db2, "SELECT * FROM missing_events WHERE status != 'closed' ORDER BY id DESC LIMIT 20").filter(sees).map((r) => mpView(db2, r));
+    const closed = all(db2, "SELECT * FROM missing_events WHERE status = 'closed' AND closed_at >= datetime('now', '-30 minutes') ORDER BY id DESC LIMIT 10").filter(sees).map((r) => ({ id: r.id, who: mpWho(JSON.parse(r.info)), closedBy: r.closed_by, closedAt: mpIso(r.closed_at) }));
+    const num = (a) => Number(String(a.displayName ?? a.label ?? a.code ?? "").match(/(\d+)\s*$/)?.[1] ?? 0);
+    const stands = [...new Set(all(db2, "SELECT data FROM app_docs WHERE collection = 'assignments' AND data IS NOT NULL").map((r) => JSON.parse(r.data)).filter((a) => a.active !== false && a.kind === "stand").map(num).filter(Boolean))].sort((a, b) => a - b);
+    const mine = wtGuardAsg(db2, gid, beachToday()).find((a) => a.kind === "stand");
+    return json(res, 200, { me: gid, sup, open, closed, stands, stand: mine ? num(mine) || null : null, ...extra }, nc);
+  };
+  if (method === "GET") return state();
+  const b = await body(req);
+  const note = (id, kind, text = "") => run(db2, "INSERT INTO missing_updates (event, by, kind, text) VALUES (?, ?, ?, ?)", id, gid, kind, text);
+  if (path === "/public/missing/report") {
+    const key = String(b.key ?? "");
+    if (!/^[A-Za-z0-9-]{8,60}$/.test(key)) throw new HttpErr(400, "Reload the page and try again.");
+    // A resend after a dropped connection must not make a second event.
+    const had = get(db2, "SELECT id, by FROM missing_events WHERE key = ?", key);
+    if (had) { if (had.by !== gid) throw new HttpErr(409, "Reload the page and try again."); return state({ id: had.id, again: true }); }
+    if (get(db2, "SELECT COUNT(*) AS n FROM missing_events WHERE by = ? AND at >= datetime('now', '-10 minutes')", gid).n >= 5) throw new HttpErr(429, "That's a lot of reports in a few minutes. Radio a supervisor.");
+    const i = mpInfo(b);
+    const id = Number(run(db2, "INSERT INTO missing_events (key, by, info) VALUES (?, ?, ?)", key, gid, JSON.stringify(i)).lastId);
+    note(id, "report");
+    const seen = mpSeen(i), text = [mpWearing(i), i.swim === "no" ? "Not a swimmer" : i.swim === "yes" ? "Swimmer" : ""].filter(Boolean).join(". ");
+    const sent = mpAlert(db2, { id }, duty.all, `Missing: ${mpWho(i)}${i.stand ? `, Stand ${i.stand}` : ""}`, [text, i.loc ? `Last seen ${seen}` : ""].filter(Boolean).join(". ") || `Reported by ${gid}. Open for details.`, gid);
+    return state({ id, sent });
+  }
+  const r = get(db2, "SELECT * FROM missing_events WHERE id = ?", Number(b.id) || 0);
+  if (!r || !sees(r)) throw new HttpErr(404, "We couldn't find that report.");
+  if (r.status === "closed") throw new HttpErr(409, `${r.closed_by} already closed this event.`);
+  const who = mpWho(JSON.parse(r.info));
+  if (path === "/public/missing/update") {
+    if (b.look === true) {
+      if (!get(db2, "SELECT id FROM missing_updates WHERE event = ? AND by = ? AND kind = 'look'", r.id, gid)) note(r.id, "look");
+      return state();
+    }
+    const text = mpStr(b.text, 200);
+    if (!text) throw new HttpErr(400, "Type an update first.");
+    if (get(db2, "SELECT COUNT(*) AS n FROM missing_updates WHERE event = ?", r.id).n >= 500) throw new HttpErr(429, "This event has too many updates. Use the radio.");
+    note(r.id, "note", text);
+    return state();
+  }
+  if (path === "/public/missing/found") {
+    const where = mpStr(b.where, 120);
+    // Two guards can tap this at once: only the first one counts and alerts.
+    const n = run(db2, "UPDATE missing_events SET status = 'found', found_by = ?, found_at = datetime('now'), found_where = ? WHERE id = ? AND status = 'live'", gid, where, r.id).changes;
+    if (!n) return state();
+    note(r.id, "found", where);
+    mpAlert(db2, r, duty.sv, `Marked found: ${who}`, `${gid} at ${mpTime(new Date().toISOString().slice(0, 19).replace("T", " "))}${where ? `, ${where}` : ""}. Confirm and close the event.`, gid);
+    return state();
+  }
+  if (!sup) throw new HttpErr(403, "Only a supervisor can do that.");
+  if (path === "/public/missing/reopen") {
+    const n = run(db2, "UPDATE missing_events SET status = 'live', found_by = NULL, found_at = NULL, found_where = NULL WHERE id = ? AND status = 'found'", r.id).changes;
+    if (!n) return state();
+    note(r.id, "reopen");
+    mpAlert(db2, r, duty.all, `Still missing: ${who}`, `${gid} reopened the search. Keep looking.`, gid);
+    return state();
+  }
+  const text = mpStr(b.note, 300);
+  const n = run(db2, "UPDATE missing_events SET status = 'closed', closed_by = ?, closed_at = datetime('now'), close_note = ? WHERE id = ? AND status != 'closed'", gid, text, r.id).changes;
+  if (n) {
+    note(r.id, "close", text);
+    mpAlert(db2, r, [.../* @__PURE__ */ new Set([...duty.all, r.by])], `Closed: ${who}, found`, `${gid} closed the event. Stop searching.`, gid);
+  }
+  return state();
+}
 
 // Time off requests (Joey 2026-12-19): guards ask from the View menu; admins approve or deny in Time Off.
 // Requests live in their own table until approved, so Auto-Fill and staffing never see a pending one.
@@ -29139,7 +29297,7 @@ function createHostedServer(db2, opts) {
         return json(res, 502, { error: "Conditions are unavailable right now." }, { "cache-control": "no-store" });
       }
     }
-    if ((path === "/public/schedule" || path === "/public/agency" || path === "/public/week" || path === "/public/training" || path === "/public/training/captain" || path === "/public/training/history" || path === "/public/watchtower/form" || path === "/public/watchtower/options" || path === "/public/watchtower/crew" || path === "/public/watchtower/last" || path === "/public/watchtower/fleet" || path === "/public/watchtower/me") && method === "GET" || path === "/public/pin" && method === "GET" || path.startsWith("/public/push/") && (method === "GET" || method === "POST") || (path === "/public/tor" || path === "/public/tor/new" || path === "/public/tor/cancel") && (method === "GET" || method === "POST") || path === "/public/gear" && method === "GET" || path === "/public/gear/sign" && method === "POST" || (path === "/public/training/log" || path === "/public/training/skill" || path === "/public/training/undo" || path === "/public/watchtower/send" || path === "/public/watchtower/dispute" || path === "/public/pin/setup") && method === "POST") {
+    if ((path === "/public/schedule" || path === "/public/agency" || path === "/public/week" || path === "/public/training" || path === "/public/training/captain" || path === "/public/training/history" || path === "/public/watchtower/form" || path === "/public/watchtower/options" || path === "/public/watchtower/crew" || path === "/public/watchtower/last" || path === "/public/watchtower/fleet" || path === "/public/watchtower/me") && method === "GET" || path === "/public/pin" && method === "GET" || path.startsWith("/public/push/") && (method === "GET" || method === "POST") || (path === "/public/tor" || path === "/public/tor/new" || path === "/public/tor/cancel") && (method === "GET" || method === "POST") || path === "/public/gear" && method === "GET" || path === "/public/gear/sign" && method === "POST" || path === "/public/missing" && method === "GET" || /^\/public\/missing\/(report|update|found|reopen|close)$/.test(path) && method === "POST" || (path === "/public/training/log" || path === "/public/training/skill" || path === "/public/training/undo" || path === "/public/watchtower/send" || path === "/public/watchtower/dispute" || path === "/public/pin/setup") && method === "POST") {
       if (method === "POST" && req.headers["x-requested-with"] !== "bps") throw new HttpErr(403, "Request refused.");
       const ip = String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "").split(",").pop().trim();
       const now = Date.now();
@@ -29177,6 +29335,7 @@ function createHostedServer(db2, opts) {
         return json(res, 200, snap, { "cache-control": "no-store" });
       }
       if (path.startsWith("/public/watchtower/")) return watchtowerPublic(res, path, url, db2, req, method);
+      if (path === "/public/missing" || path.startsWith("/public/missing/")) return mpPublic(res, path, db2, req, method, normaliseId(String(req.headers["x-guard-id"] ?? url.searchParams.get("id") ?? "").slice(0, 12)));
       if (path === "/public/gear" || path.startsWith("/public/gear/")) return giPublic(res, path, url, db2, req, method, normaliseId(String(req.headers["x-guard-id"] ?? url.searchParams.get("id") ?? "").slice(0, 12)));
       if (path === "/public/tor" || path.startsWith("/public/tor/")) return torPublic(res, path, url, db2, req, method, normaliseId(String(req.headers["x-guard-id"] ?? url.searchParams.get("id") ?? "").slice(0, 12)));
       if (path.startsWith("/public/push/")) return pushPublic(res, path, url, db2, req, method, normaliseId(String(req.headers["x-guard-id"] ?? url.searchParams.get("id") ?? "").slice(0, 12)));
