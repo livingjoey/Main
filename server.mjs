@@ -27234,6 +27234,30 @@ function lsToday(S, date = beachToday(), now = lsNowHM()) {
   }
   return o;
 }
+// Why a guard is not working a whole day: [state, reason], or null. onPost = still on a post that day, chg = their
+// daily changes and toff = their time off for that day.
+function lsAway(onPost, chg, toff) {
+  const sick = chg.find((c) => c.kind === "sick"), out = chg.find((c) => c.kind === "out");
+  if (sick && (!onPost || sick.whole !== false)) return ["sick", "Sick"];
+  if (out && (!onPost || !["Late In", "Early Out"].includes(out.reason))) return ["out", wtStr(out.reason || "Out", 60)];
+  const away = toff.find((t) => !["extra_workday", "swap_in"].includes(t.type));
+  return away ? ["toff", away.type === "swap_off" ? "Swapped off" : PUSH_TOFF[away.type] ?? "Time off"] : null;
+}
+// Training Log in the guard's due list (Joey 2026-12-22): due on the days ticked in the Log schedule when the guard is
+// working, until they log any workout or skill that beach day (in the hub or in Watchtower). Null while training is off.
+function trainToday(db2, gid) {
+  if (readDoc(db2, "config", "training")?.enabled !== true) return null;
+  const today = beachToday(), id = String(gid ?? "").trim().toUpperCase(), on = lsDayOn(logSched(db2), "training", today);
+  const docs = (c) => all(db2, "SELECT data FROM app_docs WHERE collection = ? AND data IS NOT NULL", c).map((r) => JSON.parse(r.data));
+  const p = docs("personnel").find((x) => String(x.lgNumber ?? "").toUpperCase() === id);
+  const isMe = (e) => e && p && String(e.personnelId) === String(p.id);
+  const w = readDoc(db2, "weeks", weekStartOf(today));
+  const need = wtGuardAsg(db2, id, today).length > 0 && !lsAway(true, Object.values(w?.dailyChanges ?? {}).filter((c) => isMe(c) && c.date === today), docs("timeoff").filter((t) => isMe(t) && t.startDate <= today && t.endDate >= today));
+  const hub = ["training_logs", "training_skill_logs"].some((tb) => all(db2, `SELECT created_at FROM ${tb} WHERE guard = ? AND created_at >= datetime('now', '-2 day')`, id).some((r) => wtDayOf(String(r.created_at).replace(" ", "T") + "Z")?.day === today));
+  const wt = hub ? null : wttRows(db2, today, today, id);
+  const done = hub || wt.physical.length + wt.skills.length > 0;
+  return { on, need, done, due: on && need && !done };
+}
 async function logSchedRoute(res, db2, method, req) {
   if (method === "GET") return json(res, 200, { sched: logSched(db2), defaults: lsDefaults(db2), today: beachToday() }, { "cache-control": "no-store" });
   const b = await body(req);
@@ -27539,14 +27563,12 @@ function logReport(db2, pid, me) {
     const on = w ? Object.values(w.entries ?? {}).filter((e) => isMe(e) && e.date === d) : [];
     const chg = w ? Object.values(w.dailyChanges ?? {}).filter((c) => isMe(c) && c.date === d) : [];
     const asgOf = (es) => [...new Map(es.map((e) => slotAsg.get(String(e.slotId))).filter(Boolean).map((a) => [String(a.id ?? a._id), a])).values()];
-    const mine = asgOf(on), sick = chg.find((c) => c.kind === "sick"), out = chg.find((c) => c.kind === "out");
-    const tod = toff.filter((t) => t.startDate <= d && t.endDate >= d), away = tod.find((t) => !["extra_workday", "swap_in"].includes(t.type));
+    const mine = asgOf(on);
+    const tod = toff.filter((t) => t.startDate <= d && t.endDate >= d);
     const offDay = !tod.some((t) => t.type === "swap_in" || t.type === "extra_workday") && arDaysOff(p, d).has(arDow(d));
-    const outAll = out && !["Late In", "Early Out"].includes(out.reason);
     let s = "none", why = "";
-    if (sick && (!on.length || sick.whole !== false)) { s = "sick"; why = "Sick"; }
-    else if (out && (!on.length || outAll)) { s = "out"; why = wtStr(out.reason || "Out", 60); }
-    else if (away) { s = "toff"; why = away.type === "swap_off" ? "Swapped off" : PUSH_TOFF[away.type] ?? "Time off"; }
+    const gone = lsAway(on.length > 0, chg, tod);
+    if (gone) [s, why] = gone;
     else if (mine.length) s = "work";
     else if (w && offDay) { s = "off"; why = "Regular day off"; }
     const need = {};
@@ -29771,6 +29793,8 @@ function createHostedServer(db2, opts) {
       result.trainingOn = (readDoc(db2, "config", "training") ?? {}).enabled === true;
       result.wtForms = wtKeys().id && wtKeys().secret ? wtGuardForms(db2) : [];
       if (result.found && result.wtForms.length) result.wtToday = wtGuardToday(db2, normaliseId(id2));
+      const training = result.found ? trainToday(db2, normaliseId(id2)) : null;
+      if (training) result.wtToday = { ...result.wtToday ?? { date: beachToday() }, training };
       return json(res, result.found ? 200 : 404, result, { "cache-control": "no-store" });
     }
     if (!path.startsWith("/auth/") && !path.startsWith("/store/")) return json(res, 404, { error: "Not found." });
