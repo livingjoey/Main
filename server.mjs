@@ -26726,8 +26726,12 @@ var WT_CHECKOUT_SQUADS = ["4", "11"];
 // Logs pulled from Watchtower itself (Joey 2026-12-18): responses to the guard log forms, including ones sent straight in Watchtower.
 // The day comes from the log's own Date answer (else Watchtower's created time), in beach time. The guard is matched by the
 // sender (or the first Name answer) against personnel's linked Watchtower ID, then by name. Hub sends are matched by response id and kept once.
+var wtRespReady = /* @__PURE__ */ new WeakSet();
 function wtRespTable(db2) {
   db2.exec("CREATE TABLE IF NOT EXISTS watchtower_responses (id TEXT PRIMARY KEY, form_id TEXT NOT NULL, form_name TEXT, day TEXT, at TEXT, lg TEXT, wt_user TEXT, wt_name TEXT, seen TEXT NOT NULL DEFAULT (datetime('now')))");
+  if (wtRespReady.has(db2)) return;
+  try { db2.exec("ALTER TABLE watchtower_responses ADD COLUMN answers TEXT"); } catch {}
+  wtRespReady.add(db2);
 }
 var wtNmz = (v) => String(v ?? "").toLowerCase().replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
 function wtPersonFor(people, u) {
@@ -26765,7 +26769,7 @@ function wtPullStore(db2, f, people, d) {
     const names = items.filter((i) => i.type === "users").flatMap((i) => Array.isArray(i.value) ? i.value : []);
     let u = r.submittedBy, p = wtPersonFor(people, u);
     if (!p && names[0]) { u = names[0]; p = wtPersonFor(people, u); }
-    run(db2, "INSERT OR REPLACE INTO watchtower_responses (id, form_id, form_name, day, at, lg, wt_user, wt_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", wtStr(r.id, 100), f.id, wtStr(r.formName ?? f.name, 200), when.day, when.at, p ? String(p.lgNumber).toUpperCase() : "", wtStr(u?.id ?? "", 100), wtStr(u?.name ?? "", 120));
+    run(db2, "INSERT OR REPLACE INTO watchtower_responses (id, form_id, form_name, day, at, lg, wt_user, wt_name, answers) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", wtStr(r.id, 100), f.id, wtStr(r.formName ?? f.name, 200), when.day, when.at, p ? String(p.lgNumber).toUpperCase() : "", wtStr(u?.id ?? "", 100), wtStr(u?.name ?? "", 120), f.report ? JSON.stringify(r.answers ?? []) : null);
   }
   return rows.length;
 }
@@ -26783,7 +26787,7 @@ async function wtPull(db2) {
   // Forms linked from the LT Checklist: read too, so one done straight in Watchtower checks its item.
   for (const item of Object.keys(LT_FORMS)) {
     const lf = ltForm(db2, item);
-    lf && !forms.some((f) => f.id === lf.id) && forms.push(lf);
+    lf && !forms.some((f) => f.id === lf.id) && forms.push({ ...lf, report: LT_FORMS[item].report === true });
   }
   const people = all(db2, "SELECT data FROM app_docs WHERE collection = 'personnel' AND data IS NOT NULL").map((r) => JSON.parse(r.data)).filter((p) => p.lgNumber).sort((a, b) => (b.active !== false) - (a.active !== false));
   const now = Date.now(), since = wtIso(now - 9 * 864e5), pause = () => new Promise((r) => setTimeout(r, 150));
@@ -26850,16 +26854,16 @@ function wtPullKick(db2, maxAgeMs = 18e4) {
 function wtLogRows(db2, formId, fromDay = addDays(beachToday(), -3)) {
   wtTable(db2); wtRespTable(db2);
   const out = [], ids = new Set();
-  for (const r of all(db2, "SELECT at, sent_by, body, response_id, status FROM watchtower_sends WHERE form_id = ? AND status IN ('sent', 'unknown', 'sending') AND at >= datetime(?, '-2 day')", formId, fromDay)) {
+  for (const r of all(db2, "SELECT key, at, sent_by, body, response_id, status FROM watchtower_sends WHERE form_id = ? AND status IN ('sent', 'unknown', 'sending') AND at >= datetime(?, '-2 day')", formId, fromDay)) {
     let cdt = null;
     try { cdt = JSON.parse(r.body ?? "{}").creationDateTime ?? null; } catch {}
     const w = (cdt && wtDayOf(cdt)) || wtDayOf(String(r.at).replace(" ", "T") + "Z");
     if (r.response_id) ids.add(String(r.response_id));
-    w && out.push({ by: String(r.sent_by ?? "").toUpperCase(), day: w.day, at: w.at, src: "hub", sent: r.status === "sent" });
+    w && out.push({ by: String(r.sent_by ?? "").toUpperCase(), day: w.day, at: w.at, src: "hub", key: r.key, sent: r.status === "sent" });
   }
   for (const r of all(db2, "SELECT id, day, at, lg, wt_name FROM watchtower_responses WHERE form_id = ? AND day >= ?", formId, fromDay)) {
     if (ids.has(String(r.id))) continue;
-    out.push({ by: String(r.lg ?? "").toUpperCase(), day: r.day, at: r.at, src: "wt", wtName: r.wt_name });
+    out.push({ by: String(r.lg ?? "").toUpperCase(), day: r.day, at: r.at, src: "wt", id: r.id, wtName: r.wt_name });
   }
   return out.sort((a, b) => String(a.at).localeCompare(String(b.at)));
 }
@@ -28769,7 +28773,11 @@ async function mpPublic(res, path, db2, req, method, gid) {
 var LT_ITEMS = [["assign", "Update Assignments for the Day"], ["roster", "Daily Roster (ECC)"], ["open", "Open Stands (Watchtower)"], ["mote", "Mote Marine Report"], ["ltlog", "Daily LT Log"], ["close", "Close Stands (Watchtower)"], ["oos", "Out Of Service"]];
 // Items filled out as a Watchtower form (Joey 2026-12-22): item id -> the form, found by name in Watchtower's form list.
 // Sending it, or doing it straight in Watchtower, checks the item. To link another item, add a line here.
-var LT_FORMS = { ltlog: { name: "BP Leadership Daily Updates", re: /leadership/i } };
+// report: the captain can open its answers from the weekly log, so they are kept when the form is read from Watchtower.
+var LT_FORMS = {
+  mote: { name: "M.O.T.E. - Conditions Report", re: /\bm\.?\s?o\.?\s?t\.?\s?e\b/i, report: true },
+  ltlog: { name: "BP Leadership Daily Updates", re: /leadership/i }
+};
 var ltFormMemo = /* @__PURE__ */ new Map();
 function ltForm(db2, item) {
   const L = Object.hasOwn(LT_FORMS, item) ? LT_FORMS[item] : null;
@@ -28812,6 +28820,36 @@ function ltSent(db2, from, to) {
   }
   return out;
 }
+// The answers of every form sent for one item on one day, as [{ q, a }] in the form's order (Joey 2026-12-22, "See report").
+// A hub send keeps only ids, so its questions (and picked names) are looked up in Watchtower.
+async function ltReports(db2, item, day) {
+  const f = ltForm(db2, item);
+  if (!f) return [];
+  const rows = wtLogRows(db2, f.id, day).filter((r) => r.day === day && (r.src === "wt" || r.sent));
+  if (!rows.length) return [];
+  let form = null;
+  try { form = await wtFormDetail(f.id); } catch (e) { console.warn("Form questions for a report failed:", e?.message ?? e); }
+  const info = new Map((form?.fields ?? []).flatMap((x) => x.items.map((i) => [i.id, { q: i.label || x.title, rec: i.type === "users" || i.type === "positions" || i.type === "assets" }])));
+  const out = [];
+  for (const r of rows) {
+    let answers = null;
+    try {
+      answers = r.src === "hub" ? JSON.parse(get(db2, "SELECT body FROM watchtower_sends WHERE key = ?", r.key)?.body ?? "{}").answers : JSON.parse(get(db2, "SELECT answers FROM watchtower_responses WHERE id = ?", r.id)?.answers ?? "null");
+    } catch {}
+    const list = [];
+    for (const a of Array.isArray(answers) ? answers : []) for (const i of Array.isArray(a?.items) ? a.items : []) {
+      const it = info.get(String(i?.itemId ?? i?.id ?? "")), vals = (Array.isArray(i?.value) ? i.value : [i?.value]).filter((v) => v !== null && v !== void 0 && v !== "");
+      if (!vals.length) continue;
+      let names = null;
+      if (it?.rec && vals.some((v) => v && typeof v === "object" && !(v.name ?? v.label))) try { names = new Map((await wtOptions(f.id, String(i.itemId ?? i.id))).map((o) => [o.id, o.name])); } catch {}
+      const isDate = i.type === "dateTime" || vals.every((v) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(v));
+      const text = vals.map((v) => v && typeof v === "object" ? v.name ?? v.label ?? names?.get(String(v.id)) ?? "" : v === true ? "Yes" : v === false ? "No" : isDate ? wtDayOf(v)?.at ?? String(v) : String(v)).filter(Boolean).join(", ");
+      text && list.push({ q: wtStr(i.label || it?.q || a?.title || "", 200), a: wtStr(text, 4e3), ...isDate ? { date: true } : {} });
+    }
+    out.push({ by: r.by || r.wtName || "Watchtower", at: r.src === "wt" && /T12:00:00\.000Z$/.test(r.at) ? null : r.at, src: r.src, answers: list });
+  }
+  return out;
+}
 var ltReady = /* @__PURE__ */ new WeakSet();
 function ltTable(db2) {
   if (ltReady.has(db2)) return;
@@ -28834,8 +28872,14 @@ async function ltPublic(res, path, url, db2, req, method, gid) {
   const nc = { "cache-control": "no-store" };
   const me = pushIsSv(gid) ? gpPersonByLg(db2, gid) : null;
   if (!me) return json(res, 403, { error: "The LT Checklist is for supervisors only." }, nc);
-  const captain = me.captain === true, items = LT_ITEMS.map(([id, label]) => ({ id, label, form: Object.hasOwn(LT_FORMS, id) }));
+  const captain = me.captain === true, items = LT_ITEMS.map(([id, label]) => ({ id, label, form: Object.hasOwn(LT_FORMS, id), ...LT_FORMS[id]?.report ? { report: true } : {} }));
   if (method === "GET") wtPullKick(db2);
+  if (path === "/public/ltcheck/report") {
+    if (!captain) return json(res, 403, { error: "Reports in the weekly log need Captain Privileges." }, nc);
+    const item = String(url.searchParams.get("item") ?? ""), day = String(url.searchParams.get("day") ?? "");
+    if (!Object.hasOwn(LT_FORMS, item) || !LT_FORMS[item].report || !/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new HttpErr(400, "Reload the page and try again.");
+    return json(res, 200, { item, day, name: LT_FORMS[item].name, reports: await ltReports(db2, item, day) }, nc);
+  }
   if (path === "/public/ltcheck/log") {
     if (!captain) return json(res, 403, { error: "The weekly log needs Captain Privileges." }, nc);
     const today2 = beachToday(), cur = weekStartOf(today2), q = String(url.searchParams.get("week") ?? "");
@@ -29805,7 +29849,7 @@ function createHostedServer(db2, opts) {
         return json(res, 502, { error: "Conditions are unavailable right now." }, { "cache-control": "no-store" });
       }
     }
-    if ((path === "/public/schedule" || path === "/public/agency" || path === "/public/week" || path === "/public/training" || path === "/public/training/captain" || path === "/public/training/history" || path === "/public/watchtower/form" || path === "/public/watchtower/options" || path === "/public/watchtower/crew" || path === "/public/watchtower/last" || path === "/public/watchtower/fleet" || path === "/public/watchtower/me") && method === "GET" || path === "/public/pin" && method === "GET" || path.startsWith("/public/push/") && (method === "GET" || method === "POST") || (path === "/public/tor" || path === "/public/tor/new" || path === "/public/tor/cancel") && (method === "GET" || method === "POST") || path === "/public/gear" && method === "GET" || path === "/public/gear/sign" && method === "POST" || (path === "/public/ltcheck" || path === "/public/ltcheck/log") && method === "GET" || /^\/public\/ltcheck\/(item|done)$/.test(path) && method === "POST" || path === "/public/missing" && method === "GET" || /^\/public\/missing\/(report|update|found|reopen|close|remind|incident|logmark)$/.test(path) && method === "POST" || (path === "/public/training/log" || path === "/public/training/skill" || path === "/public/training/undo" || path === "/public/watchtower/send" || path === "/public/watchtower/dispute" || path === "/public/pin/setup") && method === "POST") {
+    if ((path === "/public/schedule" || path === "/public/agency" || path === "/public/week" || path === "/public/training" || path === "/public/training/captain" || path === "/public/training/history" || path === "/public/watchtower/form" || path === "/public/watchtower/options" || path === "/public/watchtower/crew" || path === "/public/watchtower/last" || path === "/public/watchtower/fleet" || path === "/public/watchtower/me") && method === "GET" || path === "/public/pin" && method === "GET" || path.startsWith("/public/push/") && (method === "GET" || method === "POST") || (path === "/public/tor" || path === "/public/tor/new" || path === "/public/tor/cancel") && (method === "GET" || method === "POST") || path === "/public/gear" && method === "GET" || path === "/public/gear/sign" && method === "POST" || (path === "/public/ltcheck" || path === "/public/ltcheck/log" || path === "/public/ltcheck/report") && method === "GET" || /^\/public\/ltcheck\/(item|done)$/.test(path) && method === "POST" || path === "/public/missing" && method === "GET" || /^\/public\/missing\/(report|update|found|reopen|close|remind|incident|logmark)$/.test(path) && method === "POST" || (path === "/public/training/log" || path === "/public/training/skill" || path === "/public/training/undo" || path === "/public/watchtower/send" || path === "/public/watchtower/dispute" || path === "/public/pin/setup") && method === "POST") {
       if (method === "POST" && req.headers["x-requested-with"] !== "bps") throw new HttpErr(403, "Request refused.");
       const ip = String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "").split(",").pop().trim();
       const now = Date.now();
