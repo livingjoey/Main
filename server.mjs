@@ -28675,6 +28675,65 @@ async function mpPublic(res, path, db2, req, method, gid) {
   return state();
 }
 
+// LT Checklist (Joey 2026-12-22): one checklist a day, shared by all supervisors (B units). Every item is due every day.
+// Each check keeps who and when. Done needs all of them. A guard with Captain Privileges can read the weekly log.
+// Item ids are stored, so a label can be reworded without losing history.
+var LT_ITEMS = [["assign", "Update Assignments for the Day"], ["roster", "Daily Roster (ECC)"], ["open", "Open Stands (Watchtower)"], ["mote", "Mote Marine Report"], ["ltlog", "Daily LT Log"], ["close", "Close Stands (Watchtower)"], ["oos", "Out Of Service"]];
+var ltReady = /* @__PURE__ */ new WeakSet();
+function ltTable(db2) {
+  if (ltReady.has(db2)) return;
+  // item '*' is the day's Done mark.
+  db2.exec("CREATE TABLE IF NOT EXISTS lt_checks (day TEXT NOT NULL, item TEXT NOT NULL, by TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (day, item))");
+  ltReady.add(db2);
+}
+function ltDay(db2, day) {
+  const items = {};
+  let done = null;
+  for (const r of all(db2, "SELECT item, by, at FROM lt_checks WHERE day = ?", day)) {
+    if (r.item === "*") done = { by: r.by, at: r.at };
+    else items[r.item] = { by: r.by, at: r.at };
+  }
+  return { day, items, done };
+}
+async function ltPublic(res, path, url, db2, req, method, gid) {
+  ltTable(db2);
+  const nc = { "cache-control": "no-store" };
+  const me = pushIsSv(gid) ? gpPersonByLg(db2, gid) : null;
+  if (!me) return json(res, 403, { error: "The LT Checklist is for supervisors only." }, nc);
+  const captain = me.captain === true, items = LT_ITEMS.map(([id, label]) => ({ id, label }));
+  if (path === "/public/ltcheck/log") {
+    if (!captain) return json(res, 403, { error: "The weekly log needs Captain Privileges." }, nc);
+    const today2 = beachToday(), cur = weekStartOf(today2), q = String(url.searchParams.get("week") ?? "");
+    const asked = /^\d{4}-\d{2}-\d{2}$/.test(q) && !Number.isNaN(Date.parse(q)) ? weekStartOf(q) : cur, week = asked > cur ? cur : asked;
+    // Days before the checklist was first used are not "missed".
+    const first = get(db2, "SELECT MIN(day) AS d FROM lt_checks")?.d ?? null;
+    return json(res, 200, { items, today: today2, week, current: week === cur, first, older: !!first && first < week, days: Array.from({ length: 7 }, (_, i) => ltDay(db2, addDays(week, i))) }, nc);
+  }
+  const state = () => json(res, 200, { me: gid, captain, list: items, ...ltDay(db2, beachToday()) }, nc);
+  if (method === "GET") return state();
+  const b = await body(req);
+  // A screen left open past midnight must not write onto the new day.
+  const day = beachToday();
+  if (b.day !== day) throw new HttpErr(409, "A new day started. Here is today's checklist.");
+  tx(db2, () => {
+    const cur = ltDay(db2, day), now = (/* @__PURE__ */ new Date()).toISOString();
+    // INSERT OR IGNORE: if two supervisors tap at once, the first one keeps the credit.
+    const put = (item) => run(db2, "INSERT OR IGNORE INTO lt_checks (day, item, by, at) VALUES (?, ?, ?, ?)", day, item, gid, now);
+    if (path === "/public/ltcheck/item") {
+      const id = String(b.item ?? "");
+      if (!LT_ITEMS.some((x) => x[0] === id) || typeof b.on !== "boolean") throw new HttpErr(400, "Reload the page and try again.");
+      if (cur.done && !b.on) throw new HttpErr(409, `${cur.done.by} already marked today done. Undo that first.`);
+      if (b.on) put(id);
+      else run(db2, "DELETE FROM lt_checks WHERE day = ? AND item = ?", day, id);
+    } else if (b.on === true) {
+      if (LT_ITEMS.some((x) => !cur.items[x[0]])) throw new HttpErr(409, "Check every item first.");
+      put("*");
+    } else if (b.on === false) run(db2, "DELETE FROM lt_checks WHERE day = ? AND item = '*'", day);
+    else throw new HttpErr(400, "Reload the page and try again.");
+  });
+  return state();
+}
+
 // Time off requests (Joey 2026-12-19): guards ask from the View menu; admins approve or deny in Time Off.
 // Requests live in their own table until approved, so Auto-Fill and staffing never see a pending one.
 // Approving writes a normal timeoff doc (the admin page picks it up through /store/changes).
@@ -29600,7 +29659,7 @@ function createHostedServer(db2, opts) {
         return json(res, 502, { error: "Conditions are unavailable right now." }, { "cache-control": "no-store" });
       }
     }
-    if ((path === "/public/schedule" || path === "/public/agency" || path === "/public/week" || path === "/public/training" || path === "/public/training/captain" || path === "/public/training/history" || path === "/public/watchtower/form" || path === "/public/watchtower/options" || path === "/public/watchtower/crew" || path === "/public/watchtower/last" || path === "/public/watchtower/fleet" || path === "/public/watchtower/me") && method === "GET" || path === "/public/pin" && method === "GET" || path.startsWith("/public/push/") && (method === "GET" || method === "POST") || (path === "/public/tor" || path === "/public/tor/new" || path === "/public/tor/cancel") && (method === "GET" || method === "POST") || path === "/public/gear" && method === "GET" || path === "/public/gear/sign" && method === "POST" || path === "/public/missing" && method === "GET" || /^\/public\/missing\/(report|update|found|reopen|close|remind)$/.test(path) && method === "POST" || (path === "/public/training/log" || path === "/public/training/skill" || path === "/public/training/undo" || path === "/public/watchtower/send" || path === "/public/watchtower/dispute" || path === "/public/pin/setup") && method === "POST") {
+    if ((path === "/public/schedule" || path === "/public/agency" || path === "/public/week" || path === "/public/training" || path === "/public/training/captain" || path === "/public/training/history" || path === "/public/watchtower/form" || path === "/public/watchtower/options" || path === "/public/watchtower/crew" || path === "/public/watchtower/last" || path === "/public/watchtower/fleet" || path === "/public/watchtower/me") && method === "GET" || path === "/public/pin" && method === "GET" || path.startsWith("/public/push/") && (method === "GET" || method === "POST") || (path === "/public/tor" || path === "/public/tor/new" || path === "/public/tor/cancel") && (method === "GET" || method === "POST") || path === "/public/gear" && method === "GET" || path === "/public/gear/sign" && method === "POST" || (path === "/public/ltcheck" || path === "/public/ltcheck/log") && method === "GET" || /^\/public\/ltcheck\/(item|done)$/.test(path) && method === "POST" || path === "/public/missing" && method === "GET" || /^\/public\/missing\/(report|update|found|reopen|close|remind)$/.test(path) && method === "POST" || (path === "/public/training/log" || path === "/public/training/skill" || path === "/public/training/undo" || path === "/public/watchtower/send" || path === "/public/watchtower/dispute" || path === "/public/pin/setup") && method === "POST") {
       if (method === "POST" && req.headers["x-requested-with"] !== "bps") throw new HttpErr(403, "Request refused.");
       const ip = String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "").split(",").pop().trim();
       const now = Date.now();
@@ -29638,6 +29697,7 @@ function createHostedServer(db2, opts) {
         return json(res, 200, snap, { "cache-control": "no-store" });
       }
       if (path.startsWith("/public/watchtower/")) return watchtowerPublic(res, path, url, db2, req, method);
+      if (path === "/public/ltcheck" || path.startsWith("/public/ltcheck/")) return ltPublic(res, path, url, db2, req, method, normaliseId(String(req.headers["x-guard-id"] ?? url.searchParams.get("id") ?? "").slice(0, 12)));
       if (path === "/public/missing" || path.startsWith("/public/missing/")) return mpPublic(res, path, db2, req, method, normaliseId(String(req.headers["x-guard-id"] ?? url.searchParams.get("id") ?? "").slice(0, 12)));
       if (path === "/public/gear" || path.startsWith("/public/gear/")) return giPublic(res, path, url, db2, req, method, normaliseId(String(req.headers["x-guard-id"] ?? url.searchParams.get("id") ?? "").slice(0, 12)));
       if (path === "/public/tor" || path.startsWith("/public/tor/")) return torPublic(res, path, url, db2, req, method, normaliseId(String(req.headers["x-guard-id"] ?? url.searchParams.get("id") ?? "").slice(0, 12)));
