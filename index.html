@@ -4135,6 +4135,9 @@ function wtAnoIn(x,name){let a=String(x.assetNo??"").trim();return/^\d{4,}$/.tes
 function wtAno(x){return x.assetNo&&!wtAnoIn(x,x.unit)?`<small class="wt-ano">#${dl(x.assetNo)}</small>`:""}
 /* the same as plain text, for what is written into Watchtower */
 function wtUnitNo(x){return x.assetNo&&!wtAnoIn(x,x.unit)?`${x.unit} #${x.assetNo}`:x.unit}
+/* Joey 2026-12-22: the Cleaning Log's vehicles are split by beach, from "Assigned to" in the Fleet tab. Headquarters is Coquina Beach; a unit given to a person or anything else goes last. */
+var WT_CLB=[["coq","Coquina Beach"],["man","Manatee Beach"],["oth","Other assignments"]];
+function wtClBeach(x){let a=String(x.assigned??"").trim();return/manatee/i.test(a)?"man":!a||/coquina|^headquarters$/i.test(a)?"coq":"oth"}
 function wtClSlider(txt,done){let bar=document.createElement("div");bar.className="wt-ynbar wt-clbar";bar.innerHTML=`<div><b></b><span></span></div><button type="button" class="wt-allyes" data-swt="${txt}" data-swd="${done}">${done}</button>`;wtSwipe(bar.querySelector(".wt-allyes"));return bar}
 function wtGroupClean(dlg,f){
   let body=D(".wt-fbody",dlg),items=f.fields.flatMap(x=>x.items.map(i=>Object.assign({},i,{fid:x.id}))).filter(i=>i.submittable),q=i=>i&&D(`.wt-fq[data-it="${i.id}"]`,dlg),
@@ -4167,14 +4170,14 @@ function wtGroupClean(dlg,f){
   body.prepend(g2);body.prepend(g1);
   Y(".wt-fs",dlg).forEach(fs=>!fs.classList.contains("wt-grp")&&!fs.querySelector(".wt-fq")&&fs.remove());
   /* fleet list */
-  let sel=new Set(),used=[],fleet=[],list=D(".wt-cllist",aq),wrap=D(".wt-clusedwrap",aq),warn=D(".wt-clwarn",aq),ev=D(".wt-expval",aq),opts=null,
+  let sel=new Set(),used=[],fleet=[],bch=WT_CLB,list=D(".wt-cllist",aq),wrap=D(".wt-clusedwrap",aq),warn=D(".wt-clwarn",aq),ev=D(".wt-expval",aq),opts=null,
     ubar=wtClSlider("Slide to add today's assets","Assets used today");ubar.classList.add("wt-clusebar","off");D(".wt-swipe",ubar).tabIndex=-1;D("div>span",ubar).textContent="Turns on with the Stand/ATV log";wrap.before(ubar);
   let rows=()=>{let ord=FL_GRPS.map(g=>g.id),gp=x=>(FL_TYPES.find(t=>t.id===x.type)||FL_TYPES[1]).grp,bad=flDown,srt=(a,b)=>a.unit.localeCompare(b.unit,void 0,{numeric:!0}),
       tile=x=>`<button type="button" class="wt-clt${sel.has(x.id)?" on":""}${bad(x)?" bad":""}" data-cl="${dl(x.id)}" aria-pressed="${sel.has(x.id)}"><span class="wt-clti">${flIco(x.type,18)}</span><b>${dl(x.unit.toUpperCase())}</b>${wtAno(x)}${x.status==="out"?'<em class="wt-clb out">Out of service</em>':x.status==="shop"?'<em class="wt-clb shop">In the shop</em>':x.status==="pickup"?'<em class="wt-clb pickup">Ready for pickup</em>':""}</button>`,
-      vis=fleet.filter(x=>!used.includes(x.id)),good=vis.filter(x=>!bad(x)),grps=ord.map(g=>[FL_GRPS.find(z=>z.id===g),good.filter(x=>gp(x)===g).sort(srt)]).filter(([,a])=>a.length),low=vis.filter(bad).sort((a,b)=>FL_DOWN.indexOf(a.status)-FL_DOWN.indexOf(b.status)||srt(a,b));
-    list.innerHTML=(used.length?'<p class="wt-clmore">Also cleaned?</p>':"")+grps.map(([g,a])=>`<div class="wt-clsec" data-g="${g.id}"><h4>${flIco(g.icon,15)} ${dl(g.name)}</h4><div class="wt-cltiles">${a.map(tile).join("")}</div></div>`).join("")+(low.length?`<div class="wt-clsec wt-cllow"><h4>Out of service · In the shop · Ready for pickup</h4><div class="wt-cltiles">${low.map(tile).join("")}</div></div>`:"")+(fleet.length?"":'<span class="muted small">No vehicles in the Fleet tab yet.</span>');if(fq){let vs=Y(".wt-clsec",list).find(x=>x.dataset.g==="vessels");vs?vs.append(fq):(g1.append(fq))}
+      vis=fleet.filter(x=>!used.includes(x.id)),good=vis.filter(x=>!bad(x)),grpsOf=l=>ord.map(g=>[FL_GRPS.find(z=>z.id===g),l.filter(x=>gp(x)===g).sort(srt)]).filter(([,a])=>a.length),low=vis.filter(bad).sort((a,b)=>FL_DOWN.indexOf(a.status)-FL_DOWN.indexOf(b.status)||srt(a,b));
+    list.innerHTML=(used.length?'<p class="wt-clmore">Also cleaned?</p>':"")+bch.map(([k,n])=>[k,n,good.filter(x=>wtClBeach(x)===k)]).filter(([,,l])=>l.length).map(([k,n,l])=>`<section class="wt-clbch" data-b="${k}" aria-label="${n}"><h3>${n}<small>${l.length} ${l.length===1?"unit":"units"}</small></h3>${grpsOf(l).map(([g,a])=>`<div class="wt-clsec" data-g="${g.id}"><h4>${flIco(g.icon,15)} ${dl(g.name)}</h4><div class="wt-cltiles">${a.map(tile).join("")}</div></div>`).join("")}</section>`).join("")+(low.length?`<div class="wt-clsec wt-cllow"><h4>Out of service · In the shop · Ready for pickup</h4><div class="wt-cltiles">${low.map(tile).join("")}</div></div>`:"")+(fleet.length?"":'<span class="muted small">No vehicles in the Fleet tab yet.</span>');if(fq){let vs=Y(".wt-clsec",list).filter(x=>x.dataset.g==="vessels").pop();vs?vs.append(fq):(g1.append(fq))}
     Y("[data-cl]",list).forEach(b=>b.onclick=()=>{let id=b.dataset.cl;sel.has(id)?sel.delete(id):sel.add(id);b.classList.toggle("on",sel.has(id));b.setAttribute("aria-pressed",String(sel.has(id)));push()})},
-    usedPill=()=>{let u=fleet.filter(x=>used.includes(x.id));ubar.hidden=!!u.length;wrap.innerHTML=u.length?`<div class="wt-clused"><span class="wt-clusedck">✓</span><span><b>Assets used today</b><small>${u.map(x=>`<span>${dl(x.unit.toUpperCase())}${wtAno(x)}</span>`).join(" · ")}</small></span><button type="button" class="wt-clundo">Undo</button></div>`:"";
+    usedPill=()=>{let u=fleet.filter(x=>used.includes(x.id));ubar.hidden=!!u.length;wrap.innerHTML=u.length?`<div class="wt-clused"><span class="wt-clusedck">✓</span><span><b>Assets used today</b>${bch.map(([k,n])=>[n,u.filter(x=>wtClBeach(x)===k)]).filter(([,l])=>l.length).map(([n,l])=>`<em>${n}</em><small>${l.map(x=>`<span>${dl(x.unit.toUpperCase())}${wtAno(x)}</span>`).join(" · ")}</small>`).join("")}</span><button type="button" class="wt-clundo">Undo</button></div>`:"";
       let un=D(".wt-clundo",wrap);un&&(un.onclick=()=>{used.forEach(id=>sel.delete(id));used=[];ubar.classList.remove("done");usedPill();rows();push()})},
     push=()=>{let picked=fleet.filter(x=>sel.has(x.id)),miss=[];ev.value=picked.map(x=>x.unit).join(", ");ev.dataset.label=ev.value;
       if(vq){let ves=fleet.filter(x=>(x.type==="boat"||x.type==="ski")&&!flDown(x));D("select",vq).value=ves.length&&ves.every(x=>sel.has(x.id))?"true":"false"}
@@ -4188,7 +4191,9 @@ function wtGroupClean(dlg,f){
   D(".wt-allyes",ubar).onclick=()=>{let ids=used.length?used:(ubar._ids||[]);if(!ids.length)return;ids.forEach(id=>sel.add(id));Y("[data-cl]",list).forEach(b=>{ids.includes(b.dataset.cl)&&(b.classList.add("on","wt-clglow"),b.setAttribute("aria-pressed","true"))});push();
     let rm=matchMedia("(prefers-reduced-motion: reduce)").matches;setTimeout(()=>{Y(".wt-clglow",list).forEach(b=>b.classList.add("wt-clgone"));setTimeout(()=>{used=ids;usedPill();rows();let p=D(".wt-clused",wrap);p&&!rm&&p.classList.add("wt-clin")},rm?0:420)},rm?0:950)};
   hq&&new MutationObserver(()=>setTimeout(push,0)).observe(hq,{childList:!0,subtree:!0});
-  wtReq("/store/watchtower/fleet",`/public/watchtower/fleet?${wtQ({form:f.id})}`).then(d=>{fleet=d.assets??[];let u=(d.used??[]).filter(id=>fleet.some(x=>x.id===id));ubar._ids=u;u.length&&(ubar.classList.remove("off"),D(".wt-swipe",ubar).tabIndex=0,D("div>span",ubar).textContent=`${u.length} picked in today's Stand/ATV log`);rows();push()}).catch(e=>{list.innerHTML=`<span class="wt-err small">${dl(e?.message||"Couldn't load the fleet.")}</span>`})}
+  wtReq("/store/watchtower/fleet",`/public/watchtower/fleet?${wtQ({form:f.id})}`).then(d=>{fleet=d.assets??[];let u=(d.used??[]).filter(id=>fleet.some(x=>x.id===id));ubar._ids=u;u.length&&(ubar.classList.remove("off"),D(".wt-swipe",ubar).tabIndex=0,D("div>span",ubar).textContent=`${u.length} picked in today's Stand/ATV log`);rows();push();
+    /* a guard on Manatee Beach today sees that beach first */
+    wtG&&wtReq("",`/public/watchtower/me?${wtQ({form:f.id})}`).then(me=>{let st=(me.asg??[]).find(a=>a.kind==="stand");if(st&&bpbBeach(wtSqNum(st.label||st.code)||"")==="Manatee Beach"){bch=[WT_CLB[1],WT_CLB[0],WT_CLB[2]];usedPill();rows()}}).catch(()=>{})}).catch(e=>{list.innerHTML=`<span class="wt-err small">${dl(e?.message||"Couldn't load the fleet.")}</span>`})}
 
 /* Daily Check Out Log = hub "Stand/Vehicle" (Joey 2026-12-18). Page 1: name, date, tower (today's stand), vehicle(s); page 2: fully inventoried? (✗ opens a box for what's missing); page 3: medical rows. */
 var WT_STAND=/stand|tower|\batv\b|daily\s*check/i,wtIsStand=f=>WT_STAND.test(f.name)&&!/squad|clean/i.test(f.name);
@@ -7596,6 +7601,12 @@ html body .wt-bubbles .wt-taps button.wt-taprt{grid-column:1/-1;justify-self:cen
 .wt-clused>span:nth-child(2){flex:1;min-width:0}
 .wt-clused b{display:block;font-size:14px;color:#14532d}
 .wt-clused small{display:block;font-size:12.5px;font-weight:700;letter-spacing:.05em;color:#15803d;line-height:1.45}
+.wt-clused em{display:block;margin-top:5px;font-style:normal;font-size:11.5px;font-weight:700;color:#14532d}
+.wt-clbch{margin:16px 0 0;padding:0 0 4px}
+.wt-clbch h3{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin:0 0 4px;padding:8px 12px;border-radius:12px;background:#0a5c8f;color:#fff;font-size:15.5px;font-weight:800}
+.wt-clbch[data-b=man] h3{background:#95560f}
+.wt-clbch[data-b=oth] h3{background:#475569}
+.wt-clbch h3 small{font-size:12px;font-weight:600;opacity:.9}
 .wt-clused small>span{white-space:nowrap}
 .wt-clused small .wt-ano{display:inline;margin-left:4px;font-size:inherit}
 .wt-clt .wt-ano{font-size:12px;font-weight:700;color:#64748b}
