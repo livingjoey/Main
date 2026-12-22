@@ -27026,7 +27026,11 @@ async function wtTrainAnswers(form, log, person, instructor) {
   const mins = log.start_min != null && log.end_min != null ? log.end_min - log.start_min : null;
   const what = log.src === "physical" ? `${log.catName} · ${log.title}` : log.title;
   const summary = [what, log.options?.length ? log.options.join(", ") : "", log.src === "physical" ? `+${log.points} pts` : "", mins ? `${mins} min` : "", log.note ?? ""].filter(Boolean).join(" · ") + " (logged in the Beach Patrol Hub)";
-  const words = [log.title, ...(log.options ?? []), log.catName ?? "", log.src === "physical" ? "Physical Training" : "", log.src === "physical" ? "Physical Fitness" : "", log.src === "physical" ? "Fitness" : "", log.src === "physical" ? "PT" : "", log.kind === "swift" ? "Swift Water" : "", log.kind === "vehicle" ? "Vehicle" : "", log.kind === "vehicle" ? "Vessel" : "", log.kind === "rescue" ? "Rescue" : "", log.kind === "medical" ? "EMS" : ""].filter(Boolean);
+  const words = [log.title, ...(log.options ?? []), log.catName ?? "", log.src === "physical" ? "Physical Training" : "", log.src === "physical" ? "Physical Fitness" : "", log.src === "physical" ? "Fitness" : "", log.src === "physical" ? "PT" : "", log.kind === "swift" ? "Swift Water" : "", log.kind === "vehicle" ? "Vehicle" : "", log.kind === "vehicle" ? "Vessel" : "", log.kind === "rescue" ? "Rescue" : "", log.kind === "medical" ? "EMS" : "", log.kind === "other" ? "Miscellaneous" : "", log.kind === "other" ? "Misc" : ""].filter(Boolean);
+  // "Other" (Joey 2026-12-22): the guard's own words are the log, so they go in the topic text and any write-in, and a form
+  // with nowhere to put them counts as not filled. "Other" is only picked on the topic question or one that must be answered.
+  const own = log.kind === "other" ? String(log.note ?? "").trim() : "";
+  const inOwn = (opts) => { const t = ` ${wttNorm(own)} `; return opts.find((o) => wttNorm(o).length > 2 && t.includes(` ${wttNorm(o)} `)) ?? null; };
   let textDone = false;
   for (const x of form.fields) {
     const items = [];
@@ -27047,22 +27051,24 @@ async function wtTrainAnswers(form, log, person, instructor) {
         v = null;
       } else if (i.options.length) {
         const pool = i.multiple ? (log.options ?? []).map((o) => wttPick(i.options, [o])).filter(Boolean) : [];
-        const one = wttPick(i.options, words);
-        if (i.multiple) { one && !pool.includes(one) && pool.unshift(one); v = pool.length ? pool : i.allowOther ? [log.title] : null; }
-        else v = one ?? (i.allowOther ? log.title : null);
+        const ask = !own || i.required || /topic|course|class|subject|title|type|categor|training|skill|drill/i.test(i.label || x.title) && !/location|unit|shift|status|result/i.test(i.label);
+        const one = ask ? wttPick(i.options, words) ?? (own ? inOwn(i.options) : null) : null, typed = ask && i.allowOther ? own || log.title : null;
+        if (i.multiple) { one && !pool.includes(one) && pool.unshift(one); v = pool.length ? pool : typed ? [typed] : null; }
+        else v = one ?? typed;
         v != null && used.add(i.id);
       } else if (i.type === "text" || i.type === "") {
         if (/instructor|teacher|trainer/i.test(i.label)) v = instructor ? `${instructor.lgNumber ?? ""} ${instructor.name ?? ""}`.trim() : log.instructorText || null;
         else if (/name|member|trainee|employee|guard/i.test(i.label) && !/training|topic|course|class/i.test(i.label)) v = person ? `${person.name ?? ""}`.trim() || null : null;
         else if (/hour|duration|length/i.test(i.label)) v = mins ? tlMinStr(mins) : null;
         else if (/note|comment|description|detail|summary|remark/i.test(i.label)) v = summary;
-        else if (/topic|course|class|subject|type|training|title|what/i.test(i.label) && !textDone) { v = what; textDone = true; }
+        else if (/topic|course|class|subject|type|training|title|what/i.test(i.label) && !textDone) { v = own ? `${what}: ${own}` : what; textDone = true; }
       }
       if (v == null || Array.isArray(v) && !v.length || v === "") { i.required && missing.push(i.label || "a question"); continue; }
       items.push({ itemId: i.id, value: v });
     }
     items.length && answers.push({ fieldId: x.id, items });
   }
+  if (own && !answers.some((x) => x.items.some((i) => [i.value].flat().some((v) => typeof v === "string" && v.includes(own))))) missing.push("a place for the guard's description");
   return { answers, missing, summary };
 }
 var tlMinStr = (m) => { const h = Math.floor(m / 60), r = m % 60; return h ? r ? `${h}h ${r}m` : `${h}h` : `${r}m`; };
@@ -27077,7 +27083,7 @@ function wttPending(db2, limit = 20) {
   return [...ph, ...sk].sort((a, b) => String(a.created_at).localeCompare(String(b.created_at))).slice(0, limit);
 }
 var WTT_CATS = { land: "Land", swim: "Swim", paddle: "Paddle" };
-var WTT_SK = { rescue: "Rescues", dive: "Dive", medical: "Medical", vehicle: "Vehicle / Vessel", swift: "Swiftwater" };
+var WTT_SK = { rescue: "Rescues", dive: "Dive", medical: "Medical", vehicle: "Vehicle / Vessel", swift: "Swiftwater", other: "Other" };
 function wttLog(db2, r) {
   const at = String(r.created_at).replace(" ", "T") + "Z";
   if (r.src === "physical") {
@@ -27549,11 +27555,11 @@ function logReport(db2, pid, me) {
     w && add(w.day, "training", w.at, false, detail ? wtStr(types.get(String(r.workout))?.name ?? "Workout", 120) : "");
   }
   const optT = (o) => Array.isArray(o) && o.length ? `: ${o.join(", ")}` : "";
-  for (const r of all(db2, "SELECT kind, options, created_at FROM training_skill_logs WHERE UPPER(guard) = ? ORDER BY created_at", lg)) {
+  for (const r of all(db2, "SELECT kind, options, note, created_at FROM training_skill_logs WHERE UPPER(guard) = ? ORDER BY created_at", lg)) {
     const w = utc(r.created_at);
     let o = [];
     try { o = JSON.parse(r.options || "[]"); } catch {}
-    w && add(w.day, "training", w.at, false, detail ? `${LR_SKILL[r.kind] ?? "Training"}${optT(o)}` : "");
+    w && add(w.day, "training", w.at, false, detail ? r.kind === "other" && r.note ? wtStr(`Other: ${r.note}`, 200) : `${LR_SKILL[r.kind] ?? "Training"}${optT(o)}` : "");
   }
   const wt = wttRows(db2, "2000-01-01", "9999-12-31", lg);
   for (const r of wt.physical) add(r.date, "training", r.at, true, detail ? LR_CAT[r.cat] ?? "Workout" : "");
@@ -29852,8 +29858,8 @@ function createHostedServer(db2, opts) {
           return out;
         };
         if (path === "/public/training/skill") {
-          // Skills under Land / Swim / Paddle: Rescues, Dive, Medical, Vehicle/Vessel, Swiftwater. Log only (no points).
-          const SK = { rescue: ["Board", "Tube", "Buoy"], dive: null, medical: null, vehicle: ["ATV", "Squad", "Jet Ski", "Boat"], swift: null };
+          // Skills under Land / Swim / Paddle: Rescues, Dive, Medical, Vehicle/Vessel, Swiftwater, Other. Log only (no points).
+          const SK = { rescue: ["Board", "Tube", "Buoy"], dive: null, medical: null, vehicle: ["ATV", "Squad", "Jet Ski", "Boat"], swift: null, other: null };
           const kind = String(b2.kind ?? "");
           if (!(kind in SK)) throw new HttpErr(400, "Unknown training type. Reload the page.");
           const opts = Array.isArray(b2.options) ? [...new Set(b2.options.map((o) => String(o)))].filter((o) => SK[kind]?.includes(o)) : [];
@@ -29861,6 +29867,7 @@ function createHostedServer(db2, opts) {
           const note = String(b2.note ?? "").trim().slice(0, 1e3);
           const instructor = String(b2.instructor ?? "").trim().slice(0, 80);
           if (kind === "medical" && !note) throw new HttpErr(400, "Describe the medical training.");
+          if (kind === "other" && !note) throw new HttpErr(400, "Describe what you did.");
           if (kind === "medical" && !instructor) throw new HttpErr(400, "Select the instructor.");
           const hm = (v) => { const m = /^(\d{1,2}):(\d{2})$/.exec(String(v ?? "")); return m && +m[1] < 24 && +m[2] < 60 ? +m[1] * 60 + +m[2] : null; };
           const sMin = hm(b2.start), eMin = hm(b2.end);
