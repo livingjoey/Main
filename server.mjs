@@ -30348,6 +30348,49 @@ function findPage() {
   const candidates = [process.env.PAGE_PATH, fileURLToPath(new URL("./index.html", import.meta.url)), fileURLToPath(new URL("../web/dist/index.html", import.meta.url))];
   return candidates.find((p) => !!p && existsSync3(p)) ?? candidates[2];
 }
+// One-time: fill in Airway and Trauma/AED kits 04-15 (Inventory > Medical Supplies > Kits and Bags).
+// Names copy the format of the kits already listed; a number that is already there is skipped and nothing existing is changed.
+// The config doc "kitseed" marks it done, so a kit removed later stays removed.
+var KIT_SEED = { from: 4, to: 15, lists: [["airway", "Airway Kit "], ["trauma", "Trauma/AED Kit "]] };
+function kitFormat(names) {
+  const seen = /* @__PURE__ */ new Map();
+  for (const n of names) for (const m of n.matchAll(/\d+/g)) {
+    const f = { pre: n.slice(0, m.index), post: n.slice(m.index + m[0].length), width: m[0].length, count: 1 };
+    const key = `${f.pre}\0${f.post}`.toLowerCase(), old = seen.get(key);
+    seen.set(key, old ? { ...old, width: Math.max(old.width, f.width), count: old.count + 1 } : f);
+  }
+  return [...seen.values()].sort((a, b) => b.count - a.count)[0] ?? null;
+}
+function seedKits(db2) {
+  return tx(db2, () => {
+    if (readDoc(db2, "config", "kitseed")) return null;
+    const inv = readDoc(db2, "config", "invmed");
+    if (!inv?.assigned) return null;
+    const now = (/* @__PURE__ */ new Date()).toISOString(), assigned = { ...inv.assigned }, added = {};
+    for (const [k, fallback] of KIT_SEED.lists) {
+      const list = Array.isArray(assigned[k]) ? assigned[k] : [];
+      const names = list.map((x) => String(x?.name ?? "").trim()).filter(Boolean);
+      const f = kitFormat(names) ?? { pre: fallback, post: "", width: 2 };
+      const norm = (n) => n.toLowerCase().replace(/\d+/g, (d) => String(Number(d)));
+      const have = new Set(names.map(norm)), extra = [];
+      for (let i = KIT_SEED.from; i <= KIT_SEED.to; i++) {
+        const name = `${f.pre}${String(i).padStart(f.width, "0")}${f.post}`;
+        if (!have.has(norm(name))) extra.push({ id: `k-seed-${k}-${i}`, name, desc: "", log: [] });
+      }
+      assigned[k] = [...list, ...extra];
+      added[k] = extra.map((x) => x.name);
+    }
+    writeDoc(db2, "config", "invmed", { ...inv, assigned });
+    writeDoc(db2, "config", "kitseed", { at: now, added });
+    return added;
+  });
+}
+try {
+  const added = seedKits(db);
+  if (added) console.log("[kits] added", JSON.stringify(added));
+} catch (err) {
+  console.error("[kits] could not add kits:", err);
+}
 var server = createHostedServer(db, {
   authSecret: cfg.authSecret,
   setupCode: (process.env.SETUP_CODE ?? "").trim(),
