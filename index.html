@@ -4694,18 +4694,18 @@ function paTiles(o){let g=o.guards,on=g.filter(x=>x.phones.length).length,offDut
 function paGuards(o){let ok=x=>x?"✓":"–",f=PA.filter,g=o.guards.filter(x=>f==="on"?x.phones.length:f==="not"?!x.phones.length:f==="duty"?x.duty&&!x.phones.length:!0);
   let chip=(id,lb,n)=>`<button type="button" class="pa-chip${f===id?" on":""}" data-pa-filter="${id}">${lb} <b>${n}</b></button>`;
   return`${paTiles(o)}<div class="pa-chips">${chip("all","All",o.guards.length)}${chip("on","On",o.guards.filter(x=>x.phones.length).length)}${chip("not","Not on",o.guards.filter(x=>!x.phones.length).length)}${chip("duty","On duty today, off",o.guards.filter(x=>x.duty&&!x.phones.length).length)}</div>
-  <div class="pa-tw"><table class="pa-t"><thead><tr><th>Guard</th><th>Status</th><th>Phones</th><th class="c">Logs</th><th class="c">Today</th><th class="c">Schedule / Time Off</th><th class="c" title="Supervisor alerts (B units)">Supervisor</th><th>Last alert</th><th></th></tr></thead><tbody>
+  <div class="pa-tw"><table class="pa-t pa-gt"><thead><tr><th>Guard</th><th>Status</th><th>Phones</th><th class="c">Logs</th><th class="c">Today</th><th class="c">Schedule / Time Off</th><th class="c" title="Supervisor alerts (B units)">Supervisor</th><th>Last alert</th><th></th></tr></thead><tbody>
   ${g.map(x=>{let st=PA_ST[x.state]??PA_ST.none,on=x.phones.length>0,ph=on?x.phones.map(p=>paEsc(p.device||"Phone")+(p.fails?` <span class="pa-mut">(${p.fails} failed)</span>`:"")).join(", "):`<span class="pa-mut">${paEsc(PA_HELP[x.state]||x.stateDevice||"–")}</span>`;
     let last=x.last?`${paEsc(paWhen(x.last.at))} · ${paEsc(x.last.title)} ${x.last.opened?paPill("opened","g"):x.last.ok?paPill("not opened","n"):paPill("failed","r")}`:"–";
     let act=on?`<button type="button" class="pa-lk" data-pa-test="${paEsc(x.lg)}">Test</button>`:x.remind?`<span class="pa-mut">Reminded</span>`:`<button type="button" class="pa-lk" data-pa-remind="${paEsc(x.lg)}">Remind</button>`;
-    return`<tr><td><b>${paEsc(x.lg)}</b> ${paEsc(x.name)}${x.duty?' <span class="pa-duty" title="On duty today">●</span>':""}</td><td>${paPill(st[0],st[1])}</td><td>${ph}</td><td class="c">${on?ok(x.prefs.logs):"–"}</td><td class="c">${on?ok(x.prefs.today):"–"}</td><td class="c">${on?ok(x.prefs.sched):"–"}</td><td class="c">${x.sup?x.svRule?`<span title="${paEsc(PA_SVK.filter(([k])=>x.svRule[k]).map(([,l])=>l).join(", "))}">${PA_SVK.filter(([k])=>x.svRule[k]).length} of 4</span>`:"Off":""}</td><td>${last}</td><td class="r">${act}</td></tr>`}).join("")||`<tr><td colspan="9" class="pa-mut">No guards here.</td></tr>`}
+    return`<tr><td><b>${paEsc(x.lg)}</b> ${paEsc(x.name)}${x.duty?' <span class="pa-duty" title="On duty today">●</span>':""}</td><td>${paPill(st[0],st[1])}</td><td class="full${on||PA_HELP[x.state]||x.stateDevice?"":" nil"}">${ph}</td><td class="c${on?"":" nil"}" data-l="Logs">${on?ok(x.prefs.logs):"–"}</td><td class="c${on?"":" nil"}" data-l="Today">${on?ok(x.prefs.today):"–"}</td><td class="c${on?"":" nil"}" data-l="Schedule / Time Off">${on?ok(x.prefs.sched):"–"}</td><td class="c${x.sup?"":" nil"}" data-l="Supervisor alerts">${x.sup?x.svRule?`<span title="${paEsc(PA_SVK.filter(([k])=>x.svRule[k]).map(([,l])=>l).join(", "))}">${PA_SVK.filter(([k])=>x.svRule[k]).length} of 4</span>`:"Off":""}</td><td class="full${x.last?"":" nil"}" data-l="Last alert">${last}</td><td class="r">${act}</td></tr>`}).join("")||`<tr><td colspan="9" class="pa-mut">No guards here.</td></tr>`}
   </tbody></table></div><p class="pa-note">"Remind" shows the turn-on card again on that guard's My schedule. Only the guard's own phone can allow alerts.</p>`}
 function paSent(o){let L=PA.log,rows=(L?.rows??[]).filter(r=>!PA.type||r.type===PA.type||PA.type==="logs"&&r.type==="clean"||PA.type==="sv"&&r.type.startsWith("sv_"));
   let duty=o.guards.filter(x=>x.duty&&x.phones.length).length,all=o.guards.filter(x=>x.phones.length).length;
   let opts=[["","All types"],["logs","Logs due"],["overdue","Overdue"],["today","Today"],["sched","Schedule"],["timeoff","Time Off"],["sv","Supervisor"],["message","Messages"],["missing","Missing person"],["wtlog","Log incident"],["test","Tests"]];
   return`<div class="pa-two"><div class="pa-box"><div class="pa-bh"><b>Sent</b><span class="sp"></span><input type="date" class="input pa-in" id="pa-day" value="${paEsc(PA.day||o.today)}"><select class="input pa-in" id="pa-type">${opts.map(([v,l])=>`<option value="${v}"${PA.type===v?" selected":""}>${l}</option>`).join("")}</select></div>
-  <div class="pa-tw"><table class="pa-t"><thead><tr><th>Time</th><th>Type</th><th>To</th><th>Alert</th><th>Result</th></tr></thead><tbody>
-  ${L?rows.map(r=>`<tr><td class="nw">${paEsc(paTime(r.at))}</td><td>${paTag(r.type)}</td><td>${r.to.length>4?`${r.to.length} guards`:paEsc(r.to.join(", "))}</td><td><b>${paEsc(r.title)}</b><div class="pa-mut">${paEsc(r.body)}${r.by&&r.type!=="message"&&r.type!=="test"?` · by ${paEsc(r.by)}`:""}</div></td><td class="nw">${r.opened?paPill(r.phones>1?`${r.opened} opened`:"opened","g"):r.sent?paPill(r.phones>1?`0 of ${r.sent} opened`:"not opened","n"):""} ${r.failed?paPill(`${r.failed} failed`,"r"):""}</td></tr>`).join("")||`<tr><td colspan="5" class="pa-mut">Nothing sent${PA.type?" of this type":""} on this day.</td></tr>`:`<tr><td colspan="5" class="pa-mut">Loading…</td></tr>`}
+  <div class="pa-tw"><table class="pa-t pa-lt"><thead><tr><th>Time</th><th>Type</th><th>To</th><th>Alert</th><th>Result</th></tr></thead><tbody>
+  ${L?rows.map(r=>`<tr><td class="nw">${paEsc(paTime(r.at))}</td><td>${paTag(r.type)}</td><td data-l="To">${r.to.length>4?`${r.to.length} guards`:paEsc(r.to.join(", "))}</td><td><b>${paEsc(r.title)}</b><div class="pa-mut">${paEsc(r.body)}${r.by&&r.type!=="message"&&r.type!=="test"?` · by ${paEsc(r.by)}`:""}</div></td><td class="nw">${r.opened?paPill(r.phones>1?`${r.opened} opened`:"opened","g"):r.sent?paPill(r.phones>1?`0 of ${r.sent} opened`:"not opened","n"):""} ${r.failed?paPill(`${r.failed} failed`,"r"):""}</td></tr>`).join("")||`<tr><td colspan="5" class="pa-mut">Nothing sent${PA.type?" of this type":""} on this day.</td></tr>`:`<tr><td colspan="5" class="pa-mut">Loading…</td></tr>`}
   </tbody></table></div></div>
   <div class="pa-box pa-compose" id="pa-compose"><b>${L_BELLMSG} Send a message</b>
    <label class="pa-f"><span>To</span><select class="input" id="pa-to"><option value="duty"${PA.to==="duty"?" selected":""}>On duty today (${duty})</option><option value="all"${PA.to==="all"?" selected":""}>Everyone with alerts on (${all})</option><option value="pick"${PA.to==="pick"?" selected":""}>Pick guards…</option></select></label>
@@ -4723,14 +4723,14 @@ function paRules(o){let R=o.rules,T=R.types,sw=(id,on)=>`<input type="checkbox" 
    ${row("timeoff","Time Off added or removed","Vacation, Scheduled Overtime, swaps and other time off, any date")}
   </div><div class="pa-box"><b>Timing</b>
    <label class="pa-fl"><div>Wait after an edit<small>Edits are combined into one alert; an undo within this time sends nothing</small></div><span class="pa-unit"><input type="number" min="0" max="30" class="input pa-in pa-num" id="pa-waitMin" value="${R.waitMin}"> min</span></label>
-   <label class="pa-fl"><div>Quiet hours<small>Alerts are held, then sent when quiet hours end</small></div><span class="pa-unit"><input type="time" class="input pa-in" id="pa-quietFrom" value="${R.quietFrom}">–<input type="time" class="input pa-in" id="pa-quietTo" value="${R.quietTo}"></span></label>
+   <label class="pa-fl pa-quiet"><div>Quiet hours<small>Alerts are held, then sent when quiet hours end</small></div><span class="pa-unit"><input type="time" class="input pa-in" id="pa-quietFrom" value="${R.quietFrom}">–<input type="time" class="input pa-in" id="pa-quietTo" value="${R.quietTo}"></span></label>
    <label class="pa-fl"><div>Turn-on card for guards<small>Shows again this many days after "Not now"</small></div><span class="pa-unit"><input type="number" min="1" max="60" class="input pa-in pa-num" id="pa-cardDays" value="${R.cardDays}"> days</span></label>
    <b class="pa-mt">Master switch</b>
    <label class="pa-fl"><div>Alerts on for the whole site<small>Off pauses everything; guards keep their sign-ups</small></div><input type="checkbox" class="pa-sw" id="pa-enabled"${R.enabled?" checked":""} aria-label="Alerts on"></label>
   </div></div>
   <div class="pa-box pa-svbox"><b>Supervisor alerts (B units)</b><p class="pa-mut" style="margin:0 0 8px">Set for each supervisor on their own. A supervisor only gets the alerts switched on in their row (and only on phones with alerts on).</p>
    <div class="pa-tw"><table class="pa-t pa-svt"><thead><tr><th>Supervisor</th>${PA_SVK.map(([k,l])=>`<th class="c">${paTag("sv_"+k)}<div class="pa-svh">${l}</div></th>`).join("")}<th>Phone</th></tr></thead><tbody>
-   ${o.guards.filter(x=>x.sup).map(x=>{let r=PA_SVR[x.lg]??x.svRule??{};return`<tr><td><b>${paEsc(x.lg)}</b> ${paEsc(x.name)}</td>${PA_SVK.map(([k])=>`<td class="c"><input type="checkbox" class="pa-sw" data-pa-svg="${paEsc(x.lg)}" data-k="${k}"${r[k]?" checked":""} aria-label="${paEsc(x.lg)} ${k}"></td>`).join("")}<td>${x.phones.length?paPill("Alerts on","g"):paPill("Not set up","n")}</td></tr>`}).join("")||`<tr><td colspan="6" class="pa-mut">No active B units in Personnel.</td></tr>`}
+   ${o.guards.filter(x=>x.sup).map(x=>{let r=PA_SVR[x.lg]??x.svRule??{};return`<tr><td><b>${paEsc(x.lg)}</b> ${paEsc(x.name)}</td>${PA_SVK.map(([k,l])=>`<td class="c" data-l="${l}"><input type="checkbox" class="pa-sw" data-pa-svg="${paEsc(x.lg)}" data-k="${k}"${r[k]?" checked":""} aria-label="${paEsc(x.lg)} ${k}"></td>`).join("")}<td>${x.phones.length?paPill("Alerts on","g"):paPill("Not set up","n")}</td></tr>`}).join("")||`<tr><td colspan="6" class="pa-mut">No active B units in Personnel.</td></tr>`}
    </tbody></table></div></div>
   <div class="pa-save"><button type="button" class="btn primary" data-pa-save>Save rules</button></div>
   <p class="pa-note">The Alert types switches apply to every guard. Each supervisor row applies only to that supervisor. Guards and supervisors can also switch alerts off for themselves in Settings (the gear under their schedule).</p>`}
@@ -4935,7 +4935,7 @@ function axHtml(){let o=ARX.ov;
   let pill=k=>k==="auto"?`<span class="ar-pill auto">${AX_IC.ck} Auto</span>`:k==="backfill"?`<span class="ar-pill man">Back-filled</span>`:`<span class="ar-pill man">Saved by hand</span>`;
   let rows=yrs.map(y=>{let ms=byYear.get(y),live=y===cy;return`<tr class="yr"><td colspan="2">${y} <span class="ar-ct">· ${ms.length} saved${live?" + this month":""}</span></td><td class="hm"></td><td class="r">${bt("year",y,"Year .zip",!0)}</td></tr>${live?`<tr><td><b>${axMonth(o.current)}</b></td><td><span class="ar-pill live">● Live</span> <span class="ar-ct">Saves ${axShort(o.next.on)}</span></td><td class="hm ar-ct">—</td><td class="r">${bt("month",o.current,"So far")}</td></tr>`:""}${ms.map(m=>`<tr><td><b>${axMonth(m.month)}</b></td><td>${pill(m.kind)} <span class="ar-ct">${axAt(m.at)}</span></td><td class="hm ar-ct">${axSize(m.size)}</td><td class="r">${bt("month",m.month,".zip")}</td></tr>`).join("")}`}).join("");
   let table=`<div class="ar-card"><h2>Saved months</h2><div class="ar-tw"><table class="ar-tbl"><thead><tr><th>Month</th><th>Saved</th><th class="hm">Size</th><th class="r">Download</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
-  let tree=`<div class="ar-card"><h2>What's in each .zip</h2><div class="ar-tree"><em>beach-patrol-2026-11.zip</em>
+  let tree=`<div class="ar-card"><h2>What's in each .zip</h2><div class="ar-tree">${`<em>beach-patrol-2026-11.zip</em>
 ├─ README.txt            <s>where each part came from</s>
 ├─ schedules/
 │  ├─ weeks.csv · schedule.csv · admin-changes.csv
@@ -4951,7 +4951,7 @@ function axHtml(){let o=ARX.ov;
 ├─ training/  physical.csv · skills.csv · reports
 ├─ push-alerts.csv · push-deliveries.csv
 ├─ personnel.csv
-└─ data.json             <s>everything, raw</s></div><p class="ar-ct ar-note">CSV files open in Excel. A Week .zip has the same files for that week only. Year and All put one folder per month inside. Saved months keep what the hub had on the day they were saved, even if it is changed or cleared later.</p></div>`;
+└─ data.json             <s>everything, raw</s>`.split("\n").map(l=>`<span class="ar-ln">${l.replace(/ +(?=<s>)/,"<i>$&</i>")}</span>`).join("")}</div><p class="ar-ct ar-note">CSV files open in Excel. A Week .zip has the same files for that week only. Year and All put one folder per month inside. Saved months keep what the hub had on the day they were saved, even if it is changed or cleared later.</p></div>`;
   return`${head}${strip}${card}<div class="ar-two">${table}${tree}</div>`}
 function axDraw(){let el=document.getElementById("ar-adm");el&&(el.innerHTML=axHtml())}
 async function axLoad(){try{ARX.ov=await paApi("/store/archive");ARX.err=""}catch(e){ARX.err=e.message}axDraw()}
@@ -5785,7 +5785,7 @@ function mk(){let e=Ra().filter(o=>o.active),t=Rr(),r=Ye(Z.weekStart);if(!e.leng
                 ${t.map(c=>y`<option value="p${c.id}" ${o.mode==="preset"&&o.presetId===c.id?$("selected"):""}>${c.name}</option>`)}
                 <option value="custom" ${o.mode==="custom"?$("selected"):""}>Custom rule for this slot…</option>
               </select>${l}</div><div class="muted small">${s?.ruleText??""}</div></td>
-            <td class="mono">${d}<span class="muted"> of ${a.length}</span></td>
+            <td class="mono sl-q">${d}<span class="muted"> of ${a.length}</span></td>
             <td class="nowrap">
               ${o.mode==="custom"?y`<button type="button" class="btn tiny" data-edit="${i}">Edit rule</button><button type="button" class="btn tiny" data-savepreset="${i}">Save as preset</button>`:""}
               <button type="button" class="icon-btn" data-remove="${i}" aria-label="Remove ${o.name}">${L("trash",14)}</button>
@@ -9031,7 +9031,7 @@ html.tor-lock{overflow:hidden}
 .ar-dl{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--surface);color:inherit;border-radius:8px;padding:6px 11px;font:inherit;font-weight:600;font-size:13px;cursor:pointer}
 .ar-dl.dark{background:#0f2340;color:#fff;border-color:#0f2340}
 .ar-tree{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11.5px;line-height:1.65;background:#0f2340;color:#d6e2f2;border-radius:12px;padding:16px 18px;white-space:pre;overflow-x:auto}
-.ar-tree em{color:#8fd3c7;font-style:normal}.ar-tree s{color:#ffd27a;text-decoration:none}
+.ar-ln{display:block}.ar-tree em{color:#8fd3c7;font-style:normal}.ar-tree s{color:#ffd27a;text-decoration:none}
 .ar-note{font-size:12.5px;margin:10px 0 0;line-height:1.45}
 @media (max-width:1000px){.ar-two{grid-template-columns:1fr}.ar-sets{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:760px){.ar{padding:16px 12px 30px}.ar-strip{display:grid;grid-template-columns:1fr;gap:8px}.ar-chip{min-width:0}.ar-meter{width:100%}.ar-sets{grid-template-columns:1fr}.ar-go{margin-left:0;width:100%;justify-content:center}.ar-seg{width:100%}.ar-seg button{flex:1;padding:8px 0}.ar-pick{width:100%}.ar-tbl .hm{display:none}.ar-tbl td .ar-ct{display:none}.ar-tbl td,.ar-tbl th{padding:9px 6px}.ar-tbl tr.yr td{white-space:normal}.ar-card{padding:16px 14px}}
@@ -10939,5 +10939,49 @@ setInterval(async()=>{
 },1000);
 })();
 </script>
+<style id="settings-phone-css">
+/* Settings on phones (Joey 2026-12-22): text wraps, nothing runs off the side; wide tables become one block per row */
+@media (max-width:760px){
+ .st-cards{grid-template-columns:minmax(0,1fr);gap:12px}
+ .st-card{grid-template-columns:46px minmax(0,1fr)}
+ .st-bar:not(.cr-bar) .st-title{font-size:16px}.st-bar:not(.cr-bar) .st-title span{display:inline}
+ .st-seg[aria-label="Settings pages"]{display:flex;width:100%}
+ .st-seg[aria-label="Settings pages"] a{flex:1 1 0;min-width:0;flex-direction:column;gap:3px;padding:7px 2px;font-size:12px;line-height:1.2;text-align:center}
+ .slots-tbl,.slots-tbl tbody,.pa-t,.pa-t tbody{display:block}
+ .slots-tbl thead,.pa-t thead{display:none}
+ .slots-tbl tr,.pa-t tr{display:flex;flex-wrap:wrap;align-items:center}
+ .slots-tbl tr{gap:8px;padding:12px 16px;border-top:1px solid var(--line)}
+ .slots-tbl td{padding:0;border:0}
+ .slots-tbl td:nth-child(1){order:2}
+ .slots-tbl td:nth-child(3){flex:1 1 0;min-width:0}
+ .slots-tbl td:nth-child(4){order:3;flex:1 0 100%;min-width:0}
+ .slots-tbl td:nth-child(5){order:4}.slots-tbl .sl-q::after{content:" qualified";color:var(--muted);font-family:var(--sans)}
+ .slots-tbl td:nth-child(6){order:5;margin-left:auto}
+ .slots-tbl td .input{min-width:0;width:100%}
+ .slots-tbl td:nth-child(4){display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px}.slots-tbl .crit-cell{display:contents}.slots-tbl .crit-cell select{flex:0 0 100%}.slots-tbl .crit-cell+div{flex:1 1 0;min-width:0}
+ .slots-tbl .btn.tiny{margin-right:6px}
+ .pa-tile .k{white-space:normal;overflow-wrap:anywhere}
+ .pa-hd .sp{flex:0 0 100%;height:0}.pa-hd .btn{flex:1 1 auto}
+ .pa-t tr{gap:4px 10px;padding:10px 12px;border-bottom:1px solid rgba(127,140,160,.15)}
+ .pa-t tr:last-child{border-bottom:0}
+ .pa-t td,.pa-t td:first-child{padding:0;border:0;white-space:normal;text-align:left;overflow-wrap:anywhere}
+ .pa-t td[data-l]::before{content:attr(data-l) ": ";opacity:.65}
+ .pa-gt td:first-child,.pa-svt td:first-child{flex:1 1 0}
+ .pa-gt tr::after{content:"";order:1;flex:0 0 100%}
+ .pa-gt td:nth-child(n+3):not(:last-child){order:2;font-size:12.5px}
+ .pa-gt td.full{flex:0 0 100%}.pa-gt td.nil{display:none}
+ .pa-lt td:nth-child(3),.pa-lt td:nth-child(4){order:2;flex:0 0 100%}
+ .pa-lt td:nth-child(5){margin-left:auto}
+ .pa-svt tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 18px}
+ .pa-svt td:first-child,.pa-svt td:last-child{grid-row:1}.pa-svt td:last-child{justify-self:end}
+ .pa-svt td[data-l]{display:flex;align-items:center;gap:8px;font-size:12.5px}
+ .pa-svt td[data-l]::before{content:attr(data-l);flex:1;min-width:0;text-align:left;opacity:.8}
+ .pa-quiet{flex-wrap:wrap}.pa-quiet>div{flex:1 0 100%}
+ .ar-chip>div,.ar-set>div{min-width:0}
+ .ar-dl{white-space:nowrap}.ar-tbl td:first-child{white-space:normal}
+ .ar-tree{white-space:pre-wrap;padding:14px 12px}
+ .ar-ln{padding-left:6ch;text-indent:-6ch;overflow-wrap:anywhere}.ar-ln i{white-space:normal}
+}
+</style>
 </body>
 </html>
