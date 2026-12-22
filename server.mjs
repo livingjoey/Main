@@ -26483,7 +26483,10 @@ async function aiPublicAsk(res, path, db2, req) {
 //   to: [admin ids] | "all" | null, done (owner's own tick for private items), prog { <adminId>|"*": {st sent|ok|back, at, note} },
 //   comments [{id, by, byName, at, text}], createdAt,
 //   share (Joey 2026-12-22): true = the owner's own item is shown to every supervisor. They see it and can comment;
-//   only the owner edits it, ticks it or turns it private again. Always false on assigned items (to), which have their own rules. }.
+//   only the owner edits it, ticks it or turns it private again. Always false on assigned items (to), which have their own rules,
+//   gd (Joey 2026-12-22, "Assign to Guard"): [LG numbers] = a guard task. Any supervisor can make one and all of them see it; the
+//   guards on it get it on My schedule. prog { <LG>: {seenAt, doneAt, note, ck: [checked steps by text]} }: each guard finishes
+//   their own part and it counts right away, no confirm. to is null and share false on these. }.
 var PJ_LIMIT = { title: 200, notes: 4000, label: 40, comment: 2000, list: 40, comments: 300 };
 function pjTables(db2) {
   db2.exec("CREATE TABLE IF NOT EXISTS pj_items (id TEXT PRIMARY KEY, owner TEXT NOT NULL, data TEXT NOT NULL, updated TEXT NOT NULL DEFAULT (datetime('now')))");
@@ -26495,7 +26498,7 @@ function pjIsCaptain(db2, me) {
 var pjName = (a) => `${String(a.identifier ?? "")}${a.displayName ? " \xB7 " + String(a.displayName) : ""}`;
 function pjAll(db2) { return all(db2, "SELECT id, owner, data, updated FROM pj_items").map((r) => ({ ...JSON.parse(r.data), id: r.id, owner: r.owner, updated: r.updated })); }
 // Who may see an item: its owner, anyone it is assigned to, and every admin for a general ("all") or shared item.
-var pjSees = (it, me) => it.owner === String(me.id) || !it.to && it.share === true || it.to === "all" || Array.isArray(it.to) && it.to.includes(String(me.id));
+var pjSees = (it, me) => Array.isArray(it.gd) || it.owner === String(me.id) || !it.to && it.share === true || it.to === "all" || Array.isArray(it.to) && it.to.includes(String(me.id));
 var pjAssignee = (it, me) => it.owner !== String(me.id) && (it.to === "all" || Array.isArray(it.to) && it.to.includes(String(me.id)));
 function pjGet(db2, id) { const r = get(db2, "SELECT id, owner, data, updated FROM pj_items WHERE id = ?", String(id ?? "")); return r ? { ...JSON.parse(r.data), id: r.id, owner: r.owner, updated: r.updated } : null; }
 function pjPut(db2, it) { const { id, owner, updated, ...data } = it; run(db2, "INSERT INTO pj_items (id, owner, data) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data, updated = datetime('now')", id, owner, JSON.stringify(data)); }
@@ -26515,12 +26518,89 @@ function pjNotify(db2, ids, title, text, by) {
   Promise.resolve().then(() => pushSend(db2, { type: "proj", guards, title, body: text, url: "/#projects", by })).catch((e) => console.error("projects push", e));
 }
 var pjDueTxt = (d) => d ? ` \xB7 due ${new Date(d + "T12:00:00Z").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" })}` : "";
+// ---- Guard tasks ("Assign to Guard", Joey 2026-12-22) ----
+var pjIsLg = (p) => p.active !== false && /^LG\d/i.test(String(p.lgNumber ?? ""));
+// Lifeguards a task can go to, with where each one is posted on that day (from the published week; pub false = not posted yet).
+function pjGuards(db2, date) {
+  const ctx = pushCtx(db2);
+  let pub = false;
+  const guards = ctx.people.filter(pjIsLg).map((p) => {
+    const a = ctx.asg(p, date);
+    if (a) pub = true;
+    return { lg: String(p.lgNumber).toUpperCase(), name: String(p.name ?? "").slice(0, 80), posts: (a ?? []).map((x) => ({ l: x.l, k: x.k })) };
+  }).sort((a, b) => a.lg.localeCompare(b.lg, void 0, { numeric: true }));
+  return { date, pub, guards };
+}
+var pjTime12 = (t) => { const m = /^(\d{2}):(\d{2})$/.exec(t || ""); return m ? `${+m[1] % 12 || 12}:${m[2]} ${+m[1] < 12 ? "AM" : "PM"}` : ""; };
+var pjFrom = (it) => String(it.ownerName ?? "").split(" \xB7 ")[0] || "a supervisor";
+function pjTellGuards(db2, it, lgs, title, by) {
+  // One alert per guard, so a tap opens their own My schedule with this task on top.
+  Promise.resolve().then(async () => {
+    const due = it.due ? `${pjDueTxt(it.due)}${it.time ? `, ${pjTime12(it.time)}` : ""}` : "";
+    for (const lg of lgs) await pushSend(db2, { type: "task", guards: [lg], title, body: `${it.title}${due}`, url: `/?task=${encodeURIComponent(it.id)}#my/${lg}`, by, tag: `task-${it.id}` });
+  }).catch((e) => console.error("guard task push", e));
+}
+function pjSaveGuardTask(db2, x, old, me, nm) {
+  const title = pjStr(x.title, PJ_LIMIT.title);
+  if (!title) throw new HttpErr(400, "Give it a title.");
+  const ok = new Set(pushCtx(db2).people.filter(pjIsLg).map((p) => String(p.lgNumber).toUpperCase()));
+  const gd = [...new Set(x.gd.map((g) => String(g).toUpperCase()))].filter((g) => ok.has(g)).slice(0, 300);
+  if (!gd.length) throw new HttpErr(400, "Pick at least one guard.");
+  const due = /^\d{4}-\d{2}-\d{2}$/.test(String(x.due ?? "")) ? String(x.due) : "";
+  const list = Array.isArray(x.list) ? [...new Set(x.list.slice(0, PJ_LIMIT.list).map((c) => pjStr(c?.t, 200)).filter(Boolean))].map((t) => ({ t, done: false })) : [];
+  const it = {
+    id: old ? old.id : "pj" + randomBytes3(9).toString("base64url"), owner: String(me.id), ownerName: nm, kind: "task", title, due,
+    time: due && /^\d{2}:\d{2}$/.test(String(x.time ?? "")) ? String(x.time) : "", label: "", pri: ["h", "m", "l"].includes(x.pri) ? x.pri : "m",
+    notes: pjStr(x.notes, PJ_LIMIT.notes), list, to: null, share: false, done: false, doneAt: null, claim: null, comments: [],
+    gd, alert: x.alert !== false, prog: Object.fromEntries(Object.entries(old?.prog || {}).filter(([k]) => gd.includes(k))),
+    createdAt: old?.createdAt ?? (/* @__PURE__ */ new Date()).toISOString()
+  };
+  pjPut(db2, it);
+  const fresh = gd.filter((g) => !old?.gd?.includes(g));
+  if (it.alert && fresh.length) pjTellGuards(db2, it, fresh, `New task from ${pjFrom(it)}`, nm);
+  return it.id;
+}
+// Guard side: only tasks this guard is on, and never who else has finished. Finished ones stay until the end of the day (Undo).
+function pjGuardList(db2, lg) {
+  const t = beachToday();
+  return pjAll(db2).filter((it) => Array.isArray(it.gd) && it.gd.includes(lg)).filter((it) => { const d = it.prog?.[lg]?.doneAt; return !d || beachToday(new Date(d)) === t; })
+    .sort((a, b) => `${a.due || "9999"} ${a.time || "99"}`.localeCompare(`${b.due || "9999"} ${b.time || "99"}`) || String(a.createdAt).localeCompare(String(b.createdAt)))
+    .map((it) => { const p = it.prog?.[lg] ?? {}; return { id: it.id, title: it.title, due: it.due, time: it.time, pri: it.pri, notes: it.notes, from: pjFrom(it), with: it.gd.filter((g) => g !== lg), list: (it.list || []).map((c) => ({ t: c.t, done: !!p.ck?.includes(c.t) })), doneAt: p.doneAt ?? null, note: p.note ?? "" }; });
+}
+async function pjPublic(res, path, db2, req, method, lg) {
+  pjTables(db2);
+  const out = () => json(res, 200, { tasks: pjGuardList(db2, lg) }, { "cache-control": "no-store" });
+  if (method === "GET") return out();
+  const b = await body(req), it = pjGet(db2, b.id);
+  if (!it || !Array.isArray(it.gd) || !it.gd.includes(lg)) throw new HttpErr(404, "A supervisor removed this task.");
+  const now = (/* @__PURE__ */ new Date()).toISOString(), p = { ...(it.prog?.[lg] ?? {}) };
+  p.seenAt ??= now;
+  let finished = false;
+  if (path === "/public/gtasks/check") {
+    const c = (it.list || []).find((c2) => c2.t === String(b.t ?? ""));
+    if (!c) throw new HttpErr(409, "A supervisor changed this task. Close it and open it again.");
+    p.ck = [...(p.ck ?? []).filter((t) => t !== c.t), ...b.done === true ? [c.t] : []];
+  } else if (path === "/public/gtasks/done") {
+    const on = b.done === true;
+    finished = on && !p.doneAt;
+    p.doneAt = on ? p.doneAt ?? now : null;
+    if (on) p.note = pjStr(b.note, 500);
+  }
+  it.prog = { ...(it.prog || {}), [lg]: p };
+  pjPut(db2, it);
+  if (finished) { const n = it.gd.filter((g) => it.prog[g]?.doneAt).length; pjNotify(db2, [it.owner], `${lg} finished a task`, `${it.title}${it.gd.length > 1 ? ` \xB7 ${n} of ${it.gd.length} done` : ""}${p.note ? ` \u2014 ${p.note}` : ""}`, lg); }
+  return out();
+}
 async function pjRoute(res, path, url, db2, me, method, req) {
   pjTables(db2);
   const mine = String(me.id), nm = pjName(me);
   const ns = { "cache-control": "no-store" };
   const out = (extra = {}) => json(res, 200, { ...pjState(db2, me), ...extra }, ns);
   if (path === "/store/projects" && method === "GET") return out();
+  if (path === "/store/projects/guards" && method === "GET") {
+    const d = String(url.searchParams.get("date") ?? "");
+    return json(res, 200, pjGuards(db2, /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : beachToday()), ns);
+  }
   if (path === "/store/projects/count" && method === "GET") {
     // Badge on the rail: assigned to me and still open, plus (captain) completions waiting for my confirmation.
     const its = pjAll(db2).filter((it) => pjSees(it, me) && it.kind !== "event");
@@ -26538,6 +26618,8 @@ async function pjRoute(res, path, url, db2, me, method, req) {
     const old = x.id ? pjGet(db2, x.id) : null;
     if (x.id && !old) throw new HttpErr(404, "That task was deleted.");
     if (old && old.owner !== mine) throw new HttpErr(403, "Only the person who made this task can change it.");
+    if (old && Array.isArray(old.gd) !== Array.isArray(x.gd)) throw new HttpErr(409, "The hub was updated. Reload the page and try again.");
+    if (Array.isArray(x.gd)) return out({ id: pjSaveGuardTask(db2, x, old, me, nm) });
     const title = pjStr(x.title, PJ_LIMIT.title);
     if (!title) throw new HttpErr(400, "Give it a title.");
     const due = /^\d{4}-\d{2}-\d{2}$/.test(String(x.due ?? "")) ? String(x.due) : "";
@@ -26587,6 +26669,18 @@ async function pjRoute(res, path, url, db2, me, method, req) {
   if (path === "/store/projects/item" && method === "DELETE") {
     if (it.owner !== mine) throw new HttpErr(403, "Only the person who made this task can delete it.");
     run(db2, "DELETE FROM pj_items WHERE id = ?", it.id);
+    return out();
+  }
+  if (Array.isArray(it.gd)) {
+    // Guard tasks: guards finish them from My schedule. The supervisor who assigned one can nudge whoever hasn't.
+    if (path !== "/store/projects/remind" || method !== "POST") throw new HttpErr(400, "The guards mark this one done.");
+    if (it.owner !== mine) throw new HttpErr(403, "Only the person who assigned this can send a reminder.");
+    const left = it.gd.filter((g) => !it.prog?.[g]?.doneAt);
+    if (!left.length) throw new HttpErr(409, "Everyone already finished this one.");
+    if (it.remindAt && Date.now() - Date.parse(it.remindAt) < 6e4) throw new HttpErr(429, "You just sent a reminder. Wait a minute.");
+    it.remindAt = now;
+    pjPut(db2, it);
+    pjTellGuards(db2, it, left, `Reminder from ${pjFrom(it)}`, nm);
     return out();
   }
   if (path === "/store/projects/tick" && method === "POST") {
@@ -28314,7 +28408,7 @@ var pushForget = (db2, g) => run(db2, "DELETE FROM push_state WHERE k LIKE ? OR 
 // Watch-friendly extras (Joey picked style B, 2026-12-19): today/tomorrow alerts replace their older card, one action chip
 // on Android/Wear OS (iPhone ignores it), high urgency for overdue and same-day changes.
 var PUSH_TAG = { today: "today", sched: "tmrw", sv_overdue: "sv_overdue" };
-var PUSH_ACT = { logs: "Open log", overdue: "Open log", clean: "Open log", today: "My schedule", sched: "My schedule", timeoff: "My schedule", sv_fleet: "Open Fleet", sv_daily: "Open schedule", sv_sched: "Open schedule", sv_overdue: "Open Watchtower", sv_tor: "Open requests", sv_dispute: "Open Watchtower", gear: "Sign for it", missing: "Open", proj: "Open Projects", wtlog: "Open" };
+var PUSH_ACT = { logs: "Open log", overdue: "Open log", clean: "Open log", today: "My schedule", sched: "My schedule", timeoff: "My schedule", sv_fleet: "Open Fleet", sv_daily: "Open schedule", sv_sched: "Open schedule", sv_overdue: "Open Watchtower", sv_tor: "Open requests", sv_dispute: "Open Watchtower", gear: "Sign for it", missing: "Open", proj: "Open Projects", task: "Open task", wtlog: "Open" };
 var PUSH_HIGH = /* @__PURE__ */ new Set(["missing", "overdue", "message", "today", "sv_overdue", "wtlog"]);
 async function pushSend(db2, { type, guards, title, body: text, url = "/", by = "", tag = "", act = "", acts, ttl }) {
   tag = tag || PUSH_TAG[type] || "", act = act || PUSH_ACT[type] || "";
@@ -30648,7 +30742,7 @@ function createHostedServer(db2, opts) {
         return json(res, 502, { error: "Conditions are unavailable right now." }, { "cache-control": "no-store" });
       }
     }
-    if ((path === "/public/schedule" || path === "/public/agency" || path === "/public/week" || path === "/public/training" || path === "/public/training/captain" || path === "/public/training/history" || path === "/public/training/medical" || path === "/public/watchtower/form" || path === "/public/watchtower/options" || path === "/public/watchtower/crew" || path === "/public/watchtower/last" || path === "/public/watchtower/fleet" || path === "/public/watchtower/me") && method === "GET" || path === "/public/pin" && method === "GET" || path.startsWith("/public/push/") && (method === "GET" || method === "POST") || (path === "/public/tor" || path === "/public/tor/new" || path === "/public/tor/cancel") && (method === "GET" || method === "POST") || path === "/public/gear" && method === "GET" || path === "/public/gear/sign" && method === "POST" || (path === "/public/ltcheck" || path === "/public/ltcheck/staffing" || path === "/public/ltcheck/callon" || path === "/public/ltcheck/log" || path === "/public/ltcheck/report") && method === "GET" || /^\/public\/ltcheck\/(item|done)$/.test(path) && method === "POST" || path === "/public/missing" && method === "GET" || /^\/public\/missing\/(report|update|found|reopen|close|remind|incident|logmark)$/.test(path) && method === "POST" || (path === "/public/training/log" || path === "/public/training/skill" || path === "/public/training/medical/quiz" || path === "/public/training/medical/signoff" || path === "/public/training/undo" || path === "/public/watchtower/send" || path === "/public/watchtower/dispute" || path === "/public/streak" || path === "/public/pin/setup") && method === "POST") {
+    if ((path === "/public/schedule" || path === "/public/agency" || path === "/public/week" || path === "/public/training" || path === "/public/training/captain" || path === "/public/training/history" || path === "/public/training/medical" || path === "/public/watchtower/form" || path === "/public/watchtower/options" || path === "/public/watchtower/crew" || path === "/public/watchtower/last" || path === "/public/watchtower/fleet" || path === "/public/watchtower/me") && method === "GET" || path === "/public/pin" && method === "GET" || path.startsWith("/public/push/") && (method === "GET" || method === "POST") || (path === "/public/tor" || path === "/public/tor/new" || path === "/public/tor/cancel") && (method === "GET" || method === "POST") || path === "/public/gear" && method === "GET" || path === "/public/gear/sign" && method === "POST" || path === "/public/gtasks" && method === "GET" || /^\/public\/gtasks\/(seen|check|done)$/.test(path) && method === "POST" || (path === "/public/ltcheck" || path === "/public/ltcheck/staffing" || path === "/public/ltcheck/callon" || path === "/public/ltcheck/log" || path === "/public/ltcheck/report") && method === "GET" || /^\/public\/ltcheck\/(item|done)$/.test(path) && method === "POST" || path === "/public/missing" && method === "GET" || /^\/public\/missing\/(report|update|found|reopen|close|remind|incident|logmark)$/.test(path) && method === "POST" || (path === "/public/training/log" || path === "/public/training/skill" || path === "/public/training/medical/quiz" || path === "/public/training/medical/signoff" || path === "/public/training/undo" || path === "/public/watchtower/send" || path === "/public/watchtower/dispute" || path === "/public/streak" || path === "/public/pin/setup") && method === "POST") {
       if (method === "POST" && req.headers["x-requested-with"] !== "bps") throw new HttpErr(403, "Request refused.");
       const ip = String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "").split(",").pop().trim();
       const now = Date.now();
@@ -30691,6 +30785,7 @@ function createHostedServer(db2, opts) {
       if (path.startsWith("/public/watchtower/")) return watchtowerPublic(res, path, url, db2, req, method);
       if (path === "/public/ltcheck" || path.startsWith("/public/ltcheck/")) return ltPublic(res, path, url, db2, req, method, normaliseId(String(req.headers["x-guard-id"] ?? url.searchParams.get("id") ?? "").slice(0, 12)));
       if (path === "/public/missing" || path.startsWith("/public/missing/")) return mpPublic(res, path, db2, req, method, normaliseId(String(req.headers["x-guard-id"] ?? url.searchParams.get("id") ?? "").slice(0, 12)));
+      if (path === "/public/gtasks" || path.startsWith("/public/gtasks/")) return pjPublic(res, path, db2, req, method, normaliseId(String(req.headers["x-guard-id"] ?? url.searchParams.get("id") ?? "").slice(0, 12)));
       if (path === "/public/gear" || path.startsWith("/public/gear/")) return giPublic(res, path, url, db2, req, method, normaliseId(String(req.headers["x-guard-id"] ?? url.searchParams.get("id") ?? "").slice(0, 12)));
       if (path === "/public/tor" || path.startsWith("/public/tor/")) return torPublic(res, path, url, db2, req, method, normaliseId(String(req.headers["x-guard-id"] ?? url.searchParams.get("id") ?? "").slice(0, 12)));
       if (path.startsWith("/public/push/")) return pushPublic(res, path, url, db2, req, method, normaliseId(String(req.headers["x-guard-id"] ?? url.searchParams.get("id") ?? "").slice(0, 12)));

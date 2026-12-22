@@ -596,6 +596,22 @@ button.pj-grp{border:0;background:none;cursor:pointer;width:100%;padding:0}butto
 .pjd-share input:focus-visible{outline:2px solid var(--focus,#2563eb);outline-offset:2px}
 [data-theme="dark"] .pj-tab.k-team{--ks:#1e2d40}[data-theme="dark"] .pj-calc.f-team{--ks:#1b2a3d}[data-theme="dark"] .pj-team{background:#12351f;color:#86efac}[data-theme="dark"] .pj-ch.ev.k-team:not(.all){background:#12351f;color:#bbf7d0}
 .pj-t.s-taken{opacity:.6}.pj-t.s-taken .pj-cb{border-style:dotted;cursor:not-allowed}
+.pj-add.gd{background:var(--surface);color:#c2410c;border-color:#c2410c}.pj-add.gd:hover{background:#ffedd5}.pj-fabg{display:none}
+.pj-tab.k-guard{--k:#c2410c;--ks:#ffedd5}.pj-calc.f-guard{--k:#c2410c;--ks:#fff4ea}
+.pj-t.k-guard{border-left-color:#c2410c}.pj-ch.k-guard{border-left:3px solid #c2410c}
+.pj-gd{background:#ffedd5;color:#9a3412;border-radius:6px;padding:1px 7px;font-weight:700}.pj-gok{color:#15803d;font-weight:700}
+.pjg-chs{display:flex;flex-wrap:wrap;gap:6px;max-height:136px;overflow:auto}.pjg-chs[hidden]{display:none}
+.pjg-c{display:inline-flex;align-items:center;gap:6px;border-radius:9px;padding:6px 9px;font-size:13px;font-weight:700;font-family:inherit;border:1.5px solid #c2410c;background:#ffedd5;color:#7c2d12;cursor:pointer}.pjg-c small{font-weight:500;font-size:12px}
+.pjg-q{border:1px solid var(--line2);border-radius:20px;padding:6px 11px;font-size:12.5px;font-weight:700;font-family:inherit;background:var(--surface);color:var(--ink);cursor:pointer}.pjg-q:hover{border-color:#c2410c}
+.pjg-s{position:relative}.pjg-s svg{position:absolute;left:10px;top:50%;margin-top:-8px;color:var(--muted);pointer-events:none}.pjd-f .pjg-s input#pjg-q{padding-left:34px}
+.pjg-hits{border:1px solid var(--line2);border-radius:10px;overflow:hidden}.pjg-hits p{margin:0;padding:9px 11px;font-size:13.5px;color:var(--muted)}
+.pjg-hits button{display:flex;align-items:center;gap:10px;width:100%;border:0;border-top:1px solid var(--line);background:var(--surface);color:var(--ink);font:inherit;font-size:14px;padding:9px 11px;text-align:left;cursor:pointer}.pjg-hits button:first-child{border-top:0}.pjg-hits button:hover,.pjg-hits button:focus-visible{background:var(--accent-soft)}.pjg-hits span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pjg-hits small{color:var(--muted)}
+.pjg-n{flex-basis:100%;margin:0;font-size:13.5px;color:var(--ink);overflow-wrap:anywhere}.pjg .pjd-top h3{overflow-wrap:anywhere}.pjg .pjd-pr.s-ok{border-color:#86d3a0}.pjg-ul{margin:0;padding-left:20px;font-size:14px;line-height:1.6}
+.pj-tabs:has(.pj-tab:nth-child(6)){grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+[data-theme="dark"] .pj-add.gd,[data-theme="dark"] .pj-fabg{color:#fdba74;border-color:#c2410c}[data-theme="dark"] .pj-add.gd:hover{background:#3a2010}[data-theme="dark"] .pj-gd,[data-theme="dark"] .pjg-c{background:#3a2010;color:#fdba74}[data-theme="dark"] .pj-gok{color:#86efac}[data-theme="dark"] .pj-tab.k-guard{--ks:#3a2010}[data-theme="dark"] .pj-tab.k-guard:not(.on) .ti{color:#fdba74}[data-theme="dark"] .pj-calc.f-guard{--ks:#1b2a3d}
+@media (max-width:760px){.pj-fabg{position:fixed;right:84px;bottom:calc(20px + env(safe-area-inset-bottom));height:56px;border-radius:18px;background:var(--surface);color:#c2410c;border:2px solid #c2410c;display:flex;align-items:center;gap:8px;padding:0 16px;font-size:15px;font-weight:700;font-family:inherit;box-shadow:0 10px 24px rgba(15,35,64,.2);z-index:20;cursor:pointer}
+ .pj-tabs:has(.pj-tab:nth-child(6)){grid-auto-flow:row;grid-template-columns:repeat(3,minmax(0,1fr))}.pj-lst{margin-bottom:84px}
+ .pjg .pjd-body input:not([type=checkbox]),.pjg .pjd-body textarea{font-size:16px}}
 html.pj-has .navi[href="#projects"]{position:relative}
 html.pj-has .navi[href="#projects"]::after{content:var(--pjn);position:absolute;top:4px;right:8px;background:#e11d48;color:#fff;font-size:10.5px;font-weight:800;line-height:16px;min-width:16px;padding:0 4px;border-radius:9px;text-align:center;box-sizing:border-box}
 [data-theme="dark"] .pj-ch.ev{background:#1d3a58;color:#cfe3f7}[data-theme="dark"] .pj-ch.task.od{background:#3b1420;border-color:#6b2333;color:#fecdd6}
@@ -4723,7 +4739,7 @@ var paEsc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&
 var PA_ST={on:["On","g"],failing:["Not reaching phone","r"],safari:["Safari only","a"],blocked:["Blocked","r"],later:["Said not now","n"],off:["Turned off","n"],unsupported:["Browser can't","n"],none:["Not set up","n"]};
 var PA_HELP={safari:"iPhone, not added to Home Screen yet",blocked:"Tapped Block when the phone asked",later:"Tapped Not now",off:"Turned alerts off",unsupported:"Browser without alerts"};
 var PA_SVK=[["fleet","Fleet changes"],["daily","Daily changes"],["sched","Any schedule change"],["overdue","Overdue logs at noon"],["tor","Time off requests"],["dispute","Log disputes"]],PA_SVR={};
-var PA_TY={logs:["LOGS","#d48806"],clean:["LOGS","#d48806"],overdue:["OVERDUE","#c8102e"],today:["TODAY","#1b6fd8"],sched:["SCHEDULE","#0c1e55"],timeoff:["TIME OFF","#1f9d57"],message:["MESSAGE","#7c4dbd"],missing:["MISSING PERSON","#8a5a00"],wtlog:["LOG INCIDENT","#8a5a00"],test:["TEST","#6b7a8c"],sv_fleet:["SUP · FLEET","#0f766e"],sv_daily:["SUP · DAILY","#0f766e"],sv_sched:["SUP · SCHEDULE","#0f766e"],sv_overdue:["SUP · OVERDUE","#0f766e"],sv_tor:["SUP · TIME OFF","#0f766e"],proj:["PROJECTS","#7c3aed"]};
+var PA_TY={logs:["LOGS","#d48806"],clean:["LOGS","#d48806"],overdue:["OVERDUE","#c8102e"],today:["TODAY","#1b6fd8"],sched:["SCHEDULE","#0c1e55"],timeoff:["TIME OFF","#1f9d57"],message:["MESSAGE","#7c4dbd"],missing:["MISSING PERSON","#8a5a00"],wtlog:["LOG INCIDENT","#8a5a00"],test:["TEST","#6b7a8c"],sv_fleet:["SUP · FLEET","#0f766e"],sv_daily:["SUP · DAILY","#0f766e"],sv_sched:["SUP · SCHEDULE","#0f766e"],sv_overdue:["SUP · OVERDUE","#0f766e"],sv_tor:["SUP · TIME OFF","#0f766e"],proj:["PROJECTS","#7c3aed"],task:["TASK","#c2410c"]};
 async function paApi(path,body,method){let r=await fetch(path,{method:method||(body?"POST":"GET"),credentials:"same-origin",headers:{"x-requested-with":"bps","content-type":"application/json"},body:body?JSON.stringify(body):void 0}),o=await r.json().catch(()=>null);if(!r.ok||!o){let e=new Error(o?.error??"Couldn't reach the server. Try again.");e.data=o;e.status=r.status;throw e}return o}
 var paTime=at=>at?new Date(String(at).replace(" ","T")+"Z").toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit",timeZone:"America/New_York"}):"";
 var paWhen=at=>{if(!at)return"";let d=new Date(String(at).replace(" ","T")+"Z"),day=d.toLocaleDateString("en-CA",{timeZone:"America/New_York"});return day===PA.ov?.today?paTime(at):`${d.toLocaleDateString("en-US",{month:"short",day:"numeric",timeZone:"America/New_York"})} ${paTime(at)}`};
@@ -5383,7 +5399,7 @@ var pjNice=iso=>`${PJ_DN[pjDow(iso)]} ${PJ_MN[+iso.slice(5,7)-1].slice(0,3)} ${+
 var pj12=t=>{let m=/^(\d{2}):(\d{2})$/.exec(t||"");if(!m)return"";let h=+m[1];return`${h%12||12}${m[2]==="00"?"":":"+m[2]}${h<12?"a":"p"}`};
 var pjColor=l=>{if(!l)return"#94a3b8";if(PJ_LBL[l])return PJ_LBL[l];let h=0;for(let c of l)h=(h*31+c.charCodeAt(0))%360;return`hsl(${h} 55% 42%)`};
 var pjSvg=(p,s=14,w=2.2)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
-var PJI={ck:'<path d="M5 12l5 5L20 7"/>',cal:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',plus:'<path d="M12 5v14M5 12h14"/>',l:'<path d="M15 6l-6 6 6 6"/>',r:'<path d="M9 6l6 6-6 6"/>',lock:'<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',ppl:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.8c2 .7 3.2 2.5 3.6 5.2"/>',arr:'<path d="M5 12h14M13 6l6 6-6 6"/>',msg:'<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/>',clk:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',x:'<path d="M6 6l12 12M18 6L6 18"/>',list:'<path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/>',back:'<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>'};
+var PJI={ck:'<path d="M5 12l5 5L20 7"/>',cal:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',plus:'<path d="M12 5v14M5 12h14"/>',l:'<path d="M15 6l-6 6 6 6"/>',r:'<path d="M9 6l6 6-6 6"/>',lock:'<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',ppl:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.8c2 .7 3.2 2.5 3.6 5.2"/>',arr:'<path d="M5 12h14M13 6l6 6-6 6"/>',msg:'<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/>',clk:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',x:'<path d="M6 6l12 12M18 6L6 18"/>',list:'<path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/>',gd:'<circle cx="10" cy="8" r="4"/><path d="M3 20c0-3.8 3-6 7-6 1.5 0 2.9.3 4 1M18 14v7M14.500 17.500h7"/>',eye:'<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.800"/>',se:'<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',back:'<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>'};
 async function pjApi(path,body,method){let r=await fetch(path,{method:method||(body?"POST":"GET"),credentials:"same-origin",headers:{"x-requested-with":"bps","content-type":"application/json"},body:body?JSON.stringify(body):void 0}),o=await r.json().catch(()=>null);if(!r.ok)throw new Error(o&&o.error||`Request failed (${r.status}).`);return o}
 var pjSeen=()=>{try{return JSON.parse(localStorage.getItem("bp.pj.seen")||"{}")}catch{return{}}};
 function pjMarkSeen(it){let s=pjSeen();s[it.id]=(it.comments||[]).length;try{localStorage.setItem("bp.pj.seen",JSON.stringify(s))}catch{}}
@@ -5391,12 +5407,16 @@ var pjUnread=it=>{let s=pjSeen()[it.id]??0;return Math.max(0,(it.comments||[]).s
 var pjOwn=it=>it.owner===PJ.d.me.id;
 var pjAsg=it=>!pjOwn(it)&&(it.to==="all"||Array.isArray(it.to)&&it.to.includes(PJ.d.me.id));
 var pjTeam=it=>!it.to&&it.share===!0;
-var pjPriv=it=>pjOwn(it)&&!it.to&&!it.share;
+var pjPriv=it=>pjOwn(it)&&!it.to&&!it.share&&!it.gd;
+var pjGdN=it=>it.gd.filter(g=>it.prog?.[g]?.doneAt).length;
+var pjClock=()=>new Intl.DateTimeFormat("en-GB",{timeZone:"America/New_York",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(new Date());
+/* Past due. A guard task with a time is late as soon as that time passes; the rest go by the day. */
+var pjLate=it=>!!it.due&&(it.due<pjToday()||!!it.gd&&it.due===pjToday()&&!!it.time&&it.time<pjClock());
 var pjKeys=it=>it.to==="all"?["*"]:Array.isArray(it.to)?it.to:[];
 var pjAdm=id=>PJ.d.admins.find(a=>a.id===id);
 var pjWho=id=>{let a=pjAdm(id);return a?a.identifier||a.name:"?"};
 /* My state of an item: done | open | sent (waiting for captain) | back (sent back) | confirm (captain: someone waits for me). */
-function pjSt(it){if(it.kind==="event")return"event";let pg=it.prog||{};
+function pjSt(it){if(it.kind==="event")return"event";if(it.gd)return pjGdN(it)===it.gd.length?"done":"open";let pg=it.prog||{};
   if(pjOwn(it)){if(!it.to)return it.done?"done":"open";let ks=pjKeys(it);if(ks.length&&ks.every(k=>pg[k]?.st==="ok"))return"done";if(ks.some(k=>pg[k]?.st==="sent"))return"confirm";return"open"}
   if(pjTeam(it))return it.done?"done":"open";
   let k=it.to==="all"?"*":PJ.d.me.id,st=pg[k]?.st;if(st!=="ok"&&it.to==="all"&&it.claim&&it.claim.id!==PJ.d.me.id)return"taken";return st==="ok"?"done":st==="sent"?"sent":st==="back"?"back":"open"}
@@ -5406,6 +5426,7 @@ function pjVisible(){let its=PJ.d.items.filter(i=>i.kind!=="event");
   if(PJ.filter==="team")its=its.filter(pjTeam);
   if(PJ.filter==="tome")its=its.filter(pjAsg);
   if(PJ.filter==="byme")its=its.filter(i=>pjOwn(i)&&i.to);
+  if(PJ.filter==="guard")its=its.filter(i=>i.gd);
   return its}
 function pjLabels(){let s=new Set(Object.keys(PJ_LBL));for(let i of PJ.d?.items||[])i.label&&s.add(i.label);return[...s].sort((a,b)=>a.localeCompare(b))}
 var pjByDue=(a,b)=>(a.due||"9999")<(b.due||"9999")?-1:(a.due||"9999")>(b.due||"9999")?1:(a.time||"").localeCompare(b.time||"")||{h:0,m:1,l:2}[a.pri]-{h:0,m:1,l:2}[b.pri]||a.title.localeCompare(b.title);
@@ -5413,12 +5434,13 @@ function pjGroups(){let t=pjToday(),all=pjVisible(),open=all.filter(i=>!pjDone(i
   if(PJ.sort==="label"){let m=new Map;for(let i of open){let k=i.label||"";m.has(k)||m.set(k,[]);m.get(k).push(i)}
     let ks=[...m.keys()].sort((a,b)=>!a?1:!b?-1:a.localeCompare(b));for(let k of ks)g.push({name:k||"No label",color:k?pjColor(k):"",items:m.get(k).sort(pjByDue)})}
   else if(PJ.sort==="pri"){for(let[k,n]of[["h","High priority"],["m","Medium priority"],["l","Low priority"]])g.push({name:n,items:open.filter(i=>i.pri===k).sort(pjByDue),cls:k==="h"?"red":""})}
-  else{let wk=pjAdd(t,6);g.push({name:"Overdue",cls:"red",items:open.filter(i=>i.due&&i.due<t)},{name:"Today",items:open.filter(i=>i.due===t)},{name:"Tomorrow",items:open.filter(i=>i.due===pjAdd(t,1))},{name:"Next 7 days",items:open.filter(i=>i.due>pjAdd(t,1)&&i.due<=wk)},{name:"Later",items:open.filter(i=>i.due>wk)},{name:"No date",items:open.filter(i=>!i.due)});for(let x of g)x.items.sort(pjByDue)}
+  else{let wk=pjAdd(t,6);g.push({name:"Overdue",cls:"red",items:open.filter(pjLate)},{name:"Today",items:open.filter(i=>i.due===t&&!pjLate(i))},{name:"Tomorrow",items:open.filter(i=>i.due===pjAdd(t,1))},{name:"Next 7 days",items:open.filter(i=>i.due>pjAdd(t,1)&&i.due<=wk)},{name:"Later",items:open.filter(i=>i.due>wk)},{name:"No date",items:open.filter(i=>!i.due)});for(let x of g)x.items.sort(pjByDue)}
   g=g.filter(x=>x.items.length);if(done.length)g.push({name:"Done",items:done,done:!0});return g}
-function pjDueTag(it){let t=pjToday();if(!it.due)return`<span class="pj-due">${pjSvg(PJI.cal,12)} No date</span>`;let od=it.due<t&&!pjDone(it),lb=it.due===t?"Today":it.due===pjAdd(t,1)?"Tomorrow":pjNice(it.due);return`<span class="pj-due${od?" od":it.due<=pjAdd(t,1)?" td":""}">${pjSvg(PJI.cal,12)} ${od?"Overdue · ":""}${lb}${it.time?" "+pj12(it.time):""}</span>`}
+function pjDueTag(it){let t=pjToday();if(!it.due)return`<span class="pj-due">${pjSvg(PJI.cal,12)} No date</span>`;let od=pjLate(it)&&!pjDone(it),lb=it.due===t?"Today":it.due===pjAdd(t,1)?"Tomorrow":pjNice(it.due);return`<span class="pj-due${od?" od":it.due<=pjAdd(t,1)?" td":""}">${pjSvg(PJI.cal,12)} ${od?"Overdue · ":""}${lb}${it.time?" "+pj12(it.time):""}</span>`}
 function pjMeta(it){let st=pjSt(it),b=[pjDueTag(it)];
   it.label&&b.push(`<span class="pj-lb"><b style="background:${pjColor(it.label)}"></b>${pjE(it.label)}</span>`);
-  it.list?.length&&b.push(`<span class="pj-sub">${pjSvg(PJI.list,12)} ${it.list.filter(c=>c.done).length}/${it.list.length}</span>`);
+  it.list?.length&&!it.gd&&b.push(`<span class="pj-sub">${pjSvg(PJI.list,12)} ${it.list.filter(c=>c.done).length}/${it.list.length}</span>`);
+  if(it.gd){let n=it.gd.length,k=pjGdN(it);b.push(`<span class="pj-gd">${pjE(n>4?it.gd.slice(0,3).join(", ")+` +${n-3}`:it.gd.join(", "))}</span>`);k&&b.push(`<span class="pj-gok">${pjSvg(PJI.ck,12,3)} ${n>1?`${k} of ${n} done`:"Done"}</span>`);b.push(`<span>from ${pjE(pjOwn(it)?"you":pjGdFrom(it))}</span>`)}
   if(pjAsg(it))b.push(it.to==="all"?`<span class="pj-shr">${pjSvg(PJI.ppl,12)} General task · from ${pjE(pjWho(it.owner))}</span>${it.claim?it.claim.id===PJ.d.me.id?`<span class="pj-took">${pjSvg(PJI.ck,12,3)} You took this</span>`:`<span class="pj-taken">Taken by ${pjE(pjWho(it.claim.id))}</span>`:`<span class="pj-anyone">Anyone can take it</span>`}`:`<span class="pj-from">${pjSvg(PJI.arr,12)} From ${pjE(pjWho(it.owner))}</span>`);
   if(pjOwn(it)&&it.to){let ks=pjKeys(it),ok=ks.filter(k=>it.prog?.[k]?.st==="ok").length;b.push(it.to==="all"?`<span class="pj-shr">${pjSvg(PJI.ppl,12)} General task · ${it.claim?`taken by ${pjE(pjWho(it.claim.id))}`:"any supervisor"}</span>`:`<span class="pj-shr">${pjSvg(PJI.ppl,12)} ${pjE(ks.map(pjWho).join(", "))}${ks.length>1?` · ${ok}/${ks.length} done`:""}</span>`)}
   st==="sent"&&b.push(`<span class="pj-wait">${pjSvg(PJI.clk,12)} Waiting for captain</span>`);
@@ -5428,11 +5450,11 @@ function pjMeta(it){let st=pjSt(it),b=[pjDueTag(it)];
   if(pjTeam(it))b.push(`<span class="pj-team" title="Every supervisor can see this">${pjSvg(PJI.ppl,12)} ${pjOwn(it)?"Shared":`Shared by ${pjE(pjWho(it.owner))}`}</span>`);
   if(pjPriv(it))b.push(`<span class="pj-priv" title="Only you see this">${pjSvg(PJI.lock,11,2.4)} Private</span>`);
   return`<div class="pj-meta">${b.join("")}</div>`}
-function pjRow(it){let st=pjSt(it),lbl=pjTeam(it)&&!pjOwn(it)?`Only ${pjE(pjWho(it.owner))} can mark this done`:st==="done"?"Mark not done":st==="sent"?"Take back":pjAsg(it)?"Mark complete for the captain to confirm":"Mark done";
+function pjRow(it){let st=pjSt(it),lbl=it.gd?"See who finished":pjTeam(it)&&!pjOwn(it)?`Only ${pjE(pjWho(it.owner))} can mark this done`:st==="done"?"Mark not done":st==="sent"?"Take back":pjAsg(it)?"Mark complete for the captain to confirm":"Mark done";
   return`<div class="pj-t p-${it.pri} s-${st} k-${pjKind(it)}${pjTeam(it)&&!pjOwn(it)?" view":""}" data-pj-open="${pjE(it.id)}" tabindex="0" role="button"><button type="button" class="pj-cb" data-pj-tick="${pjE(it.id)}" aria-label="${lbl}" title="${lbl}">${st==="done"?pjSvg(PJI.ck,12,3.4):st==="sent"?pjSvg(PJI.clk,12,2.6):""}</button><div class="pj-tb"><div class="pj-tt">${pjE(it.title)}</div>${pjMeta(it)}</div></div>`}
 function pjList(){let gs=pjGroups();
-  let h=`<form class="pj-quick" data-pj-quick><span>${pjSvg(PJI.plus,16,2.6)}</span><input name="t" maxlength="200" placeholder="Add a task…" autocomplete="off" aria-label="Add a task"><input name="d" type="date" aria-label="Due date"><button class="pj-qgo" type="submit">Add</button></form>`;
-  if(!gs.length)h+=`<p class="pj-empty">${PJ.filter==="tome"?"Nothing assigned to you right now.":PJ.filter==="byme"?"You haven't assigned any tasks yet.":PJ.filter==="team"?"No shared tasks yet. Open one of your tasks and turn on Share with supervisors.":"No tasks yet. Add one above."}</p>`;
+  let h=PJ.filter==="guard"?"":`<form class="pj-quick" data-pj-quick><span>${pjSvg(PJI.plus,16,2.6)}</span><input name="t" maxlength="200" placeholder="Add a task…" autocomplete="off" aria-label="Add a task"><input name="d" type="date" aria-label="Due date"><button class="pj-qgo" type="submit">Add</button></form>`;
+  if(!gs.length)h+=`<p class="pj-empty">${PJ.filter==="tome"?"Nothing assigned to you right now.":PJ.filter==="byme"?"You haven't assigned any tasks yet.":PJ.filter==="guard"?"No guard tasks yet. Use Assign to Guard to give one out.":PJ.filter==="team"?"No shared tasks yet. Open one of your tasks and turn on Share with supervisors.":"No tasks yet. Add one above."}</p>`;
   for(let g of gs){if(g.done&&!PJ.showDone){h+=`<button type="button" class="pj-grp pj-dtog" data-pj-showdone>Done <i>${g.items.length}</i> <span>Show</span></button>`;continue}
     h+=`<div class="pj-grp ${g.cls||""}">${g.color?`<b class="pj-gdot" style="background:${g.color}"></b>`:""}${pjE(g.name)} <i>${g.items.length}</i>${g.done?' <button type="button" class="pj-dtog2" data-pj-showdone>Hide</button>':""}</div>${(g.done?g.items.slice(0,30):g.items).map(pjRow).join("")}`}
   return h}
@@ -5445,7 +5467,7 @@ function pjCalStart(ph){let a=PJ.anchor||pjToday();if(PJ.cal==="week"&&!ph)retur
 function pjCal(phone){let t=pjToday(),a=PJ.anchor||t,st=pjCalStart(phone),n=PJ.cal==="week"&&!phone?7:42;
   if(PJ.cal==="month"||phone){let f=a.slice(0,8)+"01",dim=new Date(Date.UTC(+a.slice(0,4),+a.slice(5,7),0)).getUTCDate();n=Math.ceil((pjDow(f)+dim)/7)*7}
   let title=PJ.cal==="week"&&!phone?`${pjNice(st)} – ${pjNice(pjAdd(st,6))}`:`${PJ_MN[+a.slice(5,7)-1]}${phone?"":" "+a.slice(0,4)}`;
-  let FT={all:["All tasks","Everything you can see",PJI.list],mine:["Private calendar","Only you see this",PJI.lock],team:["Shared calendar","Every supervisor sees this",PJI.ppl],tome:["Assigned to me","From your captain",PJI.arr],byme:["Assigned by me","Tasks you gave B units",PJI.ppl]}[PJ.filter]||["All tasks","",PJI.list];
+  let FT={all:["All tasks","Everything you can see",PJI.list],mine:["Private calendar","Only you see this",PJI.lock],team:["Shared calendar","Every supervisor sees this",PJI.ppl],tome:["Assigned to me","From your captain",PJI.arr],byme:["Assigned by me","Tasks you gave B units",PJI.ppl],guard:["Guard tasks","Every supervisor sees these",PJI.gd]}[PJ.filter]||["All tasks","",PJI.list];
   let h=`<div class="pj-calf">${pjSvg(FT[2],15,2.4)}<b>${FT[0]}</b>${FT[1]?`<small>${FT[1]}</small>`:""}</div><div class="pj-mh"><h2>${title}</h2><div class="pj-nav"><button type="button" data-pj-nav="-1" aria-label="Previous">${pjSvg(PJI.l,16,2.4)}</button><button type="button" data-pj-nav="1" aria-label="Next">${pjSvg(PJI.r,16,2.4)}</button></div><button type="button" class="pj-today" data-pj-nav="0">Today</button><span class="pj-sp"></span>${phone?"":`<div class="pj-seg" role="tablist"><button type="button" class="${PJ.cal==="month"?"on":""}" data-pj-cal="month">Month</button><button type="button" class="${PJ.cal==="week"?"on":""}" data-pj-cal="week">Week</button></div>`}</div>`;
   h+=`<div class="pj-mg${PJ.cal==="week"&&!phone?" wk":""}">${PJ_DN.map(d=>`<div class="pj-dh">${phone?d[0]:d}</div>`).join("")}`;
   let mo=a.slice(0,7);
@@ -5458,9 +5480,9 @@ function pjCal(phone){let t=pjToday(),a=PJ.anchor||t,st=pjCalStart(phone),n=PJ.c
   return h}
 function pjDayList(){let d=PJ.sel||pjToday(),its=pjOnDay(d);
   return`<div class="pj-ag"><span>${pjNice(d)}</span><button type="button" class="pj-agadd" data-pj-new="${d}">${pjSvg(PJI.plus,14,2.6)} Add</button></div>${its.length?its.map(x=>x.kind==="event"?`<button type="button" class="pj-evr" data-pj-open="${pjE(x.id)}"><small>${x.time?pj12(x.time):"All day"}</small>${pjTeamIc(x)}${pjE(x.title)}</button>`:pjRow(x)).join(""):'<p class="pj-empty">Nothing on this day.</p>'}`}
-var pjKind=it=>pjOwn(it)?(it.to?"byme":it.share?"team":"mine"):pjTeam(it)?"team":it.to==="all"?"shared":"tome";
-function pjTabs(byme){let c=pjCounts(),open=PJ.d.items.filter(i=>i.kind!=="event"&&!pjDone(i)&&pjSt(i)!=="taken"),n=k=>open.filter(i=>k==="all"||(k==="tome"?pjAsg(i):k==="byme"?pjOwn(i)&&i.to:k==="team"?pjTeam(i):pjPriv(i))).length;
-  let T=[["all","All tasks",PJI.list,n("all")+" open",0],["mine","Private",PJI.lock,n("mine")+" open · only you",0],["team","Shared",PJI.ppl,n("team")+" open",0],["tome","Assigned to me",PJI.arr,n("tome")+" open",c.tome]];byme&&T.push(["byme","Assigned by me",PJI.ppl,c.conf?c.conf+" to confirm":n("byme")+" open",c.conf]);
+var pjKind=it=>it.gd?"guard":pjOwn(it)?(it.to?"byme":it.share?"team":"mine"):pjTeam(it)?"team":it.to==="all"?"shared":"tome";
+function pjTabs(byme){let c=pjCounts(),open=PJ.d.items.filter(i=>i.kind!=="event"&&!pjDone(i)&&pjSt(i)!=="taken"),n=k=>open.filter(i=>k==="all"||(k==="guard"?i.gd:k==="tome"?pjAsg(i):k==="byme"?pjOwn(i)&&i.to:k==="team"?pjTeam(i):pjPriv(i))).length;
+  let T=[["all","All tasks",PJI.list,n("all")+" open",0],["mine","Private",PJI.lock,n("mine")+" open · only you",0],["team","Shared",PJI.ppl,n("team")+" open",0],["tome","Assigned to me",PJI.arr,n("tome")+" open",c.tome]];byme&&T.push(["byme","Assigned by me",PJI.ppl,c.conf?c.conf+" to confirm":n("byme")+" open",c.conf]);T.push(["guard","Guard tasks",PJI.gd,n("guard")+" open",0]);
   return`<div class="pj-tabs" role="tablist" aria-label="Show">${T.map(([k,lb,ic,sub,al])=>`<button type="button" role="tab" aria-selected="${PJ.filter===k}" class="pj-tab k-${k}${PJ.filter===k?" on":""}" data-pj-filter="${k}"><span class="ti">${pjSvg(ic,18,2.3)}</span><span class="tl"><b>${lb}</b><small>${sub}</small></span>${al?`<em>${al}</em>`:""}</button>`).join("")}</div>`}
 function pjCounts(){let its=PJ.d.items.filter(i=>i.kind!=="event"),tome=its.filter(i=>pjAsg(i)&&["open","back"].includes(pjSt(i))).length,conf=its.filter(i=>pjSt(i)==="confirm").length;return{tome,conf}}
 function pjHtml(){
@@ -5470,10 +5492,10 @@ function pjHtml(){
   let ph=matchMedia("(max-width:760px)").matches;
   let head=`<div class="pj-hd"><h1><span class="ico">${pjSvg('<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1"/><path d="M8.5 11l1.6 1.6 3-3"/><path d="M8.5 16.5h7"/>',22,1.9)}</span>Projects</h1><span class="pj-me">${pjSvg(PJI.lock,12,2.4)} ${pjE(me.identifier)}${me.name?" · "+pjE(me.name):""}${me.captain?' <b class="pj-capb">Captain</b>':""}</span><span class="pj-sp"></span>
    
-   <button type="button" class="pj-add" data-pj-new="">${pjSvg(PJI.plus,16,2.6)} New task</button><button type="button" class="pj-add alt" data-pj-new="" data-pj-ev="1">${pjSvg(PJI.plus,16,2.6)} Event</button></div>`;
+   <button type="button" class="pj-add gd" data-pj-gnew="">${pjSvg(PJI.gd,16,2.3)} Assign to Guard</button><button type="button" class="pj-add" data-pj-new="">${pjSvg(PJI.plus,16,2.6)} New task</button><button type="button" class="pj-add alt" data-pj-new="" data-pj-ev="1">${pjSvg(PJI.plus,16,2.6)} Event</button></div>`;
   let sort=`<div class="pj-sortbar"><span>Sort</span><div class="pj-seg sm">${[["due","Due date"],["label","Label"],["pri","Priority"]].map(([k,n])=>`<button type="button" class="${PJ.sort===k?"on":""}" data-pj-sort="${k}">${n}</button>`).join("")}</div></div>`;
   if(ph)return`${head}${pjTabs(byme)}<div class="pj-seg pj-ph" role="tablist"><button type="button" class="${PJ.phone==="tasks"?"on":""}" data-pj-phone="tasks">Tasks</button><button type="button" class="${PJ.phone==="cal"?"on":""}" data-pj-phone="cal">Calendar</button></div>
-   ${PJ.phone==="cal"?`<div class="pj-card pj-calc f-${PJ.filter}">${pjCal(!0)}</div>${pjDayList()}`:`<div class="pj-card pj-lst">${sort}${pjList()}</div>`}<button type="button" class="pj-fab" data-pj-new="${PJ.phone==="cal"?PJ.sel||"":""}" aria-label="New task">${pjSvg(PJI.plus,24,2.6)}</button>`;
+   ${PJ.phone==="cal"?`<div class="pj-card pj-calc f-${PJ.filter}">${pjCal(!0)}</div>${pjDayList()}`:`<div class="pj-card pj-lst">${sort}${pjList()}</div>`}<button type="button" class="pj-fabg" data-pj-gnew="${PJ.phone==="cal"?PJ.sel||"":""}">${pjSvg(PJI.gd,20,2.3)} Assign to Guard</button><button type="button" class="pj-fab" data-pj-new="${PJ.phone==="cal"?PJ.sel||"":""}" aria-label="New task">${pjSvg(PJI.plus,24,2.6)}</button>`;
   return`${head}${pjTabs(byme)}<div class="pj-grid"><div class="pj-card pj-lst">${sort}${pjList()}</div><div class="pj-card pj-calc f-${PJ.filter}">${pjCal(!1)}</div></div>`}
 function pjDraw(){let r=document.getElementById("pj-root");if(!r)return;let l=r.querySelector(".pj-lst"),s=l?l.scrollTop:0;r.innerHTML=pjHtml();let l2=r.querySelector(".pj-lst");l2&&(l2.scrollTop=s);pjBadge()}
 async function pjLoad(){try{PJ.d=await pjApi("/store/projects");PJ.err=""}catch(e){PJ.err=e.message}pjDraw();PJ.open&&pjDlgParts()}
@@ -5481,7 +5503,7 @@ async function pjDo(path,body,method){try{let o=await pjApi(path,body,method);PJ
 var pjAdmin={render(){return y`<div id="pj-root" class="pj">${$(pjHtml())}</div>`},bind(){document.title="Projects \xB7 Beach Patrol";PJ.d||PJ.busy||(PJ.busy=!0,pjLoad().finally(()=>PJ.busy=!1));if(PJ.d&&Date.now()-(PJ.at||0)>6e4){PJ.at=Date.now();pjLoad()}PJ.at=PJ.at||Date.now()}};
 /* ---- Editor / details dialog ---- */
 function pjBlank(due,ev){return{id:"",kind:ev?"event":"task",title:"",due:due||"",time:"",label:"",pri:"m",notes:"",list:[],to:null,comments:[],prog:{},owner:PJ.d.me.id}}
-function pjOpen(id,due,ev){let it=id?PJ.d.items.find(i=>i.id===id):pjBlank(due,ev);if(!it)return;PJ.open=it.id||"new";PJ.draft=JSON.parse(JSON.stringify(it));it.id&&pjMarkSeen(it);pjDlg();it.id&&pjDraw()}
+function pjOpen(id,due,ev){let it=id?PJ.d.items.find(i=>i.id===id):pjBlank(due,ev);if(!it)return;PJ.open=it.id||"new";PJ.draft=JSON.parse(JSON.stringify(it));if(it.gd){pjgView();pjLoad();return}it.id&&pjMarkSeen(it);pjDlg();it.id&&pjDraw()}
 function pjClose(){PJ.open=null;PJ.draft=null;document.getElementById("pj-dlg")?.remove()}
 function pjDlg(){document.getElementById("pj-dlg")?.remove();let x=PJ.draft,own=x.owner===PJ.d.me.id,me=PJ.d.me,ev=x.kind==="event",ro=!own;
   let w=document.createElement("div");w.id="pj-dlg";w.className="pj-ov";w.innerHTML=`<div class="pj-box" role="dialog" aria-modal="true" aria-labelledby="pjd-h">
@@ -5509,8 +5531,9 @@ function pjDlg(){document.getElementById("pj-dlg")?.remove();let x=PJ.draft,own=
   document.body.appendChild(w);pjDlgParts();setTimeout(()=>(w.querySelector("#pjd-title")||w.querySelector("[data-pjd-close]"))?.focus(),30)}
 function pjShareTxt(on){return on?`${pjSvg(PJI.ppl,13)} Shared. Every supervisor can see it and comment. Only you can change it.`:`${pjSvg(PJI.lock,13)} Private. Only you see it.`}
 function pjShareRow(x){return`<div class="pjd-share${x.to?" off":""}${x.share?" on":""}"><label><span>Share with supervisors</span><input type="checkbox" role="switch" id="pjd-share" ${x.share?"checked":""} aria-describedby="pjd-shtxt"></label><small id="pjd-shtxt">${pjShareTxt(x.share)}</small></div>`}
-function pjListEd(){let x=PJ.draft,own=x.owner===PJ.d.me.id;return`${(x.list||[]).map((c,i)=>`<div class="pjd-li${c.done?" done":""}"><input type="checkbox" data-pjd-chk="${i}" ${c.done?"checked":""} ${!own&&(pjTeam(x)||x.to==="all"&&x.claim&&x.claim.id!==PJ.d.me.id)?"disabled":""} aria-label="Done"><span>${pjE(c.t)}</span>${own?`<button type="button" data-pjd-rm="${i}" aria-label="Remove">${pjSvg(PJI.x,13,2.4)}</button>`:""}</div>`).join("")}${own?`<div class="pjd-liadd"><input id="pjd-linew" maxlength="200" placeholder="Add a step and press Enter"><button type="button" class="btn sm" data-pjd-liadd>Add</button></div>`:x.list?.length?"":'<small class="pj-mut">No checklist.</small>'}`}
+function pjListEd(){let x=PJ.draft,own=x.owner===PJ.d.me.id;return`${(x.list||[]).map((c,i)=>`<div class="pjd-li${c.done?" done":""}"><input type="checkbox" ${x.gd?"hidden":""} data-pjd-chk="${i}" ${c.done?"checked":""} ${!own&&(pjTeam(x)||x.to==="all"&&x.claim&&x.claim.id!==PJ.d.me.id)?"disabled":""} aria-label="Done"><span>${pjE(c.t)}</span>${own?`<button type="button" data-pjd-rm="${i}" aria-label="Remove">${pjSvg(PJI.x,13,2.4)}</button>`:""}</div>`).join("")}${own?`<div class="pjd-liadd"><input id="pjd-linew" maxlength="200" placeholder="Add a step and press Enter"><button type="button" class="btn sm" data-pjd-liadd>Add</button></div>`:x.list?.length?"":'<small class="pj-mut">No checklist.</small>'}`}
 function pjDlgParts(){let x=PJ.draft;if(!x||!x.id)return;let it=PJ.d.items.find(i=>i.id===x.id);if(!it){X("That task was deleted or is private again.","error");pjClose();return}
+  if(x.gd){document.querySelector("#pj-dlg .pjg-view")&&pjgView();return}
   let rm=document.querySelector("#pj-dlg .pjd-ro .pj-meta");rm&&(rm.outerHTML=pjMeta(it));let own=pjOwn(it),pg=it.prog||{},p=document.getElementById("pjd-prog"),c=document.getElementById("pjd-com");if(!p||!c)return;
   let ph="";if(it.to&&it.kind!=="event"){let ks=pjKeys(it);
     ph=`<div class="pjd-f"><span>Progress</span><div class="pjd-prog">${ks.map(k=>{let s=pg[k]||{},st=s.st||"open",nm=k==="*"?(it.claim?pjWho(it.claim.id):"Not taken yet"):pjWho(k);
@@ -5523,15 +5546,78 @@ function pjDlgParts(){let x=PJ.draft;if(!x||!x.id)return;let it=PJ.d.items.find(
 function pjRead(){let x=PJ.draft,q=s=>document.querySelector(s);if(!q("#pjd-title"))return x;x.title=q("#pjd-title").value;x.due=q("#pjd-due").value;x.time=q("#pjd-time").value;x.label=q("#pjd-label").value.trim();x.notes=q("#pjd-notes").value;
   let r=document.querySelector('input[name="pjd-to"]:checked');if(r)x.to=r.value==="me"?null:r.value==="all"?"all":[...document.querySelectorAll("[data-pjd-who]:checked")].map(e=>e.dataset.pjdWho);
   let sh=q("#pjd-share");if(sh)x.share=!x.to&&sh.checked;return x}
-async function pjSave(){let x=pjRead(),was=!!PJ.d.items.find(i=>i.id===x.id)?.share;if(!x.title.trim()){X("Give it a title.","error");document.querySelector("#pjd-title")?.focus();return}
+async function pjSave(){if(PJ.draft?.gd)return pjgSave();let x=pjRead(),was=!!PJ.d.items.find(i=>i.id===x.id)?.share;if(!x.title.trim()){X("Give it a title.","error");document.querySelector("#pjd-title")?.focus();return}
   if(x.kind==="event"&&!x.due){X("An event needs a date.","error");return}
   if(Array.isArray(x.to)&&!x.to.length){X("Pick at least one B unit, or choose Just me.","error");return}
   let o=await pjDo("/store/projects/item",{item:x});if(o){X(x.share&&!was?"Shared with all supervisors.":was&&!x.share&&!x.to?"Private again. Only you see it.":x.id?"Saved.":x.kind==="event"?"Event added.":x.to?"Task assigned.":"Task added.");pjClose()}}
+/* ---- Assign to Guard (Joey 2026-12-22, option A "One form"): any supervisor gives lifeguards a task. The guards get a phone
+   alert and a card on My schedule and mark their own part done; it counts right away. All supervisors see guard tasks. ---- */
+var PJG={date:"",pub:!1,guards:[],sq:!1,q:""};
+var pjGdFrom=it=>String(it.ownerName||"").split(" \xB7 ")[0]||pjWho(it.owner);
+var pjgDay=()=>PJ.draft?.due||pjToday();
+var pjgWhen=()=>{let d=pjgDay();return d===pjToday()?"today":pjNice(d)};
+var pjgPost=g=>(g?.posts||[]).map(p=>p.l).join(", ");
+async function pjgLoad(){let d=pjgDay();try{let o=await pjApi("/store/projects/guards?date="+d);if(d!==pjgDay())return;Object.assign(PJG,o)}catch(e){X(e.message,"error")}pjgWho()}
+function pjgNew(due){PJ.open="new";PJ.draft={...pjBlank(due||pjToday()),gd:[],alert:!0};PJG.sq=!1;PJG.q="";pjgForm()}
+function pjgShell(html){document.getElementById("pj-dlg")?.remove();let w=document.createElement("div");w.id="pj-dlg";w.className="pj-ov";w.innerHTML=`<div class="pj-box pjg" role="dialog" aria-modal="true" aria-labelledby="pjd-h">${html}</div>`;document.body.appendChild(w);return w}
+var pjgX=()=>`<button type="button" class="pjd-x" data-pjd-close aria-label="Close">${pjSvg(PJI.x,18,2.4)}</button>`;
+function pjgForm(){let x=PJ.draft,w=pjgShell(`<div class="pjd-top"><h3 id="pjd-h">${x.id?"Edit guard task":"Assign to Guard"}</h3>${pjgX()}</div>
+   <div class="pjd-body">
+   <div class="pjd-f"><span>Who</span><div id="pjg-picked" class="pjg-chs"></div>
+    <div class="pjg-s">${pjSvg(PJI.se,16)}<input id="pjg-q" autocomplete="off" placeholder="Type a number or name" aria-label="Find a guard by number or name" aria-controls="pjg-hits"></div>
+    <div id="pjg-hits" class="pjg-hits" hidden></div><div id="pjg-quick" class="pjg-chs"></div></div>
+   <label class="pjd-f"><span>Task</span><input id="pjd-title" maxlength="200" value="${pjE(x.title)}" placeholder="Restock your stand's first aid kit"></label>
+   <div class="pjd-row"><label class="pjd-f"><span>Due</span><input id="pjd-due" type="date" value="${pjE(x.due)}"></label><label class="pjd-f"><span>Time <small>(optional)</small></span><input id="pjd-time" type="time" value="${pjE(x.time)}"></label></div>
+   <label class="pjd-f"><span>Details <small>(optional)</small></span><textarea id="pjd-notes" rows="2" maxlength="4000">${pjE(x.notes)}</textarea></label>
+   <div class="pjd-f"><span>Checklist <small>(optional)</small></span><div id="pjd-list">${pjListEd()}</div></div>
+   <div class="pjd-f"><span>Priority</span><div class="pj-seg sm pjd-pri">${[["h","High"],["m","Medium"],["l","Low"]].map(([k,n])=>`<button type="button" class="${x.pri===k?"on":""} p-${k}" data-pjd-pri="${k}">${n}</button>`).join("")}</div></div>
+   <div class="pjd-share pjg-al"><label><span>Send a phone alert</span><input type="checkbox" role="switch" id="pjg-alert" ${x.alert!==!1?"checked":""}></label><small>${x.id?"Only guards you add now are alerted":"Guards with alerts turned on get it right away"}</small></div>
+   </div>
+   <div class="pjd-foot"><span class="pj-sp"></span><button type="button" class="btn" data-pjd-close>Cancel</button><button type="button" class="btn primary" data-pjd-save></button></div>`);
+  pjgWho();pjgLoad();setTimeout(()=>w.querySelector(x.id?"#pjd-title":"#pjg-q")?.focus(),30)}
+/* Everything that changes with who is picked: chips, search results, quick-add buttons, the save button. */
+function pjgWho(){let x=PJ.draft,p=document.getElementById("pjg-picked");if(!x?.gd||!p)return;let by=new Map(PJG.guards.map(g=>[g.lg,g])),on=new Set(x.gd),duty=PJG.guards.filter(g=>g.posts.length);
+  p.innerHTML=x.gd.map(g=>`<button type="button" class="pjg-c" data-pjg-rm="${pjE(g)}" aria-label="Remove ${pjE(g)}">${pjE(g)}${pjgPost(by.get(g))?` <small>${pjE(pjgPost(by.get(g)))}</small>`:""} ${pjSvg(PJI.x,12,2.6)}</button>`).join("");p.hidden=!x.gd.length;
+  let q=PJG.q.trim().toLowerCase(),h=document.getElementById("pjg-hits"),num=/^\d+$/.test(q),hits=!q?[]:PJG.guards.filter(g=>!on.has(g.lg)&&(num?g.lg.replace(/\D/g,"").startsWith(q):g.lg.toLowerCase().startsWith(q)||g.name.toLowerCase().includes(q))).slice(0,6);
+  h.hidden=!q;h.innerHTML=hits.map(g=>`<button type="button" data-pjg-add="${pjE(g.lg)}"><b>${pjE(g.lg)}</b><span>${pjE(g.name)}</span><small>${pjE(pjgPost(g)||(PJG.pub?"Off "+pjgWhen():""))}</small></button>`).join("")||`<p>${PJ.d&&[...on].some(g=>g.toLowerCase()===q||g.replace(/\D/g,"")===q)?"Already picked.":"No guard matches."}</p>`;
+  let sq=new Map;for(let g of duty)for(let s of g.posts)if(s.k==="medical"){sq.has(s.l)||sq.set(s.l,[]);sq.get(s.l).push(g.lg)}
+  let k=document.getElementById("pjg-quick");k.innerHTML=!PJG.guards.length?"":!duty.length?`<small class="pj-mut">${PJG.pub?"Nobody is posted":"The schedule isn't published"} for ${pjgWhen()}. You can still pick guards by number.</small>`:`<button type="button" class="pjg-q" data-pjg-duty>+ Everyone on duty ${pjgWhen()}</button>${sq.size?PJG.sq?[...sq].sort((a,b)=>a[0].localeCompare(b[0],void 0,{numeric:!0})).map(([l,m])=>`<button type="button" class="pjg-q" data-pjg-sq="${pjE(m.join(","))}">+ ${pjE(l)}</button>`).join(""):'<button type="button" class="pjg-q" data-pjg-sqs>+ A whole squad</button>':""}`;
+  let b=document.querySelector("#pj-dlg [data-pjd-save]");if(b)b.textContent=x.id?"Save":x.gd.length?`Assign to ${x.gd.length}`:"Assign"}
+function pjgAdd(l){let x=PJ.draft;x.gd=[...new Set([...x.gd,...l])].sort((a,b)=>a.localeCompare(b,void 0,{numeric:!0}));PJG.q="";let i=document.getElementById("pjg-q");if(i)i.value="";pjgWho()}
+async function pjgSave(){let x=PJ.draft,v=s=>document.querySelector(s).value;x.title=v("#pjd-title");x.due=v("#pjd-due");x.time=v("#pjd-time");x.notes=v("#pjd-notes");x.alert=document.querySelector("#pjg-alert").checked;
+  let st=v("#pjd-linew").trim();if(st)x.list=[...(x.list||[]),{t:st,done:!1}],document.querySelector("#pjd-linew").value="",document.querySelector("#pjd-list").innerHTML=pjListEd();
+  if(!x.gd.length){X("Pick at least one guard.","error");document.querySelector("#pjg-q")?.focus();return}
+  if(!x.title.trim()){X("Give it a title.","error");document.querySelector("#pjd-title")?.focus();return}
+  if(x.time&&!x.due){X("Pick a due date to go with the time.","error");return}
+  if(await pjDo("/store/projects/item",{item:x})){X(x.id?"Saved.":`Assigned to ${x.gd.length===1?x.gd[0]:x.gd.length+" guards"}.`);pjClose()}}
+var pjgAt=iso=>{let d=new Date(iso),o={timeZone:"America/New_York",hour:"numeric",minute:"2-digit"};if(new Intl.DateTimeFormat("en-CA",{timeZone:"America/New_York",year:"numeric",month:"2-digit",day:"2-digit"}).format(d)!==pjToday())o.month="short",o.day="numeric";return d.toLocaleString("en-US",o)};
+/* One guard task: who has seen it, who finished, their notes. */
+function pjgView(){let it=PJ.d.items.find(i=>i.id===PJ.open);if(!it)return;let own=pjOwn(it),left=it.gd.filter(g=>!it.prog?.[g]?.doneAt),old=document.querySelector("#pj-dlg .pjd-body"),y0=old?old.scrollTop:0,had=!!old;
+  let w=pjgShell(`<div class="pjd-top"><h3 id="pjd-h">${pjE(it.title)}</h3>${pjgX()}</div>
+   <div class="pjd-body pjg-view"><div class="pj-meta">${pjDueTag(it)}${it.pri==="h"?'<span class="pj-back">High priority</span>':""}<span>from ${pjE(own?"you":pjGdFrom(it))}</span></div>
+   ${it.notes?`<p class="pjd-notes">${pjE(it.notes)}</p>`:""}
+   <div class="pjd-f"><span>Progress · ${it.gd.length-left.length} of ${it.gd.length} done</span><div class="pjd-prog">${it.gd.map(g=>{let p=it.prog?.[g]||{},n=(it.list||[]).filter(c=>p.ck?.includes(c.t)).length;
+     return`<div class="pjd-pr${p.doneAt?" s-ok":""}"><b>${pjE(g)}</b><span class="pj-sp"></span><span class="pjd-st">${p.doneAt?`${pjSvg(PJI.ck,13,3)} Done ${pjgAt(p.doneAt)}`:p.seenAt?`${pjSvg(PJI.eye,14)} ${n?`${n} of ${it.list.length} steps`:`Seen ${pjgAt(p.seenAt)}`}`:"Not seen yet"}</span>${p.doneAt&&p.note?`<p class="pjg-n">\u201C${pjE(p.note)}\u201D</p>`:""}</div>`}).join("")}</div></div>
+   ${it.list?.length?`<div class="pjd-f"><span>Checklist</span><ul class="pjg-ul">${it.list.map(c=>`<li>${pjE(c.t)}</li>`).join("")}</ul></div>`:""}
+   ${own?"":`<small class="pj-mut">Only ${pjE(pjGdFrom(it))} can change this task.</small>`}</div>
+   <div class="pjd-foot">${own?'<button type="button" class="btn danger pjd-del" data-pjd-del>Delete</button>':""}<span class="pj-sp"></span>${own&&left.length?`<button type="button" class="btn" data-pjg-remind>Remind ${left.length===1?pjE(left[0]):left.length+" guards"}</button>`:""}${own?'<button type="button" class="btn" data-pjg-edit>Edit</button>':""}<button type="button" class="btn primary" data-pjd-close>Close</button></div>`);
+  w.querySelector(".pjd-body").scrollTop=y0;had||setTimeout(()=>w.querySelector(".pjd-foot [data-pjd-close]")?.focus(),30)}
+document.addEventListener("click",async e=>{let t=e.target,b;if(!(t instanceof Element)||!PJ.draft?.gd||!t.closest("#pj-dlg"))return;
+  if(b=t.closest("[data-pjg-rm]")){PJ.draft.gd=PJ.draft.gd.filter(g=>g!==b.dataset.pjgRm);pjgWho();return}
+  if(b=t.closest("[data-pjg-add]")){pjgAdd([b.dataset.pjgAdd]);document.getElementById("pjg-q")?.focus();return}
+  if(t.closest("[data-pjg-duty]")){pjgAdd(PJG.guards.filter(g=>g.posts.length).map(g=>g.lg));return}
+  if(t.closest("[data-pjg-sqs]")){PJG.sq=!0;pjgWho();return}
+  if(b=t.closest("[data-pjg-sq]")){pjgAdd(b.dataset.pjgSq.split(","));return}
+  if(t.closest("[data-pjg-edit]")){let it=PJ.d.items.find(i=>i.id===PJ.open);if(!it)return;PJ.draft=JSON.parse(JSON.stringify(it));PJG.sq=!1;PJG.q="";pjgForm();return}
+  if(b=t.closest("[data-pjg-remind]")){b.disabled=!0;if(await pjDo("/store/projects/remind",{id:PJ.open}))X("Reminder sent to guards with alerts turned on.");b.disabled=!1}});
+document.addEventListener("input",e=>{let t=e.target;if(t.id==="pjg-q"){PJG.q=t.value;pjgWho()}});
+document.addEventListener("change",e=>{let t=e.target;if(t.id==="pjd-due"&&PJ.draft?.gd){PJ.draft.due=t.value;pjgLoad()}});
+document.addEventListener("keydown",e=>{let t=e.target;if(t.id!=="pjg-q")return;if(e.key==="Enter"){e.preventDefault();document.querySelector("#pjg-hits [data-pjg-add]")?.click()}else if(e.key==="Backspace"&&!t.value&&PJ.draft?.gd?.length){PJ.draft.gd.pop();pjgWho()}});
 /* ---- Events (delegated once) ---- */
 document.addEventListener("click",async e=>{let t=e.target;if(!(t instanceof Element))return;
   let root=t.closest("#pj-root"),dlg=t.closest("#pj-dlg");
   if(root){let b;
-    if(b=t.closest("[data-pj-tick]")){e.stopPropagation();let it=PJ.d.items.find(i=>i.id===b.dataset.pjTick);if(!it)return;let st=pjSt(it);
+    if(b=t.closest("[data-pj-tick]")){e.stopPropagation();let it=PJ.d.items.find(i=>i.id===b.dataset.pjTick);if(!it)return;if(it.gd){pjOpen(it.id);return}let st=pjSt(it);
       if(st==="confirm"){pjOpen(it.id);return}
       if(st==="taken"){X(`${pjWho(it.claim.id)} already took this one.`);return}
       if(pjTeam(it)&&!pjOwn(it)){X(`Only ${pjWho(it.owner)} can mark this done. You can comment on it.`);return}
@@ -5548,7 +5634,8 @@ document.addEventListener("click",async e=>{let t=e.target;if(!(t instanceof Ele
     if(b=t.closest("[data-pj-showdone]")){PJ.showDone=!PJ.showDone;pjDraw();return}
     if(b=t.closest("[data-pj-reload]")){pjLoad();return}
     if(b=t.closest("[data-pj-nav]")){let n=+b.dataset.pjNav,a=PJ.anchor||pjToday();if(!n)PJ.anchor=pjToday(),PJ.sel=pjToday();else if(PJ.cal==="week"&&!matchMedia("(max-width:760px)").matches)PJ.anchor=pjAdd(a,7*n);else{let y=+a.slice(0,4),m=+a.slice(5,7)-1+n;y+=Math.floor(m/12);m=(m%12+12)%12;PJ.anchor=`${y}-${String(m+1).padStart(2,"0")}-01`}pjDraw();return}
-    if(b=t.closest("[data-pj-new]")){pjOpen("",b.dataset.pjNew,b.dataset.pjEv==="1");return}
+    if(b=t.closest("[data-pj-gnew]")){pjgNew(b.dataset.pjGnew);return}
+    if(b=t.closest("[data-pj-new]")){if(PJ.filter==="guard"&&b.matches(".pj-d,.pj-agadd")){pjgNew(b.dataset.pjNew);return}pjOpen("",b.dataset.pjNew,b.dataset.pjEv==="1");return}
     return}
   if(dlg){let b,x=PJ.draft;if(!x)return;
     if(t===dlg||t.closest("[data-pjd-close]")){pjClose();return}
@@ -9954,6 +10041,79 @@ let q=0;new MutationObserver(()=>{if(q)return;q=requestAnimationFrame(()=>{q=0;i
 .gi-pinw:focus-within .gi-box i:not(.f){border-color:#9db3cf}
 .gi-stmt{font-size:13px;color:#5b6b80;text-align:center;margin:12px 0 0}
 .qa-vi.gi-menu .tor-cnt{margin-left:auto}
+</style>
+<script>
+/* Guard tasks, guard side (Joey 2026-12-22, "Assign to Guard"). A task a supervisor gives this guard shows as a card on My schedule;
+   they open it, check off the steps and mark it done. It counts right away. Uses the Time Off sheet look. */
+(()=>{
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const pin=()=>{try{return localStorage.getItem("bps-quick-pin")||""}catch{return""}};
+const sv=(d,s=20,w=2.2)=>`<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const I={task:'<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M8.5 12.5l2.300 2.300 4.700-4.800"/>',ok:'<path d="M5 12.5l4.5 4.5L19 7.5"/>',x:'<path d="M6 6l12 12M18 6L6 18"/>'};
+const TZ="America/New_York",iso=d=>new Intl.DateTimeFormat("en-CA",{timeZone:TZ,year:"numeric",month:"2-digit",day:"2-digit"}).format(d);
+const today=()=>iso(new Date()),clock=()=>new Intl.DateTimeFormat("en-GB",{timeZone:TZ,hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(new Date());
+const S={lg:null,list:null,at:0,busy:false,sel:null,note:"",err:"",sending:false,just:null};
+const t12=t=>`${+t.slice(0,2)%12||12}:${t.slice(3)} ${+t.slice(0,2)<12?"AM":"PM"}`;
+const late=t=>!t.doneAt&&!!t.due&&(t.due<today()||t.due===today()&&!!t.time&&t.time<clock());
+function due(t){if(!t.due)return"No due date";let d=t.due===today()?"today":t.due===iso(new Date(Date.now()+864e5))?"tomorrow":new Date(t.due+"T12:00:00Z").toLocaleDateString("en-US",{weekday:"short",month:"short",day:"numeric",timeZone:"UTC"});return`${late(t)?"Overdue \u00b7 was due":"Due"} ${d}${t.time?", "+t12(t.time):""}`}
+function lgNow(){if(!/^#my\//.test(location.hash))return null;let b=document.querySelector(".qa .qa-idrow [data-lg]");if(b&&b.dataset.lg)return b.dataset.lg.toUpperCase();let m=location.hash.match(/^#my\/([A-Za-z]{0,3}\d{1,4})/);return m?m[1].toUpperCase():null}
+async function api(path,body){let r=await fetch(path,{method:body?"POST":"GET",credentials:"omit",headers:{"x-requested-with":"bps","content-type":"application/json","x-access-pin":pin(),"x-guard-id":S.lg||""},body:body?JSON.stringify(body):void 0}),o=await r.json().catch(()=>null);if(!r.ok||!o)throw new Error(o?.error??"Couldn't reach the server. Try again.");return o}
+const open=()=>(S.list||[]).filter(t=>!t.doneAt),get=id=>(S.list||[]).find(t=>t.id===id);
+async function refresh(force){let lg=lgNow();if(!lg||!pin()){S.lg=null;S.list=null;card();return}if(S.lg!==lg){S.lg=lg;S.list=null;S.just=null}
+  if(S.busy||!force&&S.at&&Date.now()-S.at<6e4)return card();S.busy=true;S.at=Date.now();try{let o=await api("/public/gtasks");if(S.lg===lg)S.list=o.tasks}catch{}finally{S.busy=false}card()}
+function card(){let row=document.querySelector(".qa .qa-idrow"),c=document.querySelector(".gt-card"),o=open(),j=S.just&&get(S.just);if(j&&!j.doneAt)j=null;
+  if(!row||!S.lg||!o.length&&!j){c&&c.remove();return}
+  let t=o[0],n=o.length,key=S.lg+"|"+(n?o.map(x=>x.id+x.title+due(x)).join("|"):"done"+j.id);if(c&&c.dataset.k===key)return;c&&c.remove();
+  c=document.createElement(n?"button":"div");n&&(c.type="button");c.className="gt-card"+(n?o.some(late)?" late":"":" done");c.dataset.k=key;
+  c.innerHTML=n?`<span class="gt-ic">${sv(I.task,22)}</span><span class="gt-tx"><b>${n>1?`${n} tasks for you`:esc(t.title)}</b><small>${n>1?esc(o.map(x=>x.title).join(" \u00b7 ")):`From ${esc(t.from)} \u00b7 ${esc(due(t).replace(/^Due/,"due").replace(/^No/,"no"))}`}</small></span><span class="gt-go">Open</span>`
+   :`<span class="gt-ic">${sv(I.ok,22,3)}</span><span class="gt-tx"><b>Task done</b><small>${esc(j.from)} can see you finished it</small></span><button type="button" class="gt-go un">Undo</button>`;
+  if(n)c.addEventListener("click",()=>show(n>1?null:t.id));else c.querySelector(".un").addEventListener("click",()=>act("done",{id:j.id,done:false}));
+  (row.parentNode.querySelector(".gp-setup")||row).after(c)}
+let ov;
+function shell(){if(ov)return;ov=document.createElement("div");ov.className="tor-ov gt-ov";ov.hidden=true;ov.innerHTML='<div class="tor-sh" role="dialog" aria-modal="true" aria-labelledby="gt-h"><div class="tor-grab"></div><div class="tor-in"></div></div>';document.body.appendChild(ov);
+  ov.addEventListener("click",e=>{if(e.target===ov)return close();let b=e.target.closest("[data-t]");if(!b)return;let a=b.dataset.t,t=get(S.sel);
+    if(a==="x")close();else if(a==="open")pick(b.dataset.id);else if(a==="list"){S.sel=null;S.err="";draw()}
+    else if(a==="chk"&&t){let c=t.list[+b.dataset.i];act("check",{id:t.id,t:c.t,done:!c.done})}
+    else if(a==="done"&&t)act("done",{id:t.id,done:true,note:S.note}).then(ok=>{if(!ok)return;S.just=t.id;navigator.vibrate?.(12);S.sel=null;open().length?draw():close();card()});
+    else if(a==="undo"&&t)act("done",{id:t.id,done:false})});
+  ov.addEventListener("input",e=>{if(e.target.id==="gt-note")S.note=e.target.value});
+  document.addEventListener("keydown",e=>{if(e.key==="Escape"&&ov&&!ov.hidden)close()})}
+function pick(id){S.sel=id;S.err="";let t=get(id);S.note=t?.note||"";draw();t&&!t.doneAt&&api("/public/gtasks/seen",{id}).catch(()=>{})}
+function show(id){S.lg=lgNow()||S.lg;if(!S.lg)return;shell();S.sel=null;S.err="";ov.hidden=false;document.documentElement.classList.add("tor-lock");id&&get(id)?pick(id):draw();
+  refresh(true).then(()=>{if(ov.hidden)return;if(id&&S.sel!==id&&get(id))pick(id);else draw()});setTimeout(()=>ov.querySelector(".tor-x")?.focus(),40)}
+function close(){if(!ov)return;ov.hidden=true;document.documentElement.classList.remove("tor-lock")}
+async function act(what,body){if(S.sending)return false;S.sending=true;S.err="";draw();let ok=false;try{S.list=(await api("/public/gtasks/"+what,body)).tasks;S.at=Date.now();ok=true}catch(er){S.err=er.message}finally{S.sending=false;draw();card()}return ok}
+function draw(){if(!ov||ov.hidden)return;let t=S.sel&&get(S.sel),many=(S.list||[]).length>1,h="",er=S.err?`<p class="tor-err" role="alert">${esc(S.err)}</p>`:"",x=`<button type="button" class="tor-x" data-t="x" aria-label="Close">${sv(I.x)}</button>`;
+  if(t){h=`<div class="tor-hd"><span class="gt-k">Task from ${esc(t.from)}</span>${x}</div><h3 id="gt-h" class="gt-h">${esc(t.title)}</h3><span class="gt-due${late(t)?" late":""}">${esc(due(t))}</span>${t.pri==="h"?'<span class="gt-due late">High priority</span>':""}
+    ${t.notes?`<p class="gt-p">${esc(t.notes)}</p>`:""}${t.with.length?`<p class="gt-w">Also assigned to ${esc(t.with.length>6?t.with.slice(0,5).join(", ")+` and ${t.with.length-5} more`:t.with.join(", "))}. Everyone marks their own part.</p>`:""}
+    ${t.list.map((c,i)=>`<button type="button" class="gt-li" role="checkbox" aria-checked="${c.done}" data-t="chk" data-i="${i}" ${t.doneAt?"disabled":""}><i class="${c.done?"on":""}">${c.done?sv(I.ok,15,3.4):""}</i><span>${esc(c.t)}</span></button>`).join("")}
+    ${t.doneAt?`${t.note?`<p class="gt-w">Your note: ${esc(t.note)}</p>`:""}${er}<p class="gt-ok">${sv(I.ok,18,3)} You marked this done</p><button type="button" class="tor-link" data-t="undo">Undo</button>`
+    :`<textarea id="gt-note" class="tor-note gt-note" rows="2" maxlength="500" placeholder="Add a note for ${esc(t.from)} (optional)" aria-label="Note for ${esc(t.from)}">${esc(S.note)}</textarea>${er}<button type="button" class="tor-go gt-done" data-t="done" ${S.sending?"disabled":""}>${sv(I.ok,19,3)} Mark done</button>`}
+    ${many?'<button type="button" class="tor-link" data-t="list">All my tasks</button>':""}`}
+  else{h=`<div class="tor-hd"><h3 id="gt-h">My tasks</h3>${x}</div>${er}${!S.list?'<p class="tor-hint">Loading\u2026</p>':!S.list.length?'<p class="tor-hint">No tasks right now.</p>':[...open(),...S.list.filter(q=>q.doneAt)].map(q=>`<button type="button" class="gt-row${q.doneAt?" ok":""}" data-t="open" data-id="${esc(q.id)}"><i class="${q.doneAt?"on":""}">${q.doneAt?sv(I.ok,15,3.4):""}</i><span><b>${esc(q.title)}</b><small class="${late(q)?"late":""}">${q.doneAt?"Done today":esc(due(q))} \u00b7 from ${esc(q.from)}</small></span></button>`).join("")}`}
+  let a=document.activeElement,f=a&&ov.contains(a)?a.id==="gt-note"?"#gt-note":a.dataset.t==="chk"?`[data-t=chk][data-i="${a.dataset.i}"]`:"":"";ov.querySelector(".tor-in").innerHTML=h;f&&ov.querySelector(f)?.focus()}
+let q=0;new MutationObserver(()=>{if(q)return;q=requestAnimationFrame(()=>{q=0;if(document.querySelector(".qa .qa-idrow")){let lg=lgNow();lg!==S.lg||Date.now()-S.at>6e4?refresh():card()}else card()})}).observe(document.body,{childList:true,subtree:true});
+document.addEventListener("visibilitychange",()=>{document.visibilityState==="visible"&&document.querySelector(".qa .qa-idrow")&&refresh(true)});
+setInterval(()=>{document.visibilityState==="visible"&&document.querySelector(".qa .qa-idrow")&&refresh()},65e3);
+(()=>{let u=new URLSearchParams(location.search),id=u.get("task");if(!id)return;history.replaceState(null,"",location.pathname+location.hash);let n=0,t=setInterval(()=>{if(!document.querySelector(".qa .qa-idrow")){++n>240&&clearInterval(t);return}clearInterval(t);show(id)},250)})();
+})();
+</script>
+<style id="gt-css">
+.gt-card{display:flex;gap:12px;align-items:center;width:100%;max-width:420px;margin:14px auto 0;padding:12px 14px;border-radius:16px;border:1.5px solid #f3b48c;background:linear-gradient(180deg,#fff4ea,#fff);color:#0b2346;text-align:left;font-family:var(--sans,'Public Sans',system-ui,sans-serif);box-sizing:border-box}button.gt-card{cursor:pointer}
+.gt-ic{flex:none;width:42px;height:42px;border-radius:12px;background:#c2410c;color:#fff;display:grid;place-items:center}.gt-tx{flex:1;min-width:0}
+.gt-card b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:15.5px;line-height:1.25;overflow-wrap:anywhere}.gt-card small{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;color:#56627a;font-size:13px;margin-top:2px}
+.gt-go{flex:none;border:0;background:#0b2346;color:#fff;border-radius:999px;padding:10px 14px;font:700 13.5px/1 var(--sans)}.gt-go.un{background:#e6eef7;color:#0b2346;cursor:pointer;min-height:40px}
+.gt-card.late{border-color:#dc2626;background:linear-gradient(180deg,#fff1f1,#fff)}.gt-card.late .gt-ic{background:#c8102e}.gt-card.late small{color:#b91c1c;font-weight:600}
+.gt-card.done{border-color:#86d3a0;background:linear-gradient(180deg,#eefaf2,#fff)}.gt-card.done .gt-ic{background:#15803d}
+.gt-k{font-size:13.5px;font-weight:700;color:#9a3412}.gt-ov .gt-h{margin:2px 0 9px;font:700 21px/1.25 var(--sans);overflow-wrap:anywhere}
+.gt-due{display:inline-block;background:#ffedd5;color:#9a3412;border-radius:8px;padding:4px 10px;font-weight:700;font-size:13.5px;margin:0 6px 4px 0}.gt-due.late{background:#fee2e2;color:#b91c1c}
+.gt-p{white-space:pre-wrap;font-size:15.5px;line-height:1.45;margin:10px 0;color:#33425a;overflow-wrap:anywhere}.gt-w{font-size:13.5px;line-height:1.4;color:#5b6b80;margin:10px 0}
+.gt-li,.gt-row{display:flex;align-items:center;gap:12px;width:100%;border:0;border-top:1px solid #e3e9f1;background:none;color:#0b2346;text-align:left;font:500 16px/1.35 var(--sans);padding:12px 0;min-height:50px;cursor:pointer}.gt-li:disabled{cursor:default}
+.gt-li i,.gt-row i{flex:none;width:26px;height:26px;border-radius:8px;border:2px solid #9fb0c5;box-sizing:border-box;display:grid;place-items:center;color:#fff}.gt-li i.on,.gt-row i.on{background:#15803d;border-color:#15803d}
+.gt-li span,.gt-row span{min-width:0;overflow-wrap:anywhere}.gt-row b{display:block;font-size:15.5px}.gt-row small{color:#5b6b80;font-size:13px}.gt-row small.late{color:#b91c1c;font-weight:700}.gt-row.ok b{color:#5b6b80;text-decoration:line-through}
+.gt-ov .gt-note{font-size:16px;margin-top:10px}.gt-ov .gt-done{display:flex;align-items:center;justify-content:center;gap:8px;background:#15803d;font-size:16.5px}
+.gt-ok{display:flex;align-items:center;justify-content:center;gap:7px;color:#15803d;font-weight:700;font-size:15px;margin:14px 0 0}
+.gt-card:focus-visible,.gt-card button:focus-visible,.gt-ov button:focus-visible{outline:3px solid #1e6fb3;outline-offset:2px}
 </style>
 <style id="mp-css">
 .qa-idrow .mp-btn{position:relative;font-family:inherit;cursor:pointer;display:inline-flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:8px 13px;border:1.5px solid #e9b500;border-radius:14px;background:linear-gradient(180deg,#fffaea,#fff0bd);color:#0b2346;-webkit-tap-highlight-color:transparent;transition:transform .1s}
