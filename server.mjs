@@ -28850,6 +28850,72 @@ async function ltReports(db2, item, day) {
   }
   return out;
 }
+// Who worked where on one day, for the Staffing page of BP Leadership Daily Updates (Joey 2026-12-22). The week's entries
+// already hold the day's moves, and Sick / Out guards are off them, so daily changes always win over the published schedule.
+function leadStaff(db2, date) {
+  const docs = (c) => all(db2, "SELECT data FROM app_docs WHERE collection = ? AND data IS NOT NULL", c).map((r) => JSON.parse(r.data));
+  const w = readDoc(db2, "weeks", weekStartOf(date));
+  if (!w || w.status !== "published") return { date, published: false, onDuty: 0, changes: 0, groups: [] };
+  const byId = new Map(docs("personnel").map((p) => [String(p.id), p]));
+  const lg = (pid) => String(byId.get(String(pid))?.lgNumber ?? "").toUpperCase();
+  const num = (a, b) => a.localeCompare(b, void 0, { numeric: true });
+  const asgs = docs("assignments").filter((a) => a.active !== false && (!a.dayOnly || a.dayOnly === date)).sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
+  const slotAsg = new Map(), nameOf = (a) => wtStr(a.displayName || a.short || a.code || "", 60);
+  for (const a of asgs) for (const sl of Array.isArray(a.slots) ? a.slots : []) slotAsg.set(String(sl.id), a);
+  const at = (list) => Object.values(list ?? {}).filter((e) => e && e.date === date && lg(e.personnelId) && slotAsg.has(String(e.slotId)));
+  const entries = at(w.entries), orig = w.dayMoves?.[date]?.original;
+  const postsOf = (list, pid) => [...new Set(list.filter((e) => String(e.personnelId) === String(pid)).map((e) => slotAsg.get(String(e.slotId))))];
+  const dc = Object.values(w.dailyChanges ?? {}).filter((c) => c && c.date === date && (lg(c.personnelId) || c.who)).sort((a, b) => String(a.at).localeCompare(String(b.at)));
+  const idOf = (c) => lg(c.personnelId) || wtStr(c.who, 20);
+  const partSick = (c) => c.kind === "sick" && c.whole === false;
+  const gone = new Set(dc.filter((c) => c.kind === "sick" && !partSick(c)).map((c) => String(c.personnelId)));
+  const span = (c) => [c.time, c.from && c.to ? `${c.from}-${c.to}` : c.from || c.to].filter(Boolean).map((t) => String(t).replace(/\b(\d{2}):(\d{2})\b/g, (_, h, m) => `${h % 12 || 12}:${m} ${h < 12 ? "AM" : "PM"}`))[0] ?? "";
+  const why = (c) => wtStr([c.kind === "sick" ? "sick" : c.reason || c.kind, span(c) || (partSick(c) && c.hours ? `${c.hours} h` : "")].filter(Boolean).join(" "), 80);
+  const origAll = at(orig?.entries);
+  const moved = new Set();
+  const guards = (a) => {
+    const ids = [...new Set(entries.filter((e) => slotAsg.get(String(e.slotId)) === a && !gone.has(String(e.personnelId))).map((e) => String(e.personnelId)))];
+    return ids.map((pid) => {
+      const notes = [];
+      if (orig) {
+        const was = postsOf(origAll, pid);
+        if (!was.includes(a)) { const now = postsOf(entries, pid), left = was.filter((x) => !now.includes(x)); notes.push(left.length ? `from ${left.map(nameOf).join(", ")}` : "added"); moved.add(pid); }
+      }
+      for (const c of dc) if (String(c.personnelId) === pid && (c.kind !== "sick" || partSick(c))) notes.push(why(c));
+      return { id: lg(pid), note: notes.join(", ") };
+    }).sort((x, y) => num(x.id, y.id));
+  };
+  const isOpen = (a) => { const v = w.dayStatus?.[`${a.id}|${date}`]; return typeof v === "boolean" ? v : a.openByDefault !== false; };
+  const groups = [], add = (k, t, rows) => rows.length && groups.push({ k, t, rows });
+  const onIds = new Set(entries.map((e) => String(e.personnelId)).filter((pid) => !gone.has(pid)));
+  const sup = [...onIds].map(lg).filter((x) => /^B\d/.test(x)).sort(num);
+  add("sup", "Supervisors", sup.length ? [{ l: "On duty", g: sup.map((id) => ({ id, note: "" })) }] : []);
+  for (const [k, beach] of [["coq", "Coquina Beach"], ["cor", "Cortez Beach"], ["man", "Manatee Beach"]]) {
+    const rows = [], closed = [];
+    for (const a of asgs) {
+      if (a.kind !== "stand" || AG_BEACH(Number(nameOf(a).match(/(\d+)\s*$/)?.[1] ?? 0)) !== beach) continue;
+      const g = guards(a);
+      if (g.length || isOpen(a)) rows.push({ l: nameOf(a), g });
+      else closed.push(nameOf(a));
+    }
+    if (closed.length) rows.push({ l: "Closed", g: [], text: closed.join(", ") });
+    add(k, beach, rows);
+  }
+  add("sq", "Squads", asgs.filter((a) => a.kind === "medical").map((a) => ({ l: nameOf(a), g: guards(a) })).filter((x) => x.g.length));
+  // A supervisor's own post isn't repeated here: they are already under Supervisors.
+  const other = asgs.filter((a) => a.kind !== "stand" && a.kind !== "medical").map((a) => ({ l: nameOf(a), g: guards(a) })).filter((x) => x.g.some((g) => !/^B\d/.test(g.id)));
+  const extra = dc.filter((c) => c.kind === "extra" && !onIds.has(String(c.personnelId)) && !gone.has(String(c.personnelId)));
+  if (extra.length) other.push({ l: "Extra", g: extra.map((c) => ({ id: idOf(c), note: [why(c), c.where].filter(Boolean).map((x) => wtStr(x, 60)).join(", ") })) });
+  add("oth", "Other posts", other);
+  const offRow = (l, list) => list.length ? [{ l, off: true, g: list.map((c) => {
+    const was = [...new Set([...at(c.off).map((e) => slotAsg.get(String(e.slotId))), ...gone.has(String(c.personnelId)) ? postsOf(entries, c.personnelId) : []])].map(nameOf);
+    return { id: idOf(c), note: [l === "Sick" ? partSick(c) ? why(c) : "" : why(c), was.length ? `was ${was.join(", ")}` : ""].filter(Boolean).join(", ") };
+  }) }] : [];
+  const away = (c) => gone.has(String(c.personnelId)) || !onIds.has(String(c.personnelId));
+  add("off", "Off today's schedule", [...offRow("Sick", dc.filter((c) => c.kind === "sick" && away(c))), ...offRow("Out", dc.filter((c) => c.kind === "out" && away(c)))]);
+  for (const c of extra) c.personnelId != null && onIds.add(String(c.personnelId));
+  return { date, published: true, onDuty: onIds.size, changes: dc.length + moved.size, groups };
+}
 var ltReady = /* @__PURE__ */ new WeakSet();
 function ltTable(db2) {
   if (ltReady.has(db2)) return;
@@ -28879,6 +28945,11 @@ async function ltPublic(res, path, url, db2, req, method, gid) {
     const item = String(url.searchParams.get("item") ?? ""), day = String(url.searchParams.get("day") ?? "");
     if (!Object.hasOwn(LT_FORMS, item) || !LT_FORMS[item].report || !/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new HttpErr(400, "Reload the page and try again.");
     return json(res, 200, { item, day, name: LT_FORMS[item].name, reports: await ltReports(db2, item, day) }, nc);
+  }
+  if (path === "/public/ltcheck/staffing") {
+    const d = String(url.searchParams.get("date") ?? "");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || Number.isNaN(Date.parse(d))) throw new HttpErr(400, "Pick a date.");
+    return json(res, 200, leadStaff(db2, d), nc);
   }
   if (path === "/public/ltcheck/log") {
     if (!captain) return json(res, 403, { error: "The weekly log needs Captain Privileges." }, nc);
@@ -29849,7 +29920,7 @@ function createHostedServer(db2, opts) {
         return json(res, 502, { error: "Conditions are unavailable right now." }, { "cache-control": "no-store" });
       }
     }
-    if ((path === "/public/schedule" || path === "/public/agency" || path === "/public/week" || path === "/public/training" || path === "/public/training/captain" || path === "/public/training/history" || path === "/public/watchtower/form" || path === "/public/watchtower/options" || path === "/public/watchtower/crew" || path === "/public/watchtower/last" || path === "/public/watchtower/fleet" || path === "/public/watchtower/me") && method === "GET" || path === "/public/pin" && method === "GET" || path.startsWith("/public/push/") && (method === "GET" || method === "POST") || (path === "/public/tor" || path === "/public/tor/new" || path === "/public/tor/cancel") && (method === "GET" || method === "POST") || path === "/public/gear" && method === "GET" || path === "/public/gear/sign" && method === "POST" || (path === "/public/ltcheck" || path === "/public/ltcheck/log" || path === "/public/ltcheck/report") && method === "GET" || /^\/public\/ltcheck\/(item|done)$/.test(path) && method === "POST" || path === "/public/missing" && method === "GET" || /^\/public\/missing\/(report|update|found|reopen|close|remind|incident|logmark)$/.test(path) && method === "POST" || (path === "/public/training/log" || path === "/public/training/skill" || path === "/public/training/undo" || path === "/public/watchtower/send" || path === "/public/watchtower/dispute" || path === "/public/pin/setup") && method === "POST") {
+    if ((path === "/public/schedule" || path === "/public/agency" || path === "/public/week" || path === "/public/training" || path === "/public/training/captain" || path === "/public/training/history" || path === "/public/watchtower/form" || path === "/public/watchtower/options" || path === "/public/watchtower/crew" || path === "/public/watchtower/last" || path === "/public/watchtower/fleet" || path === "/public/watchtower/me") && method === "GET" || path === "/public/pin" && method === "GET" || path.startsWith("/public/push/") && (method === "GET" || method === "POST") || (path === "/public/tor" || path === "/public/tor/new" || path === "/public/tor/cancel") && (method === "GET" || method === "POST") || path === "/public/gear" && method === "GET" || path === "/public/gear/sign" && method === "POST" || (path === "/public/ltcheck" || path === "/public/ltcheck/staffing" || path === "/public/ltcheck/log" || path === "/public/ltcheck/report") && method === "GET" || /^\/public\/ltcheck\/(item|done)$/.test(path) && method === "POST" || path === "/public/missing" && method === "GET" || /^\/public\/missing\/(report|update|found|reopen|close|remind|incident|logmark)$/.test(path) && method === "POST" || (path === "/public/training/log" || path === "/public/training/skill" || path === "/public/training/undo" || path === "/public/watchtower/send" || path === "/public/watchtower/dispute" || path === "/public/pin/setup") && method === "POST") {
       if (method === "POST" && req.headers["x-requested-with"] !== "bps") throw new HttpErr(403, "Request refused.");
       const ip = String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "").split(",").pop().trim();
       const now = Date.now();

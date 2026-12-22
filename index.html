@@ -4080,6 +4080,8 @@ function wtGroupLt(dlg,f,lg){let items=f.fields.flatMap(x=>x.items).filter(i=>i.
 window.wtLtOpen=async(item,lg,closed)=>{wtG={lg,pin:$i()};let d=await wtReq("",`/public/watchtower/form?${wtQ({form:"lt-"+item})}`),m=D("#modal");
   /* the Mote report has its own pages (window.moteOpen, near the end of this file); false = the form in Watchtower no longer looks like it */
   if(item==="mote"&&window.moteOpen&&await window.moteOpen({form:d.form,lg,me:()=>wtReq("",`/public/watchtower/me?${wtQ({form:d.form.id})}`),opts:id=>wtItemOpts(d.form.id,id),send:pay=>wtReq("","/public/watchtower/send",{method:"POST",body:JSON.stringify(pay)}),toast:X,closed}))return;
+  /* the leadership updates too (window.leadOpen); its staffing page reads the day's schedule with the daily changes applied */
+  if(item==="ltlog"&&window.leadOpen&&await window.leadOpen({form:d.form,lg,me:()=>wtReq("",`/public/watchtower/me?${wtQ({form:d.form.id})}`),opts:id=>wtItemOpts(d.form.id,id),staffing:date=>wtReq("",`/public/ltcheck/staffing?${wtQ({date})}`),send:pay=>wtReq("","/public/watchtower/send",{method:"POST",body:JSON.stringify(pay)}),toast:X,closed}))return;
   wtS.detail[d.form.id]={form:d.form};wtFill(d.form.id,lg);
   let sent=!1,dlg=D(".dialog",m),mo=new MutationObserver(()=>{sent=sent||!!dlg?._ltSent;/* the Mobile view switch closes and reopens it */setTimeout(()=>{let n=D("form.wt-lt",m)?.closest(".dialog");if(n)return void(dlg=n);if(!mo)return;mo.disconnect();mo=null;closed(sent)},30)});mo.observe(m,{childList:!0})};
 async function wtGuardOpen(fid,lg,btn,pin){wtG={lg,pin};btn&&(btn.disabled=!0);try{let d=await wtReq("",`/public/watchtower/form?${wtQ({form:fid})}`);wtS.detail[fid]={form:d.form};wtFill(fid,lg)}catch(e){X(e?.message||"Couldn't open the form.","error")}finally{btn&&(btn.disabled=!1)}}
@@ -10205,6 +10207,207 @@ window.moteOpen=async({form,lg,me,opts,send,toast,closed})=>{
   ov.addEventListener("click",click);ov.addEventListener("input",input);ov.addEventListener("focusin",e=>{if(e.target.matches("[data-num]"))e.target.select()});ov.addEventListener("focusout",e=>{if(e.target.matches("[data-num]"))e.target.value=A.v[e.target.dataset.num]||0});
   document.addEventListener("keydown",keys,true);addEventListener("hashchange",bye);
   A.edit=null;if(A.page>pages.length)A.page=0;draw(true);document.body.append(ov);
+  // the checklist closes right after this and lets go of the page scroll and the focus
+  setTimeout(()=>{if(dead)return;document.documentElement.classList.add("tor-lock");$(".mt-x").focus({preventScroll:true})},60);
+  return true};
+})();
+</script>
+<style id="ld-css">
+/* BP Leadership Daily Updates: same look as the M.O.T.E. pages (#mt-css), plus the tap-to-add boxes and the staffing list */
+.ld-b{display:flex;align-items:center;gap:12px;width:100%;min-height:62px;padding:0;border:0;background:none;text-align:left}.ld-b>i{width:46px;height:46px;border-radius:13px;background:#fff;border:1.5px solid var(--e);color:var(--h);display:grid;place-items:center;flex:none}
+.ld-b>span{min-width:0}.ld-b b{display:block;font:700 17px/1.25 Montserrat,sans-serif;color:var(--h)}.ld-b small{font-size:13.5px;font-weight:600;color:#4a5a70}.ld-b em{margin-left:auto;font-style:normal;display:flex;align-items:center;gap:5px;min-height:44px;padding:0 14px 0 11px;border-radius:999px;border:1.5px solid var(--h);background:#fff;color:var(--h);font-weight:700;font-size:14.5px;flex:none}
+.ld-e{display:flex;gap:4px;align-items:flex-start;background:#fff;border:1.5px solid var(--e);border-radius:12px;padding:0 2px 0 0;margin:0 0 6px}.ld-e p{margin:0;flex:1;min-width:0;padding:9px 0 9px 12px;font-size:14.5px;line-height:1.35;font-weight:500;white-space:pre-line;overflow-wrap:anywhere}.ld-e p b{display:block;font-size:14px;color:var(--h)}.ld-e button{width:44px;height:44px;display:grid;place-items:center;padding:0;border:0;background:none;flex:none}.mt-ov .ld-e button{color:#5b6b80}
+.ld-a{border-top:1.5px solid var(--e);padding:9px 0 5px;margin-top:4px}.ld-l{display:block;margin:8px 0 4px;font-size:13px;font-weight:700;color:#4a5a70}.ld-l:first-child{margin-top:0}.ld-a .mt-g button{min-height:60px;font-size:13px}.ld-a .mt-g button.sm{font-size:11.5px}.ld-a .mt-in,.ld-n .mt-in{margin-top:0}.ld-a textarea.mt-in{min-height:84px}
+.ld-t{display:flex;align-items:center;gap:9px;min-height:46px;border:1.5px solid #c3ccd7;border-radius:12px;background:#fff;padding:0 4px 0 14px;font-weight:700;font-size:16px}.ld-t q{quotes:none;background:#dcfce7;color:#14602c;font-size:11.5px;border-radius:99px;padding:3px 9px;letter-spacing:.05em}
+.mt-ov .ld-k{margin-left:auto}.ld-k{flex:none;min-height:44px;padding:0 10px;border:0;background:none;font-weight:700;font-size:14.5px}.mt-ov .ld-k{color:#1743b8}
+.ld-y{display:flex;gap:8px;margin-top:9px}.ld-y button{min-height:46px;border-radius:999px;font-weight:700;font-size:15px;border:1.5px solid #c3ccd7;background:#fff;flex:0 0 96px}.mt-ov .ld-y .sv{flex:1;background:var(--h);border-color:var(--h);color:#fff}
+.ld-s{display:flex;align-items:center;gap:10px;background:#e9f6ec;border:1px solid #a9d9b5;border-radius:14px;padding:9px 12px;font-size:14px;line-height:1.35;color:#14602c;font-weight:600}.ld-s b{font:700 24px Montserrat,sans-serif}.ld-s.w{background:#fff6dc;border-color:#e3c78f;color:#7a4b00}
+.ld-h{display:flex;align-items:center;margin:0}.ld-h h3{margin:0;font:700 15.5px/1.25 Montserrat,sans-serif;color:var(--h)}.mt-ov .ld-h .ld-k{margin-right:-10px}.ld-h{min-height:38px}.ld-h .ld-k{min-height:40px}
+.ld-r{display:flex;align-items:center;gap:8px;min-height:38px;border-top:1px solid var(--e);font-size:14.5px;font-weight:600}.ld-h+.ld-r{border-top:0}.ld-r>span{width:94px;flex:none;color:#33475f;overflow-wrap:anywhere}.ld-r>div{display:flex;flex-wrap:wrap;gap:5px;flex:1;min-width:0;padding:4px 0;color:#4a5a70}
+.ld-g{display:inline-flex;align-items:center;flex-wrap:wrap;gap:0 5px;min-height:28px;padding:2px 9px;border-radius:8px;background:#fff;border:1.5px solid #c3ccd7;font-weight:700;font-size:14px;color:#0b2346}.ld-g small{font-size:12.5px;font-weight:600;color:#7a4b00}.ld-g.ch{border-color:#d08a00;background:#fff6dc}.ld-g.out{border-color:#ecb9c2;background:#fcebee;color:#a8283f}.ld-g.out small{color:#a8283f}
+.ld-x{margin:0;padding:2px 0 6px;font-size:14.5px;line-height:1.5;font-weight:600;white-space:pre-line;overflow-wrap:anywhere}
+.ld-w{display:flex;align-items:center;gap:12px;padding:3px 0 5px}.ld-w>i{width:46px;height:46px;border-radius:50%;background:#0b2346;color:#fff;display:grid;place-items:center;font-style:normal;font-weight:700;flex:none}.ld-w div{min-width:0}.ld-w b{display:block;font:700 17px/1.25 Montserrat,sans-serif;overflow-wrap:anywhere}.ld-w small{font-size:13px;color:#14602c;font-weight:600}
+.ld-ov .mt-v dd{white-space:pre-line;overflow-wrap:anywhere}.ld-ov .mt-v dd small{display:block;font-size:12.5px;font-weight:600;color:#7a4b00}
+@media (max-width:374px){.ld-r>span{width:78px}.ld-b{gap:9px}.ld-b b{font-size:16px}.ld-a .mt-g button.sm{font-size:10.5px}}
+</style>
+<script>
+/* ---------- BP Leadership Daily Updates (Joey 2026-12-22) ----------
+   The "Daily LT Log" item of the LT Checklist, in Joey's own pages: Reporter and Date, Incidents by beach, Staffing from the
+   schedule with the day's changes applied, Training / Public Outreach / Other, Other Remarks by beach. No signing.
+   Every answer goes to Watchtower as text, one line for each entry. The text boxes are found by name; anything
+   typed here that has no box of its own is added to another one with its heading, never dropped. */
+(()=>{
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const I=(b,w=18,s=2)=>`<svg width="${w}" height="${w}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${s}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${b}</svg>`;
+const XP='<path d="M6 6l12 12M18 6L6 18"/>',X=I(XP),BACK=I('<path d="M15 5l-7 7 7 7"/>',20,2.4),FWD=I('<path d="M5 5l7 7-7 7M13 5l7 7-7 7"/>',20,2.4),TOWER=I('<path d="M7 3h10v6H7zM6 9h12M8.5 9L7 21M15.5 9L17 21M8 14h8M7.5 18h9"/>'),PLUS=I('<path d="M12 5v14M5 12h14"/>',18,2.6);
+const IC={coq:'<path d="M7 21C9 15 10 11 9.5 7M9.5 7C6 5 3.5 6.5 2.5 9.5M9.5 7C8 3.5 5 3 3 4M9.5 7c2-3 5-3.5 7.5-2M9.5 7c3 0 5 1.5 5.5 4.5M2 21q5-3 10-1t10-1"/>',cor:'<path d="M2 9h20M4 9v11M9.3 9v11M14.7 9v11M20 9v11M2 5h20M4 5v4M20 5v4"/>',man:'<path d="M2 13c1-5 6-7 11-6 3 .6 4.5 2.5 6 4 1.5-1.5 3-1.5 3 0s-1.5 3-3 2.5c-2 3-6 4.5-10 4-3-.4-7-1.5-7-4.5zM9 17l-1 3M6 11v.2"/>',tr:'<path d="M6 7v10M3 9.5v5M18 7v10M21 9.5v5M6 12h12"/>',po:'<path d="M3 10v4h4l9 5V5l-9 5zM19.5 9a4 4 0 0 1 0 6M7 14l1.5 6"/>',ot:'<path d="M5 3h10l4 4v14H5zM9 11h6M9 15h6"/>'};
+const TYPES=[["Contact",'<path d="M4 5h16v11H10l-4 4v-4H4z"/>'],["Enforcement",'<path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z"/>'],["Medical",'<path d="M9.5 3h5v6.5H21v5h-6.5V21h-5v-6.5H3v-5h6.5z"/>'],["Rescue",'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.6"/><path d="M5.6 5.6l3.8 3.8M18.4 5.6l-3.8 3.8M5.6 18.4l3.8-3.8M18.4 18.4l-3.8-3.8"/>']];
+const BEACH=[["coq","Coquina Beach","",/coquina/i],["cor","Cortez Beach","al",/cortez/i],["man","Manatee Beach","db",/manatee/i]],HUE={coq:"#0a5c8f",cor:"#0f766e",man:"#95560f"};
+const per=(p,o)=>BEACH.map(([k,t,c])=>({s:p+"."+k,ic:k,t,c,...o}));
+/* s = where its text goes, type: has the four incident types, time: has a time */
+const BOX={inc:per("inc",{type:1,time:1,one:"incident",none:"No incidents",lab:"What happened",add:"Add incident"}),tro:[["tr","Training",""],["po","Public Outreach","je"],["ot","Other","no"]].map(([k,t,c])=>({s:k,ic:k,t,c,time:1,one:"entry",none:"Nothing added",lab:"Details",add:"Add"})),rem:per("rem",{one:"remark",none:"No remarks",lab:"Remark",add:"Add remark"})};
+const PAGES=[{id:"rep",t:"Reporter and Date",hue:"#0b2346"},{id:"inc",t:"Incidents",hue:"#0a5c8f"},{id:"stf",t:"Staffing",hue:"#0f766e"},{id:"tro",t:"Training and Outreach",hue:"#6a3fa0"},{id:"rem",t:"Other Remarks",hue:"#95560f"}];
+const ALL=[...BOX.inc,...BOX.tro,...BOX.rem],GC={sup:"gr",coq:"",cor:"al",man:"db",sq:"gr",oth:"sk",off:"ir"};
+const nz=s=>String(s??"").toLowerCase().replace(/[^a-z0-9]+/g,""),plural=(n,w)=>`${n} ${n===1?w:w==="entry"?"entries":w+"s"}`;
+const clock=t=>{const[h,m]=t.split(":");return`${h%12||12}:${m} ${h<12?"AM":"PM"}`};
+const drafts={};// a form closed half way comes back as it was, until it is sent
+
+/* ---------- which box in Watchtower is which ---------- */
+const STRONG=[["stf",/staff|personnel|man ?power|on duty|roster|schedule|\bsick\b|call.?outs?\b/i],["rem",/remark/i],["inc",/incident|rescue|medical|enforcement/i],["tr",/training|\bdrills?\b/i],["po",/outreach|public (ed|relation|event)|education/i]],WEAK=[["ot",/^\W*others?\W*$/i],["rem",/note|comment|additional|\bother\b/i]];
+const GROUP=[["sup",/supervis|lieut|leader|captain/i],["sq",/squad/i],["off",/\bsick\b|call.?out|absen|\boff\b/i]];
+function slotOf(i){
+  const kinds=(l,s)=>l.filter(([,re])=>re.test(s)).map(k=>k[0]),L=i.label||"",T=i.title||"",b=(BEACH.find(b=>b[3].test(L))||BEACH.find(b=>b[3].test(T))||[])[0];
+  const one=a=>a.length===1?a[0]:null;
+  let k=kinds(STRONG,L)[0]||one(kinds(STRONG,T))||kinds(WEAK,L)[0]||one(kinds(WEAK,T))||null;
+  if(k==="ot"&&b)k="rem";if(!k)return null;
+  if(k==="stf"){const g=b||(GROUP.find(g=>g[1].test(L))||[])[0];return g?"stf."+g:"stf"}
+  return b&&(k==="inc"||k==="rem")?`${k}.${b}`:k}
+function plan(form){
+  const items=form.fields.flatMap(x=>x.items.filter(i=>i.submittable).map(i=>({...i,fid:x.id,title:x.title}))),used=new Set(),S={};
+  const text=i=>!/^(users|positions|assets|dateTime|boolean|number)$/.test(i.type)&&!(i.options||[]).length,take=(f)=>{const i=items.find(i=>!used.has(i)&&f(i));i&&used.add(i);return i};
+  const nm=/\bname\b|report(er|ed|ing)|lieut|\blt\b|supervis|leader|complet|submit/i,dt=/\bdate\b/i;
+  const user=take(i=>i.type==="users"&&nm.test(i.label))||take(i=>i.type==="users"&&!i.multiple)||take(i=>text(i)&&nm.test(i.label)&&!slotOf(i));
+  const date=take(i=>i.type==="dateTime"&&dt.test(i.label))||take(i=>i.type==="dateTime")||take(i=>text(i)&&dt.test(i.label)&&!slotOf(i));
+  for(const i of items)if(!used.has(i)&&text(i)){const s=slotOf(i);if(s&&!S[s]){S[s]=i;used.add(i)}}
+  if(new Set(Object.keys(S).map(s=>s.split(".")[0])).size<2)return null;// not the form these pages were made for
+  return{S,user,date,utext:!!user&&user.type!=="users",more:items.filter(i=>!used.has(i))}}
+
+window.leadOpen=async({form,lg,me,opts,staffing,send,toast,closed})=>{
+  const P=plan(form);if(!P)return false;
+  const more=P.more;await Promise.all(more.filter(i=>/^(users|positions|assets)$/.test(i.type)).map(async i=>{i.rec=await opts(i.id)}));
+  more.forEach((i,n)=>{i.k="m"+n;i.t=i.label||i.title||"Question";i.o=i.rec?i.rec.map(o=>({l:o.name,v:o.id})):i.type==="boolean"?[{l:"Yes",v:true},{l:"No",v:false}]:(i.options||[]).map(o=>({l:o,v:o}))});
+  const pages=[...PAGES,...more.length?[{id:"more",t:"More questions",hue:"#33475f"}]:[],{id:"rv",t:"Review"}],LAST=pages.length-1;
+  const ny=d=>d.toLocaleDateString("en-CA",{timeZone:"America/New_York"}),dk=lg+ny(new Date());
+  const A=drafts[dk]||={user:"",uname:null,when:null,page:0,e:{},add:null,sed:{},m:{}},key=()=>A.key||=(crypto.randomUUID?.()??Date.now()+"-"+Math.random().toString(36).slice(2)).replace(/[^A-Za-z0-9-]/g,"");
+  let users=[],mine={},uok=false,pickU=false,pickD=false,edit=null,edTxt="",editing=false,sending=false,err="",dead=false,stf=null,serr="",sn=0;
+  const cur=()=>pages[A.page],list=s=>A.e[s]||[],boxOf=s=>ALL.find(b=>b.s===s);
+  Promise.all([me(),P.user&&!P.utext?opts(P.user.id):[]]).then(([m,l])=>{mine=m;users=l;A.uname??=String(m.name||"");const n=nz(m.wt),t=nz(m.name),w=String(m.name||"").toLowerCase().split(/\s+/);
+    A.user||=(l.find(u=>m.wt&&(u.id===m.wt||nz(u.name)===n))||l.find(u=>t&&nz(u.name)===t)||l.find(u=>{const z=u.name.toLowerCase().split(/[^a-z0-9'-]+/);return w.length>1&&z.includes(w[0])&&z.includes(w[w.length-1])}))?.id||""}).catch(e=>{err=e?.message||"Couldn't load your name."}).finally(()=>{uok=true;if(/^(rep|rv)$/.test(cur().id))draw()});
+  const who=()=>P.user&&!P.utext?users.find(u=>u.id===A.user)?.name||"":A.uname||"",whoOk=()=>!P.user||(P.utext?!!who().trim():!!A.user);
+  /* ---------- date and staffing ---------- */
+  const when=()=>A.when?new Date(A.when):new Date(),local=d=>new Date(d.getTime()-d.getTimezoneOffset()*6e4).toISOString().slice(0,16),day=()=>ny(when()),sed=()=>A.sed[day()]||={};
+  const hm=()=>local(new Date()).slice(11),wday=()=>when().toLocaleDateString("en-US",{weekday:"short",month:"short",day:"numeric"}),wtime=()=>when().toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit"});
+  // Read again each time the staffing or the review is opened, so a change made meanwhile is in the report. Sections edited by hand stay as typed.
+  async function loadStaff(){const d=day(),n=++sn;serr="";if(stf?.date!==d)stf=null;try{const r=await staffing(d);if(n===sn)stf=r}catch(e){if(n===sn){stf=null;serr=e?.message||"Couldn't read the schedule."}}if(n===sn&&!dead&&/^(stf|rv)$/.test(cur().id)&&edit==null)draw()}
+  const gtext=g=>g.rows.map(r=>`${g.k==="sup"?"":r.l+": "}${r.text||r.g.map(x=>x.id+(x.note?` (${x.note})`:"")).join(", ")||"Nobody assigned"}`).join("\n");
+  const groups=()=>{const e=sed();if(stf?.published)return stf.groups.map(g=>({...g,text:e[g.k]??gtext(g),ed:e[g.k]!=null})).filter(g=>g.text.trim()||g.ed);return stf||serr?[{k:"all",t:"Staffing",rows:[],text:e.all||"",ed:true}]:[]};
+  const offs=()=>["Sick","Out"].map(l=>{const n=stf?.groups?.find(g=>g.k==="off")?.rows.find(r=>r.l===l)?.g.length;return n?`${n} ${l.toLowerCase()}`:""}).filter(Boolean),head=()=>stf?.published&&!groups().some(g=>g.ed)?[`${stf.onDuty} on duty`,...offs()].join(", "):"";
+  /* ---------- the text for Watchtower ---------- */
+  const line=(b,e)=>[e.time?clock(e.time):"",e.type?e.type+":":"",e.x].filter(Boolean).join(" ").replace(/\s*\n\s*/g," "),sorted=b=>b.time?[...list(b.s)].sort((x,y)=>x.time.localeCompare(y.time)):list(b.s);
+  const lines=b=>sorted(b).map(e=>line(b,e)).join("\n");
+  /* [{it, parts:[{h heading, x text}]}] and where each one went */
+  function texts(){
+    const S=P.S,by=new Map(),went={},vals=Object.values(S),fall=s=>S[s]||S[s.split(".")[0]]||S["rem."+s.split(".")[1]]||(s.startsWith("stf")&&S[Object.keys(S).find(k=>k.startsWith("stf"))])||S.rem||S.ot||S[Object.keys(S).find(k=>k.startsWith("rem"))]||vals.find(i=>i.format&&/para|long|multi/i.test(i.format))||vals[0];
+    const put=(s,h,x)=>{const it=fall(s),own=it===S[s];(by.get(it)||by.set(it,[]).get(it)).push({h,x,own});went[s]=own||it===S[s.split(".")[0]]?"":it.label||it.title};
+    const gs=groups(),hd=head();
+    if(hd)put("stf","Staffing",hd);
+    for(const g of gs)if(g.text.trim())put(g.k==="all"?"stf":"stf."+g.k,g.k==="all"?"Staffing":g.t,g.text.trim());
+    for(const b of ALL){const x=lines(b),r=b.s.split(".")[0],inc=r==="inc",it=S[b.s]||S[r];if(x||inc||S[b.s]?.required)put(b.s,(inc?"Incidents, ":b.s.startsWith("rem.")?"Remarks, ":"")+b.t,x||(it?.required||inc?b.none==="Nothing added"?"None":b.none:""))}
+    const flat=i=>i.format&&!/para|long|multi|area|text$/i.test(i.format),out=new Map();
+    for(const[it,p]of by){const only=p.length===1&&p[0].own,same=r=>p.every(q=>q.own||q.h.startsWith(r)),sh=h=>same("Incidents, ")||same("Remarks, ")?h.replace(/^(Incidents|Remarks), /,""):h;
+      let t=only?p[0].x:p.map(q=>q.h==="Staffing"?q.x:q.own&&p[0]===q?q.x:/\n/.test(q.x)?`${sh(q.h)}:\n${q.x}`:`${sh(q.h)}: ${q.x}`).join("\n");if(flat(it))t=t.replace(/:\n/g,": ").replace(/\n+/g,"; ");out.set(it,t)}
+    for(const it of vals)if(it.required&&!out.has(it))out.set(it,"None");
+    return{out,went}}
+  const mval=i=>{const v=A.m[i.k];if(i.o.length){const p=Array.isArray(v)?v:v==null?[]:[v];return!p.length?null:i.rec?p.map(id=>({id})):i.multiple?p:p[0]}const s=String(v??"").trim();return s===""?null:i.type==="number"?Number(s):i.type==="dateTime"?new Date(s).toISOString():s};
+  const mok=i=>{const v=mval(i);return v===null?!i.required:!(typeof v==="number"&&isNaN(v))},mtext=i=>{const v=A.m[i.k];return i.o.length?(Array.isArray(v)?v:v==null?[]:[v]).map(x=>i.o.find(o=>o.v===x)?.l).join(", "):i.type==="dateTime"&&v?new Date(v).toLocaleString("en-US",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}):String(v??"").trim()};
+  function payload(){
+    const by={},put=(i,v)=>{(by[i.fid]||=[]).push({itemId:i.id,value:v})},w=when();w.setSeconds(0,0);
+    if(P.user)put(P.user,P.utext?who().trim():[{id:A.user}]);
+    if(P.date)put(P.date,P.date.type==="dateTime"?w.toISOString():w.toLocaleString("en-US",{month:"numeric",day:"numeric",year:"numeric",hour:"numeric",minute:"2-digit"}));
+    texts().out.forEach((t,i)=>put(i,t));more.forEach(i=>{const v=mval(i);v!==null&&put(i,v)});
+    const n=BOX.inc.reduce((a,b)=>a+list(b.s).length,0);
+    return{id:lg,form:form.id,key:key(),formName:form.name,summary:[n?plural(n,"incident"):"No incidents",head()].filter(Boolean).join(" · "),answers:form.fields.filter(x=>by[x.id]).map(x=>({fieldId:x.id,items:by[x.id]})),creationDateTime:w.toISOString()}}
+  /* ---------- drawing ---------- */
+  const ready=p=>p.id==="rep"?uok&&whoOk()&&!isNaN(when()):p.id==="more"?more.every(mok):p.id==="stf"?!!stf||!!serr:true;
+  const ov=document.createElement("div");ov.className="mt-ov ld-ov";
+  ov.innerHTML=`<div class="mt-d" role="dialog" aria-modal="true" aria-label="${esc(form.name)}"><div class="mt-h"><h2 tabindex="-1"></h2><button type="button" class="mt-x" data-x aria-label="Close">${X}</button></div><div class="mt-p"><span></span><div><i></i></div></div><div class="mt-b"></div><p class="mt-e" role="alert" hidden></p><div class="mt-f"><button type="button" class="mt-bk" data-b aria-label="Back">${BACK}</button><button type="button" class="mt-nx" data-n></button></div></div>`;
+  const $=s=>ov.querySelector(s),body=$(".mt-b");
+  function reporter(){
+    const nm=who(),ini=nm.split(/\s+/).filter(w=>/^[A-Z]/i.test(w)).slice(-2).map(w=>w[0].toUpperCase()).join(""),auto=P.utext||!P.user?nm===mine.name:true;
+    const pick=P.user&&uok&&(pickU||!whoOk()),fld=P.utext?`<input class="mt-in" maxlength="120" autocomplete="off" data-un aria-label="Reporter" value="${esc(A.uname||"")}">`:`<select class="mt-in" data-us aria-label="Reporter"><option value="">Choose your name…</option>${users.map(u=>`<option value="${esc(u.id)}"${u.id===A.user?" selected":""}>${esc(u.name)}</option>`).join("")}</select>`;
+    return`<section class="mt-c gr ld-n${whoOk()?" ok":""}"><h3 class="mt-t">Reporter</h3>${pick?fld:`<div class="ld-w"><i aria-hidden="true">${esc(ini||lg)}</i><div><b>${uok?esc(nm||lg):"Loading…"}</b><small>${esc(lg)}${auto?" · from your sign-in":""}</small></div>${P.user&&uok?'<button type="button" class="ld-k" data-cu aria-label="Change reporter">Change</button>':""}</div>`}</section>
+<section class="mt-c gr ok ld-n"><h3 class="mt-t">Date</h3>${pickD?`<input type="datetime-local" class="mt-in" data-wh aria-label="Date and time" max="${local(new Date())}" value="${local(when())}">`:`<div class="ld-w"><div><b>${wday()}</b><small>${day()===ny(new Date())?"Today, ":""}${wtime()}</small></div><button type="button" class="ld-k" data-cd aria-label="Change date">Change</button></div>`}</section>`}
+  function box(b){
+    const l=list(b.s),a=A.add?.s===b.s?A.add:null,sub=a?`New ${b.one}`:l.length?plural(l.length,b.one):b.none;
+    return`<section class="mt-c ${b.c}${l.length?" ok":""}"><button type="button" class="ld-b" data-add="${b.s}" aria-expanded="${!!a}"><i>${I(IC[b.ic],26,1.9)}</i><span><b>${b.t}</b><small>${sub}</small></span>${a?"":`<em>${PLUS}Add</em>`}</button>${sorted(b).map(e=>`<div class="ld-e"><p>${b.time?`<b>${[e.type,clock(e.time)].filter(Boolean).join(" · ")}</b>`:""}${esc(e.x)}</p><button type="button" data-del="${b.s}" data-i="${l.indexOf(e)}" aria-label="Remove this ${b.one}">${I(XP,16)}</button></div>`).join("")}${a?`<div class="ld-a">${b.type?`<span class="ld-l">Type</span><div class="mt-g" role="group" aria-label="Type" style="grid-template-columns:repeat(4,minmax(0,1fr))">${TYPES.map(([t,i])=>`<button type="button" class="${a.type===t?"on":""}${t.length>9?" sm":""}" data-ty="${t}" aria-pressed="${a.type===t}">${I(i,22)}<span>${t}</span></button>`).join("")}</div>`:""}${b.time?`<span class="ld-l">Time</span>${a.pick?`<input type="time" class="mt-in" data-ti aria-label="Time" value="${a.time||hm()}">`:`<div class="ld-t">${a.time?"":"<q>NOW</q>"}${clock(a.time||hm())}<button type="button" class="ld-k" data-ct aria-label="Change time">Change</button></div>`}`:""}<label class="ld-l" for="ld-tx">${b.lab}</label><textarea class="mt-in" id="ld-tx" data-tx maxlength="2000" placeholder="Tap to type">${esc(a.x)}</textarea><div class="ld-y"><button type="button" data-can>Cancel</button><button type="button" class="sv" data-sv>${b.add}</button></div></div>`:""}</section>`}
+  const chip=(g,off)=>`<span class="ld-g${off?" out":g.note?" ch":""}">${esc(g.id)}${g.note?`<small>${esc(g.note)}</small>`:""}</span>`;
+  function staff(){
+    if(!stf&&!serr)return'<div class="ld-s">Reading the schedule…</div>';
+    const gs=groups(),today=day()===ny(new Date()),nm=today?"today's":`${wday()}'s`,noteb=gs.some(g=>g.ed&&g.k!=="all");
+    const top=stf?.published?`<div class="ld-s"><b>${stf.onDuty}</b><span>on duty, from ${nm} schedule.<br>${stf.changes?`${plural(stf.changes,"daily change")} applied.`:"No daily changes."}${noteb?" You edited this page.":""}</span></div>`:`<div class="ld-s w"><span>${esc(serr||`There is no published schedule for ${wday()}.`)} Type the staffing below.</span>${serr?'<button type="button" class="ld-k" data-rs>Try again</button>':""}</div>`;
+    return top+gs.map(g=>{const all=g.k==="all",on=edit===g.k;return`<section class="mt-c ${GC[g.k]??"gr"}${all?"":" ok"}"><div class="ld-h"><h3>${esc(g.t)}</h3>${on||all?"":`<button type="button" class="ld-k" data-es="${g.k}" aria-label="Edit ${esc(g.t)}">Edit</button>`}</div>${all?`<textarea class="mt-in" data-sa aria-label="Staffing" maxlength="4000" placeholder="Tap to type">${esc(g.text)}</textarea>`:on?`<textarea class="mt-in" data-se aria-label="${esc(g.t)}" maxlength="4000" style="min-height:${Math.min(300,40+24*Math.max(3,edTxt.split("\n").length+1))}px">${esc(edTxt)}</textarea><div class="ld-y"><button type="button" data-ec>Cancel</button><button type="button" class="sv" data-ok>Save</button></div>${g.ed?'<button type="button" class="mt-o" data-er>Use the schedule again</button>':""}`:g.ed?`<p class="ld-x">${esc(g.text)||"Nothing to report"}</p>`:g.rows.map(r=>`<div class="ld-r"><span>${esc(r.l)}</span><div>${r.text?esc(r.text):r.g.map(x=>chip(x,r.off)).join("")||"Nobody assigned"}</div></div>`).join("")}</section>`}).join("")}
+  function mcard(i){
+    const v=A.m[i.k],on=x=>Array.isArray(v)?v.includes(x):v===x,hd=`<div class="mt-t" id="ld-${i.k}">${esc(i.t)}${i.required?"":"<small>optional</small>"}</div>`;let f;
+    if(i.o.length>12&&!i.multiple)f=`<select class="mt-in" data-ms="${i.k}" aria-labelledby="ld-${i.k}"><option value="">Choose…</option>${i.o.map((o,n)=>`<option value="${n}"${on(o.v)||on([o.v])?" selected":""}>${esc(o.l)}</option>`).join("")}</select>`;
+    else if(i.o.length)f=`<div class="mt-g txt" style="grid-template-columns:repeat(2,minmax(0,1fr))">${i.o.map((o,n)=>`<button type="button" class="${on(o.v)?"on":""}" data-mo="${i.k}" data-i="${n}" aria-pressed="${on(o.v)}">${esc(o.l)}</button>`).join("")}</div>`;
+    else if(i.type==="number")f=`<input class="mt-in" inputmode="decimal" autocomplete="off" data-mt="${i.k}" aria-labelledby="ld-${i.k}" value="${esc(v||"")}">`;
+    else if(i.type==="dateTime")f=`<input type="datetime-local" class="mt-in" data-mt="${i.k}" aria-labelledby="ld-${i.k}" value="${esc(v||"")}">`;
+    else f=`<textarea class="mt-in" maxlength="4000" data-mt="${i.k}" aria-labelledby="ld-${i.k}" placeholder="Tap to type">${esc(v||"")}</textarea>`;
+    return`<div class="mt-c no${mval(i)!==null?" ok":""}" role="group" aria-labelledby="ld-${i.k}">${hd}${f}</div>`}
+  function review(){
+    const{went}=texts(),n=s=>went[s]?`<small>Goes under “${esc(went[s])}” in Watchtower</small>`:"",sec=(p,r)=>`<section class="mt-v" style="--h:${p.hue}"><h3>${p.id==="rep"?"Report":p.t}<button type="button" data-go="${pages.indexOf(p)}" aria-label="Change ${p.t}">Change</button></h3><dl>${r.map(([a,b,x])=>`<div class="w"><dt>${esc(a)}</dt><dd>${esc(b)}${x||""}</dd></div>`).join("")}</dl></section>`;
+    return pages.slice(0,-1).map(p=>{
+      if(p.id==="rep")return sec(p,[["Reporter and date",`${uok?who()||(P.user?"Pick your name":lg):"Loading…"}${who()&&!who().includes(lg)?` (${lg})`:""} · ${wday()}, ${wtime()}`]]);
+      if(p.id==="stf"){if(!stf&&!serr)return sec(p,[["On duty","Reading the schedule…"]]);const g=groups(),h=head();return sec(p,g.some(x=>x.ed)?g.map(x=>[x.t,x.text.trim()||"Nothing to report",n(x.k==="all"?"stf":"stf."+x.k)]):[["On duty",[stf.onDuty,...offs()].join(" · "),n("stf")]])}
+      if(p.id==="more")return sec(p,more.map(i=>[i.t,mtext(i)||"None"]));
+      const b=BOX[p.id],full=b.filter(x=>list(x.s).length||p.id==="inc");return sec(p,full.length?full.map(x=>[x.t,lines(x)||x.none,n(x.s)]):[[p.t,p.id==="rem"?"No remarks":"Nothing added"]])}).join("")}
+  function draw(top){
+    if(dead)return;const p=cur(),rv=p.id==="rv",f=document.activeElement,st=body.scrollTop,fk=body.contains(f)?Object.entries(f.dataset).map(([k,v])=>`[data-${k}="${CSS.escape(v)}"]`).join(""):"";
+    $(".mt-h h2").textContent=rv?"Check and send":form.name;$(".mt-p span").textContent=p.t;$(".mt-p i").style.width=(A.page+1)/pages.length*100+"%";
+    body.innerHTML=rv?review():p.id==="rep"?reporter():p.id==="stf"?staff():p.id==="more"?more.map(mcard).join(""):BOX[p.id].map(box).join("");
+    body.scrollTop=top?0:st;if(fk)body.querySelector(fk)?.focus({preventScroll:true});foot()}
+  function foot(){const p=cur(),rv=p.id==="rv",n=$(".mt-nx");$(".mt-bk").style.display=A.page===0?"none":"";n.className="mt-nx"+(rv?" send":"");
+    const h=rv?sending?"Sending…":`${TOWER}Send to Watchtower`:editing?"Done":`Next ${FWD}`;if(n._h!==h){n._h=h;n.innerHTML=h}n.disabled=sending||rv&&(!uok||!stf&&!serr)||!ready(p);const e=$(".mt-e");e.hidden=!err;e.textContent=err}
+  const see=s=>body.querySelector(s)?.scrollIntoView({block:"nearest"});
+  /* An entry being typed when Next, Back or another box is tapped is added, not lost. false = it still needs something. */
+  function keep(ask){
+    const a=A.add;if(edit!=null){const g=groups().find(g=>g.k===edit),x=edTxt.trim();if(g&&x!==g.text.trim())sed()[edit]=x;edit=null}
+    if(!a)return true;const b=boxOf(a.s),x=a.x.trim();
+    if(!x&&!ask){A.add=null;return true}
+    if(!x||b.type&&!a.type){err=!x?b.type?"Write what happened first.":"Write something first.":"Pick the type of incident first.";foot();(x?body.querySelector("[data-ty]"):body.querySelector("[data-tx]"))?.focus();return false}
+    (A.e[a.s]||=[]).push({type:a.type||"",time:b.time?a.time||hm():"",x});A.add=null;err="";return true}
+  function go(n,ed){err="";editing=!!ed;pickU=pickD=false;edit=null;A.page=Math.max(0,Math.min(LAST,n));if(/^(stf|rv)$/.test(cur().id))loadStaff();draw(true);$(".mt-h h2").focus({preventScroll:true})}
+  async function submit(){
+    if(sending)return;const bad=pages.findIndex(p=>!ready(p));if(bad>=0){go(bad,true);err=pages[bad].id==="rep"?"Pick your name first.":"Answer everything on this page first.";return foot()}
+    sending=true;err="";foot();
+    try{await send(payload());delete drafts[dk];toast(`Sent to Watchtower: ${form.name}`);sending=false;close(true)}
+    catch(e){sending=false;err=e?.message||"Couldn't send. Try again.";foot()}}
+  function click(e){
+    const b=e.target.closest("button");if(!b||b.disabled||sending)return;const x=b.dataset;
+    if("x" in x)return close(false);
+    if("b" in x){if(!keep())return;return go(editing?LAST:A.page-1)}
+    if("n" in x){if(cur().id==="rv")return void submit();if(!keep())return;navigator.vibrate?.(8);return go(editing?LAST:A.page+1)}
+    if("go" in x)return go(+x.go,true);
+    if("cu" in x){pickU=true;draw();return body.querySelector("[data-us],[data-un]")?.focus()}
+    if("cd" in x){pickD=true;draw();return body.querySelector("[data-wh]")?.focus()}
+    if("add" in x){if(A.add?.s===x.add)return;if(!keep())return;A.add={s:x.add,type:"",time:"",x:""};err="";draw();see(".ld-a");if(!boxOf(x.add).type)body.querySelector("[data-tx]").focus({preventScroll:true});return see(".ld-y")}
+    if("ty" in x){A.add.type=x.ty;err="";navigator.vibrate?.(6);return draw()}
+    if("ct" in x){A.add.time=hm();A.add.pick=true;draw();return body.querySelector("[data-ti]").focus()}
+    if("can" in x){const s=A.add.s;A.add=null;err="";draw();return body.querySelector(`[data-add="${s}"]`)?.focus()}
+    if("sv" in x){const s=A.add.s;if(!keep(true))return;navigator.vibrate?.(8);draw();return body.querySelector(`[data-add="${s}"]`)?.focus({preventScroll:true})}
+    if("del" in x){list(x.del).splice(+x.i,1);return draw()}
+    if("rs" in x){serr="";stf=null;draw();return void loadStaff()}
+    if("es" in x){keep();edit=x.es;edTxt=groups().find(g=>g.k===edit).text;draw();const t=body.querySelector("[data-se]");t.focus({preventScroll:true});return t.closest("section").scrollIntoView({block:"nearest"})}
+    if("ec" in x){edit=null;return draw()}
+    if("ok" in x){keep();return draw()}
+    if("er" in x){delete sed()[edit];edit=null;return draw()}
+    if("mo" in x){const i=more.find(i=>i.k===x.mo),v=i.o[+x.i].v,m=A.m[i.k];if(i.multiple){const p=m||[];A.m[i.k]=p.includes(v)?p.filter(z=>z!==v):[...p,v]}else m===v&&!i.required?delete A.m[i.k]:A.m[i.k]=v;return draw()}}
+  function input(e){
+    const el=e.target,x=el.dataset;
+    if("tx" in x){A.add.x=el.value;err=""}else if("ti" in x)A.add.time=el.value;else if("se" in x)edTxt=el.value;else if("sa" in x)sed().all=el.value;
+    else if("us" in x){A.user=el.value;el.closest(".mt-c").classList.toggle("ok",!!A.user);pickU=true;err=""}
+    else if("un" in x){A.uname=el.value;pickU=true}
+    else if("wh" in x)A.when=el.value||null;
+    else if("ms" in x){const i=more.find(i=>i.k===x.ms);if(el.value==="")delete A.m[i.k];else A.m[i.k]=i.o[+el.value].v}
+    else if("mt" in x){A.m[x.mt]=el.value;el.closest(".mt-c").classList.toggle("ok",!!el.value.trim())}
+    foot()}
+  function close(sent){if(dead)return;if(!sent&&edit!=null)keep();dead=true;ov.remove();document.documentElement.classList.remove("tor-lock");document.removeEventListener("keydown",keys,true);removeEventListener("hashchange",bye);closed(sent)}
+  const bye=()=>{if(!sending)close(false)};
+  function keys(e){
+    if(e.key==="Escape"){e.stopPropagation();bye()}
+    else if(e.key==="Tab"){const f=[...ov.querySelectorAll("button:not(:disabled),input,textarea,select")].filter(b=>b.offsetParent&&b.style.visibility!=="hidden"),i=f.indexOf(document.activeElement);if(e.shiftKey?i===0:i===f.length-1){e.preventDefault();f[e.shiftKey?f.length-1:0]?.focus()}}}
+  ov.addEventListener("click",click);ov.addEventListener("input",input);document.addEventListener("keydown",keys,true);addEventListener("hashchange",bye);
+  if(A.page>LAST)A.page=0;if(/^(stf|rv)$/.test(cur().id))loadStaff();draw(true);document.body.append(ov);
   // the checklist closes right after this and lets go of the page scroll and the focus
   setTimeout(()=>{if(dead)return;document.documentElement.classList.add("tor-lock");$(".mt-x").focus({preventScroll:true})},60);
   return true};
