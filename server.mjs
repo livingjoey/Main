@@ -25584,7 +25584,7 @@ var SECURITY_HEADERS = {
   "x-content-type-options": "nosniff",
   "referrer-policy": "same-origin",
   "x-frame-options": "DENY",
-  "permissions-policy": "camera=(), microphone=(), geolocation=()"
+  "permissions-policy": "camera=(), microphone=(self), geolocation=()" // microphone: Melvin's Command mode
 };
 // The page and its version (Joey 2026-12-22): open apps compare the stamped version with /public/version to notice a deploy.
 var appPageNow = null;
@@ -26059,14 +26059,169 @@ function aiFlBuild(db2, input) {
   const fv = (f, v) => v === "" ? "\u2014" : f === "status" ? AI_FL_ST[v] ?? v : f === "desc" ? v.slice(-120) : v;
   return { kind: "fleet", data: { assetId: x.id, base: x, next, changes, reason }, title: `Change ${x.unit}`, lines: [...changes.map((c) => c.f === "desc" ? `Note: ${String(input.add_note).trim()}` : `${AI_FL_F[c.f]}: ${fv(c.f, c.from)} \u2192 ${fv(c.f, c.to)}`), ...reason ? [`Reason: ${reason}`] : []] };
 }
+// Today's moves, swaps and one-day assignments (Joey 2026-12-22, Melvin's Command mode). Same rules and same week-doc
+// writes as the Stand changes window (wdcMoveTo / wdcSwap / wdcAsgSave / wdcCommit in index.html), so Original / Both /
+// Now, Undo, guard alerts and hours all work. Today only.
+function aiEngine(db2, date) {
+  const w = readDoc(db2, "weeks", weekStartOf(date));
+  if (!w) throw new Error("This week's schedule hasn't been started yet.");
+  const cfg = readDoc(db2, "config", "certs") ?? {}, eq = (cfg.equivalencies ?? []).filter((x) => x.enabled);
+  const presets = new Map(aiDocs(db2, "presets").map((p) => [String(p.id), p])), tos = aiDocs(db2, "timeoff");
+  const assignments = new Map(), slots = new Map(), personnel = new Map();
+  for (const a of aiDocs(db2, "assignments")) {
+    const def = a.defaultPresetId != null ? presets.get(String(a.defaultPresetId)) : null;
+    const x = { ...a, slots: (a.slots ?? []).map((s) => {
+      const pr = s.mode === "custom" ? null : s.mode === "preset" && s.presetId != null ? presets.get(String(s.presetId)) : def;
+      return { id: s.id, assignmentId: a.id, name: s.name, rule: s.mode === "custom" ? s.rule : pr?.rule ?? null, presetName: pr?.name ?? null };
+    }) };
+    assignments.set(a.id, x);
+    for (const s of x.slots) slots.set(s.id, s);
+  }
+  for (const p of aiDocs(db2, "personnel")) personnel.set(p.id, { ...p, certs: effectiveCerts(p.certs ?? [], eq), daysOff: new Set(p.daysOff ?? []), daysOffCycle: p.daysOffCycle?.length > 1 ? p.daysOffCycle.map((d) => new Set(d)) : void 0, timeOff: tos.filter((x) => x.personnelId === p.id) });
+  const m = (o, ok) => new Map(Object.entries(o ?? {}).filter(([, v]) => ok(v)));
+  return { w, ents: w.entries ?? {}, date, assignments, slots, personnel, dayStatus: m(w.dayStatus, (v) => v != null), slotLimit: m(w.slotCounts, (v) => typeof v === "number"), entries: Object.values(w.entries ?? {}).filter((e) => e && slots.has(e.slotId)) };
+}
+var aiBand = (a) => !a ? null : a.kind === "stand" || a.dayOnly ? "stand" : a.kind === "medical" ? "squad" : null;
+var aiAsgOf = (g, slotId) => g.assignments.get(g.slots.get(slotId)?.assignmentId);
+var aiKeyIn = (g, pid, band) => Object.keys(g.ents).find((k) => g.ents[k]?.date === g.date && g.ents[k].personnelId === pid && aiBand(aiAsgOf(g, g.ents[k].slotId)) === band) ?? null;
+var aiNorm = (s) => String(s ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
+function aiFindPost(g, q) {
+  const s = /^\s*\d+\s*$/.test(String(q ?? "")) ? `stand${Number(q)}` : aiNorm(q);
+  if (!s) throw new Error("Say which stand, squad or assignment.");
+  const live = [...g.assignments.values()].filter((a) => a.active !== false && (!a.dayOnly || a.dayOnly === g.date)).sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
+  const all2 = live.filter(aiBand), names = (a) => [a.displayName, a.short, a.code].map(aiNorm);
+  const pick = (l) => { const e = l.filter((a) => names(a).includes(s)); return e.length ? e : l.filter((a) => !/\d$/.test(s) && names(a).some((n) => n.includes(s))); };
+  const hits = pick(all2);
+  if (hits.length === 1) return hits[0];
+  if (hits.length) throw new Error(`"${q}" matches ${hits.map((a) => a.displayName).join(", ")}. Ask which one.`);
+  const other = pick(live)[0];
+  if (other) throw new Error(`${other.displayName} can't be changed here. An admin changes it in the Schedule tab.`);
+  throw new Error(`No stand, squad or one-day assignment called "${q}" today. Choices: ${all2.map((a) => a.displayName).join(", ")}. For something new, use propose_day_assignment.`);
+}
+function aiMover(db2, g, q) {
+  const f = aiFindGuard({ people: [...g.personnel.values()] }, q);
+  if (f.err) throw new Error(f.err);
+  if (f.p.active === false) throw new Error(`${aiLg(f.p)} is inactive.`);
+  const c = Object.values(g.w.dailyChanges ?? {}).find((x) => x && x.date === g.date && x.personnelId === f.p.id && x.kind !== "extra");
+  if (c) throw new Error(`${aiLg(f.p)} is logged ${c.kind === "sick" ? "Sick" : `Out (${c.reason ?? "Other"})`} today. An admin clears that or puts them back in Stand changes first.`);
+  return f.p;
+}
+function aiCheck(g, slotId, p, ignore, warn) {
+  const iss = checkAssignment(g, { date: g.date, slotId, personnelId: p.id, ignoreEntryIds: ignore });
+  const stop = iss.find((i) => !i.overridable);
+  if (stop) throw new Error(stop.message);
+  for (const i of iss) if (!warn.includes(i.message)) warn.push(i.message);
+  return iss.length > 0;
+}
+var aiEntry = (base, slotId, date, pid, warn, by) => ({ ...base, id: base?.id ?? Number(aiId()), date, slotId, personnelId: pid, locked: base?.locked ?? false, source: "manual", backup: false, overrideReason: warn ? "Day change with Melvin" : null, overrideBy: warn ? by : null, by });
+// Each builder returns the card and `chg` (what to write). Only `input` is stored; Confirm builds it again on current data.
+function aiMoveBuild(db2, input, by) {
+  const date = beachToday(), g = aiEngine(db2, date), p = aiMover(db2, g, input.guard), warn = [], entries = {};
+  const done = (title, text, lines, more) => ({ kind: "move", data: { input, date }, title, lines: [...lines, `Today, ${aiNice(date)}`, ...warn.map((m) => `Warning: ${m}`)], chg: { entries, text, warn, ...more } });
+  if (input.swap_with) {
+    const o = aiMover(db2, g, input.swap_with), band = ["stand", "squad"].find((b) => aiKeyIn(g, p.id, b) && aiKeyIn(g, o.id, b));
+    if (o.id === p.id) throw new Error("Pick two different guards to swap.");
+    if (!band) throw new Error(`${aiLg(p)} and ${aiLg(o)} aren't both on stands (or both on squads) today, so they can't swap.`);
+    const kp = aiKeyIn(g, p.id, band), ko = aiKeyIn(g, o.id, band), ep = g.ents[kp], eo = g.ents[ko], ap = aiAsgOf(g, ep.slotId), ao = aiAsgOf(g, eo.slotId), ig = [ep.id, eo.id];
+    if (ap.id === ao.id) throw new Error(`${aiLg(p)} and ${aiLg(o)} are both on ${ap.displayName} already.`);
+    entries[ko] = aiEntry(ep, eo.slotId, date, p.id, aiCheck(g, eo.slotId, p, ig, warn), by);
+    entries[kp] = aiEntry(eo, ep.slotId, date, o.id, aiCheck(g, ep.slotId, o, ig, warn), by);
+    return done("Swap two guards", `${p.lgNumber} \u21C4 ${o.lgNumber} (${ap.displayName} / ${ao.displayName})`, [`${aiLg(p)}: ${ap.displayName} \u2192 ${ao.displayName}`, `${aiLg(o)}: ${ao.displayName} \u2192 ${ap.displayName}`]);
+  }
+  const a = aiFindPost(g, input.to), src = aiKeyIn(g, p.id, aiBand(a)), cur = src ? g.ents[src] : null, from = cur ? aiAsgOf(g, cur.slotId) : null, k = `${a.id}|${date}`, ds = {}, sc = {};
+  if (from?.id === a.id) throw new Error(`${aiLg(p)} is already on ${a.displayName} today.`);
+  if (!isOpen(g, a.id, date)) { ds[k] = true; g.dayStatus.set(k, true); }
+  const used = activeSlots(g, a, date), free = used.filter((s) => !g.ents[`${date}|${s.id}`]), ig = cur ? [cur.id] : [];
+  let slot = free.find((s) => evaluate(s.rule, p.certs)) ?? free[0];
+  if (!slot) {
+    if (used.length >= a.slots.length) throw new Error(`${a.displayName} is full today: ${used.map((s) => aiLg(g.personnel.get(g.ents[`${date}|${s.id}`]?.personnelId))).join(", ")}. Offer to swap with one of them (swap_with).`);
+    slot = a.slots[used.length]; sc[k] = used.length + 1; g.slotLimit.set(k, used.length + 1);
+  }
+  const over = aiCheck(g, slot.id, p, ig, warn);
+  if (src) entries[src] = null;
+  entries[`${date}|${slot.id}`] = aiEntry(cur, slot.id, date, p.id, over, by);
+  const lines = [`${aiLg(p)}: ${from ? `${from.displayName} \u2192 ` : "added to "}${a.displayName}`];
+  if (ds[k]) lines.push(`Opens ${a.displayName} for today`);
+  return done("Move a guard today", `${p.lgNumber} ${from ? `${from.displayName} \u2192 ` : "added to "}${a.displayName}${ds[k] ? " (opened)" : ""}`, lines, { ds, sc });
+}
+function aiAsgBuild(db2, input, by) {
+  const date = beachToday(), g = aiEngine(db2, date), name = String(input.name ?? "").replace(/\s+/g, " ").trim().slice(0, 40), hm = /^([01]\d|2[0-3]):[0-5]\d$/;
+  if (!name) throw new Error("The assignment needs a name.");
+  const dup = [...g.assignments.values()].find((a) => a.active !== false && (!a.dayOnly || a.dayOnly === date) && aiBand(a) && aiNorm(a.displayName) === aiNorm(name));
+  if (dup) throw new Error(`${dup.displayName} is already on today's list. Use propose_move to put guards on it.`);
+  const whole = input.whole_shift === true, start = String(input.from ?? "09:00"), end = String(input.to ?? "17:00");
+  if (!whole && !(hm.test(start) && hm.test(end) && start < end)) throw new Error("from and to must be 24-hour HH:MM, with to after from (9-5 is 09:00 to 17:00).");
+  const people = [...new Map((Array.isArray(input.guards) ? input.guards : []).map((q) => aiMover(db2, g, q)).map((p) => [p.id, p])).values()];
+  if (people.length > 20) throw new Error("A one-day assignment holds up to 20 guards.");
+  const id = Number(aiId()), time = whole ? { whole: true, start: "", end: "" } : { whole: false, start, end }, warn = [], entries = {}, lines = [name, whole ? "Whole shift" : `${ai12(start)}\u2013${ai12(end)}`];
+  const asg = { id, code: `DAY-${id}`, kind: "extra", displayName: name, short: name, active: true, dayOnly: date, sortOrder: Math.max(0, ...[...g.assignments.values()].map((a) => a.sortOrder ?? 0)) + 10, defaultPresetId: null, openByDefault: false, minGuards: 0, startTime: null, endTime: null, slots: Array.from({ length: 20 }, (_, i) => ({ id: Number(aiId()), name: `Guard ${i + 1}`, mode: "custom", presetId: null, rule: null })) };
+  people.forEach((p, i) => {
+    const src = aiKeyIn(g, p.id, "stand"), cur = src ? g.ents[src] : null, off = availability(p, date);
+    if (src) entries[src] = null;
+    entries[`${date}|${asg.slots[i].id}`] = aiEntry(cur, asg.slots[i].id, date, p.id, false, by);
+    lines.push(`${aiLg(p)}${cur ? `: comes off ${aiAsgOf(g, cur.slotId).displayName}` : ": added"}`);
+    if (!off.available) warn.push(`${p.lgNumber} ${REASON_TEXT[off.reason] ?? "is off"} on ${dayText(date)}.`);
+  });
+  return { kind: "asg", data: { input, date }, title: "Add an assignment for today", lines: [...lines, `Today, ${aiNice(date)}`, ...warn.map((m) => `Warning: ${m}`)], chg: { asg, entries, warn, k: "asg", ds: { [`${id}|${date}`]: true }, ev: { [`${id}|${date}`]: time }, text: `${name} added, ${whole ? "Whole shift" : `${start.replace(":", "")}\u2013${end.replace(":", "")}`}${people.length ? `: ${people.map((p) => p.lgNumber).join(", ")}` : ""}` } };
+}
+function aiCommitDay(db2, date, chg, by) {
+  const ws = weekStartOf(date), w = readDoc(db2, "weeks", ws), at = aiNow(), dm = w.dayMoves?.[date], mid = aiId();
+  const pair = (cur, o) => Object.fromEntries(Object.entries(o ?? {}).map(([k, a]) => [k, { b: cur?.[k] ?? null, a }]));
+  const original = dm?.original ?? { savedAt: at, savedBy: by, entries: Object.fromEntries(Object.entries(w.entries ?? {}).filter(([, e]) => e && e.date === date)) };
+  const mv = { id: mid, at, by, text: chg.text, keys: pair(w.entries, chg.entries), ds: pair(w.dayStatus, chg.ds), sc: pair(w.slotCounts, chg.sc), ...chg.k ? { k: chg.k } : {} };
+  tx(db2, () => {
+    if (chg.asg) writeDoc(db2, "assignments", String(chg.asg.id), chg.asg);
+    writeDoc(db2, "weeks", ws, { ...w, entries: { ...w.entries, ...chg.entries }, dayStatus: { ...w.dayStatus, ...chg.ds }, slotCounts: { ...w.slotCounts, ...chg.sc }, eventTimes: { ...w.eventTimes, ...chg.ev }, dayMoves: { ...w.dayMoves, [date]: { ...dm, original, moves: { ...dm?.moves, [mid]: mv } } }, lastChange: { by, at } });
+  });
+  aiAudit(db2, by, "Day change", `${date} \xB7 ${chg.text}${chg.warn.length ? ` (warning: ${chg.warn.join(" ")})` : ""} (via Claude)`);
+}
+// Several changes in one message become ONE card with one Confirm (Joey 2026-12-22). Each is drafted on top of the ones
+// before it (applied for real, then rolled back), and Confirm saves all of them or none.
+var AI_UNDO = Symbol("roll back a dry run");
+function aiDraft(db2, conv, me, make, input) {
+  let out;
+  try {
+    tx(db2, () => {
+      for (const p of conv.newProps) aiApply(db2, p, me);
+      out = make(db2, input, String(me?.identifier ?? "?"));
+      throw AI_UNDO;
+    });
+  } catch (e) { if (e !== AI_UNDO) throw e; }
+  const { chg, ...pr } = out;
+  return pr;
+}
+var AI_SEC = { daily: "Daily changes", asg: "New assignments", move: "Stands and squads", fleet: "Fleet" };
+function aiShort(p) {
+  const l = p.lines.filter((x) => !x.startsWith("Warning:")), warn = p.lines.filter((x) => x.startsWith("Warning:"));
+  if (p.kind === "daily") return [`${p.data.who}: ${l[2]}${(l.find((x) => x.startsWith("Comes off")) ?? "").replace(/^Comes off (.*) for the day$/, ", off $1")}${p.data.details ? ` (${p.data.details})` : ""}${p.data.date === beachToday() ? "" : `, ${l[1]}`}`];
+  if (p.kind === "fleet") return [`${p.title.replace(/^Change /, "")}: ${l.join("; ")}`];
+  return [p.kind === "asg" ? `${l[0]}, ${l[1]}${l.length > 3 ? `. ${l.slice(2, -1).join("; ")}` : ""}` : l.slice(0, -1).join("; "), ...warn];
+}
+function aiMerge(props) {
+  if (props.length < 2) return props;
+  const sections = Object.entries(AI_SEC).map(([k, h]) => ({ h, lines: props.filter((p) => p.kind === k).flatMap(aiShort) })).filter((s) => s.lines.length);
+  return [{ id: aiId(), kind: "batch", data: { items: props.map(({ kind, data, title, lines }) => ({ kind, data, title, lines })) }, title: `${props.length} changes`, lines: sections.flatMap((s) => s.lines), sections, status: "pending" }];
+}
+// Times that never repeat, so Undo all can put back changes saved in the same moment in the right order.
+var aiLastAt = 0;
+var aiNow = () => new Date(aiLastAt = Math.max(aiLastAt + 1, Date.now())).toISOString();
 function aiAudit(db2, admin, action, detail) {
   const day = beachToday(), id = aiId(), d = readDoc(db2, "audit", day) ?? {};
   writeDoc(db2, "audit", day, { ...d, events: { ...d.events ?? {}, [id]: { id: Number(id), at: (/* @__PURE__ */ new Date()).toISOString(), admin, action, detail: String(detail).slice(0, 300) } } });
 }
 function aiApply(db2, pr, me) {
   const by = String(me?.identifier ?? "?");
+  if (pr.kind === "batch") {
+    const items = pr.data.items;
+    tx(db2, () => {
+      for (const it of items) {
+        try { aiApply(db2, it, me); } catch (e) { throw new HttpErr(409, `Nothing was saved. ${aiShort(it)[0]}: ${e.message}`); }
+      }
+    });
+    return `Saved ${items.length} changes.`;
+  }
   if (pr.kind === "daily") {
-    const c = { ...pr.data, by, at: (/* @__PURE__ */ new Date()).toISOString() };
+    const c = { ...pr.data, by, at: aiNow() };
     aiDcBuild(db2, { date: c.date, guard: String(aiCtx(db2).byId.get(String(c.personnelId))?.lgNumber ?? ""), kind: c.kind, reason: c.reason, time: c.time, from: c.from, to: c.to, hours: c.hours, details: c.details }, by); // re-check against current data
     tx(db2, () => {
       const ws = weekStartOf(c.date), w = readDoc(db2, "weeks", ws) ?? { status: "draft", publishedAt: null, publishedBy: null, entries: {}, dayStatus: {}, slotCounts: {} };
@@ -26088,6 +26243,13 @@ function aiApply(db2, pr, me) {
     });
     aiAudit(db2, by, c.kind === "sick" ? "Logged sick" : c.kind === "extra" ? "Logged extra time" : "Logged out", `${c.date} \xB7 ${c.who} \xB7 ${c.where || ""} (via Claude)`);
     return `Logged: ${pr.lines.join(", ")}.`;
+  }
+  if (pr.kind === "move" || pr.kind === "asg") {
+    if (pr.data.date !== beachToday()) throw new HttpErr(409, "That change was for an earlier day. Ask Melvin again.");
+    const now = (pr.kind === "move" ? aiMoveBuild : aiAsgBuild)(db2, pr.data.input, by);
+    if (JSON.stringify(now.lines) !== JSON.stringify(pr.lines)) throw new HttpErr(409, "Today's schedule changed since Melvin drafted this. Ask again.");
+    aiCommitDay(db2, pr.data.date, now.chg, by);
+    return `Saved: ${pr.lines.filter((l) => !l.startsWith("Warning:")).join(", ")}.`;
   }
   if (pr.kind === "fleet") {
     const raw = aiFleetRaw(db2) ?? { assets: wtFleetList(db2).map((a) => ({ ...a, model: "", lastService: "", usage: "", desc: "" })) }, cur = raw.assets.find((a) => a.id === pr.data.assetId);
@@ -26111,32 +26273,36 @@ var AI_TOOLS = [
   { name: "get_fleet", description: "Read the fleet (vehicles, ATVs, boats, jet skis, trailers): status, assigned location, last service, miles/hours, notes, and the 15 latest fleet changes.", input_schema: { type: "object", properties: { type: { type: "string", enum: ["truck", "atv", "boat", "ski", "trailer"] }, status: { type: "string", enum: ["ok", "due", "shop", "out", "pickup"] } } } },
   { name: "get_log_form", description: "List the Daily Logs forms, or read one form's sections and fields (labels, required, options) to walk the admin through filling it in.", input_schema: { type: "object", properties: { form: { type: "string", description: "Part of the form name, e.g. 'squad', 'stand', 'clean'. Leave out to list forms." } } } },
   { name: "propose_daily_change", description: "Draft a daily change. sick and out also take the guard off their stand and any other post for that day (an admin can put them back); extra never changes the schedule. The admin sees a card and must tap Confirm before it is saved. sick: no reason. out: reason Late In / Early Out (need time) / No call / No show / Other (needs details). extra: reason Early In (came in before the shift) / Late Out (stayed after the shift) / Called in / Other, plus hours or from+to.", input_schema: { type: "object", properties: { date: { type: "string", description: "YYYY-MM-DD" }, guard: { type: "string" }, kind: { type: "string", enum: ["sick", "out", "extra"] }, reason: { type: "string" }, time: { type: "string", description: "For Late In / Early Out, e.g. 9:30 AM" }, from: { type: "string" }, to: { type: "string" }, hours: { type: "number" }, details: { type: "string" } }, required: ["date", "guard", "kind"] } },
+  { name: "propose_move", description: "Draft a stand change for TODAY only: move one guard to a stand, squad or existing one-day assignment (give `to`), or swap two guards (give `swap_with` instead). Moving to a stand replaces the guard's stand and keeps their squad, and the other way round. The admin sees a card and must confirm.", input_schema: { type: "object", properties: { guard: { type: "string" }, to: { type: "string", description: "Stand 5, Squad 4, or the name of an assignment on today's list" }, swap_with: { type: "string", description: "The other guard, for a swap" } }, required: ["guard"] } },
+  { name: "propose_day_assignment", description: "Draft a NEW one-day assignment for TODAY only (ATV, beach cleanup, parade...) and put guards on it; they come off their stand. The admin sees a card and must confirm. Use propose_move if that assignment is already on today's list.", input_schema: { type: "object", properties: { name: { type: "string" }, from: { type: "string", description: "24-hour HH:MM. Defaults to 09:00." }, to: { type: "string", description: "24-hour HH:MM. Defaults to 17:00. '9-5' means 09:00 to 17:00." }, whole_shift: { type: "boolean", description: "true to credit each guard's full shift instead of a time" }, guards: { type: "array", items: { type: "string" } } }, required: ["name"] } },
   { name: "propose_fleet_change", description: "Draft a change to one fleet unit. The admin sees a card and must tap Confirm before it is saved. Only send the fields that change. status: ok = In Service, due = Maintenance Due, shop = In the Shop, out = Out of Service, pickup = Ready for Pickup (repaired, waiting to be picked up). When setting pickup, first ask the admin for the last service date and send it as last_service, unless they gave it or say no service was done.", input_schema: { type: "object", properties: { unit: { type: "string", description: "Unit name like ATV-3 or RB-11, or its asset number" }, status: { type: "string", enum: ["ok", "due", "shop", "out", "pickup"] }, assigned: { type: "string", description: "Location, e.g. Headquarters or Manatee Beach" }, last_service: { type: "string", description: "YYYY-MM-DD" }, usage: { type: "number", description: "Miles (vehicles, trailers) or hours (ATVs, vessels)" }, add_note: { type: "string", description: "A line to add to the unit's notes" }, reason: { type: "string", description: "Why, especially for a status change" } }, required: ["unit"] } }
 ];
 var AI_SYSTEM = `You are Melvin, the friendly dolphin lifeguard who is the assistant inside the Manatee County Beach Patrol Hub (built on Claude by Anthropic). Be warm and a little upbeat, but keep it brief and professional, talking with a signed-in admin (a supervisor).
 
 What you can do:
 - Answer questions about the schedule, guards, time off, daily changes and the fleet. Always read with the tools first; never guess names, posts or statuses.
-- Draft daily changes (sick, out, extra time) and fleet changes with the propose_ tools. A proposal is NOT saved: the admin sees a card and taps Confirm or Cancel. Never say a change is done until a later message tells you it was confirmed.
+- Draft daily changes (sick, out, extra time), today's stand moves, swaps and one-day assignments, and fleet changes with the propose_ tools. A proposal is NOT saved: the admin sees a card and taps Confirm or Cancel. Never say a change is done until a later message tells you it was confirmed.
 - Walk the admin through filling in a Daily Logs form: read it with get_log_form, then go one section at a time, say what each field wants and which are required, and ask for answers. You can't send logs: guards send their own from their guard view, and admins use the Watchtower tab.
 
 How to answer:
 - Short, plain sentences for a busy supervisor on a phone. Use guard numbers and names like "LG45 Demo Lifeguard 45". Use day names with dates.
 - The week runs Saturday to Friday. "Today" is in the first user message of the chat.
 - If a request is unclear (which guard, which day), ask one short question instead of guessing.
-- If one message asks for several changes, propose each one.
-- You can't edit the schedule grid itself, admins, PINs, time off or settings; say so and point to the right tab.`;
+- A bare number is a guard: "20" or "LG 20" means LG20, unless it follows stand or squad. "Sick: 34, 35, 36" is three guards. Daily changes and moves are for today unless the admin says another day.
+- If one message asks for several changes, draft every one with its own propose_ call, all together in the order given. They land on one card with one Confirm. If some can't be drafted, still draft the rest and say which failed and why.
+- Stand moves, swaps and one-day assignments work for today only. You can't edit other days on the schedule grid, admins, PINs, time off or settings; say so and point to the right tab.`;
 async function aiRunTool(db2, conv, me, name, input) {
   try {
     if (name === "get_schedule") return aiSchedule(db2, input);
     if (name === "get_guard") return aiGuard(db2, input);
     if (name === "get_fleet") return aiFleet(db2, input);
     if (name === "get_log_form") return await aiLogForm(db2, input);
-    if (name === "propose_daily_change" || name === "propose_fleet_change") {
-      const pr = name === "propose_daily_change" ? aiDcBuild(db2, input, String(me?.identifier ?? "?")) : aiFlBuild(db2, input);
+    const make = { propose_daily_change: aiDcBuild, propose_move: aiMoveBuild, propose_day_assignment: aiAsgBuild, propose_fleet_change: aiFlBuild }[name];
+    if (make) {
+      const pr = aiDraft(db2, conv, me, make, input);
       const id = aiId();
       conv.newProps.push({ ...pr, id, status: "pending" });
-      return `Proposal ${id} is shown to the admin as a card: ${pr.lines.join(" / ")}. It is saved only if they tap Confirm.`;
+      return `Drafted: ${pr.lines.join(" / ")}. ${conv.newProps.length > 1 ? `The admin sees all ${conv.newProps.length} changes on one card, with one Confirm.` : "The admin sees it as a card."} Nothing is saved until they confirm.`;
     }
     return { error: true, text: `Unknown tool ${name}.` };
   } catch (e) {
@@ -26155,7 +26321,8 @@ async function aiChat(db2, me, b2) {
   const pre = [conv.messages.length ? "" : `Today is ${aiDay(today)}. I am admin ${me?.identifier ?? ""}${me?.displayName ? ` (${me.displayName})` : ""}.`, ...conv.notes].filter(Boolean);
   const snapshot = conv.messages.length, notes = conv.notes;
   conv.notes = [];
-  const said = b2.voice ? `${text}\n\n[This came by voice through Siri. Answer in at most three short spoken sentences: no lists, tables or markdown. Propose at most one change at a time.]` : text;
+  // voice: "hub" = Command mode in the drawer (shows every card), true = the Siri Shortcut.
+  const said = b2.voice ? `${text}\n\n[This came by voice${b2.voice === "hub" ? "" : " through Siri"}, so words may be misheard ("LG 34" as "elgee thirty four", "B4" as "before"). If a guard or post is unclear, ask. Answer in at most three short spoken sentences: no lists, tables or markdown.${b2.voice === "hub" ? " Cards are read out after your answer, so don't repeat their details or ask to confirm." : ""}]` : text;
   conv.messages.push({ role: "user", content: pre.length ? `${pre.join("\n")}\n\n${said}` : said });
   aiBusy.add(conv.id); conv.newProps = []; conv.text = b2.voice ? `\u{1F399} ${text}` : text;
   const client = await claudeClient();
@@ -26194,7 +26361,8 @@ async function aiChat(db2, me, b2) {
   }
 }
 function aiReply(db2, conv, text) {
-  const proposals = conv.newProps.map((p) => ({ id: p.id, kind: p.kind, title: p.title, lines: p.lines, status: "pending" }));
+  conv.newProps = aiMerge(conv.newProps);
+  const proposals = conv.newProps.map((p) => ({ id: p.id, kind: p.kind, title: p.title, lines: p.lines, sections: p.sections, status: "pending" }));
   conv.view.push({ who: "me", text: conv.text }, { who: "bot", text }, ...proposals.map((p) => ({ who: "card", ...p })));
   tx(db2, () => {
     for (const p of conv.newProps) run(db2, "INSERT INTO ai_props (id, conv, admin, kind, data, title, lines, status) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending')", p.id, conv.id, conv.by, p.kind, JSON.stringify(p.data), p.title, JSON.stringify(p.lines));
@@ -26305,8 +26473,7 @@ async function aiPublicAsk(res, path, db2, req) {
   }
   aiSiriConv.set(me.id, { conv: r.conv, at: Date.now() });
   const p = r.proposals[0];
-  const more = r.proposals.length > 1 ? ` ${r.proposals.length - 1} more change${r.proposals.length > 2 ? "s are" : " is"} waiting in Melvin in the app.` : "";
-  return json(res, 200, { say: `${aiSay(r.reply)}${p ? ` ${p.lines.join(", ")}. Confirm or cancel?` : ""}${more}`, proposalId: p ? p.id : "", needsConfirm: !!p }, { "cache-control": "no-store" });
+  return json(res, 200, { say: `${aiSay(r.reply)}${p ? ` ${p.lines.join(", ")}. Confirm or cancel?` : ""}`, proposalId: p ? p.id : "", needsConfirm: !!p }, { "cache-control": "no-store" });
 }
 // ---- Projects (Joey 2026-12-20): each admin (supervisor) has a private task organizer + calendar.
 // A captain (admin login = a Personnel ID with Captain Privileges on) can assign a task to specific B units (other admins)
