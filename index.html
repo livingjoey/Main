@@ -502,6 +502,23 @@ button.pj-grp{border:0;background:none;cursor:pointer;width:100%;padding:0}butto
 [data-theme="dark"] .pj-calc{--ks:#1b2a3d}[data-theme="dark"] .pj-calc.f-all{--k:#3b6ea5}[data-theme="dark"] .pj-calc .pj-mh h2,[data-theme="dark"] .pj-calc .pj-dh{color:var(--ink)}
 @media (max-width:760px){.pj-calf{padding:6px 12px}.pj-calc .pj-d{background:none}.pj-calc .pj-dots i{background:var(--k)}}
 .pj-took{background:#dcfce7;color:#15803d;border-radius:6px;padding:1px 7px;font-weight:700}.pj-taken{background:var(--surface2);color:var(--muted);border-radius:6px;padding:1px 7px;font-weight:700}.pj-anyone{background:#fef3c7;color:#92400e;border-radius:6px;padding:1px 7px;font-weight:700}
+/* Shared by its owner with every supervisor (green) */
+.pj-tab.k-team{--k:#15803d;--ks:#e3f5e9}.pj-calc.f-team{--k:#15803d;--ks:#ecf8f0}
+.pj-t.k-team{border-left-color:#16a34a}.pj-ch.k-team{border-left:3px solid #16a34a}
+.pj-ch.ev.k-team{background:#dcf5e4;color:#14532d}.pj-ch.ev.k-team.all{background:#15803d;color:#fff}
+.pj-team{background:#dcf5e4;color:#166534;border-radius:6px;padding:1px 7px;font-weight:700}
+.pj-tic{display:inline-flex;vertical-align:-1px;margin-right:3px;flex:0 0 auto}
+.pj-t.view .pj-cb{border-style:dotted;cursor:not-allowed}
+.pjd-share{border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--surface2)}
+.pjd-asg .pjd-share{margin:4px 0 8px 22px;background:var(--surface)}.pjd-share.off{display:none}
+.pjd-share.on{border-color:#16a34a}
+.pjd-share label{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:14px;font-weight:700;cursor:pointer;min-height:28px}
+.pjd-share small{display:flex;align-items:flex-start;gap:6px;color:var(--muted);font-size:13px;margin-top:4px}.pjd-share small svg{flex:0 0 auto;margin-top:2px}
+.pjd-share input{appearance:none;-webkit-appearance:none;width:46px;height:28px;border-radius:14px;background:#94a3b8;position:relative;margin:0;flex:0 0 auto;cursor:pointer;transition:background .15s}
+.pjd-share input::after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3);transition:transform .15s}
+.pjd-share input:checked{background:#16a34a}.pjd-share input:checked::after{transform:translateX(18px)}
+.pjd-share input:focus-visible{outline:2px solid var(--focus,#2563eb);outline-offset:2px}
+[data-theme="dark"] .pj-tab.k-team{--ks:#1e2d40}[data-theme="dark"] .pj-calc.f-team{--ks:#1b2a3d}[data-theme="dark"] .pj-team{background:#12351f;color:#86efac}[data-theme="dark"] .pj-ch.ev.k-team:not(.all){background:#12351f;color:#bbf7d0}
 .pj-t.s-taken{opacity:.6}.pj-t.s-taken .pj-cb{border-style:dotted;cursor:not-allowed}
 html.pj-has .navi[href="#projects"]{position:relative}
 html.pj-has .navi[href="#projects"]::after{content:var(--pjn);position:absolute;top:4px;right:8px;background:#e11d48;color:#fff;font-size:10.5px;font-weight:800;line-height:16px;min-width:16px;padding:0 4px;border-radius:9px;text-align:center;box-sizing:border-box}
@@ -5240,7 +5257,9 @@ document.addEventListener("click",ev=>{let b=ev.target.closest?.("#p-logrep butt
 
 /* ---- Projects (Joey 2026-12-20): each supervisor's own task list + month calendar. Captains (Captain Privileges in
    Personnel) can assign a task to specific B units or make it a shared task for all B units; they comment and mark it
-   complete, and the captain confirms. Data: /store/projects (server table pj_items). */
+   complete, and the captain confirms. Data: /store/projects (server table pj_items).
+   Share toggle (Joey 2026-12-22): an own item is private until its owner shares it; then every supervisor sees it and can
+   comment, and only the owner changes it. */
 var PJ={d:null,busy:!1,err:"",filter:"all",sort:(()=>{try{return localStorage.getItem("bp.pj.sort")||"due"}catch{return"due"}})(),cal:"month",anchor:"",sel:"",phone:"tasks",showDone:!1,open:null,draft:null};
 var PJ_LBL={Fleet:"#b98900",Staffing:"#1d5fb8",Training:"#7c3aed",Gear:"#0f766e",Admin:"#64748b",Events:"#c2410c",Medical:"#dc2626",Facilities:"#0891b2"};
 var PJ_DN=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"],PJ_MN=["January","February","March","April","May","June","July","August","September","October","November","December"];
@@ -5259,16 +5278,20 @@ function pjMarkSeen(it){let s=pjSeen();s[it.id]=(it.comments||[]).length;try{loc
 var pjUnread=it=>{let s=pjSeen()[it.id]??0;return Math.max(0,(it.comments||[]).slice(s).filter(x=>x.by!==PJ.d.me.id).length)};
 var pjOwn=it=>it.owner===PJ.d.me.id;
 var pjAsg=it=>!pjOwn(it)&&(it.to==="all"||Array.isArray(it.to)&&it.to.includes(PJ.d.me.id));
+var pjTeam=it=>!it.to&&it.share===!0;
+var pjPriv=it=>pjOwn(it)&&!it.to&&!it.share;
 var pjKeys=it=>it.to==="all"?["*"]:Array.isArray(it.to)?it.to:[];
 var pjAdm=id=>PJ.d.admins.find(a=>a.id===id);
 var pjWho=id=>{let a=pjAdm(id);return a?a.identifier||a.name:"?"};
 /* My state of an item: done | open | sent (waiting for captain) | back (sent back) | confirm (captain: someone waits for me). */
 function pjSt(it){if(it.kind==="event")return"event";let pg=it.prog||{};
   if(pjOwn(it)){if(!it.to)return it.done?"done":"open";let ks=pjKeys(it);if(ks.length&&ks.every(k=>pg[k]?.st==="ok"))return"done";if(ks.some(k=>pg[k]?.st==="sent"))return"confirm";return"open"}
+  if(pjTeam(it))return it.done?"done":"open";
   let k=it.to==="all"?"*":PJ.d.me.id,st=pg[k]?.st;if(st!=="ok"&&it.to==="all"&&it.claim&&it.claim.id!==PJ.d.me.id)return"taken";return st==="ok"?"done":st==="sent"?"sent":st==="back"?"back":"open"}
 var pjDone=it=>pjSt(it)==="done";
 function pjVisible(){let its=PJ.d.items.filter(i=>i.kind!=="event");
-  if(PJ.filter==="mine")its=its.filter(i=>pjOwn(i)&&!i.to);
+  if(PJ.filter==="mine")its=its.filter(pjPriv);
+  if(PJ.filter==="team")its=its.filter(pjTeam);
   if(PJ.filter==="tome")its=its.filter(pjAsg);
   if(PJ.filter==="byme")its=its.filter(i=>pjOwn(i)&&i.to);
   return its}
@@ -5290,25 +5313,27 @@ function pjMeta(it){let st=pjSt(it),b=[pjDueTag(it)];
   st==="back"&&b.push(`<span class="pj-back">${pjSvg(PJI.back,12)} Sent back</span>`);
   if(st==="confirm"){let n=pjKeys(it).filter(k=>it.prog?.[k]?.st==="sent").length;b.push(`<span class="pj-conf">${pjSvg(PJI.ck,12,3)} ${n} to confirm</span>`)}
   let nc=(it.comments||[]).length,un=pjUnread(it);nc&&b.push(`<span class="pj-sub${un?" un":""}">${pjSvg(PJI.msg,12)} ${nc}${un?` · ${un} new`:""}</span>`);
-  if(!it.to&&pjOwn(it))b.push(`<span class="pj-priv" title="Only you see this">${pjSvg(PJI.lock,11,2.4)} Private</span>`);
+  if(pjTeam(it))b.push(`<span class="pj-team" title="Every supervisor can see this">${pjSvg(PJI.ppl,12)} ${pjOwn(it)?"Shared":`Shared by ${pjE(pjWho(it.owner))}`}</span>`);
+  if(pjPriv(it))b.push(`<span class="pj-priv" title="Only you see this">${pjSvg(PJI.lock,11,2.4)} Private</span>`);
   return`<div class="pj-meta">${b.join("")}</div>`}
-function pjRow(it){let st=pjSt(it),lbl=st==="done"?"Mark not done":st==="sent"?"Take back":pjAsg(it)?"Mark complete for the captain to confirm":"Mark done";
-  return`<div class="pj-t p-${it.pri} s-${st} k-${pjKind(it)}" data-pj-open="${pjE(it.id)}" tabindex="0" role="button"><button type="button" class="pj-cb" data-pj-tick="${pjE(it.id)}" aria-label="${lbl}" title="${lbl}">${st==="done"?pjSvg(PJI.ck,12,3.4):st==="sent"?pjSvg(PJI.clk,12,2.6):""}</button><div class="pj-tb"><div class="pj-tt">${pjE(it.title)}</div>${pjMeta(it)}</div></div>`}
+function pjRow(it){let st=pjSt(it),lbl=pjTeam(it)&&!pjOwn(it)?`Only ${pjE(pjWho(it.owner))} can mark this done`:st==="done"?"Mark not done":st==="sent"?"Take back":pjAsg(it)?"Mark complete for the captain to confirm":"Mark done";
+  return`<div class="pj-t p-${it.pri} s-${st} k-${pjKind(it)}${pjTeam(it)&&!pjOwn(it)?" view":""}" data-pj-open="${pjE(it.id)}" tabindex="0" role="button"><button type="button" class="pj-cb" data-pj-tick="${pjE(it.id)}" aria-label="${lbl}" title="${lbl}">${st==="done"?pjSvg(PJI.ck,12,3.4):st==="sent"?pjSvg(PJI.clk,12,2.6):""}</button><div class="pj-tb"><div class="pj-tt">${pjE(it.title)}</div>${pjMeta(it)}</div></div>`}
 function pjList(){let gs=pjGroups();
   let h=`<form class="pj-quick" data-pj-quick><span>${pjSvg(PJI.plus,16,2.6)}</span><input name="t" maxlength="200" placeholder="Add a task…" autocomplete="off" aria-label="Add a task"><input name="d" type="date" aria-label="Due date"><button class="pj-qgo" type="submit">Add</button></form>`;
-  if(!gs.length)h+=`<p class="pj-empty">${PJ.filter==="tome"?"Nothing assigned to you right now.":PJ.filter==="byme"?"You haven't assigned any tasks yet.":"No tasks yet. Add one above."}</p>`;
+  if(!gs.length)h+=`<p class="pj-empty">${PJ.filter==="tome"?"Nothing assigned to you right now.":PJ.filter==="byme"?"You haven't assigned any tasks yet.":PJ.filter==="team"?"No shared tasks yet. Open one of your tasks and turn on Share with supervisors.":"No tasks yet. Add one above."}</p>`;
   for(let g of gs){if(g.done&&!PJ.showDone){h+=`<button type="button" class="pj-grp pj-dtog" data-pj-showdone>Done <i>${g.items.length}</i> <span>Show</span></button>`;continue}
     h+=`<div class="pj-grp ${g.cls||""}">${g.color?`<b class="pj-gdot" style="background:${g.color}"></b>`:""}${pjE(g.name)} <i>${g.items.length}</i>${g.done?' <button type="button" class="pj-dtog2" data-pj-showdone>Hide</button>':""}</div>${(g.done?g.items.slice(0,30):g.items).map(pjRow).join("")}`}
   return h}
-function pjChip(it,od){let st=pjSt(it);if(it.kind==="event")return`<button type="button" class="pj-ch ev k-${pjKind(it)}${it.time?"":" all"}" data-pj-open="${pjE(it.id)}">${it.time?`<span class="tm">${pj12(it.time)}</span>`:""}${pjE(it.title)}</button>`;
-  return`<button type="button" class="pj-ch task k-${pjKind(it)} p-${it.pri}${st==="done"?" done":""}${od&&st!=="done"?" od":""}${st==="sent"?" sent":""}" data-pj-open="${pjE(it.id)}"><span class="c"></span>${pjE(it.title)}</button>`}
-var pjEvIn=i=>PJ.filter==="mine"?pjOwn(i)&&!i.to:PJ.filter==="tome"?pjAsg(i):PJ.filter==="byme"?pjOwn(i)&&!!i.to:!0;
+var pjTeamIc=it=>pjTeam(it)?`<span class="pj-tic" title="${pjOwn(it)?"Shared with supervisors":`Shared by ${pjE(pjWho(it.owner))}`}">${pjSvg(PJI.ppl,11,2.4)}</span>`:"";
+function pjChip(it,od){let st=pjSt(it);if(it.kind==="event")return`<button type="button" class="pj-ch ev k-${pjKind(it)}${it.time?"":" all"}" data-pj-open="${pjE(it.id)}">${it.time?`<span class="tm">${pj12(it.time)}</span>`:""}${pjTeamIc(it)}${pjE(it.title)}</button>`;
+  return`<button type="button" class="pj-ch task k-${pjKind(it)} p-${it.pri}${st==="done"?" done":""}${od&&st!=="done"?" od":""}${st==="sent"?" sent":""}" data-pj-open="${pjE(it.id)}"><span class="c"></span>${pjTeamIc(it)}${pjE(it.title)}</button>`}
+var pjEvIn=i=>PJ.filter==="mine"?pjPriv(i):PJ.filter==="team"?pjTeam(i):PJ.filter==="tome"?pjAsg(i):PJ.filter==="byme"?pjOwn(i)&&!!i.to:!0;
 function pjOnDay(iso){let its=PJ.d.items.filter(i=>i.due===iso&&(i.kind==="event"?pjEvIn(i):pjVisible().includes(i)));return its.sort((a,b)=>(a.kind==="event"?0:1)-(b.kind==="event"?0:1)||(a.time||"").localeCompare(b.time||"")||pjByDue(a,b))}
 function pjCalStart(ph){let a=PJ.anchor||pjToday();if(PJ.cal==="week"&&!ph)return pjAdd(a,-pjDow(a));let f=a.slice(0,8)+"01";return pjAdd(f,-pjDow(f))}
 function pjCal(phone){let t=pjToday(),a=PJ.anchor||t,st=pjCalStart(phone),n=PJ.cal==="week"&&!phone?7:42;
   if(PJ.cal==="month"||phone){let f=a.slice(0,8)+"01",dim=new Date(Date.UTC(+a.slice(0,4),+a.slice(5,7),0)).getUTCDate();n=Math.ceil((pjDow(f)+dim)/7)*7}
   let title=PJ.cal==="week"&&!phone?`${pjNice(st)} – ${pjNice(pjAdd(st,6))}`:`${PJ_MN[+a.slice(5,7)-1]}${phone?"":" "+a.slice(0,4)}`;
-  let FT={all:["All tasks","Everything you can see",PJI.list],mine:["Private calendar","Only you see this",PJI.lock],tome:["Assigned to me","From your captain",PJI.arr],byme:["Assigned by me","Tasks you gave B units",PJI.ppl]}[PJ.filter]||["All tasks","",PJI.list];
+  let FT={all:["All tasks","Everything you can see",PJI.list],mine:["Private calendar","Only you see this",PJI.lock],team:["Shared calendar","Every supervisor sees this",PJI.ppl],tome:["Assigned to me","From your captain",PJI.arr],byme:["Assigned by me","Tasks you gave B units",PJI.ppl]}[PJ.filter]||["All tasks","",PJI.list];
   let h=`<div class="pj-calf">${pjSvg(FT[2],15,2.4)}<b>${FT[0]}</b>${FT[1]?`<small>${FT[1]}</small>`:""}</div><div class="pj-mh"><h2>${title}</h2><div class="pj-nav"><button type="button" data-pj-nav="-1" aria-label="Previous">${pjSvg(PJI.l,16,2.4)}</button><button type="button" data-pj-nav="1" aria-label="Next">${pjSvg(PJI.r,16,2.4)}</button></div><button type="button" class="pj-today" data-pj-nav="0">Today</button><span class="pj-sp"></span>${phone?"":`<div class="pj-seg" role="tablist"><button type="button" class="${PJ.cal==="month"?"on":""}" data-pj-cal="month">Month</button><button type="button" class="${PJ.cal==="week"?"on":""}" data-pj-cal="week">Week</button></div>`}</div>`;
   h+=`<div class="pj-mg${PJ.cal==="week"&&!phone?" wk":""}">${PJ_DN.map(d=>`<div class="pj-dh">${phone?d[0]:d}</div>`).join("")}`;
   let mo=a.slice(0,7);
@@ -5317,13 +5342,13 @@ function pjCal(phone){let t=pjToday(),a=PJ.anchor||t,st=pjCalStart(phone),n=PJ.c
     let max=PJ.cal==="week"?99:3,sh=its.slice(0,max).map(x=>pjChip(x,d<t)).join("")+(its.length>max?`<button type="button" class="pj-more" data-pj-week="${d}">+${its.length-max} more</button>`:"");
     h+=`<div class="pj-d${out?" out":""}${we?" we":""}${d===t?" today":""}" data-pj-new="${d}"><span class="n">${PJ.cal==="week"?`${PJ_DN[pjDow(d)]} `:""}${+d.slice(8,10)}</span>${sh}</div>`}
   h+="</div>";
-  if(!phone)h+=`<div class="pj-leg"><span><i class="e"></i>Event</span><span><i class="t"></i>Task due</span><span><i class="o"></i>Overdue</span><span class="pj-hint">Click a day to add to it</span><span class="pj-sp"></span><span>${pjSvg(PJI.lock,12)} Your own tasks are private to ${pjE(PJ.d.me.identifier)}</span></div>`;
+  if(!phone)h+=`<div class="pj-leg"><span><i class="e"></i>Event</span><span><i class="t"></i>Task due</span><span><i class="o"></i>Overdue</span><span class="pj-hint">Click a day to add to it</span><span class="pj-sp"></span><span>${pjSvg(PJI.lock,12)} Your own tasks are private until you share them</span></div>`;
   return h}
 function pjDayList(){let d=PJ.sel||pjToday(),its=pjOnDay(d);
-  return`<div class="pj-ag"><span>${pjNice(d)}</span><button type="button" class="pj-agadd" data-pj-new="${d}">${pjSvg(PJI.plus,14,2.6)} Add</button></div>${its.length?its.map(x=>x.kind==="event"?`<button type="button" class="pj-evr" data-pj-open="${pjE(x.id)}"><small>${x.time?pj12(x.time):"All day"}</small>${pjE(x.title)}</button>`:pjRow(x)).join(""):'<p class="pj-empty">Nothing on this day.</p>'}`}
-var pjKind=it=>pjOwn(it)?(it.to?"byme":"mine"):it.to==="all"?"shared":"tome";
-function pjTabs(byme){let c=pjCounts(),open=PJ.d.items.filter(i=>i.kind!=="event"&&!pjDone(i)&&pjSt(i)!=="taken"),n=k=>open.filter(i=>k==="all"||(k==="tome"?pjAsg(i):k==="byme"?pjOwn(i)&&i.to:pjOwn(i)&&!i.to)).length;
-  let T=[["all","All tasks",PJI.list,n("all")+" open",0],["mine","Private",PJI.lock,n("mine")+" open · only you",0],["tome","Assigned to me",PJI.arr,n("tome")+" open",c.tome]];byme&&T.push(["byme","Assigned by me",PJI.ppl,c.conf?c.conf+" to confirm":n("byme")+" open",c.conf]);
+  return`<div class="pj-ag"><span>${pjNice(d)}</span><button type="button" class="pj-agadd" data-pj-new="${d}">${pjSvg(PJI.plus,14,2.6)} Add</button></div>${its.length?its.map(x=>x.kind==="event"?`<button type="button" class="pj-evr" data-pj-open="${pjE(x.id)}"><small>${x.time?pj12(x.time):"All day"}</small>${pjTeamIc(x)}${pjE(x.title)}</button>`:pjRow(x)).join(""):'<p class="pj-empty">Nothing on this day.</p>'}`}
+var pjKind=it=>pjOwn(it)?(it.to?"byme":it.share?"team":"mine"):pjTeam(it)?"team":it.to==="all"?"shared":"tome";
+function pjTabs(byme){let c=pjCounts(),open=PJ.d.items.filter(i=>i.kind!=="event"&&!pjDone(i)&&pjSt(i)!=="taken"),n=k=>open.filter(i=>k==="all"||(k==="tome"?pjAsg(i):k==="byme"?pjOwn(i)&&i.to:k==="team"?pjTeam(i):pjPriv(i))).length;
+  let T=[["all","All tasks",PJI.list,n("all")+" open",0],["mine","Private",PJI.lock,n("mine")+" open · only you",0],["team","Shared",PJI.ppl,n("team")+" open",0],["tome","Assigned to me",PJI.arr,n("tome")+" open",c.tome]];byme&&T.push(["byme","Assigned by me",PJI.ppl,c.conf?c.conf+" to confirm":n("byme")+" open",c.conf]);
   return`<div class="pj-tabs" role="tablist" aria-label="Show">${T.map(([k,lb,ic,sub,al])=>`<button type="button" role="tab" aria-selected="${PJ.filter===k}" class="pj-tab k-${k}${PJ.filter===k?" on":""}" data-pj-filter="${k}"><span class="ti">${pjSvg(ic,18,2.3)}</span><span class="tl"><b>${lb}</b><small>${sub}</small></span>${al?`<em>${al}</em>`:""}</button>`).join("")}</div>`}
 function pjCounts(){let its=PJ.d.items.filter(i=>i.kind!=="event"),tome=its.filter(i=>pjAsg(i)&&["open","back"].includes(pjSt(i))).length,conf=its.filter(i=>pjSt(i)==="confirm").length;return{tome,conf}}
 function pjHtml(){
@@ -5360,32 +5385,36 @@ function pjDlg(){document.getElementById("pj-dlg")?.remove();let x=PJ.draft,own=
    <label class="pjd-f"><span>Notes</span><textarea id="pjd-notes" rows="3" maxlength="4000">${pjE(x.notes)}</textarea></label>`}
    ${ev||ro&&!x.list?.length?"":`<div class="pjd-f"><span>Checklist</span><div id="pjd-list">${pjListEd()}</div></div>`}
    ${own&&(me.captain||x.to)?`<div class="pjd-f pjd-asg"><span>Who does it</span>
-     <label class="pjd-r"><input type="radio" name="pjd-to" value="me" ${!x.to?"checked":""}> ${pjSvg(PJI.lock,13)} Just me <small>Private · only you see it</small></label>
+     <label class="pjd-r"><input type="radio" name="pjd-to" value="me" ${!x.to?"checked":""}> ${pjSvg(PJI.lock,13)} Just me <small>Your own task. Share it below if others should see it</small></label>${pjShareRow(x)}
      <label class="pjd-r"><input type="radio" name="pjd-to" value="some" ${Array.isArray(x.to)?"checked":""}> ${pjSvg(PJI.arr,13)} Assign to B units <small>Each one marks their own part complete</small></label>
      <div class="pjd-who${Array.isArray(x.to)?"":" off"}">${PJ.d.admins.filter(a=>a.id!==me.id).map(a=>`<label><input type="checkbox" data-pjd-who="${pjE(a.id)}" ${Array.isArray(x.to)&&x.to.includes(a.id)?"checked":""}> <b>${pjE(a.identifier)}</b> ${pjE(a.name)}</label>`).join("")||"<small>No other admin logins yet. Add them in Admins.</small>"}</div>
      <label class="pjd-r"><input type="radio" name="pjd-to" value="all" ${x.to==="all"?"checked":""}> ${pjSvg(PJI.ppl,13)} General task · any supervisor <small>Every B unit sees it. One of them takes it and completes it; you confirm</small></label>
      ${me.captain?"":'<p class="pjd-warn">Only captains can change who a task is assigned to.</p>'}</div>`:""}
+   ${own&&!(me.captain||x.to)?pjShareRow(x):""}
    <div id="pjd-prog"></div><div id="pjd-com"></div>
    </div>
    <div class="pjd-foot">${own&&x.id?`<button type="button" class="btn danger pjd-del" data-pjd-del>Delete</button>`:""}<span class="pj-sp"></span>${own?`<button type="button" class="btn" data-pjd-close>Cancel</button><button type="button" class="btn primary" data-pjd-save>${x.id?"Save":ev?"Add event":"Add task"}</button>`:`<button type="button" class="btn" data-pjd-close>Close</button>`}</div></div>`;
   document.body.appendChild(w);pjDlgParts();setTimeout(()=>(w.querySelector("#pjd-title")||w.querySelector("[data-pjd-close]"))?.focus(),30)}
-function pjListEd(){let x=PJ.draft,own=x.owner===PJ.d.me.id;return`${(x.list||[]).map((c,i)=>`<div class="pjd-li${c.done?" done":""}"><input type="checkbox" data-pjd-chk="${i}" ${c.done?"checked":""} ${!own&&x.to==="all"&&x.claim&&x.claim.id!==PJ.d.me.id?"disabled":""} aria-label="Done"><span>${pjE(c.t)}</span>${own?`<button type="button" data-pjd-rm="${i}" aria-label="Remove">${pjSvg(PJI.x,13,2.4)}</button>`:""}</div>`).join("")}${own?`<div class="pjd-liadd"><input id="pjd-linew" maxlength="200" placeholder="Add a step and press Enter"><button type="button" class="btn sm" data-pjd-liadd>Add</button></div>`:x.list?.length?"":'<small class="pj-mut">No checklist.</small>'}`}
-function pjDlgParts(){let x=PJ.draft;if(!x||!x.id)return;let it=PJ.d.items.find(i=>i.id===x.id);if(!it){X("That task was deleted.","error");pjClose();return}
+function pjShareTxt(on){return on?`${pjSvg(PJI.ppl,13)} Shared. Every supervisor can see it and comment. Only you can change it.`:`${pjSvg(PJI.lock,13)} Private. Only you see it.`}
+function pjShareRow(x){return`<div class="pjd-share${x.to?" off":""}${x.share?" on":""}"><label><span>Share with supervisors</span><input type="checkbox" role="switch" id="pjd-share" ${x.share?"checked":""} aria-describedby="pjd-shtxt"></label><small id="pjd-shtxt">${pjShareTxt(x.share)}</small></div>`}
+function pjListEd(){let x=PJ.draft,own=x.owner===PJ.d.me.id;return`${(x.list||[]).map((c,i)=>`<div class="pjd-li${c.done?" done":""}"><input type="checkbox" data-pjd-chk="${i}" ${c.done?"checked":""} ${!own&&(pjTeam(x)||x.to==="all"&&x.claim&&x.claim.id!==PJ.d.me.id)?"disabled":""} aria-label="Done"><span>${pjE(c.t)}</span>${own?`<button type="button" data-pjd-rm="${i}" aria-label="Remove">${pjSvg(PJI.x,13,2.4)}</button>`:""}</div>`).join("")}${own?`<div class="pjd-liadd"><input id="pjd-linew" maxlength="200" placeholder="Add a step and press Enter"><button type="button" class="btn sm" data-pjd-liadd>Add</button></div>`:x.list?.length?"":'<small class="pj-mut">No checklist.</small>'}`}
+function pjDlgParts(){let x=PJ.draft;if(!x||!x.id)return;let it=PJ.d.items.find(i=>i.id===x.id);if(!it){X("That task was deleted or is private again.","error");pjClose();return}
   let rm=document.querySelector("#pj-dlg .pjd-ro .pj-meta");rm&&(rm.outerHTML=pjMeta(it));let own=pjOwn(it),pg=it.prog||{},p=document.getElementById("pjd-prog"),c=document.getElementById("pjd-com");if(!p||!c)return;
   let ph="";if(it.to&&it.kind!=="event"){let ks=pjKeys(it);
     ph=`<div class="pjd-f"><span>Progress</span><div class="pjd-prog">${ks.map(k=>{let s=pg[k]||{},st=s.st||"open",nm=k==="*"?(it.claim?pjWho(it.claim.id):"Not taken yet"):pjWho(k);
       return`<div class="pjd-pr s-${st}"><b>${pjE(nm)}</b><span class="pjd-st">${st==="ok"?`${pjSvg(PJI.ck,12,3)} Confirmed`:st==="sent"?`${pjSvg(PJI.clk,12)} Marked complete${s.by&&k==="*"?" by "+pjE(String(s.by).split(" · ")[0]):""} · waiting for captain`:st==="back"?`${pjSvg(PJI.back,12)} Sent back`:k==="*"&&it.claim?"Working on it":"Open"}</span>${own&&st==="sent"?`<span class="pj-sp"></span><button type="button" class="btn sm" data-pjd-back="${pjE(k)}">Send back</button><button type="button" class="btn sm primary" data-pjd-ok="${pjE(k)}">Confirm</button>`:""}</div>`}).join("")}</div>
       ${pjAsg(it)?(()=>{let st=pjSt(it);if(st==="taken")return`<div class="pjd-me"><span><b>${pjE(pjWho(it.claim.id))}</b> took this one. You can still comment.</span></div>`;if(it.to==="all"&&!it.claim&&st!=="done")return`<div class="pjd-me"><span>Any supervisor can do this. Take it so the others know it's yours.</span><button type="button" class="btn primary" data-pjd-claim="1">${pjSvg(PJI.arr,14,2.6)} I'll take it</button></div>`;return st==="done"?'<p class="pjd-okmsg">The captain confirmed this. Nice work.</p>':st==="sent"?`<div class="pjd-me"><span>You marked this complete. The captain will confirm it.</span><button type="button" class="btn sm" data-pjd-mine="0">Take back</button></div>`:`<div class="pjd-me">${st==="back"?"<span>The captain sent this back. See the comments.</span>":it.to==="all"?"<span>You took this. Done? The captain will confirm it.</span>":"<span>Done with your part?</span>"}${it.to==="all"?'<button type="button" class="btn" data-pjd-claim="0">Let it go</button>':""}<button type="button" class="btn primary" data-pjd-mine="1">${pjSvg(PJI.ck,14,3)} Mark complete</button></div>`})():""}</div>`}
   p.innerHTML=ph;
-  c.innerHTML=it.to||(it.comments||[]).length?`<div class="pjd-f"><span>Comments</span><div class="pjd-cl">${(it.comments||[]).map(m=>`<div class="pjd-cm${m.by===PJ.d.me.id?" mine":""}"><div class="pjd-ch"><b>${pjE(String(m.byName||"").split(" · ")[0]||pjWho(m.by))}</b><small>${new Date(m.at).toLocaleString([],{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})}</small></div><div class="pjd-ct">${pjE(m.text)}</div></div>`).join("")||'<small class="pj-mut">No comments yet.</small>'}</div>
+  c.innerHTML=it.to||it.share||(it.comments||[]).length?`<div class="pjd-f"><span>Comments</span><div class="pjd-cl">${(it.comments||[]).map(m=>`<div class="pjd-cm${m.by===PJ.d.me.id?" mine":""}"><div class="pjd-ch"><b>${pjE(String(m.byName||"").split(" · ")[0]||pjWho(m.by))}</b><small>${new Date(m.at).toLocaleString([],{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})}</small></div><div class="pjd-ct">${pjE(m.text)}</div></div>`).join("")||'<small class="pj-mut">No comments yet.</small>'}</div>
     <form class="pjd-cf" data-pjd-cform><textarea id="pjd-ctext" rows="2" maxlength="2000" placeholder="Write a comment…"></textarea><button class="btn primary sm" type="submit">Post</button></form></div>`:"";
   let cl=c.querySelector(".pjd-cl");cl&&(cl.scrollTop=cl.scrollHeight)}
 function pjRead(){let x=PJ.draft,q=s=>document.querySelector(s);if(!q("#pjd-title"))return x;x.title=q("#pjd-title").value;x.due=q("#pjd-due").value;x.time=q("#pjd-time").value;x.label=q("#pjd-label").value.trim();x.notes=q("#pjd-notes").value;
-  let r=document.querySelector('input[name="pjd-to"]:checked');if(r)x.to=r.value==="me"?null:r.value==="all"?"all":[...document.querySelectorAll("[data-pjd-who]:checked")].map(e=>e.dataset.pjdWho);return x}
-async function pjSave(){let x=pjRead();if(!x.title.trim()){X("Give it a title.","error");document.querySelector("#pjd-title")?.focus();return}
+  let r=document.querySelector('input[name="pjd-to"]:checked');if(r)x.to=r.value==="me"?null:r.value==="all"?"all":[...document.querySelectorAll("[data-pjd-who]:checked")].map(e=>e.dataset.pjdWho);
+  let sh=q("#pjd-share");if(sh)x.share=!x.to&&sh.checked;return x}
+async function pjSave(){let x=pjRead(),was=!!PJ.d.items.find(i=>i.id===x.id)?.share;if(!x.title.trim()){X("Give it a title.","error");document.querySelector("#pjd-title")?.focus();return}
   if(x.kind==="event"&&!x.due){X("An event needs a date.","error");return}
   if(Array.isArray(x.to)&&!x.to.length){X("Pick at least one B unit, or choose Just me.","error");return}
-  let o=await pjDo("/store/projects/item",{item:x});if(o){X(x.id?"Saved.":x.kind==="event"?"Event added.":x.to?"Task assigned.":"Task added.");pjClose()}}
+  let o=await pjDo("/store/projects/item",{item:x});if(o){X(x.share&&!was?"Shared with all supervisors.":was&&!x.share&&!x.to?"Private again. Only you see it.":x.id?"Saved.":x.kind==="event"?"Event added.":x.to?"Task assigned.":"Task added.");pjClose()}}
 /* ---- Events (delegated once) ---- */
 document.addEventListener("click",async e=>{let t=e.target;if(!(t instanceof Element))return;
   let root=t.closest("#pj-root"),dlg=t.closest("#pj-dlg");
@@ -5393,6 +5422,7 @@ document.addEventListener("click",async e=>{let t=e.target;if(!(t instanceof Ele
     if(b=t.closest("[data-pj-tick]")){e.stopPropagation();let it=PJ.d.items.find(i=>i.id===b.dataset.pjTick);if(!it)return;let st=pjSt(it);
       if(st==="confirm"){pjOpen(it.id);return}
       if(st==="taken"){X(`${pjWho(it.claim.id)} already took this one.`);return}
+      if(pjTeam(it)&&!pjOwn(it)){X(`Only ${pjWho(it.owner)} can mark this done. You can comment on it.`);return}
       let on=!(st==="done"||st==="sent");
       if(pjAsg(it)&&st==="done"){X("The captain already confirmed this one.");return}
       await pjDo("/store/projects/tick",{id:it.id,done:on})&&pjAsg(it)&&on&&X("Marked complete. Waiting for the captain to confirm.");return}
@@ -5424,7 +5454,8 @@ document.addEventListener("click",async e=>{let t=e.target;if(!(t instanceof Ele
   }});
 document.addEventListener("change",async e=>{let t=e.target;if(!(t instanceof Element))return;
   if(t.matches("[data-pjd-chk]")){let x=PJ.draft,i=+t.dataset.pjdChk;x.list[i].done=t.checked;t.closest(".pjd-li")?.classList.toggle("done",t.checked);if(x.id)await pjDo("/store/projects/check",{id:x.id,i,done:t.checked});return}
-  if(t.matches('input[name="pjd-to"]')){document.querySelector(".pjd-who")?.classList.toggle("off",t.value!=="some");return}});
+  if(t.matches('input[name="pjd-to"]')){document.querySelector(".pjd-who")?.classList.toggle("off",t.value!=="some");document.querySelector(".pjd-share")?.classList.toggle("off",t.value!=="me");return}
+  if(t.id==="pjd-share"){t.closest(".pjd-share").classList.toggle("on",t.checked);document.getElementById("pjd-shtxt").innerHTML=pjShareTxt(t.checked);return}});
 document.addEventListener("keydown",e=>{let t=e.target;if(!(t instanceof Element))return;
   if(e.key==="Escape"&&document.getElementById("pj-dlg")){pjClose();return}
   if(e.key==="Enter"&&t.id==="pjd-linew"){e.preventDefault();pjLiAdd();return}

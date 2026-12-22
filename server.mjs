@@ -26313,7 +26313,9 @@ async function aiPublicAsk(res, path, db2, req) {
 // or make it a shared task for every B unit. Assigned people can comment and mark it complete; the captain confirms.
 // Table pj_items: one row per task/event. data = { kind task|event, title, due, time, label, pri h|m|l, notes, list[{t,done}],
 //   to: [admin ids] | "all" | null, done (owner's own tick for private items), prog { <adminId>|"*": {st sent|ok|back, at, note} },
-//   comments [{id, by, byName, at, text}], createdAt }.
+//   comments [{id, by, byName, at, text}], createdAt,
+//   share (Joey 2026-12-22): true = the owner's own item is shown to every supervisor. They see it and can comment;
+//   only the owner edits it, ticks it or turns it private again. Always false on assigned items (to), which have their own rules. }.
 var PJ_LIMIT = { title: 200, notes: 4000, label: 40, comment: 2000, list: 40, comments: 300 };
 function pjTables(db2) {
   db2.exec("CREATE TABLE IF NOT EXISTS pj_items (id TEXT PRIMARY KEY, owner TEXT NOT NULL, data TEXT NOT NULL, updated TEXT NOT NULL DEFAULT (datetime('now')))");
@@ -26324,8 +26326,8 @@ function pjIsCaptain(db2, me) {
 }
 var pjName = (a) => `${String(a.identifier ?? "")}${a.displayName ? " \xB7 " + String(a.displayName) : ""}`;
 function pjAll(db2) { return all(db2, "SELECT id, owner, data, updated FROM pj_items").map((r) => ({ ...JSON.parse(r.data), id: r.id, owner: r.owner, updated: r.updated })); }
-// Who may see an item: its owner, anyone it is assigned to, and every admin for a shared ("all") item.
-var pjSees = (it, me) => it.owner === String(me.id) || it.to === "all" || Array.isArray(it.to) && it.to.includes(String(me.id));
+// Who may see an item: its owner, anyone it is assigned to, and every admin for a general ("all") or shared item.
+var pjSees = (it, me) => it.owner === String(me.id) || !it.to && it.share === true || it.to === "all" || Array.isArray(it.to) && it.to.includes(String(me.id));
 var pjAssignee = (it, me) => it.owner !== String(me.id) && (it.to === "all" || Array.isArray(it.to) && it.to.includes(String(me.id)));
 function pjGet(db2, id) { const r = get(db2, "SELECT id, owner, data, updated FROM pj_items WHERE id = ?", String(id ?? "")); return r ? { ...JSON.parse(r.data), id: r.id, owner: r.owner, updated: r.updated } : null; }
 function pjPut(db2, it) { const { id, owner, updated, ...data } = it; run(db2, "INSERT INTO pj_items (id, owner, data) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data, updated = datetime('now')", id, owner, JSON.stringify(data)); }
@@ -26392,7 +26394,7 @@ async function pjRoute(res, path, url, db2, me, method, req) {
     const it = {
       id: old ? old.id : "pj" + randomBytes3(9).toString("base64url"), owner: mine, ownerName: nm,
       kind, title, due, time, label: pjStr(x.label, PJ_LIMIT.label), pri: ["h", "m", "l"].includes(x.pri) ? x.pri : "m",
-      notes: pjStr(x.notes, PJ_LIMIT.notes), list, to, done: kind === "task" && !to ? !!x.done : false, doneAt: old?.doneAt ?? null, prog,
+      notes: pjStr(x.notes, PJ_LIMIT.notes), list, to, share: !to && x.share === true, done: kind === "task" && !to ? !!x.done : false, doneAt: old?.doneAt ?? null, prog,
       claim: to === "all" ? old?.claim ?? null : null, comments: old?.comments ?? [], createdAt: old?.createdAt ?? (/* @__PURE__ */ new Date()).toISOString()
     };
     if (it.done && !old?.done) it.doneAt = (/* @__PURE__ */ new Date()).toISOString();
@@ -26423,6 +26425,7 @@ async function pjRoute(res, path, url, db2, me, method, req) {
     // Owner of a private task: done / not done. Owner of an assigned task: marks it done for everyone.
     // Assignee: "sent" (waiting for the captain) or takes it back.
     const on = b2.done === true;
+    if (it.owner !== mine && !pjAssignee(it, me)) throw new HttpErr(403, "Only the person who shared this can mark it done.");
     if (it.owner === mine) {
       if (it.to) { const keys = it.to === "all" ? ["*"] : it.to; for (const k of keys) it.prog[k] = on ? { ...(it.prog[k] || {}), st: "ok", at: now, by: nm } : { st: "open", at: now }; }
       else { it.done = on; it.doneAt = on ? now : null; }
@@ -26456,6 +26459,7 @@ async function pjRoute(res, path, url, db2, me, method, req) {
   if (path === "/store/projects/check" && method === "POST") {
     // Tick one checklist line: the owner, or anyone the task is assigned to.
     const i = Number(b2.i);
+    if (it.owner !== mine && !pjAssignee(it, me)) throw new HttpErr(403, "Only the person who shared this can check off its steps.");
     if (!Array.isArray(it.list) || !it.list[i]) throw new HttpErr(400, "No such checklist line.");
     if (it.to === "all" && it.claim && it.claim.id !== mine && it.owner !== mine) throw new HttpErr(409, "Another supervisor took this one.");
     it.list[i].done = !!b2.done;
