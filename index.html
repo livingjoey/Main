@@ -5802,7 +5802,7 @@ var QV_LB={mine:"My Week",day:"All Today",all:"All Week"},QV_IC={mine:'<svg widt
 (function(){let close=m=>{let v=m||document.querySelector(".qa-view.open");if(!v)return;v.classList.remove("open");v.querySelector(".qa-vmenu").hidden=!0;v.querySelector(".qa-vbtn").setAttribute("aria-expanded","false")};
 document.addEventListener("click",ev=>{let b=ev.target.closest&&ev.target.closest(".qa-vbtn");if(b){let v=b.closest(".qa-view"),open=!v.classList.contains("open");close();if(open){v.classList.add("open");v.querySelector(".qa-vmenu").hidden=!1;b.setAttribute("aria-expanded","true");v.querySelector(".qa-vi:not(.on)")?.focus({preventScroll:!0})}return}if(ev.target.closest&&ev.target.closest(".qa-vi"))return setTimeout(()=>close(),0);if(!(ev.target.closest&&ev.target.closest(".qa-vmenu")))close()});
 document.addEventListener("keydown",ev=>{let v=document.querySelector(".qa-view.open");if(!v)return;if(ev.key==="Escape"){close(v);v.querySelector(".qa-vbtn").focus()}else if(ev.key==="ArrowDown"||ev.key==="ArrowUp"){ev.preventDefault();let l=[...v.querySelectorAll(".qa-vi")],i=l.indexOf(document.activeElement);l[(i+(ev.key==="ArrowDown"?1:l.length-1))%l.length].focus()}})})();
-function r0(e,t,r){let n=r?Zn(r,t):null,cur={mine:"mine",day:"day",all:"all"}[e]||"all",it=(k,body,attrs)=>k===cur?y`<span class="qa-vi on" role="menuitem" aria-current="page">${$(QV_IC[k])}<span>${body}</span>${$(QV_IC.ok)}</span>`:attrs;return y`<nav class="qa-view" aria-label="Schedule view">
+function r0(e,t,r){let n=r?Zn(r,t):null,cur={mine:"mine",day:"day",all:"all"}[e]||"all",it=(k,body,attrs)=>k===cur?y`<span class="qa-vi on" role="menuitem" aria-current="page">${$(QV_IC[k])}<span>${body}</span>${$(QV_IC.ok)}</span>`:attrs;return y`<div class="lt-row"><nav class="qa-view" aria-label="Schedule view">
     <button type="button" class="qa-vbtn" aria-haspopup="menu" aria-expanded="false">${$(QV_IC[cur])}<span>${QV_LB[cur]}</span>${$(QV_IC.car)}</button>
     <div class="qa-vmenu" role="menu" hidden>
     ${it("mine",QV_LB.mine,n?y`<a class="qa-vi" role="menuitem" href="${n}">${$(QV_IC.mine)}<span>${QV_LB.mine}</span><span class="qa-sw-id">${r}</span></a>`:y`<button type="button" class="qa-vi" role="menuitem" data-ask-id aria-expanded="false" aria-controls="qa-myid">${$(QV_IC.mine)}<span>${QV_LB.mine}</span></button>`)}
@@ -5810,7 +5810,7 @@ function r0(e,t,r){let n=r?Zn(r,t):null,cur={mine:"mine",day:"day",all:"all"}[e]
     ${it("all",QV_LB.all,y`<a class="qa-vi" role="menuitem" href="${Zn("",t)}">${$(QV_IC.all)}<span>${QV_LB.all}</span></a>`)}
     ${r&&/^[A-Z]{0,3}\d{1,4}$/i.test(r)?$((/^B\d{1,4}$/i.test(r)?`<div class="qa-vsep" role="separator"></div>`:"")+`<button type="button" class="qa-vi tor-mine" role="menuitem" data-tor="mine" data-tor-lg="${r}" hidden><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg><span>My requests</span><span class="tor-cnt" hidden></span></button>`+(/^B\d{1,4}$/i.test(r)?`<button type="button" class="qa-vi tor-new" role="menuitem" data-tor="new" data-tor-lg="${r}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M12 13v5M9.5 15.5h5"/></svg><span>Request time off</span></button>`:"")):""}
     </div>
-  </nav>
+  </nav></div>
   ${e==="all"?y`<form class="qa-myid" id="qa-myid" hidden novalidate>
         <label class="ld-field"><span class="sr">Your number</span><span class="ld-ic">${Sr.badge}</span>
           <select id="qa-myid-pre" class="ld-prefix" aria-label="ID type"><option>LG</option><option>B</option></select>
@@ -9667,6 +9667,143 @@ let q=0;new MutationObserver(()=>{if(q)return;q=requestAnimationFrame(()=>{q=0;c
   try{id&&sessionStorage.setItem("ag.cap."+id.toUpperCase(),"1")}catch{}
   history.replaceState(null,"",location.pathname+location.hash);if(/^[A-Za-z]{0,3}\d{1,4}$/.test(id)&&ls("bps-quick-pin"))location.hash="#my/"+id;
   let n=0;const t=setInterval(async()=>{if(!row()){++n>480&&clearInterval(t);return}clearInterval(t);await refresh();if(!S.d)await refresh();if(rm){S.d?.remind?remindPop():S.d&&toast("Nothing to answer right now","If a report still needs logging, we’ll remind you again.");return}if(S.d?.open.some(e=>e.id===ev))detail(ev);else{const c=S.d?.closed.find(x=>x.id===ev);S.d&&toast(c?`Closed: ${c.who}, found`:"This event is closed",c?`${c.closedBy} closed it at ${T(c.closedAt)}. Stop searching.`:"There’s nothing more to do.")}},250)})();
+})();
+</script>
+<!-- LT Checklist (Joey 2026-12-22) -->
+<style id="lt-css">
+.lt-row{display:flex;align-items:center;justify-content:center;gap:10px;margin-top:18px}
+.lt-row .qa-view{margin-top:0}
+.lt-b{position:relative;display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 16px 0 7px;border-radius:999px;border:1.5px solid #c3ccd7;background:#fff;color:#0b2346;font:700 15px/1 var(--sans);white-space:nowrap;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.lt-b:hover{border-color:#9fb3c8}
+.lt-b:focus-visible,.lt-ov button:focus-visible{outline:3px solid #1e6fb3;outline-offset:2px}
+.lt-rg{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;flex:none;background:conic-gradient(#0a5c8f var(--p,0%),#dbe3ec 0)}
+.lt-rg i{width:25px;height:25px;border-radius:50%;background:#fff;display:grid;place-items:center;font:800 12px/1 var(--sans);font-style:normal;color:#0b2346}.lt-rg i svg{color:#0a5c8f}
+.lt-b.done{border-color:#2f9e4f;color:#14602c}.lt-b.done .lt-rg{background:#1b8a3d;color:#fff}
+@media (max-width:560px){.lt-row.has .qa-vmenu{left:auto;right:0;transform:none}}
+@media (max-width:389px){.lt-row.has{gap:7px}.lt-b{font-size:14px;gap:6px;padding:0 12px 0 6px}.lt-row.has .qa-vbtn{font-size:14px;gap:6px;padding:0 11px 0 12px}}
+@media (max-width:345px){.lt-b,.lt-row.has .qa-vbtn{font-size:13px}.lt-row.has .qa-vbtn>svg:first-child{display:none}}
+.lt-ov{position:fixed;inset:0;z-index:2100;display:flex;align-items:flex-end;justify-content:center;background:rgba(9,22,42,.5);color-scheme:light;font-family:'Public Sans',system-ui,sans-serif;color:#0b2346}
+.lt-ov *{box-sizing:border-box}.lt-ov button{font-family:inherit;color:inherit;margin:0;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.lt-s{width:100%;max-width:480px;max-height:100%;overflow-y:auto;overscroll-behavior:contain;background:#fff;border-radius:22px 22px 0 0;border-top:6px solid #0a5c8f;padding:16px 16px calc(18px + env(safe-area-inset-bottom));text-align:left}
+.lt-s.done{border-top-color:#1b8a3d}
+@media (min-width:700px){.lt-ov{align-items:center;padding:20px}.lt-s{border-radius:22px}}
+.lt-h{display:flex;align-items:center;gap:12px;margin-bottom:12px}
+.lt-h>i{width:42px;height:42px;border-radius:12px;background:#e6f0f7;color:#0a5c8f;display:grid;place-items:center;flex:none}.lt-s.done .lt-h>i{background:#e3f5e7;color:#1b8a3d}
+.lt-h h3{margin:0;font:700 19px/1.25 Montserrat,sans-serif;color:inherit}.lt-h span{font-size:13.5px;color:#4a5a70}
+.lt-c{width:44px;height:44px;border-radius:50%;border:1.5px solid #d3dbe5;background:#fff;display:grid;place-items:center;padding:0;flex:none}.lt-c:disabled{color:#b4bfcc;cursor:default}.lt-h .lt-c[data-x]{margin-left:auto}
+.lt-bar{height:6px;border-radius:9px;background:#e4eaf1;overflow:hidden;margin:0 0 12px}.lt-bar i{display:block;height:100%;background:#0a5c8f;transition:width .2s}.lt-s.done .lt-bar i{background:#1b8a3d}
+.lt-l{border:1px solid #dbe3ec;border-radius:14px;overflow:hidden}
+.lt-r{display:flex;align-items:center;gap:12px;width:100%;min-height:54px;padding:6px 14px;border:0;border-top:1px solid #e6ecf2;background:#fff;font-size:15.5px;font-weight:600;text-align:left}.lt-r:first-child{border-top:0}
+.lt-ov button.lt-r{color:#43536a}.lt-ov button.lt-r.k{color:#0b2346}button.lt-r:focus-visible{outline-offset:-3px!important;border-radius:14px}
+.lt-r.busy{opacity:.55}.lt-r:disabled{cursor:default}
+.lt-r>i{width:26px;height:26px;border-radius:8px;border:2px solid #8a9db2;display:grid;place-items:center;color:#fff;flex:none}.lt-r.k>i{background:#1b8a3d;border-color:#1b8a3d}
+.lt-r>span{line-height:1.25}.lt-r em{margin-left:auto;font-style:normal;font-size:13px;line-height:1.25;color:#4a5a70;text-align:right;white-space:nowrap}.lt-r em b{font-size:14px;color:#0b2346}.lt-r em.q{color:#b91c1c;font-weight:700}
+.lt-r.ms{color:#b91c1c}.lt-r.ms>i{border-color:#dc2626;color:#dc2626}.lt-r.ms em b{color:#b91c1c}
+.lt-ft{display:flex;gap:10px;margin-top:14px}
+.lt-go,.lt-log{flex:1;min-height:50px;border-radius:999px;font-weight:700;font-size:16px;display:flex;align-items:center;justify-content:center;gap:8px}
+.lt-ov .lt-go{border:0;background:#0b2346;color:#fff}.lt-ov .lt-go:disabled{background:#e4eaf1;color:#56657a;cursor:default}
+.lt-ov .lt-log{border:1.5px solid #0a5c8f;background:#fff;color:#0a5c8f}.lt-log:not(:only-child){flex:0 0 112px}
+.lt-dn{margin-top:14px;border:1.5px solid #2f9e4f;background:#e3f5e7;border-radius:14px;padding:10px 14px;display:flex;align-items:center;gap:12px;color:#14602c;font-weight:700;font-size:15.5px}.lt-dn small{display:block;font-weight:500;font-size:13.5px;margin-top:2px}.lt-dn svg{flex:none}
+.lt-dn button{margin-left:auto;min-height:44px;padding:0 6px;border:0;background:none;text-decoration:underline;font-weight:700;font-size:14.5px}.lt-dn.no{border-color:#e58a8a;background:#fdecec;color:#a11616}
+.lt-er{margin:12px 0 0;color:#b91c1c;font-weight:600;font-size:14.5px}.lt-m{padding:26px 10px;text-align:center;color:#4a5a70;margin:0}
+.lt-wk{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 12px}.lt-wk b{font:700 16px Montserrat,sans-serif}
+.lt-ds{display:grid;grid-template-columns:repeat(7,1fr);gap:5px;margin-bottom:14px}
+.lt-ds button{border:1.5px solid #dbe3ec;border-radius:12px;padding:7px 0 6px;text-align:center;background:#fff}.lt-ds small{display:block;font-size:11px;font-weight:700;color:#4a5a70}.lt-ds b{display:block;font:700 17px/1.3 Montserrat,sans-serif}.lt-ds i{font-style:normal;font-size:12px;font-weight:700;height:18px;display:grid;place-items:center}
+.lt-ds .ok{background:#e3f5e7;border-color:#b5dfc0}.lt-ds .ok i{color:#1b8a3d}.lt-ds .mi{background:#fdecec;border-color:#f3c0c0}.lt-ds .mi i{color:#b91c1c}.lt-ds .fu b,.lt-ds .fu small{color:#6d7c90}.lt-ds .fu{cursor:default}.lt-ds .on{box-shadow:0 0 0 2.5px #0b2346;border-color:transparent}
+.lt-t{display:none;width:100%;border-collapse:separate;border-spacing:5px;table-layout:fixed}
+.lt-t th{font:700 13px Montserrat,sans-serif;padding:4px 0;text-align:center}.lt-t th small{display:block;font:600 13px 'Public Sans',sans-serif;color:#4a5a70}.lt-t tr>:first-child{width:236px;text-align:left}.lt-t th.t{background:#c9ebd0;border-radius:10px}.lt-t th[scope=row]{font:600 15px 'Public Sans',sans-serif}
+.lt-t td{height:46px;border-radius:10px;text-align:center;padding:0;font-size:14px;background:#f3f6f9}.lt-t td small{display:block;font-size:12.5px;color:#33543f}.lt-t .y{background:#e3f5e7;color:#14602c}.lt-t .m{background:#fdecec;color:#b91c1c;border:1.5px solid #f0b4b4}.lt-t .t:is(td){background:#fff;border:1.5px dashed #a9b8c8}
+@media (min-width:900px){.lt-s.wide{max-width:1060px;padding:20px 24px 24px}.lt-s.wide .lt-t{display:table}.lt-s.wide .lt-wk{justify-content:center;gap:16px;margin-top:-44px}.lt-s.wide .lt-ph{display:none}}
+</style>
+<script>
+/* LT Checklist (Joey 2026-12-22). Button left of the View pill for supervisors (B units): one checklist a day, shared by all of
+   them. The ring fills as items get checked. Done needs every item. Guards with Captain Privileges also get the weekly log. */
+(()=>{
+const I=(b,w=18,s=2)=>`<svg width="${w}" height="${w}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${s}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${b}</svg>`;
+const list=w=>I('<path d="M3 6l1.5 1.5 3-3M3 13l1.5 1.5 3-3M3 20l1.5 1.5 3-3M12 6h9M12 13h9M12 20h9"/>',w),ok=(w,s=3)=>I('<path d="M5 12.500l4.500 4.500L19 7.500"/>',w,s),X=w=>I('<path d="M6 6l12 12M18 6L6 18"/>',w),chev=l=>I(l?'<path d="M15 5l-7 7 7 7"/>':'<path d="M9 5l7 7-7 7"/>'),HIST=I('<path d="M3 12a9 9 0 1 0 3-6.700L3 8M3 3v5h5M12 7.500V12l3 2"/>');
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const ls=k=>{try{return localStorage.getItem(k)||""}catch{return""}};
+const T=iso=>new Date(iso).toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit",timeZone:"America/New_York"});
+const D=(d,o)=>new Date(d+"T12:00:00Z").toLocaleDateString("en-US",{...o,timeZone:"UTC"}),MD={month:"short",day:"numeric"};
+const nyDay=()=>new Date().toLocaleDateString("en-CA",{timeZone:"America/New_York"});
+// S.d = today's checklist; S.view = null | "list" | "log"; S.no = guard id the server refused (bad PIN, not a supervisor)
+const S={lg:null,d:null,at:0,n:0,view:null,ov:null,busy:new Set(),ask:"",err:"",log:null,sel:"",no:"",back:null};
+let chain=Promise.resolve();
+function lgNow(){const m=location.hash.match(/^#my\/([A-Za-z]{0,3}\d{1,4})/),id=(m?m[1]:ls("bps-quick-last-id")).toUpperCase();return/^B\d{1,4}$/.test(id)&&ls("bps-quick-pin")?id:null}
+const row=()=>document.querySelector(".qa .lt-row");
+async function api(path,body){
+  const c=new AbortController(),t=setTimeout(()=>c.abort(),15e3);let r,o;
+  try{r=await fetch("/public/ltcheck"+path,{method:body?"POST":"GET",cache:"no-store",credentials:"omit",signal:c.signal,headers:{"x-requested-with":"bps","content-type":"application/json","x-access-pin":ls("bps-quick-pin"),"x-guard-id":S.lg||""},body:body?JSON.stringify(body):void 0});o=await r.json().catch(()=>null)}
+  catch{throw new Error("No connection. Try again.")}finally{clearTimeout(t)}
+  if(!r.ok||!o)throw Object.assign(new Error(o?.error??"Couldn't reach the server. Try again."),{status:r.status});return o}
+function sync(){const lg=lgNow();if(lg!==S.lg){S.lg=lg;S.d=null;S.at=0;S.n++;S.no="";S.err="";S.busy.clear();if(S.view)shut()}}
+async function refresh(){
+  sync();if(!S.lg||S.no===S.lg)return paint();
+  const n=++S.n,lg=S.lg;S.at=Date.now();
+  // A save that starts after this read makes the read stale, so it is dropped (S.n moved on).
+  try{const d=await api("");if(n===S.n){S.d=d;S.err=""}}catch(e){if(lg===S.lg){if(e.status===401||e.status===403)S.no=lg;else if(S.view==="list"&&!S.d)S.err=e.message}}
+  paint();draw()}
+function save(path,body,key){
+  if(S.busy.has(key))return;S.busy.add(key);S.ask="";S.err="";draw();const lg=S.lg;
+  chain=chain.then(async()=>{if(S.lg!==lg)return;S.n++;let again=false;
+    try{const d=await api(path,body);if(S.lg===lg)S.d=d}catch(e){if(S.lg===lg){S.err=e.message;again=e.status===409}}
+    if(S.lg!==lg)return;S.n++;S.at=Date.now();S.busy.delete(key);
+    if(again){const m=S.err;await refresh();S.err=m}paint();draw()})}
+const cnt=d=>d.list.filter(i=>d.items[i.id]).length;
+function paint(){
+  const r=row();if(!r)return;let b=r.querySelector(".lt-b");
+  if(!S.lg||S.no===S.lg){b?.remove();r.classList.remove("has");return}
+  if(!b){b=document.createElement("button");b.type="button";b.className="lt-b";b.setAttribute("aria-haspopup","dialog");b.innerHTML='<span class="lt-rg"></span><span>LT Checklist</span>';b.addEventListener("click",open);r.prepend(b);r.classList.add("has")}
+  const d=S.d,n=d?cnt(d):0,t=d?d.list.length:0,h=d?.done?ok(18):`<i>${n||list(15)}</i>`,g=b.firstChild;
+  b.classList.toggle("done",!!d?.done);if(g._h!==h){g._h=h;g.innerHTML=h}g.style.setProperty("--p",t?n/t*100+"%":"0%");
+  const al="LT Checklist"+(!d?"":d.done?", done for today":`, ${n} of ${t} checked`);if(b.getAttribute("aria-label")!==al)b.setAttribute("aria-label",al)}
+function open(){S.back=document.activeElement;S.view="list";S.err="";S.ask="";const o=S.ov=document.createElement("div");o.className="lt-ov";o.addEventListener("click",click);document.body.append(o);document.documentElement.classList.add("tor-lock");draw();o.querySelector("[data-x]").focus({preventScroll:true});refresh()}
+function shut(){S.ov?.remove();S.ov=null;S.view=null;S.log=null;document.documentElement.classList.remove("tor-lock");(S.back?.isConnected?S.back:document.querySelector(".lt-b"))?.focus({preventScroll:true});S.back=null}
+const err=()=>S.err?`<p class="lt-er" role="alert">${esc(S.err)}</p>`:"";
+function draw(){
+  if(!S.ov)return;const h=S.view==="log"?logH():listH();if(S.ov._h===h)return;
+  const a=document.activeElement,k=S.ov.contains(a)?a.dataset.k:null,y=S.ov.firstElementChild?.scrollTop??0;
+  S.ov._h=h;S.ov.innerHTML=h;S.ov.firstElementChild.scrollTop=y;
+  if(k!=null){const e=S.ov.querySelector(`[data-k="${k}"]`);(e&&!e.disabled?e:S.ov.querySelector("[data-x]")).focus({preventScroll:true})}}
+function listH(){
+  const d=S.d,n=d?cnt(d):0,t=d?d.list.length:0,dn=d?.done,sv=S.busy.has("*");
+  return`<div class="lt-s${dn?" done":""}" role="dialog" aria-modal="true" aria-label="LT Checklist"><div class="lt-h"><i>${dn?ok(24,2.6):list(23)}</i><div><h3>LT Checklist</h3><span>${d?`${D(d.day,{weekday:"long",...MD})} · ${n} of ${t} checked`:"Today"}</span></div><button type="button" class="lt-c" data-x data-k="x" aria-label="Close">${X(18)}</button></div>${!d?S.err?err():'<p class="lt-m">Loading…</p>':`<div class="lt-bar"><i style="width:${n/t*100}%"></i></div><div class="lt-l">${d.list.map(({id,label})=>{const c=d.items[id],b=S.busy.has(id);return`<button type="button" class="lt-r${c?" k":""}${b?" busy":""}" data-i="${id}" data-k="${id}" role="checkbox" aria-checked="${!!c}"${dn?" disabled":""}><i>${c?ok(17,3.2):""}</i><span>${esc(label)}</span>${b?"<em>Saving…</em>":c?S.ask===id?'<em class="q">Tap again<br>to uncheck</em>':`<em><b>${esc(c.by)}</b><br>${T(c.at)}</em>`:""}</button>`}).join("")}</div>${dn?`<div class="lt-dn">${ok(24,2.6)}<div>Done for today<small>Marked by ${esc(dn.by)} at ${T(dn.at)}</small></div><button type="button" data-u data-k="u"${sv?" disabled":""}>Undo</button></div>`:""}${err()}${dn&&!d.captain?"":`<div class="lt-ft">${d.captain?`<button type="button" class="lt-log" data-log data-k="log">${HIST}Log</button>`:""}${dn?"":`<button type="button" class="lt-go" data-go data-k="go"${n<t||sv||S.busy.size?" disabled":""}>${sv?"Saving…":"Done"}</button>`}</div>`}`}</div>`}
+/* ---------- weekly log (Captain Privileges) ---------- */
+async function openLog(week){
+  const w=S.log={want:week||"",d:null};S.view="log";S.err="";draw();
+  try{const d=await api("/log"+(week?"?week="+week:""));if(S.log!==w)return;w.d=d;S.sel=d.current?d.today:d.days[0].day}catch(e){if(S.log!==w)return;S.err=e.message}draw()}
+const shift=(d,n)=>new Date(Date.parse(d+"T12:00:00Z")+n*864e5).toISOString().slice(0,10);
+function logH(){
+  const g=S.log?.d,hd=`<div class="lt-h"><button type="button" class="lt-c" data-back data-k="back" aria-label="Back to the checklist">${chev(1)}</button><div><h3>Weekly log</h3><span>LT Checklist</span></div><button type="button" class="lt-c" data-x data-k="x" aria-label="Close">${X(18)}</button></div>`,w=b=>`<div class="lt-s wide" role="dialog" aria-modal="true" aria-label="LT Checklist weekly log">${hd}${b}</div>`;
+  if(!g)return w(S.err?`${err()}<div class="lt-ft"><button type="button" class="lt-log" data-w="${S.log?.want??""}" data-k="again">Try again</button></div>`:'<p class="lt-m">Loading…</p>');
+  const N=g.items.length,num=d=>Object.keys(d.items).length;
+  // before the checklist existed / still to come: nothing to show, not "missed"
+  const kind=d=>!g.first||d.day<g.first||d.day>g.today?"fu":d.done?"ok":d.day===g.today?"to":"mi";
+  const nav=`<div class="lt-wk"><button type="button" class="lt-c" data-w="${shift(g.week,-7)}" data-k="prev" aria-label="Week before"${g.older?"":" disabled"}>${chev(1)}</button><b>${D(g.week,MD)} – ${D(shift(g.week,6),MD)}</b><button type="button" class="lt-c" data-w="${shift(g.week,7)}" data-k="next" aria-label="Next week"${g.current?" disabled":""}>${chev(0)}</button></div>`;
+  const s=g.days.find(d=>d.day===S.sel)||g.days[0],sk=kind(s),wd=d=>D(d,{weekday:"short"}).toUpperCase();
+  const strip=`<div class="lt-ds">${g.days.map(d=>{const k=kind(d),n=num(d);return`<button type="button" class="${k}${d===s?" on":""}" data-s="${d.day}" data-k="${d.day}" aria-pressed="${d===s}" aria-label="${D(d.day,{weekday:"long",...MD})}${k==="fu"?"":k==="ok"?", done":`, ${n} of ${N} checked`}"><small>${wd(d.day)}</small><b>${+d.day.slice(8)}</b><i>${k==="fu"?"":k==="ok"?ok(15):`${n}/${N}`}</i></button>`}).join("")}</div>`;
+  const rows=`<div class="lt-l">${g.items.map(({id,label})=>{const c=s.items[id],m=!c&&(sk==="mi"||sk==="ok");return`<div class="lt-r${c?" k":m?" ms":""}"><i>${c?ok(17,3.2):m?X(14):""}</i><span>${esc(label)}</span>${c?`<em><b>${esc(c.by)}</b><br>${T(c.at)}</em>`:m?"<em><b>Missed</b></em>":""}</div>`}).join("")}</div>`,left=N-num(s);
+  const foot=s.done?`<div class="lt-dn">${ok(24,2.6)}<div>Marked done<small>${esc(s.done.by)} at ${T(s.done.at)}</small></div></div>`:sk==="mi"?`<div class="lt-dn no">${X(20)}<div>Never marked done<small>${left?`${left} ${left===1?"item was":"items were"} missed`:"Every item was checked"}</small></div></div>`:"";
+  const td=(d,c,no)=>{const k=kind(d);return c?`<td class="y"><b>${esc(c.by)}</b><small>${T(c.at)}</small></td>`:k==="mi"||k==="ok"?`<td class="m"><b>${no}</b></td>`:`<td${d.day===g.today?' class="t"':""}></td>`};
+  const grid=`<table class="lt-t"><tr><td style="background:none"></td>${g.days.map(d=>`<th scope="col"${d.day===g.today?' class="t"':""}>${wd(d.day)}<small>${+d.day.slice(5,7)}/${+d.day.slice(8)}</small></th>`).join("")}</tr>${g.items.map(i=>`<tr><th scope="row">${esc(i.label)}</th>${g.days.map(d=>td(d,d.items[i.id],"Missed")).join("")}</tr>`).join("")}<tr><th scope="row"><b>Marked done</b></th>${g.days.map(d=>td(d,d.done,"Not done")).join("")}</tr></table>`;
+  return w(`${nav}<div class="lt-ph">${strip}${rows}${foot}</div>${grid}`)}
+let askT=0;
+function click(e){
+  const b=e.target.closest("button");if(!b||b.disabled)return;const x=b.dataset,d=S.d;
+  if("x" in x)return shut();if("back" in x){S.view="list";S.log=null;S.err="";draw();return void refresh()}
+  if("log" in x)return void openLog();if("w" in x)return void openLog(x.w);if("s" in x){S.sel=x.s;return draw()}
+  if("go" in x)return save("/done",{day:d.day,on:true},"*");if("u" in x)return save("/done",{day:d.day,on:false},"*");
+  if(!x.i)return;clearTimeout(askT);
+  if(d.items[x.i]&&S.ask!==x.i){S.ask=x.i;askT=setTimeout(()=>{S.ask="";draw()},4e3);return draw()}
+  save("/item",{day:d.day,item:x.i,on:!d.items[x.i]},x.i)}
+document.addEventListener("keydown",e=>{if(!S.ov)return;
+  if(e.key==="Escape"){e.stopPropagation();shut()}
+  else if(e.key==="Tab"){const f=[...S.ov.querySelectorAll("button:not(:disabled)")].filter(b=>b.offsetParent),i=f.indexOf(document.activeElement);if(i<0||e.shiftKey&&i===0||!e.shiftKey&&i===f.length-1){e.preventDefault();f[e.shiftKey?f.length-1:0]?.focus()}}},true);
+/* other supervisors' checks: every 10 s while the list is open, every minute otherwise, and right at midnight */
+setInterval(()=>{if(document.hidden||S.busy.size||!S.ov&&!row())return;if(lgNow()!==S.lg||Date.now()-S.at>(S.view==="list"?1e4:6e4)||S.d&&S.d.day!==nyDay()&&Date.now()-S.at>5e3)refresh()},2500);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden&&row()&&!S.busy.size)refresh()});
+addEventListener("hashchange",()=>{if(S.ov)shut()});
+let q=0;new MutationObserver(()=>{if(q)return;q=requestAnimationFrame(()=>{q=0;const r=row();if(!r)return;if(lgNow()!==S.lg)refresh();else if(S.lg&&S.no!==S.lg&&!r.querySelector(".lt-b"))S.at&&Date.now()-S.at<6e4?paint():refresh()})}).observe(document.body,{childList:true,subtree:true});
 })();
 </script>
 
