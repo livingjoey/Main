@@ -25202,7 +25202,7 @@ function buildServer(db2, cfg2, opts = {}) {
 // src/hosted.ts
 import { createServer as createServer2 } from "node:http";
 import { pbkdf2Sync, randomBytes as randomBytes3, timingSafeEqual as timingSafeEqual2, createHash as createHashAi } from "node:crypto";
-import { existsSync as existsSync2, readFileSync as readFileSync2 } from "node:fs";
+import { existsSync as existsSync2, readFileSync as readFileSync2, statSync as statSync2 } from "node:fs";
 
 // src/domain/grid.ts
 var BANDS = [
@@ -25586,6 +25586,15 @@ var SECURITY_HEADERS = {
   "x-frame-options": "DENY",
   "permissions-policy": "camera=(), microphone=(), geolocation=()"
 };
+// The page and its version (Joey 2026-12-22): open apps compare the stamped version with /public/version to notice a deploy.
+var appPageNow = null;
+function appPage(file) {
+  const st = statSync2(file), key = `${file}|${st.mtimeMs}|${st.size}`;
+  if (appPageNow?.key === key) return appPageNow;
+  const text = readFileSync2(file, "utf8");
+  const v = createHashAi("sha256").update(PAGE_CSP).update(text).digest("hex").slice(0, 16);
+  return appPageNow = { key, v, html: Buffer.from(text.replace("<head>", () => `<head>\n<meta name="app-version" content="${v}">`)) };
+}
 var HOME_ICONS = {
   "/apple-touch-icon.png": ["apple-touch-icon.png", "image/png"],
   "/apple-touch-icon-precomposed.png": ["apple-touch-icon.png", "image/png"],
@@ -29554,6 +29563,7 @@ function createHostedServer(db2, opts) {
     const method = req.method ?? "GET";
     for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.setHeader(k, v);
     if (path === "/healthz") return json(res, 200, { ok: true });
+    if (method === "GET" && path === "/public/version") return json(res, 200, { v: existsSync2(opts.pagePath) ? appPage(opts.pagePath).v : null });
     if (method === "GET" && path === "/sw.js") {
       res.writeHead(200, { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-cache" });
       res.end(PUSH_SW);
@@ -29584,8 +29594,16 @@ function createHostedServer(db2, opts) {
     }
     if (method === "GET" && (path === "/" || path === "/index.html")) {
       if (!existsSync2(opts.pagePath)) return json(res, 500, { error: "The web app has not been built. Run npm run build:web." });
-      res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache", "content-security-policy": PAGE_CSP });
-      res.end(readFileSync2(opts.pagePath));
+      const page = appPage(opts.pagePath);
+      const head = { "cache-control": "no-cache", etag: `"${page.v}"`, "content-security-policy": PAGE_CSP };
+      // Always asks the server first (no-cache); an unchanged page answers 304 instead of sending 2 MB again.
+      if (String(req.headers["if-none-match"] ?? "").split(",").some((t) => t.trim().replace(/^W\//, "") === head.etag)) {
+        res.writeHead(304, head);
+        res.end();
+        return;
+      }
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8", ...head });
+      res.end(page.html);
       return;
     }
     if (path.startsWith("/api/") && opts.api) {
