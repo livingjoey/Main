@@ -29468,6 +29468,210 @@ var GI_LISTS = { "tops-a": "Tops Type A (Men's)", "tops-b": "Tops Type B (Women'
 var GI_SPEC = ["Sunglasses", "Specialty Fins"];
 var GI_TOPS = ["Long Sleeves", "Short Sleeves", "Collared Shirt"], GI_TOPU = ["Blue Thin Hoodie", "Blue Thick Hoodie", "Rash Guard"];
 var GI_GEAR = ["Back Packs", "Sling/Action Packs", "Binoculars", "Wetsuits", "Goggles", "Mask/Snorkel", "Fins"];
+// ---------- Medical Training (Joey 2026-12-22): Training > Medical Training ----------
+// Library of quizzes and scenarios in admin-made subcategories, assigned to LG guards with an optional due date.
+// Quizzes are taken in the guard's Training Log and scored here. Scenarios are run in person: a B unit signs with
+// their own PIN on the guard's phone, or an admin records it on the Results tab.
+// Right answers never go to guards. "Start over" sets since_try, so older tries stop counting but are kept.
+var mtrReady = /* @__PURE__ */ new WeakSet();
+function mtrTable(db2) {
+  if (mtrReady.has(db2)) return;
+  db2.exec(`
+CREATE TABLE IF NOT EXISTS medtrain_subs (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, name TEXT NOT NULL, pos INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS medtrain_items (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, sub INTEGER, name TEXT NOT NULL, body TEXT NOT NULL, rev INTEGER NOT NULL DEFAULT 1, off INTEGER NOT NULL DEFAULT 0, updated_by TEXT, updated_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS medtrain_assigns (item INTEGER NOT NULL, pid TEXT NOT NULL, due TEXT, since_try INTEGER NOT NULL DEFAULT 0, off INTEGER NOT NULL DEFAULT 0, by TEXT, at TEXT NOT NULL, PRIMARY KEY (item, pid));
+CREATE TABLE IF NOT EXISTS medtrain_tries (id INTEGER PRIMARY KEY AUTOINCREMENT, item INTEGER NOT NULL, pid TEXT NOT NULL, passed INTEGER NOT NULL, score INTEGER, detail TEXT NOT NULL, instructor TEXT, note TEXT, by TEXT, day TEXT NOT NULL, at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS medtrain_tries_ip ON medtrain_tries (item, pid);`);
+  mtrReady.add(db2);
+}
+var mtrTxt = (v, n) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, n);
+var mtrLong = (v, n) => String(v ?? "").replace(/\r\n?/g, "\n").trim().slice(0, n);
+var mtrKind = (k) => { if (k !== "quiz" && k !== "scenario") throw new HttpErr(400, "Pick quizzes or scenarios."); return k; };
+var mtrLg = (p) => String(p?.lgNumber ?? "").toUpperCase();
+var mtrIsB = (p) => /^B\d/i.test(mtrLg(p));
+var mtrGuards = (db2) => gpPeople(db2).filter((p) => p.active !== false && mtrLg(p) && !mtrIsB(p));
+var mtrRow = (r) => ({ id: r.id, kind: r.kind, sub: r.sub ?? null, name: r.name, rev: r.rev, off: !!r.off, by: r.updated_by, at: r.updated_at, ...JSON.parse(r.body) });
+function mtrItem(db2, id, kind) {
+  const r = get(db2, "SELECT * FROM medtrain_items WHERE id = ?", Number(id) || 0);
+  if (!r || r.off || kind && r.kind !== kind) throw new HttpErr(404, "That one isn't in the library anymore. Reload the page.");
+  return mtrRow(r);
+}
+// Where each assignment stands: passed once any counted try passed; score = best counted score.
+function mtrStand(db2, where = "", ...args) {
+  return all(db2, `SELECT a.item, a.pid, a.due, a.by, a.at, COUNT(t.id) AS tries, MAX(t.passed) AS passed, MAX(t.score) AS score, MAX(t.id) AS last
+    FROM medtrain_assigns a JOIN medtrain_items i ON i.id = a.item AND i.off = 0
+    LEFT JOIN medtrain_tries t ON t.item = a.item AND t.pid = a.pid AND t.id > a.since_try
+    WHERE a.off = 0 ${where} GROUP BY a.item, a.pid`, ...args).map((a) => {
+    const t = a.last ? get(db2, "SELECT day, instructor FROM medtrain_tries WHERE id = ?", a.last) : null;
+    return { item: a.item, pid: a.pid, due: a.due || null, by: a.by, tries: a.tries, state: !a.tries ? "no" : a.passed ? "ok" : "redo", score: a.score ?? null, day: t?.day ?? null, instructor: t?.instructor ?? null };
+  });
+}
+function mtrBody(kind, b) {
+  if (kind === "quiz") {
+    const pass = Math.round(Number(b.pass));
+    if (!(pass >= 1 && pass <= 100)) throw new HttpErr(400, "The pass mark has to be between 1 and 100.");
+    const src = Array.isArray(b.questions) ? b.questions : [];
+    if (!src.length) throw new HttpErr(400, "Add at least one question.");
+    if (src.length > 100) throw new HttpErr(400, "Up to 100 questions in one quiz.");
+    const questions = src.map((x, i) => {
+      const q = mtrLong(x?.q, 600), raw = (Array.isArray(x?.answers) ? x.answers : []).slice(0, 8).map((a) => mtrTxt(a, 300)), right = Number(x?.right);
+      if (!q) throw new HttpErr(400, `Question ${i + 1} is empty.`);
+      if (!raw[right]) throw new HttpErr(400, `Mark the right answer for question ${i + 1}.`);
+      const answers = raw.filter(Boolean);
+      if (answers.length < 2) throw new HttpErr(400, `Question ${i + 1} needs at least two answers.`);
+      if (new Set(answers.map((a) => a.toLowerCase())).size !== answers.length) throw new HttpErr(400, `Question ${i + 1} has the same answer twice.`);
+      return { q, answers, right: raw.slice(0, right).filter(Boolean).length };
+    });
+    return { pass, questions };
+  }
+  const steps = (Array.isArray(b.steps) ? b.steps : []).map((x) => mtrTxt(x, 300)).filter(Boolean);
+  if (!steps.length) throw new HttpErr(400, "Add at least one step.");
+  if (steps.length > 60) throw new HttpErr(400, "Up to 60 steps in one scenario.");
+  return { scene: mtrLong(b.scene, 4e3), steps };
+}
+function mtrState(db2) {
+  const ok = new Set(mtrGuards(db2).map((p) => gpKey(p)));
+  return {
+    today: beachToday(),
+    subs: all(db2, "SELECT id, kind, name FROM medtrain_subs ORDER BY pos, id"),
+    items: all(db2, "SELECT * FROM medtrain_items ORDER BY name COLLATE NOCASE, id").map(mtrRow),
+    assigns: mtrStand(db2).filter((a) => ok.has(a.pid))
+  };
+}
+function mtrAssigned(db2, item, pid) {
+  const a = get(db2, "SELECT * FROM medtrain_assigns WHERE item = ? AND pid = ? AND off = 0", item, pid);
+  if (!a) throw new HttpErr(409, "That isn't assigned to this guard anymore. Reload the page.");
+  return a;
+}
+// A scenario result: passed only when every step was checked.
+function mtrRunSave(db2, it, pid, b, instructor, by) {
+  mtrAssigned(db2, it.id, pid);
+  if (Number(b.rev) !== it.rev) throw new HttpErr(409, "This scenario was just changed. Reload the page and check it again.");
+  const done = new Set((Array.isArray(b.done) ? b.done : []).map(Number)), detail = it.steps.map((s, i) => ({ s, ok: done.has(i) }));
+  const passed = detail.every((x) => x.ok);
+  run(db2, "INSERT INTO medtrain_tries (item, pid, passed, score, detail, instructor, note, by, day, at) VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, ?)", it.id, pid, passed ? 1 : 0, JSON.stringify(detail), instructor, mtrLong(b.note, 600) || null, by, beachToday(), (/* @__PURE__ */ new Date()).toISOString());
+  return passed;
+}
+function mtrInstructor(db2, id) {
+  const p = gpPersonByLg(db2, normaliseId(String(id ?? "").slice(0, 12)));
+  if (!p || !mtrIsB(p)) throw new HttpErr(400, "Select the instructor.");
+  return p;
+}
+async function mtrAdmin(res, path, url, db2, me, method, req) {
+  mtrTable(db2);
+  const nc = { "cache-control": "no-store" }, who = String(me.identifier ?? "").slice(0, 40), now = (/* @__PURE__ */ new Date()).toISOString();
+  if (method === "GET") {
+    if (path === "/store/medtrain") return json(res, 200, mtrState(db2), nc);
+    if (path === "/store/medtrain/tries") {
+      const item = Number(url.searchParams.get("item")) || 0, pid = String(url.searchParams.get("pid") ?? "");
+      if (!mtrGuards(db2).some((p) => gpKey(p) === pid)) throw new HttpErr(404, "That guard isn't in Personnel anymore.");
+      const since = get(db2, "SELECT since_try FROM medtrain_assigns WHERE item = ? AND pid = ?", item, pid)?.since_try ?? 0;
+      return json(res, 200, { tries: all(db2, "SELECT * FROM medtrain_tries WHERE item = ? AND pid = ? ORDER BY id DESC LIMIT 100", item, pid).map((t) => ({ id: t.id, passed: !!t.passed, score: t.score, detail: JSON.parse(t.detail), instructor: t.instructor, note: t.note, by: t.by, day: t.day, old: t.id <= since })) }, nc);
+    }
+    throw new HttpErr(404, "Not found.");
+  }
+  if (method !== "POST") throw new HttpErr(405, "Method not allowed.");
+  const b = await body(req);
+  const out = (extra = {}) => json(res, 200, { ...mtrState(db2), ...extra }, nc);
+  const sub = (id) => { const r = get(db2, "SELECT * FROM medtrain_subs WHERE id = ?", Number(id) || 0); if (!r) throw new HttpErr(404, "That subcategory was removed. Reload the page."); return r; };
+  if (path === "/store/medtrain/sub") {
+    const name = mtrTxt(b.name, 60), old = b.id ? sub(b.id) : null, kind = old ? old.kind : mtrKind(b.kind);
+    if (!name) throw new HttpErr(400, "Type a name for the subcategory.");
+    if (all(db2, "SELECT id, name FROM medtrain_subs WHERE kind = ?", kind).some((r) => r.id !== old?.id && r.name.toLowerCase() === name.toLowerCase())) throw new HttpErr(409, `There's already a subcategory named ${name}.`);
+    if (old) run(db2, "UPDATE medtrain_subs SET name = ? WHERE id = ?", name, old.id);
+    else run(db2, "INSERT INTO medtrain_subs (kind, name, pos) VALUES (?, ?, (SELECT COALESCE(MAX(pos), 0) + 1 FROM medtrain_subs))", kind, name);
+    return out();
+  }
+  if (path === "/store/medtrain/sub/move") {
+    const r = sub(b.id), l = all(db2, "SELECT id FROM medtrain_subs WHERE kind = ? ORDER BY pos, id", r.kind).map((x) => x.id), i = l.indexOf(r.id), j = i + (Number(b.dir) < 0 ? -1 : 1);
+    if (j >= 0 && j < l.length) { [l[i], l[j]] = [l[j], l[i]]; tx(db2, () => l.forEach((id, k) => run(db2, "UPDATE medtrain_subs SET pos = ? WHERE id = ?", k + 1, id))); }
+    return out();
+  }
+  if (path === "/store/medtrain/sub/remove") {
+    const r = sub(b.id);
+    tx(db2, () => { run(db2, "UPDATE medtrain_items SET sub = NULL WHERE sub = ?", r.id); run(db2, "DELETE FROM medtrain_subs WHERE id = ?", r.id); });
+    return out();
+  }
+  if (path === "/store/medtrain/item") {
+    const old = b.id ? mtrItem(db2, b.id) : null, kind = old ? old.kind : mtrKind(b.kind), name = mtrTxt(b.name, 80);
+    if (!name) throw new HttpErr(400, `Type a name for the ${kind}.`);
+    const sid = b.sub ? sub(b.sub) : null;
+    if (sid && sid.kind !== kind) throw new HttpErr(400, "Pick a subcategory from the list.");
+    if (old && Number(b.rev) !== old.rev) throw new HttpErr(409, `${old.by} changed this ${kind} while you were editing. Close this window and open it again to see their version.`);
+    const doc = JSON.stringify(mtrBody(kind, b));
+    let id = old?.id;
+    if (old) run(db2, "UPDATE medtrain_items SET sub = ?, name = ?, body = ?, rev = rev + 1, updated_by = ?, updated_at = ? WHERE id = ?", sid?.id ?? null, name, doc, who, now, old.id);
+    else id = run(db2, "INSERT INTO medtrain_items (kind, sub, name, body, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, ?)", kind, sid?.id ?? null, name, doc, who, now).lastId;
+    return out({ saved: id });
+  }
+  if (path === "/store/medtrain/item/off") {
+    const r = get(db2, "SELECT id FROM medtrain_items WHERE id = ?", Number(b.id) || 0);
+    if (!r) throw new HttpErr(404, "That one isn't in the library anymore. Reload the page.");
+    run(db2, "UPDATE medtrain_items SET off = ? WHERE id = ?", b.off === false ? 0 : 1, r.id);
+    return out();
+  }
+  if (path === "/store/medtrain/assign") {
+    // add = guards to assign (or keep, with this due date); remove = guards to take off. Results are kept if they're assigned again.
+    const it = mtrItem(db2, b.item), ok = new Set(mtrGuards(db2).map((p) => gpKey(p))), ids = (v) => [...new Set((Array.isArray(v) ? v : []).map(String))].slice(0, 500);
+    const add = ids(b.add), remove = ids(b.remove), due = String(b.due ?? "");
+    if (due && (!/^20\d\d-\d\d-\d\d$/.test(due) || Number.isNaN(Date.parse(due)) || new Date(due).toISOString().slice(0, 10) !== due)) throw new HttpErr(400, "Pick a full due date, or leave it empty.");
+    if (!add.length && !remove.length) throw new HttpErr(400, "Pick at least one guard.");
+    if (add.some((p) => !ok.has(p))) throw new HttpErr(409, "One of those guards isn't active in Personnel anymore. Reload the page.");
+    tx(db2, () => {
+      for (const p of remove) run(db2, "UPDATE medtrain_assigns SET off = 1 WHERE item = ? AND pid = ?", it.id, p);
+      for (const p of add) run(db2, "INSERT INTO medtrain_assigns (item, pid, due, by, at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (item, pid) DO UPDATE SET due = excluded.due, off = 0, by = excluded.by, at = excluded.at", it.id, p, due || null, who, now);
+    });
+    return out();
+  }
+  if (path === "/store/medtrain/restart") {
+    const it = mtrItem(db2, b.item), pid = String(b.pid ?? "");
+    mtrAssigned(db2, it.id, pid);
+    run(db2, "UPDATE medtrain_assigns SET since_try = (SELECT COALESCE(MAX(id), 0) FROM medtrain_tries) WHERE item = ? AND pid = ?", it.id, pid);
+    return out();
+  }
+  if (path === "/store/medtrain/record") {
+    const it = mtrItem(db2, b.item, "scenario"), pid = String(b.pid ?? "");
+    if (!mtrGuards(db2).some((p) => gpKey(p) === pid)) throw new HttpErr(409, "That guard isn't active in Personnel anymore.");
+    const passed = mtrRunSave(db2, it, pid, b, mtrLg(mtrInstructor(db2, b.instructor)), who);
+    return out({ passed });
+  }
+  throw new HttpErr(404, "Not found.");
+}
+// Guard side. gid is the signed-in guard (their PIN was checked for this number).
+async function mtrPublic(res, path, db2, req, method, gid) {
+  mtrTable(db2);
+  const nc = { "cache-control": "no-store" }, me = gpPersonByLg(db2, gid);
+  if (!me) throw new HttpErr(404, "We couldn't find that ID.");
+  const pid = gpKey(me), b = method === "POST" ? await body(req) : {};
+  const mine = () => {
+    const subs = new Map(all(db2, "SELECT id, name FROM medtrain_subs").map((r) => [r.id, r.name]));
+    const items = (mtrIsB(me) ? [] : mtrStand(db2, "AND a.pid = ?", pid)).map((a) => {
+      const it = mtrItem(db2, a.item), st = { id: it.id, kind: it.kind, rev: it.rev, name: it.name, sub: subs.get(it.sub) ?? "", due: a.due, state: a.state, score: a.score, tries: a.tries, day: a.day, instructor: a.instructor };
+      return it.kind === "quiz" ? { ...st, pass: it.pass, questions: it.questions.map((q) => ({ q: q.q, answers: q.answers })) } : { ...st, scene: it.scene, steps: it.steps };
+    }).sort((x, y2) => (x.due ?? "9999").localeCompare(y2.due ?? "9999") || x.name.localeCompare(y2.name));
+    return { today: beachToday(), items };
+  };
+  if (method === "GET") return json(res, 200, mine(), nc);
+  if (path === "/public/training/medical/quiz") {
+    const it = mtrItem(db2, b.item, "quiz"), a = mtrAssigned(db2, it.id, pid);
+    if (Number(b.rev) !== it.rev) throw new HttpErr(409, "This quiz was just changed. Go back and start it again.");
+    if (get(db2, "SELECT id FROM medtrain_tries WHERE item = ? AND pid = ? AND passed = 1 AND id > ?", it.id, pid, a.since_try)) throw new HttpErr(409, "You already passed this quiz.");
+    const picks = Array.isArray(b.answers) ? b.answers : [];
+    if (picks.length !== it.questions.length || picks.some((p, i) => !Number.isInteger(p) || !it.questions[i].answers[p])) throw new HttpErr(400, "Answer every question first.");
+    const detail = it.questions.map((q, i) => ({ q: q.q, a: q.answers[picks[i]], ok: picks[i] === q.right })), right = detail.filter((x) => x.ok).length;
+    // Pass on the exact share, not the rounded one shown (79.6% is not 80%).
+    const passed = right * 100 >= it.pass * detail.length, score = Math.floor(right * 100 / detail.length);
+    run(db2, "INSERT INTO medtrain_tries (item, pid, passed, score, detail, by, day, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", it.id, pid, passed ? 1 : 0, score, JSON.stringify(detail), gid, beachToday(), (/* @__PURE__ */ new Date()).toISOString());
+    return json(res, 200, { ...mine(), result: { passed, score, right, total: detail.length, missed: detail.flatMap((x, i) => x.ok ? [] : [i]) } }, nc);
+  }
+  if (path === "/public/training/medical/signoff") {
+    const it = mtrItem(db2, b.item, "scenario"), ins = mtrInstructor(db2, b.instructor);
+    gpVerify(db2, mtrLg(ins), b.pin);
+    const passed = mtrRunSave(db2, it, pid, b, mtrLg(ins), mtrLg(ins));
+    return json(res, 200, { ...mine(), passed }, nc);
+  }
+  throw new HttpErr(404, "Not found.");
+}
 var giReady = /* @__PURE__ */ new WeakSet();
 function giTable(db2) {
   if (giReady.has(db2)) return;
@@ -29917,6 +30121,13 @@ function arCollect(db2, from, to) {
   const byDay = (a, b) => a.date.localeCompare(b.date) || a.at.replace(" ", "T").localeCompare(b.at.replace(" ", "T"));
   D.trainingPhysical.sort(byDay); D.trainingSkills.sort(byDay);
   D.trainingNotes = notes("trainingnotes-");
+  // Medical Training: every quiz try and scenario sign-off, plus the library as it is now
+  arTry(() => mtrTable(db2), null);
+  const mtSub = new Map(arTry(() => all(db2, "SELECT id, name FROM medtrain_subs"), []).map((r) => [r.id, r.name]));
+  const mtItems = arTry(() => all(db2, "SELECT * FROM medtrain_items ORDER BY kind, id").map(mtrRow), []), mtBy = new Map(mtItems.map((x) => [x.id, x]));
+  const mtWho = new Map(people.map((p) => [gpKey(p), p]));
+  D.medicalResults = arTry(() => all(db2, "SELECT * FROM medtrain_tries WHERE day >= ? AND day <= ? ORDER BY id", from, to), []).map((r) => { const it = mtBy.get(r.item), p = mtWho.get(r.pid); return { date: r.day, at: arStr(r.at), guard: arStr(p?.lgNumber), name: arStr(p?.name), type: arStr(it?.kind), subcategory: arStr(mtSub.get(it?.sub)), title: arStr(it?.name), result: r.passed ? "Passed" : "Redo", score: r.score ?? "", instructor: arStr(r.instructor), note: arStr(r.note), missed: JSON.parse(r.detail).filter((x) => !x.ok).map((x) => x.q ?? x.s).join("; ") }; });
+  D.medicalLibrary = mtItems.map((x) => ({ type: x.kind, subcategory: arStr(mtSub.get(x.sub)), title: x.name, inLibrary: x.off ? "no" : "yes", passMark: x.pass ?? "", scene: arStr(x.scene), content: x.kind === "quiz" ? x.questions.map((q, i) => `${i + 1}. ${q.q} [${q.answers.map((a, k) => k === q.right ? `*${a}` : a).join(" | ")}]`).join("\n") : x.steps.map((t, i) => `${i + 1}. ${t}`).join("\n") }));
   // Push alerts
   const plog = arTry(() => all(db2, "SELECT id, at, day, type, title, body, url, by FROM push_log WHERE day >= ? AND day <= ? ORDER BY id", from, to), []);
   const deliv = plog.length ? arTry(() => all(db2, `SELECT log_id, guard, status, opened_at FROM push_deliv WHERE log_id IN (${plog.map(() => "?").join(",")})`, ...plog.map((r) => r.id)), []) : [];
@@ -29951,11 +30162,11 @@ var AR_FILES = [
   ["daily", "daily", "daily-changes.csv"], ["swaps", "swaps", "shift-swaps.csv"], ["timeoff", "timeOff", "time-off.csv"], ["timeoff", "requests", "time-off-requests.csv"],
   ["overtime", "overtime", "overtime.csv"], ["fleet", "fleetAssets", "fleet/assets.csv"], ["fleet", "fleetLog", "fleet/change-log.csv"], ["fleet", "fleetNotes", "fleet/notes.csv"],
   ["watchtower", "wtSends", "watchtower-sends.csv"], ["watchtower", "logStreaks", "log-streaks.csv"], ["cleaning", "cleaning", "cleaning-log.csv"],
-  ["training", "trainingPhysical", "training/physical.csv"], ["training", "trainingSkills", "training/skills.csv"], ["training", "trainingNotes", "training/notes.csv"],
+  ["training", "trainingPhysical", "training/physical.csv"], ["training", "trainingSkills", "training/skills.csv"], ["training", "trainingNotes", "training/notes.csv"], ["training", "medicalResults", "training/medical-results.csv"], ["training", "medicalLibrary", "training/medical-library.csv"],
   ["push", "pushAlerts", "push-alerts.csv"], ["push", "pushDeliveries", "push-deliveries.csv"], ["personnel", "personnel", "personnel.csv"], ["personnel", "certRecords", "certifications.csv"],
   ["timecard", "timecardWeeks", "timecard-audit/weeks.csv"], ["timecard", "timecardDays", "timecard-audit/days.csv"]
 ];
-var AR_STATE = /* @__PURE__ */ new Set(["fleetAssets", "personnel", "certRecords"]);
+var AR_STATE = /* @__PURE__ */ new Set(["fleetAssets", "personnel", "certRecords", "medicalLibrary"]);
 // Columns that start with $ are pay: left out unless the admin ticks "Include pay rates".
 function arCsv(rows, pay) {
   const cols = [];
@@ -30436,7 +30647,7 @@ function createHostedServer(db2, opts) {
         return json(res, 502, { error: "Conditions are unavailable right now." }, { "cache-control": "no-store" });
       }
     }
-    if ((path === "/public/schedule" || path === "/public/agency" || path === "/public/week" || path === "/public/training" || path === "/public/training/captain" || path === "/public/training/history" || path === "/public/watchtower/form" || path === "/public/watchtower/options" || path === "/public/watchtower/crew" || path === "/public/watchtower/last" || path === "/public/watchtower/fleet" || path === "/public/watchtower/me") && method === "GET" || path === "/public/pin" && method === "GET" || path.startsWith("/public/push/") && (method === "GET" || method === "POST") || (path === "/public/tor" || path === "/public/tor/new" || path === "/public/tor/cancel") && (method === "GET" || method === "POST") || path === "/public/gear" && method === "GET" || path === "/public/gear/sign" && method === "POST" || (path === "/public/ltcheck" || path === "/public/ltcheck/staffing" || path === "/public/ltcheck/callon" || path === "/public/ltcheck/log" || path === "/public/ltcheck/report") && method === "GET" || /^\/public\/ltcheck\/(item|done)$/.test(path) && method === "POST" || path === "/public/missing" && method === "GET" || /^\/public\/missing\/(report|update|found|reopen|close|remind|incident|logmark)$/.test(path) && method === "POST" || (path === "/public/training/log" || path === "/public/training/skill" || path === "/public/training/undo" || path === "/public/watchtower/send" || path === "/public/watchtower/dispute" || path === "/public/streak" || path === "/public/pin/setup") && method === "POST") {
+    if ((path === "/public/schedule" || path === "/public/agency" || path === "/public/week" || path === "/public/training" || path === "/public/training/captain" || path === "/public/training/history" || path === "/public/training/medical" || path === "/public/watchtower/form" || path === "/public/watchtower/options" || path === "/public/watchtower/crew" || path === "/public/watchtower/last" || path === "/public/watchtower/fleet" || path === "/public/watchtower/me") && method === "GET" || path === "/public/pin" && method === "GET" || path.startsWith("/public/push/") && (method === "GET" || method === "POST") || (path === "/public/tor" || path === "/public/tor/new" || path === "/public/tor/cancel") && (method === "GET" || method === "POST") || path === "/public/gear" && method === "GET" || path === "/public/gear/sign" && method === "POST" || (path === "/public/ltcheck" || path === "/public/ltcheck/staffing" || path === "/public/ltcheck/callon" || path === "/public/ltcheck/log" || path === "/public/ltcheck/report") && method === "GET" || /^\/public\/ltcheck\/(item|done)$/.test(path) && method === "POST" || path === "/public/missing" && method === "GET" || /^\/public\/missing\/(report|update|found|reopen|close|remind|incident|logmark)$/.test(path) && method === "POST" || (path === "/public/training/log" || path === "/public/training/skill" || path === "/public/training/medical/quiz" || path === "/public/training/medical/signoff" || path === "/public/training/undo" || path === "/public/watchtower/send" || path === "/public/watchtower/dispute" || path === "/public/streak" || path === "/public/pin/setup") && method === "POST") {
       if (method === "POST" && req.headers["x-requested-with"] !== "bps") throw new HttpErr(403, "Request refused.");
       const ip = String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "").split(",").pop().trim();
       const now = Date.now();
@@ -30486,6 +30697,7 @@ function createHostedServer(db2, opts) {
         // Training Log (guard side): workout types + this week's points for one guard; + button logs points.
         const tr = readDoc(db2, "config", "training") ?? {};
         if (tr.enabled !== true) return json(res, 403, { error: "The Training Log is coming soon.", off: true }, { "cache-control": "no-store" });
+        if (path.startsWith("/public/training/medical")) return mtrPublic(res, path, db2, req, method, normaliseId(String(req.headers["x-guard-id"] ?? url.searchParams.get("id") ?? "").slice(0, 12)));
         const types = Array.isArray(tr.types) ? tr.types.map((x) => ({ id: String(x.id ?? ""), cat: ["land", "swim", "paddle"].includes(x.cat) ? x.cat : "land", desc: String(x.desc ?? "").slice(0, 2e3), name: String(x.name ?? ""), points: Math.max(1, Math.min(100, Number(x.points) || 1)), max: Math.max(1, Math.min(1000, Number(x.max) || 1)) })) : null;
         const b2 = method === "POST" ? await body(req) : {};
         const gid = normaliseId(String((method === "POST" ? b2.id : url.searchParams.get("id")) ?? "").slice(0, 12));
@@ -30714,6 +30926,7 @@ function createHostedServer(db2, opts) {
     if (path.startsWith("/store/claude/")) return claudeRoute(res, path, method, { db2, me, req });
     if (path === "/store/projects" || path.startsWith("/store/projects/")) return pjRoute(res, path, url, db2, me, method, req);
     if (path === "/store/guard-pins" || path.startsWith("/store/guard-pins/")) return gpAdminRoute(res, path, db2, me, method, req);
+    if (path === "/store/medtrain" || path.startsWith("/store/medtrain/")) return mtrAdmin(res, path, url, db2, me, method, req);
     if (path === "/store/gear" || path.startsWith("/store/gear/")) return giAdmin(res, path, url, db2, me, method, req);
     if (path === "/store/tor" || path.startsWith("/store/tor/")) return torAdmin(res, path, url, db2, me, method, req);
     if (path.startsWith("/store/push/")) return pushAdmin(res, path, url, db2, me, method, req);
