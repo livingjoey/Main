@@ -29179,6 +29179,48 @@ function leadStaff(db2, date) {
   for (const c of extra) c.personnelId != null && onIds.add(String(c.personnelId));
   return { date, published: true, onDuty: onIds.size, changes: dc.length + moved.size, groups };
 }
+// Call on (Joey 2026-12-22): what a supervisor reads to ECC, opened from the "Daily Roster (ECC)" item. Stands in service
+// (open with a guard on them), then squads and vessels with a crew, then Beach units (B units on today's schedule) by number.
+// The week's entries already hold today's moves. Guards sick all day are left out, and Sick / Out takes guards off their post.
+var CALL_DOWN = { out: "Out of service", shop: "In the shop", pickup: "Ready for pickup" };
+function callOn(db2) {
+  const date = beachToday(), at = (/* @__PURE__ */ new Date()).toISOString();
+  const docs = (c) => all(db2, "SELECT data FROM app_docs WHERE collection = ? AND data IS NOT NULL", c).map((r) => JSON.parse(r.data));
+  const w = readDoc(db2, "weeks", weekStartOf(date));
+  if (!w || w.status !== "published") return { date, at, published: false, stands: [], off: [], units: [], beach: [] };
+  const lgs = new Map(docs("personnel").map((p) => [String(p.id), String(p.lgNumber ?? "").toUpperCase()]));
+  const dc = Object.values(w.dailyChanges ?? {}).filter((c) => c && c.date === date);
+  const gone = new Set(dc.filter((c) => c.kind === "sick" && c.whole !== false).map((c) => String(c.personnelId)));
+  const onSlot = /* @__PURE__ */ new Map();
+  for (const e of Object.values(w.entries ?? {})) {
+    if (!e || e.date !== date || gone.has(String(e.personnelId)) || !lgs.get(String(e.personnelId))) continue;
+    const k = String(e.slotId);
+    onSlot.set(k, [...onSlot.get(k) ?? [], lgs.get(String(e.personnelId))]);
+  }
+  const posts = docs("assignments").filter((a) => a.active !== false && (!a.dayOnly || a.dayOnly === date)).sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0)).map((a) => {
+    const label = wtStr(a.displayName || a.short || a.code || "", 60), set = w.dayStatus?.[`${a.id}|${date}`];
+    return { kind: a.kind, label, n: label.match(/(\d+)\s*$/)?.[1] ?? label, set, open: typeof set === "boolean" ? set : a.openByDefault !== false, names: [a.displayName, a.short, a.code], guards: [...new Set((Array.isArray(a.slots) ? a.slots : []).flatMap((sl) => onSlot.get(String(sl.id)) ?? []))] };
+  });
+  const num = (a, b) => String(a).localeCompare(String(b), void 0, { numeric: true });
+  // A guard on a stand puts it in service unless it was closed for today. Open with nobody on it is shown as a warning.
+  const all2 = posts.filter((a) => a.kind === "stand").sort((a, b) => num(a.n, b.n)), up = (a) => a.set !== false && (a.open || a.guards.length > 0);
+  const flat = (v) => String(v ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  let fleet = [];
+  try { fleet = wtFleetList(db2); } catch {}
+  const units = ["medical", "boat", "pwc"].flatMap((k) => posts.filter((a) => a.kind === k && a.guards.length).sort((a, b) => num(a.n, b.n))).map((a) => {
+    const names = a.names.map(flat).filter(Boolean);
+    return { label: a.label, guards: a.guards, warn: CALL_DOWN[fleet.find((x) => names.includes(flat(x.unit)))?.status] ?? "" };
+  });
+  const beach = /* @__PURE__ */ new Map();
+  const add = (id, where) => { if (/^B\d/.test(id)) beach.set(id, [.../* @__PURE__ */ new Set([...beach.get(id) ?? [], ...where ? [where] : []])]); };
+  for (const a of [...posts.filter((x) => x.kind !== "stand"), ...all2]) for (const id of a.guards) add(id, a.label);
+  for (const c of dc) if (c.kind === "extra" && !gone.has(String(c.personnelId))) add(lgs.get(String(c.personnelId)) ?? "", wtStr(c.where ?? "", 60) || "Extra");
+  return {
+    date, at, published: true,
+    stands: all2.filter(up).map((a) => ({ n: a.n, guards: a.guards })), off: all2.filter((a) => !up(a)).map((a) => a.n),
+    units, beach: [...beach].sort((a, b) => num(a[0], b[0])).map(([id, where]) => ({ n: id.slice(1), where }))
+  };
+}
 var ltReady = /* @__PURE__ */ new WeakSet();
 function ltTable(db2) {
   if (ltReady.has(db2)) return;
@@ -29201,7 +29243,7 @@ async function ltPublic(res, path, url, db2, req, method, gid) {
   const nc = { "cache-control": "no-store" };
   const me = pushIsSv(gid) ? gpPersonByLg(db2, gid) : null;
   if (!me) return json(res, 403, { error: "The LT Checklist is for supervisors only." }, nc);
-  const captain = me.captain === true, items = LT_ITEMS.map(([id, label]) => ({ id, label, form: Object.hasOwn(LT_FORMS, id), ...LT_FORMS[id]?.report ? { report: true } : {} }));
+  const captain = me.captain === true, items = LT_ITEMS.map(([id, label]) => ({ id, label, form: Object.hasOwn(LT_FORMS, id), ...id === "roster" ? { call: true } : {}, ...LT_FORMS[id]?.report ? { report: true } : {} }));
   if (method === "GET") wtPullKick(db2);
   if (path === "/public/ltcheck/report") {
     if (!captain) return json(res, 403, { error: "Reports in the weekly log need Captain Privileges." }, nc);
@@ -29214,6 +29256,7 @@ async function ltPublic(res, path, url, db2, req, method, gid) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || Number.isNaN(Date.parse(d))) throw new HttpErr(400, "Pick a date.");
     return json(res, 200, leadStaff(db2, d), nc);
   }
+  if (path === "/public/ltcheck/callon") return json(res, 200, callOn(db2), nc);
   if (path === "/public/ltcheck/log") {
     if (!captain) return json(res, 403, { error: "The weekly log needs Captain Privileges." }, nc);
     const today2 = beachToday(), cur = weekStartOf(today2), q = String(url.searchParams.get("week") ?? "");
@@ -30335,7 +30378,7 @@ function createHostedServer(db2, opts) {
         return json(res, 502, { error: "Conditions are unavailable right now." }, { "cache-control": "no-store" });
       }
     }
-    if ((path === "/public/schedule" || path === "/public/agency" || path === "/public/week" || path === "/public/training" || path === "/public/training/captain" || path === "/public/training/history" || path === "/public/watchtower/form" || path === "/public/watchtower/options" || path === "/public/watchtower/crew" || path === "/public/watchtower/last" || path === "/public/watchtower/fleet" || path === "/public/watchtower/me") && method === "GET" || path === "/public/pin" && method === "GET" || path.startsWith("/public/push/") && (method === "GET" || method === "POST") || (path === "/public/tor" || path === "/public/tor/new" || path === "/public/tor/cancel") && (method === "GET" || method === "POST") || path === "/public/gear" && method === "GET" || path === "/public/gear/sign" && method === "POST" || (path === "/public/ltcheck" || path === "/public/ltcheck/staffing" || path === "/public/ltcheck/log" || path === "/public/ltcheck/report") && method === "GET" || /^\/public\/ltcheck\/(item|done)$/.test(path) && method === "POST" || path === "/public/missing" && method === "GET" || /^\/public\/missing\/(report|update|found|reopen|close|remind|incident|logmark)$/.test(path) && method === "POST" || (path === "/public/training/log" || path === "/public/training/skill" || path === "/public/training/undo" || path === "/public/watchtower/send" || path === "/public/watchtower/dispute" || path === "/public/streak" || path === "/public/pin/setup") && method === "POST") {
+    if ((path === "/public/schedule" || path === "/public/agency" || path === "/public/week" || path === "/public/training" || path === "/public/training/captain" || path === "/public/training/history" || path === "/public/watchtower/form" || path === "/public/watchtower/options" || path === "/public/watchtower/crew" || path === "/public/watchtower/last" || path === "/public/watchtower/fleet" || path === "/public/watchtower/me") && method === "GET" || path === "/public/pin" && method === "GET" || path.startsWith("/public/push/") && (method === "GET" || method === "POST") || (path === "/public/tor" || path === "/public/tor/new" || path === "/public/tor/cancel") && (method === "GET" || method === "POST") || path === "/public/gear" && method === "GET" || path === "/public/gear/sign" && method === "POST" || (path === "/public/ltcheck" || path === "/public/ltcheck/staffing" || path === "/public/ltcheck/callon" || path === "/public/ltcheck/log" || path === "/public/ltcheck/report") && method === "GET" || /^\/public\/ltcheck\/(item|done)$/.test(path) && method === "POST" || path === "/public/missing" && method === "GET" || /^\/public\/missing\/(report|update|found|reopen|close|remind|incident|logmark)$/.test(path) && method === "POST" || (path === "/public/training/log" || path === "/public/training/skill" || path === "/public/training/undo" || path === "/public/watchtower/send" || path === "/public/watchtower/dispute" || path === "/public/streak" || path === "/public/pin/setup") && method === "POST") {
       if (method === "POST" && req.headers["x-requested-with"] !== "bps") throw new HttpErr(403, "Request refused.");
       const ip = String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "").split(",").pop().trim();
       const now = Date.now();
