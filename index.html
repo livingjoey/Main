@@ -9365,8 +9365,9 @@ html.tor-lock{overflow:hidden}
 .ai-card .st{margin-top:9px;font-size:13.5px;font-weight:600}
 .ai-card.done{border-color:#7cc48a;background:var(--pub-bg,#e7f5e9)}.ai-card.done .st{color:var(--pub-strong,#2e7d32)}
 .ai-card.cancelled{border-color:var(--line2);background:var(--surface2)}.ai-card.cancelled .st{color:var(--muted)}
-.ai-dots{align-self:flex-start;display:flex;gap:5px;padding:12px 14px;background:var(--surface2);border-radius:14px}
+.ai-dots{align-self:flex-start;display:flex;align-items:center;gap:5px;padding:12px 14px;background:var(--surface2);border-radius:14px}
 .ai-dots i{width:7px;height:7px;border-radius:50%;background:var(--muted);animation:ai-b 1s infinite ease-in-out}.ai-dots i:nth-child(2){animation-delay:.15s}.ai-dots i:nth-child(3){animation-delay:.3s}
+.ai-dots span{font-size:13.5px;color:var(--muted);margin-left:5px;font-variant-numeric:tabular-nums}.ai-dots span:empty{display:none}.ai-dots button{border:1px solid var(--line2);background:var(--surface);color:var(--ink);border-radius:8px;height:30px;padding:0 11px;margin-left:6px;font:600 13px inherit;font-family:inherit;cursor:pointer}
 @keyframes ai-b{0%,80%,100%{opacity:.25;transform:translateY(0)}40%{opacity:1;transform:translateY(-3px)}}
 .ai-empty{color:var(--muted);font-size:14px;line-height:1.45;margin:4px 2px 2px}
 .ai-sugs{display:flex;flex-wrap:wrap;gap:7px;margin-top:4px}
@@ -9419,9 +9420,17 @@ html.tor-lock{overflow:hidden}
     flush();
     return out;
   }
-  async function call(path, body) {
-    const r = await fetch(path, body ? { method: "POST", headers: { "content-type": "application/json", "x-requested-with": "bps" }, body: JSON.stringify(body) } : {});
-    let j = null; try { j = await r.json(); } catch {}
+  // Never waits forever: gives up after `ms`, or when `ctl` is aborted (Stop, New chat).
+  async function call(path, body, { ms = 3e4, ctl = new AbortController(), late = "The hub didn't answer. Check your connection and try again." } = {}) {
+    const t = setTimeout(() => ctl.abort(new Error(late)), ms);
+    let r, j = null;
+    try {
+      r = await fetch(path, { signal: ctl.signal, ...body ? { method: "POST", headers: { "content-type": "application/json", "x-requested-with": "bps" }, body: JSON.stringify(body) } : {} });
+      try { j = await r.json(); } catch (e) { if (ctl.signal.aborted) throw e; }
+    } catch (e) {
+      if (ctl.signal.aborted) throw ctl.signal.reason;
+      throw e instanceof TypeError ? new Error("Couldn't reach the hub. Check your connection and try again.") : e;
+    } finally { clearTimeout(t); }
     if (!r.ok) throw new Error(j?.error || `Something went wrong (${r.status}).`);
     return j;
   }
@@ -9439,7 +9448,7 @@ html.tor-lock{overflow:hidden}
     d.querySelector("#ai-siri-b").onclick = () => d.querySelector(".ai-siri") ? d.querySelector(".ai-siri").remove() : siri();
     d.querySelector("#ai-cmd").onclick = () => { if (inp.value.trim()) return send(true); hint("Type or speak your changes, then tap Command."); inp.focus(); };
     d.querySelector("#ai-mic").onclick = () => S.rec ? S.rec.stop() : listen();
-    d.querySelector("#ai-new").onclick = () => { hush(); hint(""); S.pend = []; S.conv = null; d.querySelector("#ai-log").innerHTML = ""; empty(); d.querySelector("#ai-in").focus(); };
+    d.querySelector("#ai-new").onclick = () => { S.stop?.(); hush(); hint(""); S.pend = []; S.conv = null; d.querySelector("#ai-log").innerHTML = ""; empty(); d.querySelector("#ai-in").focus(); };
     const inp = d.querySelector("#ai-in");
     inp.addEventListener("input", () => { hush(); hint(""); grow(); if (!inp.value.trim()) S.spoke = false; }); // typing takes over from the mic
     inp.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } });
@@ -9498,7 +9507,7 @@ html.tor-lock{overflow:hidden}
       if (go.disabled) return;
       go.disabled = no.disabled = true; hush(); S.pend = S.pend.filter((x) => x.p.id !== p.id);
       try {
-        const r = await call("/store/claude/decide", { id: p.id, ok });
+        const r = await call("/store/claude/decide", { id: p.id, ok }, { late: "The hub didn't answer. Tap again; it can't save twice." });
         n.classList.add(r.status); n.querySelector(".acts").outerHTML = `<div class="st">${ok ? "\u2713 Saved" : "Cancelled. Nothing was saved."}</div>`;
       } catch (e) {
         go.disabled = no.disabled = false;
@@ -9558,14 +9567,26 @@ html.tor-lock{overflow:hidden}
     if (yn != null) return S.pend[S.pend.length - 1].decide(yn);
     S.pend = []; // older cards still work by tapping
     S.busy = true; S.el.querySelector("#ai-go").disabled = S.el.querySelector("#ai-mic").disabled = S.el.querySelector("#ai-cmd").disabled = true;
-    const dots = add("ai-dots", "<i></i><i></i><i></i>"); dots.setAttribute("aria-label", "Melvin is thinking");
+    const dots = add("ai-dots", `<i></i><i></i><i></i><span></span><button type="button">Stop</button>`), ctl = new AbortController(), stop = {}, t0 = Date.now();
+    const tick = setInterval(() => { const s = Math.round((Date.now() - t0) / 1e3); if (s >= 4) dots.querySelector("span").textContent = `${s < 20 ? "Working on it" : "Still working"}\u2026 ${s} s`; }, 1e3);
+    dots.setAttribute("aria-label", "Melvin is thinking");
+    dots.querySelector("button").onclick = () => { ctl.abort(stop); };
+    S.stop = () => { S.stop = null; ctl.abort(null); }; // New chat: drop the answer quietly
+    // The box gets the message back, so nothing has to be typed or said twice.
+    const back = () => { if (!inp.value.trim()) { inp.value = text; S.spoke = spoken; grow(); } };
     try {
-      const r = await call("/store/claude/chat", { conv: S.conv, text, voice: spoken ? "hub" : void 0, command: command === true || void 0 });
+      const r = await call("/store/claude/chat", { conv: S.conv, text, voice: spoken ? "hub" : void 0, command: command === true || void 0 }, { ms: 15e4, ctl, late: "Melvin took too long to answer. Nothing was changed. Try again." });
       S.conv = r.conv; dots.remove();
       if (r.reply) add("ai-msg ai-bot", md(r.reply));
       for (const p of r.proposals || []) card(p);
-    } catch (e) { dots.remove(); add("ai-err", esc(e.message)); }
-    finally { S.busy = false; S.el.querySelector("#ai-go").disabled = S.el.querySelector("#ai-mic").disabled = S.el.querySelector("#ai-cmd").disabled = false; if (!spoken) inp.focus(); }
+    } catch (e) {
+      dots.remove();
+      if (e === stop) { add("ai-empty", "Stopped. Nothing was changed."); back(); }
+      else if (e) { add("ai-err", esc(e.message)); back(); }
+    } finally {
+      clearInterval(tick); S.stop = null;
+      S.busy = false; S.el.querySelector("#ai-go").disabled = S.el.querySelector("#ai-mic").disabled = S.el.querySelector("#ai-cmd").disabled = false; if (!spoken) inp.focus();
+    }
   }
   async function open() {
     if (!S.el) build();

@@ -25867,7 +25867,10 @@ var AI_DC_XT_OLD = { "stayed late": "Late Out", "came in early": "Early In" };
 var AI_FL_ST = { ok: "In Service", due: "Maintenance Due", out: "Out of Service", shop: "In the Shop", pickup: "Ready for Pickup" };
 var AI_FL_F = { status: "Status", unit: "Unit", assetNo: "Asset number", type: "Type", model: "Make / model", assigned: "Assigned to", lastService: "Last service", usage: "Miles / hours", desc: "Description" };
 // Chats are saved per admin in SQLite (ai_chats) and cleared after 30 days without use; proposals live in ai_props.
-var aiBusy = new Set();
+// conv id -> AbortController of the answer being worked on. A newer message, Stop or a closed page ends it, so a slow answer
+// from Claude can't lock the chat (Joey 2026-12-23: Melvin kept freezing on commands).
+var aiBusy = new Map();
+var AI_CALL_MS = Number(process.env.AI_CALL_MS) || 6e4, AI_TURN_MS = Number(process.env.AI_TURN_MS) || 12e4; // one request to Claude, one whole answer
 var aiCounter = 0;
 var aiId = () => (aiCounter = (aiCounter + 1) % 1e3, String(Math.floor(Date.now() / 1e3) * 1e6 + Math.floor(Math.random() * 1e3) * 1e3 + aiCounter));
 var aiDocs = (db2, c) => all(db2, "SELECT id, data FROM app_docs WHERE collection = ? AND data IS NOT NULL", c).map((r) => ({ ...JSON.parse(r.data), _docId: r.id }));
@@ -26309,13 +26312,12 @@ async function aiRunTool(db2, conv, me, name, input) {
     return { error: true, text: e instanceof HttpErr ? e.message : String(e?.message ?? e) };
   }
 }
-async function aiChat(db2, me, b2) {
+async function aiChat(db2, me, b2, res) {
   aiTables(db2);
   const text = String(b2.text ?? "").trim().slice(0, 4e3);
   if (!text) throw new HttpErr(400, "Type a question.");
   let conv = aiConvGet(db2, b2.conv, me?.id);
   if (!conv) conv = { id: aiId(), by: String(me?.id), messages: [], view: [], notes: [] };
-  if (aiBusy.has(conv.id)) throw new HttpErr(409, "Claude is still answering your last message.");
   if (conv.messages.length > 80) throw new HttpErr(413, "This chat is long. Start a new chat.");
   const today = beachToday();
   const pre = [conv.messages.length ? "" : `Today is ${aiDay(today)}. I am admin ${me?.identifier ?? ""}${me?.displayName ? ` (${me.displayName})` : ""}.`, ...conv.notes].filter(Boolean);
@@ -26325,15 +26327,24 @@ async function aiChat(db2, me, b2) {
   const said = b2.voice ? `${text}\n\n[This came by voice${b2.voice === "hub" ? "" : " through Siri"}, so words may be misheard ("LG 34" as "elgee thirty four", "B4" as "before"). If a guard or post is unclear, ask.${b2.voice === "hub" ? "" : " Answer in at most three short spoken sentences: no lists, tables or markdown."}]` : text;
   const cmd = b2.command ? "\n\n[Sent with the Command button: draft every change in it now with the propose_ tools. Ask only if a guard, post or day is unclear.]" : "";
   conv.messages.push({ role: "user", content: `${pre.length ? `${pre.join("\n")}\n\n` : ""}${said}${cmd}` });
-  aiBusy.add(conv.id); conv.newProps = []; conv.text = b2.voice ? `\u{1F399} ${text}` : text;
-  const client = await claudeClient();
-  const A = claudeSdk.default;
+  conv.newProps = []; conv.text = b2.voice ? `\u{1F399} ${text}` : text;
+  const slow = new HttpErr(504, "Melvin took too long to answer. Nothing was changed. Try again, or send fewer changes at once.");
+  const stopped = new HttpErr(409, "Stopped. Nothing was changed.");
+  const ac = new AbortController(), timer = setTimeout(() => ac.abort(slow), AI_TURN_MS);
+  const gone = () => { if (!res.writableFinished) ac.abort(stopped); };
+  res?.on("close", gone);
+  aiBusy.get(conv.id)?.abort(stopped);
+  aiBusy.set(conv.id, ac);
   try {
+    const client = await claudeClient();
+    const A = claudeSdk.default;
     for (let i = 0; i < 10; i++) {
       let r;
       try {
-        r = await client.beta.messages.create({ model: CLAUDE_MODEL, max_tokens: 16e3, output_config: { effort: "medium" }, betas: ["server-side-fallback-2026-07-01"], fallbacks: "default", cache_control: { type: "ephemeral" }, system: AI_SYSTEM, tools: AI_TOOLS, messages: conv.messages });
+        r = await client.beta.messages.create({ model: CLAUDE_MODEL, max_tokens: 16e3, output_config: { effort: "medium" }, betas: ["server-side-fallback-2026-07-01"], fallbacks: "default", cache_control: { type: "ephemeral" }, system: AI_SYSTEM, tools: AI_TOOLS, messages: conv.messages }, { signal: ac.signal, timeout: AI_CALL_MS, maxRetries: 1 });
       } catch (e) {
+        if (ac.signal.aborted) throw ac.signal.reason;
+        if (e instanceof A.APIConnectionTimeoutError) throw slow;
         if (e instanceof A.AuthenticationError) throw new HttpErr(502, "Anthropic didn't accept the API key. Check ANTHROPIC_API_KEY in Render.");
         if (e instanceof A.RateLimitError) throw new HttpErr(429, "Claude is busy right now. Wait a minute and try again.");
         if (e instanceof A.APIConnectionError) throw new HttpErr(502, "Couldn't reach Claude. Try again in a minute.");
@@ -26341,6 +26352,7 @@ async function aiChat(db2, me, b2) {
         if (e instanceof A.APIError) throw new HttpErr(502, `Claude answered with an error (${e.status ?? "?"}).`);
         throw e;
       }
+      ac.signal.throwIfAborted();
       conv.messages.push({ role: "assistant", content: r.content });
       if (r.stop_reason === "refusal") return aiReply(db2, conv, "Melvin can't help with that request.");
       const uses = r.content.filter((b) => b.type === "tool_use");
@@ -26358,7 +26370,9 @@ async function aiChat(db2, me, b2) {
     conv.notes = notes;
     throw e;
   } finally {
-    aiBusy.delete(conv.id);
+    clearTimeout(timer);
+    res?.off("close", gone);
+    if (aiBusy.get(conv.id) === ac) aiBusy.delete(conv.id);
   }
 }
 function aiReply(db2, conv, text) {
@@ -26467,7 +26481,7 @@ async function aiPublicAsk(res, path, db2, req) {
   const conv = last && Date.now() - last.at < 10 * 6e4 ? last.conv : null;
   let r;
   try {
-    r = await aiChat(db2, me, { conv, text, voice: true });
+    r = await aiChat(db2, me, { conv, text, voice: true }, res);
   } catch (e) {
     if (e instanceof HttpErr) return json(res, 200, { say: e.message, error: true }, { "cache-control": "no-store" });
     throw e;
@@ -26752,7 +26766,7 @@ async function pjRoute(res, path, url, db2, me, method, req) {
 // Admin-only: GET /store/claude/status (is a key set?), GET /store/claude/test (one tiny real request),
 // POST /store/claude/chat { conv?, text } and POST /store/claude/decide { id, ok }.
 async function claudeRoute(res, path, method, ctx = {}) {
-  if (path === "/store/claude/chat" && method === "POST") return json(res, 200, await aiChat(ctx.db2, ctx.me, await body(ctx.req)), { "cache-control": "no-store" });
+  if (path === "/store/claude/chat" && method === "POST") return json(res, 200, await aiChat(ctx.db2, ctx.me, await body(ctx.req), res), { "cache-control": "no-store" });
   if (path === "/store/claude/siri-key" && method === "GET") return json(res, 200, aiKeyInfo(ctx.db2, ctx.me), { "cache-control": "no-store" });
   if (path === "/store/claude/siri-key" && method === "POST") return json(res, 200, aiKeyMake(ctx.db2, ctx.me), { "cache-control": "no-store" });
   if (path === "/store/claude/siri-key" && method === "DELETE") return json(res, 200, aiKeyDrop(ctx.db2, ctx.me), { "cache-control": "no-store" });
