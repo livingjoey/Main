@@ -26997,7 +26997,8 @@ function wtRespTable(db2) {
   db2.exec("CREATE TABLE IF NOT EXISTS watchtower_responses (id TEXT PRIMARY KEY, form_id TEXT NOT NULL, form_name TEXT, day TEXT, at TEXT, lg TEXT, wt_user TEXT, wt_name TEXT, seen TEXT NOT NULL DEFAULT (datetime('now')))");
   if (wtRespReady.has(db2)) return;
   // made = when the log was really entered in Watchtower (at is the form's own Date answer); towers = stand numbers picked on it.
-  for (const c of ["answers", "units", "made", "towers"]) try { db2.exec(`ALTER TABLE watchtower_responses ADD COLUMN ${c} TEXT`); } catch {}
+  // named = other guards picked in the log's Name question (Daily Check Out only).
+  for (const c of ["answers", "units", "made", "towers", "named"]) try { db2.exec(`ALTER TABLE watchtower_responses ADD COLUMN ${c} TEXT`); } catch {}
   wtRespReady.add(db2);
 }
 var wtNmz = (v) => String(v ?? "").toLowerCase().replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
@@ -27046,6 +27047,18 @@ function wtUnitsOf(items) {
   for (const i of items) if (i && i.type !== "boolean" && i.type !== "dateTime" && i.type !== "users" && (i.type === "assets" || /vehicle|\batvs?\b|\bassets?\b|\bunits?\b/i.test(i.label ?? ""))) add(i.value);
   return out.slice(0, 20);
 }
+// Guards picked in a pulled log's Name question (Joey 2026-12-23), as LG numbers. Staff questions (supervisor, verified by) don't count.
+function wtNamedOf(items, people) {
+  const out = new Set();
+  for (const i of items) {
+    if (!i || i.type !== "users" && !/^\s*(your |guard'?s? |lifeguard'?s? )?names?\b/i.test(i.label ?? "") || WT_TRAIN_STAFF.test(i.label ?? "")) continue;
+    for (const v of [i.value].flat()) {
+      const p = v && wtPersonFor(people, typeof v === "object" ? v : { id: v, name: v });
+      p && out.add(String(p.lgNumber).toUpperCase());
+    }
+  }
+  return [...out];
+}
 var wtPullState = { at: 0, busy: null };
 function wtPullStore(db2, f, people, d) {
   const rows = Array.isArray(d?.data) ? d.data : [];
@@ -27058,7 +27071,7 @@ function wtPullStore(db2, f, people, d) {
     const names = items.filter((i) => i.type === "users").flatMap((i) => Array.isArray(i.value) ? i.value : []);
     let u = r.submittedBy, p = wtPersonFor(people, u);
     if (!p && names[0]) { u = names[0]; p = wtPersonFor(people, u); }
-    run(db2, "INSERT OR REPLACE INTO watchtower_responses (id, form_id, form_name, day, at, lg, wt_user, wt_name, answers, units, made, towers) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", wtStr(r.id, 100), f.id, wtStr(r.formName ?? f.name, 200), when.day, when.at, p ? String(p.lgNumber).toUpperCase() : "", wtStr(u?.id ?? "", 100), wtStr(u?.name ?? "", 120), f.report ? JSON.stringify(r.answers ?? []) : null, WT_STAND_RE.test(f.name) ? JSON.stringify(wtUnitsOf(items)) : null, wtDayOf(r.creationDateTime)?.at ?? null, wtTowersOf(items).join(",") || null);
+    run(db2, "INSERT OR REPLACE INTO watchtower_responses (id, form_id, form_name, day, at, lg, wt_user, wt_name, answers, units, made, towers, named) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", wtStr(r.id, 100), f.id, wtStr(r.formName ?? f.name, 200), when.day, when.at, p ? String(p.lgNumber).toUpperCase() : "", wtStr(u?.id ?? "", 100), wtStr(u?.name ?? "", 120), f.report ? JSON.stringify(r.answers ?? []) : null, WT_STAND_RE.test(f.name) ? JSON.stringify(wtUnitsOf(items)) : null, wtDayOf(r.creationDateTime)?.at ?? null, wtTowersOf(items).join(",") || null, WT_STAND_RE.test(f.name) && !/squad|clean/i.test(f.name) ? wtNamedOf(items, people).join(",") || null : null);
   }
   return rows.length;
 }
@@ -27143,7 +27156,7 @@ function wtPullKick(db2, maxAgeMs = 18e4) {
 function wtLogRows(db2, formId, fromDay = addDays(beachToday(), -3)) {
   wtTable(db2); wtRespTable(db2);
   const out = [], ids = new Set();
-  const pulled = all(db2, "SELECT id, day, at, lg, wt_name, made, towers FROM watchtower_responses WHERE form_id = ? AND day >= ?", formId, fromDay);
+  const pulled = all(db2, "SELECT id, day, at, lg, wt_name, made, towers, named FROM watchtower_responses WHERE form_id = ? AND day >= ?", formId, fromDay);
   const towers = new Map(pulled.map((r) => [String(r.id), r.towers ? r.towers.split(",") : []]));
   for (const r of all(db2, "SELECT key, at, sent_by, body, response_id, status FROM watchtower_sends WHERE form_id = ? AND status IN ('sent', 'unknown', 'sending') AND at >= datetime(?, '-2 day')", formId, fromDay)) {
     let cdt = null;
@@ -27156,6 +27169,11 @@ function wtLogRows(db2, formId, fromDay = addDays(beachToday(), -3)) {
     if (ids.has(String(r.id))) continue;
     out.push({ by: String(r.lg ?? "").toUpperCase(), day: r.day, at: r.at, src: "wt", id: r.id, wtName: r.wt_name, made: r.made || r.at, towers: towers.get(String(r.id)) });
   }
+  // A Daily Check Out also counts for the guards in its Name question, whoever sent it (Joey 2026-12-23). A Squad Check-out
+  // stays with its sender (Joey 2026-12-20), so `named` is only ever filled for the Daily Check Out.
+  const named = new Map(pulled.filter((r) => r.named).map((r) => [String(r.id), r.named.split(",")]));
+  const hubId = new Map(named.size ? all(db2, "SELECT key, response_id FROM watchtower_sends WHERE form_id = ? AND response_id IS NOT NULL", formId).map((r) => [r.key, String(r.response_id)]) : []);
+  for (const r of [...out]) for (const by of named.get(r.src === "hub" ? hubId.get(r.key) : String(r.id)) ?? []) if (by !== r.by) out.push({ ...r, by });
   return out.sort((a, b) => String(a.at).localeCompare(String(b.at)));
 }
 // ---------- Master Training Log (Joey 2026-12-21) ----------
