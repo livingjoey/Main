@@ -25990,7 +25990,7 @@ function aiFleet(db2, input) {
   const rows = list.filter((x) => (!t || x.type === t) && (!s || x.status === s)).map((x) => `- ${x.unit}${x.assetNo ? ` (#${x.assetNo})` : ""} [${x.type}] ${AI_FL_ST[x.status] ?? x.status}${x.assigned ? `, assigned to ${x.assigned}` : ""}${x.model ? `, ${x.model}` : ""}${x.lastService ? `, last service ${x.lastService}` : ""}${x.usage ? `, ${x.usage} ${x.type === "truck" || x.type === "trailer" ? "mi" : "hrs"}` : ""}${x.desc ? `. Notes: ${String(x.desc).slice(0, 300)}` : ""}`);
   const m = beachToday().slice(0, 7), pm = addDays(m + "-01", -1).slice(0, 7);
   const log = [m, pm].flatMap((k) => Object.values(readDoc(db2, "config", `fleetlog-${k}`)?.entries ?? {})).sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 15);
-  return `${raw ? "" : "(The Fleet tab has never been saved, so these are the starting defaults.)\n"}${rows.join("\n") || "No matching units."}\n\nRecent fleet changes:\n${log.map((e) => `- ${String(e.at).slice(0, 16)} ${e.unit}: ${e.action === "edited" ? (e.changes ?? []).map((c) => `${AI_FL_F[c.f] ?? c.f} ${c.from || "-"} -> ${c.to || "-"}`).join("; ") : e.action}${e.reason ? ` (${e.reason})` : ""} by ${e.by}`).join("\n") || "none"}`;
+  return `${raw ? "" : "(Maintenance > Fleet has never been saved, so these are the starting defaults.)\n"}${rows.join("\n") || "No matching units."}\n\nRecent fleet changes:\n${log.map((e) => `- ${String(e.at).slice(0, 16)} ${e.unit}: ${e.action === "edited" ? (e.changes ?? []).map((c) => `${AI_FL_F[c.f] ?? c.f} ${c.from || "-"} -> ${c.to || "-"}`).join("; ") : e.action}${e.reason ? ` (${e.reason})` : ""} by ${e.by}`).join("\n") || "none"}`;
 }
 async function aiLogForm(db2, input) {
   const forms = wtGuardForms(db2);
@@ -27012,7 +27012,8 @@ function wtRespTable(db2) {
   if (wtRespReady.has(db2)) return;
   // made = when the log was really entered in Watchtower (at is the form's own Date answer); towers = stand numbers picked on it.
   // named = other guards picked in the log's Name question (Daily Check Out only).
-  for (const c of ["answers", "units", "made", "towers", "named"]) try { db2.exec(`ALTER TABLE watchtower_responses ADD COLUMN ${c} TEXT`); } catch {}
+  // notes = what the guard typed about the tower and the vehicle (see wtNotesOf).
+  for (const c of ["answers", "units", "made", "towers", "named", "notes"]) try { db2.exec(`ALTER TABLE watchtower_responses ADD COLUMN ${c} TEXT`); } catch {}
   wtRespReady.add(db2);
 }
 var wtNmz = (v) => String(v ?? "").toLowerCase().replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
@@ -27061,6 +27062,53 @@ function wtUnitsOf(items) {
   for (const i of items) if (i && i.type !== "boolean" && i.type !== "dateTime" && i.type !== "users" && (i.type === "assets" || /vehicle|\batvs?\b|\bassets?\b|\bunits?\b/i.test(i.label ?? ""))) add(i.value);
   return out.slice(0, 20);
 }
+// What a guard typed on a Daily Check Out about the tower and the vehicle (Joey 2026-12-23), whether they answered ✓ or ✗.
+// Questions are read in order: a text answer belongs to the last tower / vehicle / medical question before it, unless its
+// own label says which. Kept as [{k: "t"|"v", n: [stand numbers], units: [names], text, ok}].
+function wtNotesOf(answers) {
+  const out = [];
+  for (const g of Array.isArray(answers) ? answers : []) {
+    const items = (Array.isArray(g?.items) ? g.items : []).filter(Boolean);
+    const kind = (i) => /\b(first aid|oxygen|aed|medical)\b/i.test(i.label ?? "") ? "m" : i.type === "positions" || /\b(tower|stand)\b/i.test(i.label ?? "") ? "t" : i.type === "assets" || /\bvehicles?\b|\batvs?\b/i.test(i.label ?? "") ? "v" : "";
+    const isNote = (i) => i.type === "text" && (!i.label || /note|missing|comment|describe|explain|issue|damage|detail/i.test(i.label));
+    const n = wtTowersOf(items), units = wtUnitsOf(items.filter((i) => !isNote(i)));
+    let cur = items.map(kind).find(Boolean) ?? "";
+    const ok = {};
+    for (const i of items) if (i.type === "boolean" && kind(i) && /inventor/i.test(i.label ?? "")) ok[kind(i)] = i.value === true || i.value === "true";
+    for (const i of items) {
+      cur = kind(i) || cur;
+      if (!isNote(i) || cur !== "t" && cur !== "v") continue;
+      // "Also used: …" is added by the hub itself when more than one vehicle was picked.
+      const text = [i.value].flat().filter((v) => typeof v === "string").join(" ").replace(/^Also used: .*?\.(?=\s|$)/, "").trim();
+      if (text) out.push({ k: cur, ...cur === "t" ? { n } : { units }, text: wtStr(text, 1e3), ok: ok[cur] ?? null });
+    }
+  }
+  return out.length ? JSON.stringify(out) : null;
+}
+// Those notes, one row per stand or Fleet unit. to = stand number / Fleet id, "" when it matches none (name = what the log said).
+function wtGuardNotes(db2) {
+  wtTable(db2); wtRespTable(db2);
+  const fleet = wtFleetList(db2), out = [];
+  const picked = new Map(all(db2, "SELECT response_id, meta FROM watchtower_sends WHERE response_id IS NOT NULL AND meta IS NOT NULL").map((r) => [String(r.response_id), r.meta]));
+  for (const r of all(db2, "SELECT id, day, at, made, lg, wt_name, notes FROM watchtower_responses WHERE notes IS NOT NULL ORDER BY COALESCE(made, at) DESC")) {
+    let notes = [], ids = [];
+    try { notes = JSON.parse(r.notes); } catch {}
+    try { ids = (JSON.parse(picked.get(String(r.id)) ?? "{}").fleet ?? []).filter((id) => fleet.some((x) => x.id === id)); } catch {}
+    const one = notes.filter((x) => x.k === "v").length === 1;
+    for (const x of notes) {
+      // The vehicles picked in the hub are exact; a log typed in Watchtower is matched by asset number or unit name.
+      const to = x.k === "t" ? (x.n ?? []).map((n) => ({ to: n })) : one && ids.length ? ids.map((id) => ({ to: id })) : (x.units ?? []).map((u) => ({ to: wtFleetHit(fleet, u)?.id ?? "", name: u }));
+      const seen = new Set();
+      for (const t of to.length ? to : [{ to: "" }]) {
+        const key = `${r.id}|${x.k}${t.to || t.name || ""}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push({ key, k: x.k, to: t.to, name: t.name ?? "", text: x.text, ok: x.ok, at: r.made || r.at, by: r.lg || r.wt_name || "Watchtower" });
+      }
+    }
+  }
+  return out;
+}
 // Guards picked in a pulled log's Name question (Joey 2026-12-23), as LG numbers. Staff questions (supervisor, verified by) don't count.
 function wtNamedOf(items, people) {
   const out = new Set();
@@ -27085,7 +27133,7 @@ function wtPullStore(db2, f, people, d) {
     const names = items.filter((i) => i.type === "users").flatMap((i) => Array.isArray(i.value) ? i.value : []);
     let u = r.submittedBy, p = wtPersonFor(people, u);
     if (!p && names[0]) { u = names[0]; p = wtPersonFor(people, u); }
-    run(db2, "INSERT OR REPLACE INTO watchtower_responses (id, form_id, form_name, day, at, lg, wt_user, wt_name, answers, units, made, towers, named) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", wtStr(r.id, 100), f.id, wtStr(r.formName ?? f.name, 200), when.day, when.at, p ? String(p.lgNumber).toUpperCase() : "", wtStr(u?.id ?? "", 100), wtStr(u?.name ?? "", 120), f.report ? JSON.stringify(r.answers ?? []) : null, WT_STAND_RE.test(f.name) ? JSON.stringify(wtUnitsOf(items)) : null, wtDayOf(r.creationDateTime)?.at ?? null, wtTowersOf(items).join(",") || null, WT_STAND_RE.test(f.name) && !/squad|clean/i.test(f.name) ? wtNamedOf(items, people).join(",") || null : null);
+    run(db2, "INSERT OR REPLACE INTO watchtower_responses (id, form_id, form_name, day, at, lg, wt_user, wt_name, answers, units, made, towers, named, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", wtStr(r.id, 100), f.id, wtStr(r.formName ?? f.name, 200), when.day, when.at, p ? String(p.lgNumber).toUpperCase() : "", wtStr(u?.id ?? "", 100), wtStr(u?.name ?? "", 120), f.report ? JSON.stringify(r.answers ?? []) : null, WT_STAND_RE.test(f.name) ? JSON.stringify(wtUnitsOf(items)) : null, wtDayOf(r.creationDateTime)?.at ?? null, wtTowersOf(items).join(",") || null, WT_STAND_RE.test(f.name) && !/squad|clean/i.test(f.name) ? wtNamedOf(items, people).join(",") || null : null, WT_STAND_RE.test(f.name) && !/squad|clean/i.test(f.name) ? wtNotesOf(r.answers) : null);
   }
   return rows.length;
 }
@@ -28252,6 +28300,11 @@ async function watchtowerRoute(res, path, ctx = {}) {
     return json(res, 200, { date, squads: wtSquadCrew(db2, date) }, { "cache-control": "no-store" });
   }
   if (path === "/store/watchtower/fleet" && method === "GET") return json(res, 200, { assets: wtFleetList(db2), used: wtUsedToday(db2) }, { "cache-control": "no-store" });
+  if (path === "/store/watchtower/guard-notes" && method === "GET") {
+    const pull = wtPullKick(db2, 6e4);
+    if (!new URL(req.url ?? "/", "http://x").searchParams.has("now")) await Promise.race([pull, new Promise((r) => setTimeout(r, 8e3))]);
+    return json(res, 200, { notes: wtGuardNotes(db2) }, { "cache-control": "no-store" });
+  }
   if (path === "/store/watchtower/cleaning" && method === "GET") {
     const q = new URL(req.url ?? "/", "http://x").searchParams, from = q.get("from") ?? "", to = q.get("to") ?? "";
     if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || to < from) throw new HttpErr(400, "Pick a month or a year.");
@@ -29994,7 +30047,7 @@ var AR_SCHEMA = `CREATE TABLE IF NOT EXISTS archive_months (
 var AR_SAVE_HOUR = 2;
 var AR_SETS = [
   ["schedules", "Schedules"], ["daily", "Daily changes"], ["timeoff", "Time off + requests"], ["swaps", "Shift swaps"],
-  ["overtime", "Overtime"], ["fleet", "Fleet + change log"], ["watchtower", "Watchtower sends"], ["cleaning", "Cleaning log"],
+  ["overtime", "Overtime"], ["fleet", "Maintenance: fleet, stands + change logs"], ["watchtower", "Watchtower sends"], ["cleaning", "Cleaning log"],
   ["training", "Training"], ["push", "Push alerts"], ["personnel", "Personnel"], ["timecard", "Timecard audit"]
 ];
 var arReady = /* @__PURE__ */ new WeakSet();
@@ -30224,6 +30277,9 @@ function arCollect(db2, from, to) {
   D.overtime.sort((a, b) => a.date.localeCompare(b.date) || a.guard.localeCompare(b.guard, void 0, { numeric: true }));
   // Fleet
   const fc = readDoc(db2, "config", "fleet");
+  const sd = readDoc(db2, "config", "stands");
+  D.standRepairs = Object.values(sd?.repairs ?? {}).filter((e) => e && e.id).map((e) => ({ stand: arStr(e.stand), repair: arStr(e.text), status: arStr(sd.stands?.[e.stand]?.status || "ok"), added: arStr(e.at), addedBy: arStr(e.by), fixed: arStr(e.fixed?.at), fixedBy: arStr(e.fixed?.by) }));
+  D.standLog = monthsIn.flatMap((m) => Object.values(readDoc(db2, "config", `standlog-${m}`)?.entries ?? {})).filter((e) => e && e.id).map((e) => ({ date: arStr(e.date), at: arStr(e.at), stand: arStr(e.unit), change: arStr(e.text), by: arStr(e.by) })).filter((r) => inR(r.date)).sort((a, b) => a.at.localeCompare(b.at));
   D.fleetAssets = (Array.isArray(fc?.assets) ? fc.assets : []).map((a) => ({ ...a }));
   D.fleetLog = monthsIn.flatMap((m) => Object.values(readDoc(db2, "config", `fleetlog-${m}`)?.entries ?? {})).filter((e) => e && e.id).map((e) => ({ date: arStr(e.date) || arLocal(e.at), at: arStr(e.at), unit: arStr(e.unit || e.assetId), action: arStr(e.action), changes: (Array.isArray(e.changes) ? e.changes : []).map((c) => `${c.f}: ${arStr(c.from)} -> ${arStr(c.to)}`).join("; "), note: arStr(e.note), by: arStr(e.by || e.byName) })).filter((r) => inR(r.date)).sort((a, b) => a.at.localeCompare(b.at));
   D.fleetNotes = notes("fleetnotes-");
@@ -30280,20 +30336,20 @@ function arCollect(db2, from, to) {
     assignments: asgs,
     presets: arDocs(db2, "presets"),
     layouts: arDocs(db2, "layouts"),
-    config: Object.fromEntries(["certs", "settings", "fleet", "training", "push", "invmed", "invuni", "certrec"].map((k) => [k, readDoc(db2, "config", k)]).filter(([, v]) => v))
+    config: Object.fromEntries(["certs", "settings", "fleet", "stands", "training", "push", "invmed", "invuni", "certrec"].map((k) => [k, readDoc(db2, "config", k)]).filter(([, v]) => v))
   };
   return { from, to, savedAt: (/* @__PURE__ */ new Date()).toISOString(), data: D, raw };
 }
 var AR_FILES = [
   ["schedules", "weeks", "schedules/weeks.csv"], ["schedules", "schedule", "schedules/schedule.csv"], ["schedules", "adminChanges", "schedules/admin-changes.csv"], ["schedules", "scheduleNotes", "schedules/schedule-notes.csv"],
   ["daily", "daily", "daily-changes.csv"], ["swaps", "swaps", "shift-swaps.csv"], ["timeoff", "timeOff", "time-off.csv"], ["timeoff", "requests", "time-off-requests.csv"],
-  ["overtime", "overtime", "overtime.csv"], ["fleet", "fleetAssets", "fleet/assets.csv"], ["fleet", "fleetLog", "fleet/change-log.csv"], ["fleet", "fleetNotes", "fleet/notes.csv"],
+  ["overtime", "overtime", "overtime.csv"], ["fleet", "fleetAssets", "fleet/assets.csv"], ["fleet", "fleetLog", "fleet/change-log.csv"], ["fleet", "fleetNotes", "fleet/notes.csv"], ["fleet", "standRepairs", "stands/repairs.csv"], ["fleet", "standLog", "stands/change-log.csv"],
   ["watchtower", "wtSends", "watchtower-sends.csv"], ["watchtower", "logStreaks", "log-streaks.csv"], ["cleaning", "cleaning", "cleaning-log.csv"],
   ["training", "trainingPhysical", "training/physical.csv"], ["training", "trainingSkills", "training/skills.csv"], ["training", "trainingNotes", "training/notes.csv"], ["training", "medicalResults", "training/medical-results.csv"], ["training", "medicalLibrary", "training/medical-library.csv"],
   ["push", "pushAlerts", "push-alerts.csv"], ["push", "pushDeliveries", "push-deliveries.csv"], ["personnel", "personnel", "personnel.csv"], ["personnel", "certRecords", "certifications.csv"],
   ["timecard", "timecardWeeks", "timecard-audit/weeks.csv"], ["timecard", "timecardDays", "timecard-audit/days.csv"]
 ];
-var AR_STATE = /* @__PURE__ */ new Set(["fleetAssets", "personnel", "certRecords", "medicalLibrary"]);
+var AR_STATE = /* @__PURE__ */ new Set(["fleetAssets", "standRepairs", "personnel", "certRecords", "medicalLibrary"]);
 // Columns that start with $ are pay: left out unless the admin ticks "Include pay rates".
 function arCsv(rows, pay) {
   const cols = [];
