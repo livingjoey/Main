@@ -28742,9 +28742,12 @@ function guardSkins(db2, gid) {
   const phone = all(db2, "SELECT device FROM push_subs WHERE guard = ?", String(gid ?? "")).some((s) => /^(iPhone|Android)( \(Home Screen\))?$/.test(s.device));
   return { open: earned && phone, earned, phone, streak: r?.current ?? 0, need: SKIN_STREAK };
 }
+var WATER_LIVE = "2026-12-24 05:54:00"; // UTC, like push_state.at
 var guardTheme = (db2, gid) => {
   const t = pst(db2, `gth|${gid}`);
   if (!GUARD_THEMES.includes(t)) return null;
+  // "original" tapped before Still Water was live was not a choice against it, so those guards start on the default look too (Joey 2026-12-24).
+  if (t === "original" && get(db2, "SELECT at FROM push_state WHERE k = ?", `gth|${gid}`).at < WATER_LIVE) return null;
   return OPEN_THEMES.includes(t) || guardSkins(db2, gid).open ? t : "default"; // a locked pick is kept, but shows as the default look
 };
 // Guard side (already passed the own-PIN gate for gid).

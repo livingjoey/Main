@@ -12325,9 +12325,10 @@ html[data-gth~=water]{--g-bg:#e9ebe4;--g-card:#fbfbf6;--g-ink:#232c2f;--g-mut:#5
 /* Profile Themes (Joey 2026-12-23): picks the look, keeps it with the guard's number (this phone + the server), and adds the badge, subtitle and icons the CSS above needs.
    Pages redraw often, so everything here only ever adds to what is there and can run again at any time. */
 (()=>{
+/* KEY is "gth2" because the first build wrote "original" under the old name for every locked guard, tapped or not. Real taps are on the server and come back from there. */
 /* LOCKED looks have to be unlocked (see goal below); original and water are open to every guard.
    Still Water is what a guard who never picked anything sees through Dec 30, 2026 (Joey 2026-12-24). After that it is Original again, and Still Water stays in the picker. */
-const LOCKED=["color","emblem","beach"],T=[...LOCKED,"water"],HOLIDAY_END=Date.parse("2026-12-31T00:00:00-05:00"),dflt=()=>Date.now()<HOLIDAY_END?"water":"original",root=document.documentElement,KEY="bp-gth-",$=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
+const LOCKED=["color","emblem","beach"],T=[...LOCKED,"water"],HOLIDAY_END=Date.parse("2026-12-31T00:00:00-05:00"),dflt=()=>Date.now()<HOLIDAY_END?"water":"original",root=document.documentElement,KEY="bp-gth2-",$=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
 const ls=(k,v)=>{try{return v===void 0?localStorage.getItem(k):localStorage.setItem(k,v)}catch{return null}};
 const page=()=>{let m=location.hash.match(/^#(my|day|week|training)(?=\/|$)/);return m?m[1]:null};
 const lgNow=()=>{let m=location.hash.match(/^#(?:my|training)\/([A-Za-z]{0,3}\d{1,4})/);return String(m?m[1]:ls("bps-quick-last-id")||"").toUpperCase()};
