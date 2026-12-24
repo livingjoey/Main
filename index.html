@@ -701,7 +701,7 @@ html.pj-has .navi[href="#projects"]::after{content:var(--pjn);position:absolute;
 <title>Beach Patrol Scheduler</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700&family=Public+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700&family=Public+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Inter:wght@400;500;600&display=swap">
 <style>
 /* Layout: navy side rail + working area; split views (grid | side panel) that stack on phones. */
 :root {
@@ -4856,7 +4856,7 @@ var paEsc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&
 var PA_ST={on:["On","g"],failing:["Not reaching phone","r"],safari:["Safari only","a"],blocked:["Blocked","r"],later:["Said not now","n"],off:["Turned off","n"],unsupported:["Browser can't","n"],none:["Not set up","n"]};
 var PA_HELP={safari:"iPhone, not added to Home Screen yet",blocked:"Tapped Block when the phone asked",later:"Tapped Not now",off:"Turned alerts off",unsupported:"Browser without alerts"};
 var PA_SVK=[["fleet","Fleet changes"],["daily","Daily changes"],["sched","Any schedule change"],["overdue","Overdue logs at noon"],["tor","Time off requests"],["dispute","Log disputes"]],PA_SVR={};
-var PA_TY={logs:["LOGS","#d48806"],clean:["LOGS","#d48806"],overdue:["OVERDUE","#c8102e"],today:["TODAY","#1b6fd8"],sched:["SCHEDULE","#0c1e55"],timeoff:["TIME OFF","#1f9d57"],message:["MESSAGE","#7c4dbd"],missing:["MISSING PERSON","#8a5a00"],wtlog:["LOG INCIDENT","#8a5a00"],test:["TEST","#6b7a8c"],sv_fleet:["SUP · FLEET","#0f766e"],sv_daily:["SUP · DAILY","#0f766e"],sv_sched:["SUP · SCHEDULE","#0f766e"],sv_overdue:["SUP · OVERDUE","#0f766e"],sv_tor:["SUP · TIME OFF","#0f766e"],proj:["PROJECTS","#7c3aed"],task:["TASK","#c2410c"]};
+var PA_TY={logs:["LOGS","#d48806"],clean:["LOGS","#d48806"],overdue:["OVERDUE","#c8102e"],today:["TODAY","#1b6fd8"],sched:["SCHEDULE","#0c1e55"],timeoff:["TIME OFF","#1f9d57"],message:["MESSAGE","#7c4dbd"],missing:["MISSING PERSON","#8a5a00"],incident:["INCIDENT","#1e5f9b"],wtlog:["LOG INCIDENT","#8a5a00"],test:["TEST","#6b7a8c"],sv_fleet:["SUP · FLEET","#0f766e"],sv_daily:["SUP · DAILY","#0f766e"],sv_sched:["SUP · SCHEDULE","#0f766e"],sv_overdue:["SUP · OVERDUE","#0f766e"],sv_tor:["SUP · TIME OFF","#0f766e"],proj:["PROJECTS","#7c3aed"],task:["TASK","#c2410c"]};
 async function paApi(path,body,method){let r=await fetch(path,{method:method||(body?"POST":"GET"),credentials:"same-origin",headers:{"x-requested-with":"bps","content-type":"application/json"},body:body?JSON.stringify(body):void 0}),o=await r.json().catch(()=>null);if(!r.ok||!o){let e=new Error(o?.error??"Couldn't reach the server. Try again.");e.data=o;e.status=r.status;throw e}return o}
 var paTime=at=>at?new Date(String(at).replace(" ","T")+"Z").toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit",timeZone:"America/New_York"}):"";
 var paWhen=at=>{if(!at)return"";let d=new Date(String(at).replace(" ","T")+"Z"),day=d.toLocaleDateString("en-CA",{timeZone:"America/New_York"});return day===PA.ov?.today?paTime(at):`${d.toLocaleDateString("en-US",{month:"short",day:"numeric",timeZone:"America/New_York"})} ${paTime(at)}`};
@@ -4878,7 +4878,7 @@ function paGuards(o){let ok=x=>x?"✓":"–",f=PA.filter,g=o.guards.filter(x=>f=
   </tbody></table></div><p class="pa-note">"Remind" shows the turn-on card again on that guard's My schedule. Only the guard's own phone can allow alerts.</p>`}
 function paSent(o){let L=PA.log,rows=(L?.rows??[]).filter(r=>!PA.type||r.type===PA.type||PA.type==="logs"&&r.type==="clean"||PA.type==="sv"&&r.type.startsWith("sv_"));
   let duty=o.guards.filter(x=>x.duty&&x.phones.length).length,all=o.guards.filter(x=>x.phones.length).length;
-  let opts=[["","All types"],["logs","Logs due"],["overdue","Overdue"],["today","Today"],["sched","Schedule"],["timeoff","Time Off"],["sv","Supervisor"],["message","Messages"],["missing","Missing person"],["wtlog","Log incident"],["test","Tests"]];
+  let opts=[["","All types"],["logs","Logs due"],["overdue","Overdue"],["today","Today"],["sched","Schedule"],["timeoff","Time Off"],["sv","Supervisor"],["message","Messages"],["missing","Missing person"],["incident","Added to an incident"],["wtlog","Log incident"],["test","Tests"]];
   return`<div class="pa-two"><div class="pa-box"><div class="pa-bh"><b>Sent</b><span class="sp"></span><input type="date" class="input pa-in" id="pa-day" value="${paEsc(PA.day||o.today)}"><select class="input pa-in" id="pa-type">${opts.map(([v,l])=>`<option value="${v}"${PA.type===v?" selected":""}>${l}</option>`).join("")}</select></div>
   <div class="pa-tw"><table class="pa-t pa-lt"><thead><tr><th>Time</th><th>Type</th><th>To</th><th>Alert</th><th>Result</th></tr></thead><tbody>
   ${L?rows.map(r=>`<tr><td class="nw">${paEsc(paTime(r.at))}</td><td>${paTag(r.type)}</td><td data-l="To">${r.to.length>4?`${r.to.length} guards`:paEsc(r.to.join(", "))}</td><td><b>${paEsc(r.title)}</b><div class="pa-mut">${paEsc(r.body)}${r.by&&r.type!=="message"&&r.type!=="test"?` · by ${paEsc(r.by)}`:""}</div></td><td class="nw">${r.opened?paPill(r.phones>1?`${r.opened} opened`:"opened","g"):r.sent?paPill(r.phones>1?`0 of ${r.sent} opened`:"not opened","n"):""} ${r.failed?paPill(`${r.failed} failed`,"r"):""}</td></tr>`).join("")||`<tr><td colspan="5" class="pa-mut">Nothing sent${PA.type?" of this type":""} on this day.</td></tr>`:`<tr><td colspan="5" class="pa-mut">Loading…</td></tr>`}
@@ -10454,6 +10454,9 @@ setInterval(()=>{document.visibilityState==="visible"&&document.querySelector(".
 .mp-y,.mp-r{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px}
 .mp-y{flex:1;padding:8px 11px 8px 21px;transform:translateX(calc(var(--p)*40%))}
 .mp-r{position:absolute;inset:0;background:linear-gradient(180deg,#dc2438,#b90d28);color:#fff;transform:translateX(calc(-100% + 13px + var(--p)*(100% - 13px)));box-shadow:3px 0 8px rgba(80,0,10,calc(var(--p)*.6))}
+.mp-r.soon{background:linear-gradient(180deg,#5d6b80,#465266);gap:1px}.qa-idrow .mp-btn .soon small{text-align:center;white-space:nowrap!important;width:auto!important}[data-gth] .ld.qa .mp-btn .soon{gap:5px}[data-gth] .ld.qa .qa-idrow .mp-btn .soon small{font-size:12px!important;line-height:1.2}[data-gth] .ld.qa .qa-idrow:has(.ag-btn) .mp-btn .soon>svg{display:none}
+.soon>:not(.mp-tab){opacity:calc(var(--p)*2)}@media (max-width:560px){.qa-idrow:has(.ag-btn) .mp-btn .soon small{font-size:10px}}
+.mp-btn:has(.soon).red{border-color:#465266!important}[data-gth] .ld.qa .qa-idrow>.mp-btn:has(.soon).red{box-shadow:0 2px 0 #343e4e}.mp-btn:has(.soon).hot{box-shadow:0 0 0 4px rgba(70,82,102,.22)!important}.mp-alt:disabled{color:#56627a!important;cursor:default}
 .mp-tab{position:absolute;right:0;top:0;bottom:0;width:13px;display:grid;place-items:center;opacity:calc(1 - var(--p)*2)}
 .mp-btn.snap .mp-y,.mp-btn.snap .mp-r{transition:transform .22s cubic-bezier(.2,.8,.3,1)}
 .qa-idrow .mp-btn.red{border-color:#b90d28}.qa-idrow .mp-btn.hot{box-shadow:0 0 0 4px rgba(200,16,46,.22)}
@@ -10466,24 +10469,94 @@ setInterval(()=>{document.visibilityState==="visible"&&document.querySelector(".
 .inc .mp-sh{border-top-color:#c8102e}.inc .mp-hd>i{background:linear-gradient(180deg,#dc2438,#b90d28);border-color:#b90d28;color:#fff}.inc .mp-hd span{font-weight:700;color:#a50d26;line-height:1.25;margin-top:2px}
 .mp-ov.inc.pop .mp-hd span{font-weight:500;color:#56627a}
 .inc .mp-sl{background:#fde6e9;border-color:#d9475b;color:#7c0a1d}.inc .mp-sl button{background:#c8102e}
-.inc-ty{display:grid;grid-template-columns:1fr 1fr;gap:8px}.inc-ty button{min-height:84px;border:1.5px solid #cfd8e3;border-radius:14px;background:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;font-weight:700;font-size:16px;padding:4px}
-.mp-ov .inc-ty .on,.mp-ov .inc-ago .on{background:#c8102e!important;border-color:#c8102e!important}
-.inc-pf{text-align:left;cursor:pointer}.inc-pf h4 em{color:#1e6fb3;font-weight:700!important}.inc-pf b{display:block;font:700 19px/1.25 Montserrat,sans-serif}.inc-pf small{display:block;font-size:12.5px;color:#56627a;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+
+
 .mp-ov textarea{display:block;width:100%;height:92px;resize:none;margin:0;border:1.5px solid #cfd8e3;border-radius:12px;padding:10px 11px;font:600 16px/1.35 'Public Sans',system-ui,sans-serif;color:inherit;background:#fff}.mp-ov textarea::placeholder{color:#6d7a90;font-weight:500;opacity:1}.mp-ov textarea:focus-visible{outline:3px solid #1e6fb3;outline-offset:2px}
-.inc-ago{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.inc-ago button{min-height:56px;border:1.5px solid #cfd8e3;border-radius:14px;background:#fff;font-weight:700;font-size:13.5px;padding:3px}.inc-ago small{display:block;font-size:12px;font-weight:600}
-.inc .mp-bt.rd{background:#c8102e}.inc-nx{margin:4px 0 6px;font-size:17px;line-height:1.45;font-weight:600}
-.mp-lgl{display:flex!important;align-items:center;justify-content:center;gap:6px;width:100%;height:42px;margin-top:4px!important;border:0;background:none;font-weight:700;font-size:14.5px;color:#1e5f9b!important}
+
+
 .mp-ccs{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px!important}.mp-ov .mp-ccs{margin:0 0 4px!important}.mp-ccs span{padding:4px 9px;border-radius:99px;background:#fff;border:1px solid #e3b7a2;font-weight:700;font-size:12.5px;color:#0b2346}.mp-ccs .m{background:#fff0bd;border-color:#e0a800}
 .mp-rm .vlog{display:flex;align-items:center;justify-content:center;gap:7px;width:100%;margin-top:11px;background:#0b2346;border-color:#0b2346;color:#fff}.mp-rm .vlog+div{margin-top:8px}
 @media (max-width:350px){.mp-rm div{flex-wrap:wrap}}
 .lgv .mp-sh{border-top-color:#0b2346;background:#f4f7fa;padding-top:0;max-height:94%}.lgv .lh{position:sticky;top:0;background:#f4f7fa;padding:12px 0 1px;z-index:2}.lgv .mp-hd>i{background:#0b2346;border-color:#0b2346;color:#fff}
 .lgv section{background:#fff;border:1px solid #dbe2ea;border-radius:16px;margin-bottom:10px;overflow:hidden}.lgv h5{margin:0;display:flex;align-items:center;gap:8px;padding:9px 12px;font:700 15px Montserrat,sans-serif;letter-spacing:0;text-transform:none;background:#fdecee;color:#8a0c20}.lgv .ymp h5{background:#fff0bd;color:#4a3600}.lgv h5 em{margin-left:auto;font-style:normal;font-size:14px}
-.lg-e{padding:10px 12px 11px;border-top:1px solid #e4e9ef}.lg-t{font-size:14.5px;color:#46536a;overflow-wrap:anywhere}.lg-t b{color:#0b2346;font-size:15.5px;margin-right:4px}.lg-t p{margin:3px 0 0;font-size:15px;line-height:1.35;color:#0b2346}.lg-b{display:flex;gap:7px;margin-top:9px}.lg-b button{height:44px;border:1.5px solid #cfd8e3;border-radius:12px;background:#fff;font-weight:700;font-size:14px;flex:1;padding:0 4px}.lg-b button+button{flex:1.7}.lg-b button:disabled{opacity:.6}
-.lg-e.dn .lg-b button+button{background:#e8f6ee;border-color:#15803d;color:#0f6a35}.lg-e.dn .lg-t{opacity:.65}.lg-n{margin:2px 4px 6px;font-size:13.5px;color:#56627a}
+.lg-e{padding:10px 12px 11px;border-top:1px solid #e4e9ef}.lg-t{font-size:14.5px;color:#46536a;overflow-wrap:anywhere}.lg-t b{color:#0b2346;font-size:15.5px;margin-right:4px}.lg-t p{margin:3px 0 0;font-size:15px;line-height:1.35;color:#0b2346}.lg-b{display:flex;gap:7px;margin-top:9px}.lg-b button{height:44px;border:1.5px solid #cfd8e3;border-radius:12px;background:#fff;font-weight:700;font-size:14px;flex:1;padding:0 4px}.lg-b button[data-mark]{flex:1.7}.lg-b button:disabled{opacity:.6}
+.lg-b button[data-ed]{padding:0 2px}.lg-t .lg-w{color:#a50d26;font-weight:600;font-size:14px}.lgv .yin h5{background:#e4effa;color:#1e4d7d}.lg-e.dn .lg-b button[data-mark]{background:#e8f6ee;border-color:#15803d;color:#0f6a35}.lg-e.dn .lg-t{opacity:.65}.lg-n{margin:2px 4px 6px;font-size:13.5px;color:#56627a}
 @media (max-height:740px){.inc:not(.pop) .mp-sh{padding:7px 10px 7px}.inc:not(.pop) .mp-hd{margin-bottom:5px}.inc .mp-g{gap:5px}.inc .mp-g .mp-t{padding:5px 8px 6px}.inc h4{margin-bottom:3px}.inc:not(.pop) .mp-sl{margin-top:6px;height:54px}}
-@media (max-height:600px){.inc-ty button{min-height:66px}.inc textarea{height:70px}}
+@media (max-height:600px){.inc textarea{height:70px}}
 @media (prefers-reduced-motion:reduce){.qa-idrow .mp-btn.pulse{animation:none;box-shadow:0 0 0 6px rgba(220,20,50,.4)}.mp-btn.snap .mp-y,.mp-btn.snap .mp-r{transition:none}}
 @media (prefers-reduced-motion:reduce){.mp-btn.live,.mp-ov{animation:none}.mp-btn.live{box-shadow:0 0 12px rgba(240,180,0,.7)}}
+/* Fast incident window (Joey 2026-12-24): swipe from a type's icon to a fingerprint, or just tap. One full screen at a time. */
+.mp-ov.iw{align-items:stretch;padding:0;background:#fff;font-family:Inter,'Public Sans',system-ui,sans-serif;color:#1b2a33;--c:#1e5f9b}
+.iw-b{position:relative;width:100%;max-width:820px;height:100%;max-height:1180px;margin:auto;display:flex;flex-direction:column;overflow:hidden;padding:calc(12px + env(safe-area-inset-top)) 16px calc(12px + env(safe-area-inset-bottom));user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;text-align:left}
+.iw button{letter-spacing:0}.iw-b>*{flex:none}
+.iw-h{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;min-height:50px;margin-bottom:10px}
+.iw-h h3{margin:2px 0 0;font:600 25px/1.2 Inter,'Public Sans',sans-serif;letter-spacing:-.02em;color:inherit}.iw-h small{display:block;font-size:15px;line-height:1.35;font-weight:600;color:var(--c)}
+.iw-n{display:flex;gap:8px;flex:none}.iw-n button{height:46px;min-width:46px;border:0;border-radius:99px;background:#eef2f6;font-weight:600;font-size:15px;padding:0 15px}.iw-n .x{padding:0;font-size:17px}
+.iw-tp h3{font-size:22px;margin-top:9px;white-space:nowrap}
+.iw-lk{display:flex;padding:3px;border-radius:99px;background:#e4eaf1}.iw-lk button{height:40px;min-width:0;padding:0 11px;background:none;font-size:13.5px}.iw-lk [aria-pressed=true]{background:#0b2346;color:#fff}
+.iw-hp{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:-4px 0 8px;font-size:13px;line-height:1.3;font-weight:600;color:#a50d26}.iw-hp button{flex:none;border:0;background:none;padding:6px 0 6px 8px;font-weight:600;font-size:13.5px;color:#1e5f9b}
+.iw-ty{flex:1!important;min-height:0;display:flex;flex-direction:column;gap:10px}.iw-ty>div{flex:1;min-height:0;display:flex;border-radius:20px;overflow:hidden;background:var(--k);color:#fff}
+.iw-ty .i{flex:none;width:100px;border:0;padding:0;background:none;display:grid;place-items:center;touch-action:none;cursor:grab}.iw-ty .i span{width:min(72px,12vmin + 24px);aspect-ratio:1;max-height:84%;border-radius:50%;background:#fff;color:var(--k);display:grid;place-items:center}
+.iw-ty .g{flex:1;min-width:0;border:0;background:none;padding:0 20px 0 6px;display:flex;align-items:center;justify-content:space-between;font-weight:600;font-size:23px;text-align:left}
+.iw-ty.lt>div{background:#eef2f6;color:#1b2a33}.iw-ty.lt .i span{background:var(--k);color:#fff}
+.iw-sw{touch-action:none}.iw-sw .iw-h{pointer-events:none}.iw-sw .iw-h button{pointer-events:auto}
+.iw-tr{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}.iw-tr path{fill:none;stroke:var(--c);stroke-opacity:.2;stroke-width:30;stroke-linecap:round}
+.iw-nd{position:absolute;width:88px;height:88px;margin:-44px 0 0 -44px;border-radius:50%;background:var(--c);color:#fff;box-shadow:0 0 0 10px color-mix(in srgb,var(--c) 18%,transparent);display:grid;place-items:center;pointer-events:none;z-index:1}
+.iw-m{flex:1!important;min-height:0;display:flex;flex-direction:column}
+.iw-op{flex:1 1 0;min-height:0;display:flex;flex-direction:column;gap:8px;width:calc(100% - 118px);margin-left:auto;justify-content:flex-end}.iw-op.l{margin-left:0;margin-right:auto}
+.iw-op button{position:relative;flex:1 1 0;min-height:44px;max-height:136px;border:0;border-radius:18px;background:#eef2f6;display:flex;align-items:center;padding:0;font-weight:600;font-size:19px;line-height:1.15;touch-action:none;overflow:hidden}
+.iw-op.l button{flex-direction:row-reverse}.iw-op button>span{flex:1;min-width:0;text-align:center;padding:0 5px}.iw-op button small{display:block;margin-top:4px;font-size:14px;font-weight:500}
+.iw-op button>i{flex:none;align-self:stretch;width:49px;margin:4px;border:2px solid var(--c);border-radius:14px;background:#fff;color:var(--c);display:grid;place-items:center}
+.iw-op button.hv,.iw-op .ar{background:var(--c);color:#fff}.iw-op button.hv>i,.iw-op .ar>i,.iw-op .go>i{border-color:#fff;background:transparent;color:#fff}.iw-op .go{background:#15803d;color:#fff;font-size:26px;flex-grow:1.35}.iw-op .go.hv{background:#0f6a35}
+.iw-tl{display:flex;flex-direction:column;gap:8px;flex:1 1 0;min-height:0;margin-bottom:8px}.iw-tl.r{width:calc(100% - 118px);margin-left:auto}.iw-tl.two{display:grid;grid-template-columns:1fr 1fr}
+.iw-tl button{flex:1 1 0;min-height:44px;max-height:150px;border:0;border-left:3px solid var(--c);background:none;padding:0 0 0 14px;text-align:left;display:flex;flex-direction:column;justify-content:center;gap:4px;cursor:pointer}.iw-tl button:disabled{cursor:default;opacity:1}.iw-tl .no{border-color:#c3ccd6}
+.iw-tl small{font-size:13px;font-weight:400;color:#5a6b76}.iw-tl b{font-size:16.5px;font-weight:500;line-height:1.25;min-height:1.25em;overflow-wrap:anywhere}.iw-tl .no b,.iw-tl .cur b{color:#5a6b76}
+.iw .iw-cr:after{content:"";display:inline-block;width:.5em;height:1em;margin-left:3px;vertical-align:-.12em;background:var(--c);animation:iwBl .9s steps(1) infinite}@keyframes iwBl{50%{opacity:0}}
+.iw-ft{text-align:center;font-size:14px;font-weight:500;color:#5a6b76;margin-top:9px;min-height:20px}
+.iw-pp{flex:1.6 1 0!important;min-height:0;max-height:408px;display:grid;grid-template-columns:repeat(3,1fr);grid-auto-rows:1fr;gap:8px}.iw-pp button{min-height:44px;border:0;border-radius:18px;background:#eef2f6;font-weight:600;font-size:31px;padding:0;touch-action:manipulation}.iw-pp button:active{background:var(--c);color:#fff}
+.iw-st{border-left:3px solid var(--c);padding:3px 0 3px 12px;margin:-2px 0 10px}.iw-st small{display:block;font-size:12px;color:var(--c);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.iw-st b{display:block;margin-top:3px;font-size:15.5px;font-weight:600;line-height:1.25;min-height:1.25em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.iw-rs{flex:0 1 auto!important;min-height:0;overflow-y:auto;overscroll-behavior:contain;display:grid;grid-template-columns:108px 1fr;gap:6px;margin:0 -4px}
+.iw-rs>div{display:flex;flex-direction:column;gap:7px}
+.iw-rs section{border-radius:16px;background:var(--t);padding:0 8px 9px}.iw-rs .sd{display:flex;flex-direction:column;flex:1}.iw-rs h5{margin:0;height:31px;display:flex;align-items:center;gap:6px;padding:0 4px;white-space:nowrap;font:600 14px/1 Inter,'Public Sans',sans-serif;letter-spacing:0;text-transform:none;color:var(--h)}.iw-rs h5 small{font-size:12px;font-weight:500;color:#5a6b76}.iw-rs h5 em{margin-left:auto;font-style:normal;font-size:12.5px}
+.iw-rw{display:grid;gap:8px 6px}.iw-rs .sd .iw-rw{flex:1;align-content:space-around}
+.iw-rs button{position:relative;height:36px;min-width:0;border:0;border-radius:99px;background:#fff;color:#1b2a33;font-weight:500;font-size:14px;padding:0 4px;white-space:nowrap;touch-action:manipulation}.iw-rs button:before{content:"";position:absolute;inset:-4px -3px}
+.iw-rs button.sel{background:var(--h);color:#fff}.iw-rs button.me{background:none;box-shadow:inset 0 0 0 2px var(--h);opacity:1;cursor:default}
+.iw-rs .hf{height:19px;font-size:12.5px;line-height:19px}.iw-rs .hf:before{inset:-4px -3px -9px}
+.iw-2{display:grid;grid-template-columns:1fr 1fr;gap:2px;margin:8px -4px 0}.iw-2 button{height:54px;border:0;background:#0b2346;color:#fff!important;font-weight:600;font-size:18px;border-radius:18px 0 0 18px}.iw-2 button+button{background:#15803d;border-radius:0 18px 18px 0;font-size:19px}.iw-2 .one{grid-column:1/-1;border-radius:18px!important}
+.iw-lg{border-radius:20px;background:#eef4fa;padding:12px 6px 4px;margin-bottom:12px;max-height:52%;overflow-y:auto}.iw-lg>div{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:0 12px 9px;font-size:14px;color:#5a6b76}.iw-lg>div b{border-radius:99px;background:#fff;color:var(--c);padding:5px 13px;font-weight:600}
+.iw-lg button,.iw-lg p{width:100%;min-height:44px;margin:0;border:0;border-top:1px solid #d9e4ee;background:none;padding:8px 12px;display:flex;align-items:center;gap:10px;text-align:left;font-size:14.5px;color:#5a6b76}.iw-lg button b,.iw-lg p b{flex:1;min-width:0;text-align:right;font-size:15.5px;line-height:1.35;font-weight:500;color:#1b2a33;overflow-wrap:anywhere}.iw-lg p b{text-align:left;white-space:pre-wrap}.iw-lg button svg{flex:none}
+.mp-ov.iw textarea{flex:1 1 90px;min-height:84px;height:auto;border:0;border-radius:12px;padding:6px;background:none;font:400 19px/1.45 Inter,'Public Sans',sans-serif;user-select:text;-webkit-user-select:text}
+.iw-wn{text-align:center;font-size:13.5px;font-weight:600;color:#a50d26;margin:8px 0}
+.iw-go{width:100%;height:58px;border:0;border-radius:18px;background:#15803d;color:#fff!important;font-weight:600;font-size:19px}.iw-go.nv{background:#0b2346}.iw-go:disabled{opacity:.6}
+.iw-ok{margin:auto;width:100%;max-width:440px;text-align:center}.iw-ok>i{margin:0 auto;width:84px;height:84px;border-radius:50%;background:#15803d;color:#fff;display:grid;place-items:center}.iw-ok>i.w{background:#5a6b76}.iw-ok h3{margin:16px 0 6px;font:600 24px/1.25 Inter,'Public Sans',sans-serif;letter-spacing:-.02em}.iw-ok p{margin:3px 0;font-size:16px;line-height:1.4;color:#46536a;overflow-wrap:anywhere}.iw-ok .nt{margin:16px 0;border-radius:16px;background:#fff4e0;color:#6b4300;padding:12px 14px;font-weight:500;font-size:15px}.iw-ok .er{color:#a50d26;font-weight:600}.iw-ok .er+p+.iw-go{margin-top:16px!important}.iw-ok .iw-go+.iw-go{margin-top:8px!important;background:#eef2f6;color:#1b2a33!important}
+.mp-ov.iw-a{align-items:flex-start;padding-top:calc(84px + env(safe-area-inset-top));font-family:Inter,'Public Sans',system-ui,sans-serif;color:#1b2a33}.mp-ov.iw-a .mp-sh{border-top:0;border-radius:24px;max-width:440px;max-height:calc(100% - 12px)}
+.iw-a .t{display:flex;align-items:center;gap:12px;margin-bottom:14px}.iw-a .t>i{width:38px;height:38px;border-radius:11px;background:var(--t);color:var(--h);display:grid;place-items:center;flex:none}.iw-a .t h3{margin:0;font:600 22px/1.2 Inter,'Public Sans',sans-serif;letter-spacing:-.02em}.iw-a .t span{font-size:14.5px;color:#5a6b76}
+.iw-a .o{display:grid;gap:8px;margin-bottom:12px}.iw-a .o.k3{grid-template-columns:repeat(3,1fr)}.iw-a .o button{min-height:46px;border:0;border-radius:99px;background:var(--t);font-weight:500;font-size:16px;line-height:1.15;padding:4px 8px}.iw-a .o button.sel{background:var(--h);color:#fff}
+.iw-a label{display:flex;align-items:center;gap:12px;font-size:15.5px;font-weight:600;margin-bottom:12px}.iw-a label span{flex:none;max-width:100px}.iw-a label input{flex:1;min-width:0;height:50px;border-radius:15px}
+.iw-a .iw-2{margin:0}.iw-a .iw-2 button{background:#eef2f6;color:#1b2a33!important}.iw-a .iw-2 button+button{background:var(--h);color:#fff!important}
+.iw-tl small svg{margin-left:6px;vertical-align:-3px;color:var(--c)}
+.mp-ov.iw-w{align-items:flex-end;padding:0}.mp-ov.iw-w .mp-sh{max-width:none;max-height:100%;border-radius:26px 26px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom));user-select:none;-webkit-user-select:none}
+.wh{display:flex;align-items:center;gap:8px;margin-bottom:14px}.wh h3{flex:1;margin:0;font:600 21px/1.2 Inter,'Public Sans',sans-serif;letter-spacing:-.02em}.wh button{height:46px;min-width:46px;border:0;border-radius:99px;background:#eef2f6;font-weight:600;font-size:15px;padding:0 16px}.wh .x{padding:0;font-size:17px}
+.wq{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.wq button{height:66px;border:0;border-radius:18px;background:#e4effa;color:#1b2a33;padding:0;touch-action:manipulation}.wq b{display:block;font-size:20px;font-weight:600;line-height:1.2}.wq span{font-size:13px;color:#46536a}.wq button:active,.wq .sel{background:#1e5f9b;color:#fff}.wq button:active span,.wq .sel span{color:#fff}
+.wd{position:relative;display:flex;justify-content:center;gap:6px;height:230px;margin:12px 0;overflow:hidden}.wd>i{position:absolute;left:0;right:0;top:92px;height:46px;border-radius:14px;background:#eef2f6}
+.wc{position:relative;width:88px;height:230px;overflow-y:scroll;overscroll-behavior:contain;scroll-snap-type:y mandatory;scrollbar-width:none;padding:92px 0;-webkit-mask:linear-gradient(transparent,#000 38%,#000 62%,transparent);mask:linear-gradient(transparent,#000 38%,#000 62%,transparent);touch-action:pan-y;cursor:pointer}.wc::-webkit-scrollbar{display:none}.wc span{display:block;height:46px;line-height:46px;text-align:center;font-size:23px;font-weight:500;color:#5a6b76;scroll-snap-align:center;font-variant-numeric:tabular-nums}.wc .c{font-size:27px;font-weight:600;color:#1b2a33}.wc:focus-visible{outline:3px solid #1e6fb3;outline-offset:-3px;border-radius:14px}
+@media (min-width:700px){.mp-ov.iw-w{align-items:center}.mp-ov.iw-w .mp-sh{max-width:440px;border-radius:26px}}
+@media (max-height:620px){.wq button{height:54px}.wd{height:138px}.wd>i{top:46px}.wc{height:138px;padding:46px 0}}
+.iw-mp{position:relative;flex:1!important;min-height:0;margin:0 -16px;overflow:hidden;background:#cfe0ea;touch-action:none;cursor:crosshair}.iw-mp img{position:absolute;max-width:none;user-select:none;-webkit-user-drag:none;pointer-events:none}.iw-mp .pn{position:absolute;margin:-52px 0 0 -22px;color:var(--c);pointer-events:none;filter:drop-shadow(0 2px 3px rgba(0,0,0,.4))}
+.iw-mp .zm{position:absolute;right:12px;top:12px;display:grid;gap:8px}.iw-mp .zm button{width:46px;height:46px;border:0;border-radius:14px;background:#fff;font-size:24px;font-weight:500;box-shadow:0 1px 6px rgba(9,22,42,.3);padding:0}.iw-mp .cr2{position:absolute;left:8px;bottom:6px;font-size:11px;background:rgba(255,255,255,.8);border-radius:6px;padding:2px 6px;pointer-events:none}.iw-mp .ms{position:absolute;left:12px;right:70px;top:12px;border-radius:12px;background:#fff;padding:9px 12px;font-size:14px;font-weight:500;color:#a50d26;pointer-events:none}
+.iw-wt{text-align:center;padding:12px 0 10px;font-size:15px;font-weight:500}
+.iw-pd{flex:1!important;min-height:44px;display:grid;place-items:center;font-size:76px;font-weight:600;color:var(--c)}.iw-ky{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px}.iw-ky button{height:clamp(46px,9.5vh,86px);border:0;border-radius:18px;background:#eef2f6;font-weight:600;font-size:25px;padding:0;touch-action:manipulation}.iw-ky .w{font-size:16px}
+.mp-card.inc-c{border-color:#1e5f9b;background:linear-gradient(180deg,#e8f1fa,#fff)}.mp-card.inc-c i{background:#1e5f9b;color:#fff}
+@media (min-width:700px){.iw-b{padding-left:20px;padding-right:20px}.iw-m{display:grid;grid-template-columns:374px 1fr;gap:0 36px;align-items:center}.iw-m .iw-tl{order:2;height:100%;margin:0;width:auto;gap:16px}.iw-m .iw-tl.two{display:flex}.iw-m .iw-tl button{padding-left:26px;max-height:170px}.iw-m .iw-tl small{font-size:17px}.iw-m .iw-tl b{font-size:26px}.iw-m .iw-tl .lng b{font-size:16.5px}
+ .iw-m>.iw-op,.iw-m>.iw-pp,.iw-m>.iw-rc{order:1;height:auto;max-height:100%}.iw-m>.iw-op{width:246px}.iw-m .iw-op button{flex:none;height:min(100px,12vh)}.iw-m .iw-op .go{height:min(132px,16vh)}.iw-m>.iw-pp button{height:min(100px,15vh)}.iw-rc{display:flex;flex-direction:column;min-height:0}.iw-h{margin-bottom:18px}
+ .iw-rs button{height:40px}.iw-rs h5{height:38px}.iw-rs section{padding-bottom:12px}.iw-rs>div{gap:10px}.iw-rs .hf{height:21px;line-height:21px}.iw-ok{max-width:440px}}
+@media (max-width:699px){.iw-rc{display:contents}}
+@media (max-width:379px){.iw-rs{grid-template-columns:98px 1fr}.iw-rs button{font-size:13px;padding:0 2px}.iw-rs section{padding-left:6px;padding-right:6px}}
+@media (max-width:359px){.iw-rs{grid-template-columns:92px 1fr}.iw-rs button{font-size:12.5px;padding:0 1px}.iw-rs section{padding-left:5px;padding-right:5px}.iw-ty .g{font-size:20px}.iw-lk button{padding:0 8px;font-size:12.5px}.iw-tp h3{font-size:19px}}
+@media (max-height:700px){.iw-ty{gap:7px}.iw-ty .i{width:84px}.iw-ty .g{font-size:20px}.iw-h{margin-bottom:6px}.iw-tl{gap:5px}.iw-tl button{min-height:36px;gap:1px}.iw-op{gap:6px}.iw-2 button{height:50px}.iw-ok>i{width:60px;height:60px}}
+@media (max-height:480px){.iw-tl{display:none}.iw-b{overflow-y:auto}}
+@media (prefers-reduced-motion:reduce){.iw .iw-cr:after{animation:none}}
 </style>
 <script>
 /* Missing person, guard side (Joey 2026-12-22). Yellow button right of the ID pill opens a one-screen quick alert.
@@ -10492,7 +10565,8 @@ setInterval(()=>{document.visibilityState==="visible"&&document.querySelector(".
 const I=(b,w=24)=>`<svg width="${w}" height="${w}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${b}</svg>`;
 const MAG=I('<circle class="mp-lens" cx="10.5" cy="10.5" r="7.5" fill="#ffc91f"/><path d="M16 16l5 5" stroke-width="2.6"/><circle cx="10.5" cy="8.6" r="1.9"/><path d="M7 14.3c.5-1.8 1.7-2.8 3.5-2.8s3 1 3.5 2.8"/>');
 const ALT=I('<path d="M12 3.500L2.500 20h19z"/><path d="M12 10v4.500M12 17.300v.1" stroke-width="2.400"/>'),LOG=I('<rect x="5" y="3.500" width="14" height="17" rx="2"/><path d="M9 3.500h6v3H9zM9 11h6M9 15h6"/>',20);
-const INC={Contact:'<path d="M4 5h16v11H11l-4.500 4v-4H4z"/><path d="M8 9h8M8 12h5"/>',Enforcement:'<path d="M12 3l7.500 2.500v5.500c0 5-3.200 8.300-7.500 10-4.300-1.700-7.500-5-7.500-10V5.500z"/><path d="M12 8l1.200 2.500 2.700.3-2 1.900.500 2.700-2.400-1.300-2.400 1.300.500-2.700-2-1.900 2.700-.3z"/>',Medical:'<rect x="3.500" y="3.500" width="17" height="17" rx="4"/><path d="M12 8v8M8 12h8"/>',Rescue:'<circle cx="12" cy="12" r="8.500"/><circle cx="12" cy="12" r="3.500"/><path d="M6 6l3.500 3.500M18 6l-3.500 3.500M6 18l3.500-3.500M18 18l-3.500-3.500"/>'};
+const LOCK=I('<rect x="5" y="11" width="14" height="9.500" rx="2.500"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',18);
+const INC={Contact:'<path d="M4 5h16v11H11l-4.500 4v-4H4z"/><path d="M8 9h8M8 12h5"/>',Enforcement:'<path d="M12 3l7.500 2.500v5.500c0 5-3.200 8.300-7.500 10-4.300-1.700-7.500-5-7.500-10V5.500z"/><path d="M12 8l1.200 2.500 2.700.3-2 1.900.500 2.700-2.400-1.300-2.400 1.300.500-2.700-2-1.900 2.700-.3z"/>',Medical:'<rect x="3.500" y="3.500" width="17" height="17" rx="4"/><path d="M12 8v8M8 12h8"/>',Rescue:'<circle cx="12" cy="12" r="8.500"/><circle cx="12" cy="12" r="3.500"/><path d="M6 6l3.500 3.500M18 6l-3.500 3.500M6 18l3.500-3.500M18 18l-3.500-3.500"/>',Prevention:'<path d="M5 21V4M5 4.500c4.500-2 8 2 14 0v9c-6 2-9.500-2-14 0"/>',Other:'<path d="M6 12a1 1 0 1 1-2 0 1 1 0 0 1 2 0zM13 12a1 1 0 1 1-2 0 1 1 0 0 1 2 0zM20 12a1 1 0 1 1-2 0 1 1 0 0 1 2 0z"/>'};
 const ARR=I('<path d="M9 5.5l6.5 6.5L9 18.500" stroke-width="2.6"/>',22);
 const WEAR={
 hat:["Hat",I('<path d="M5 15v-3a7 7 0 0 1 14 0v3"/><path d="M5 15c4-1.5 10-1.5 14 0l2.5 2.500c-6-2-13-2-19 0z"/><path d="M12 5V3.800"/>'),["Cap","Bucket hat","Sun hat","Visor"]],
@@ -10534,18 +10608,20 @@ const counts=()=>`<p class="mp-ccs">${(S.d?.remind?.counts??[]).map(x=>`<span cl
 function remindPop(){const P=pop(`${hd(ALT,RM,S.d.remind.text,true)}${counts()}<button type="button" class="mp-bt" data-log>Open my Log</button>${RMB("mp-bt")}`);P.onclick=e=>{const b=e.target.closest("button");if(!b)return;"log" in b.dataset?(unpop(),logView()):"x" in b.dataset?unpop():remindSay(b.dataset.rm,P)};P.querySelector("[data-rm]").focus({preventScroll:true})}
 /* ---------- button + cards on My schedule ---------- */
 const line=e=>e.status==="found"?`By ${e.foundBy} at ${T(e.foundAt)}${e.foundWhere?`, ${e.foundWhere}`:""}. ${S.d.sup?"Needs a supervisor to confirm and close.":"Waiting for a supervisor to close it."}`:[e.wearing,e.swim==="no"?"Not a swimmer":e.swim==="yes"?"Swimmer":"",e.stand||e.loc?`Last seen ${[e.stand?`Stand ${e.stand}`:"",e.loc].filter(Boolean).join(", ")}, ${T(e.at)}`:`Reported ${T(e.at)}`].filter(Boolean).join(". ");
+/* Incidents another guard added this one to, not answered yet. */
+const asked=()=>(S.d?.incs??[]).filter(x=>!x.answered);
 function paint(){
   const r=row();if(!r||!S.lg){document.querySelectorAll(".mp-btn,.mp-cards").forEach(x=>x.remove());return}
   const pill=r.querySelector(".qa-id");if(!pill)return;
   let b=r.querySelector(".mp-btn");
-  if(!b){b=document.createElement("button");b.type="button";b.className="mp-btn";b.innerHTML=`<span class="mp-clip"><span class="mp-y">${MAG}<small>Missing Person</small></span><span class="mp-r" aria-hidden="true">${ALT}<small>Report Incident</small><span class="mp-tab"><svg width="7" height="12" viewBox="0 0 7 12" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1.500 1.500L5.500 6l-4 4.500"/></svg></span></span></span>`;swipe(b);pill.after(b);hint(b)}
+  if(!b){b=document.createElement("button");b.type="button";b.className="mp-btn";b.innerHTML=`<span class="mp-clip"><span class="mp-y">${MAG}<small>Missing Person</small></span><span class="mp-r${INC_SOON?" soon":""}" aria-hidden="true">${INC_SOON?`${LOCK}<small>Incident<br>Coming soon</small>`:`${ALT}<small>Report Incident</small>`}<span class="mp-tab"><svg width="7" height="12" viewBox="0 0 7 12" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1.500 1.500L5.500 6l-4 4.500"/></svg></span></span></span>`;swipe(b);pill.after(b);hint(b)}
   const open=S.d?.open??[],live=open.some(e=>e.status==="live");
   b.classList.toggle("live",live);b.classList.toggle("wait",!live&&!!open.length);
   let n=b.querySelector(".mp-n");if(!open.length)n?.remove();else{if(!n){n=document.createElement("b");n.className="mp-n";b.append(n)}if(n.textContent!==String(open.length))n.textContent=open.length}
   const al=open.length?`Missing Person, ${open.length} open`:"Missing Person";if(b.getAttribute("aria-label")!==al)b.setAttribute("aria-label",al);
   let box=document.querySelector(".mp-cards");
-  if(!box||box.parentNode!==r.parentNode){box?.remove();box=document.createElement("div");box.className="mp-cards";box.setAttribute("aria-live","polite");box.addEventListener("click",e=>{const m=e.target.closest("[data-rm]");if(m)return remindSay(m.dataset.rm,box);if(e.target.closest("[data-log]"))return logView();const c=e.target.closest("[data-ev]");c&&detail(+c.dataset.ev)});r.after(box)}
-  const h=open.map(e=>`<button type="button" class="mp-card ${e.status}" data-ev="${e.id}"><i>${MAG}</i><span class="tx"><b>${e.status==="found"?"Marked found":"Missing"}: ${esc(e.who)}</b><span>${esc(line(e))}</span></span><span class="op">Open</span></button>`).join("")+(S.d?.remind&&!S.d.remind.hide?`<div class="mp-rm"><b>${RM}</b><p>${esc(S.d.remind.text)}</p>${counts()}<button type="button" class="vlog" data-log>${LOG}Open my Log</button><div>${RMB("")}</div></div>`:"");
+  if(!box||box.parentNode!==r.parentNode){box?.remove();box=document.createElement("div");box.className="mp-cards";box.setAttribute("aria-live","polite");box.addEventListener("click",e=>{const m=e.target.closest("[data-rm]");if(m)return remindSay(m.dataset.rm,box);if(e.target.closest("[data-log]"))return logView();const n=e.target.closest("[data-in]");if(n)return incOpen(+n.dataset.in);const c=e.target.closest("[data-ev]");c&&detail(+c.dataset.ev)});r.after(box)}
+  const h=open.map(e=>`<button type="button" class="mp-card ${e.status}" data-ev="${e.id}"><i>${MAG}</i><span class="tx"><b>${e.status==="found"?"Marked found":"Missing"}: ${esc(e.who)}</b><span>${esc(line(e))}</span></span><span class="op">Open</span></button>`).join("")+asked().map(x=>`<button type="button" class="mp-card inc-c" data-in="${x.id}"><i>${I(INC[x.cat])}</i><span class="tx"><b>Added to an incident</b><span>${esc([x.cat+(x.what?`, ${x.what}`:""),x.lat!=null?"Map spot":x.where,`${x.by} at ${T(x.at)}`].filter(Boolean).join(" · "))}</span></span><span class="op">Open</span></button>`).join("")+(S.d?.remind&&!S.d.remind.hide?`<div class="mp-rm"><b>${RM}</b><p>${esc(S.d.remind.text)}</p>${counts()}<button type="button" class="vlog" data-log>${LOG}Open my Log</button><div>${RMB("")}</div></div>`:"");
   if(box._h!==h){box._h=h;box.innerHTML=h}
 }
 /* ---------- swipe right = Report Incident (Joey 2026-12-22) ---------- */
@@ -10557,16 +10633,17 @@ function swipe(b){let x0=null,y0=0,p=0,mv=false,busy=false;
     if(!mv){if(dx<10||dx<Math.abs(dy)*1.5)return;mv=true;b.classList.remove("snap");b.setPointerCapture(e.pointerId)}
     const q=Math.max(0,Math.min(1,dx/b.clientWidth));if(p<.6&&q>=.6)navigator.vibrate?.(12);p=q;setP(b,p)});
   const end=ok=>{if(x0==null)return;x0=null;if(!mv)return;b.classList.add("snap");if(!ok||p<.6)return setP(b,0);
+    if(INC_SOON){busy=true;setP(b,1);b.classList.remove("hot");soon();setTimeout(()=>{busy=false;setP(b,0)},1400);return}
     busy=true;setP(b,1);try{localStorage.setItem("bp.incHint","9")}catch{}
     setTimeout(()=>{b.classList.remove("hot");b.classList.add("pulse");navigator.vibrate?.([15,60,15])},180);
     setTimeout(()=>{busy=false;b.classList.remove("pulse");if(!S.sheet&&!S.pop&&lgNow()===S.lg&&row())incident();else setP(b,0)},960)};
   b.addEventListener("pointerup",()=>end(true));b.addEventListener("pointercancel",()=>end(false));
   b.addEventListener("click",()=>{if(mv){mv=false;return}busy||tap()})}
 /* The first three visits the button leans right once, so the red side shows. A finished swipe ends that. */
-function hint(b){const n=Number(ls("bp.incHint"))||0;if(S.hint||n>=3||matchMedia("(prefers-reduced-motion:reduce)").matches)return;S.hint=true;try{localStorage.setItem("bp.incHint",n+1)}catch{}
+function hint(b){const n=Number(ls("bp.incHint"))||0;if(INC_SOON||S.hint||n>=3||matchMedia("(prefers-reduced-motion:reduce)").matches)return;S.hint=true;try{localStorage.setItem("bp.incHint",n+1)}catch{}
   const lean=p=>{if(b.isConnected&&!b.classList.contains("red"))b.style.setProperty("--p",p)};b.classList.add("snap");[[900,.22],[1250,0],[1600,.22],[1950,0]].forEach(([t,p])=>setTimeout(lean,t,p))}
 function tap(){const o=S.d?.open??[];if(!o.length)return report();
-  const p=pop(`${hd(MAG,"Missing Person",`${o.length} open`,true)}${o.map(e=>`<button type="button" class="mp-bt o" data-ev="${e.id}">${esc(e.who)}${e.status==="found"?" · marked found":""}</button>`).join("")}<button type="button" class="mp-bt" data-new>Report someone else</button><button type="button" class="mp-alt" data-inc>Not a missing person? Report an incident</button>`);
+  const p=pop(`${hd(MAG,"Missing Person",`${o.length} open`,true)}${o.map(e=>`<button type="button" class="mp-bt o" data-ev="${e.id}">${esc(e.who)}${e.status==="found"?" · marked found":""}</button>`).join("")}<button type="button" class="mp-bt" data-new>Report someone else</button><button type="button" class="mp-alt" data-inc${INC_SOON?" disabled":""}>${INC_SOON?"Report an incident: coming soon":"Not a missing person? Report an incident"}</button>`);
   p.onclick=e=>{const b=e.target.closest("button");if(!b)return;unpop();if(b.dataset.ev)detail(+b.dataset.ev);else if("new" in b.dataset)report();else if("inc" in b.dataset)incident()}}
 /* ---------- windows ---------- */
 const hd=(ic,t,s,x,sm)=>`<div class="mp-hd"><i>${ic}</i><div><h3${sm?' class="sm"':""}>${esc(t)}</h3><span>${esc(s)}</span></div>${x?'<button type="button" class="mp-x" data-x aria-label="Close">✕</button>':""}</div>`;
@@ -10587,6 +10664,8 @@ function slide(s,fire){const k=s.querySelector("button");let x0=null,m=0;const m
   k.onkeydown=e=>{if(e.key==="Enter"&&!e.repeat&&!S.sending){e.preventDefault();fire()}}}
 const fail=(el,t)=>{let p=el.querySelector(".mp-err");if(!t)return p?.remove();if(!p){p=document.createElement("p");p.className="mp-err";p.setAttribute("role","alert");el.querySelector(".mp-sl,.mp-bt").before(p)}p.textContent=t};
 /* ---------- quick alert ---------- */
+/* Joey 2026-12-24: incidents are locked as "Coming soon" for now. false opens the new window to everyone. */
+const INC_SOON=true,soon=()=>toast("Report Incident is coming soon","For now, enter incidents in Watchtower.");
 const uid=()=>crypto.randomUUID?crypto.randomUUID():[...crypto.getRandomValues(new Uint8Array(16))].map(b=>b.toString(16).padStart(2,"0")).join("");
 const sum=w=>{if(!w)return"";const t=w.tags.join(", ");return[[w.col,w.col&&t?t.toLowerCase():t].filter(Boolean).join(" "),w.txt].filter(Boolean).join(", ")};
 function report(){
@@ -10598,7 +10677,7 @@ function report(){
 <div class="mp-two"><div class="mp-t"><h4>Sex</h4><div class="mp-ch" data-pick="sex">${[["male","Male"],["female","Female"]].map(([v,l])=>`<button type="button" data-v="${v}" ${on(f.sex,v)}>${l}</button>`).join("")}</div></div><div class="mp-t"><h4>Swimmer</h4><div class="mp-ch" data-pick="swim">${[["yes","Yes"],["no","No"]].map(([v,l])=>`<button type="button" data-v="${v}" ${on(f.swim,v)}>${l}</button>`).join("")}</div></div></div>
 <div class="mp-t mp-w"><h4>Clothing <em>All optional</em></h4><div class="mp-cl"></div></div>
 <div class="mp-t mp-w"><h4>Last seen · Stand number</h4><div class="mp-st" data-pick="stand">${nums.map(n=>`<button type="button" data-v="${n}" aria-label="Stand ${n}" ${on(f.stand,n)}>${n}</button>`).join("")}</div><input data-in="loc" maxlength="120" autocomplete="off" aria-label="Other location" placeholder="Other location" value="${esc(f.loc)}"></div></div>
-${slider("Slide to alert everyone on duty")}<button type="button" class="mp-alt" data-inc>Not a missing person? Report an incident</button>`,"Report a missing person");
+${slider("Slide to alert everyone on duty")}<button type="button" class="mp-alt" data-inc${INC_SOON?" disabled":""}>${INC_SOON?"Report an incident: coming soon":"Not a missing person? Report an incident"}</button>`,"Report a missing person");
   const sh=S.sheet.firstElementChild;sh.classList.add("mp-rep");
   const age=()=>{const a=sh.querySelector("[data-age]");a.textContent=f.age||"Tap";a.className="mp-age"+(f.age?" v":"")+(f.age==="Under 1"?" lg":"");a.setAttribute("aria-label",f.age?`Age ${f.age}, change`:"Age, not set")};
   const cl=()=>{sh.querySelector(".mp-cl").innerHTML=Object.entries(WEAR).map(([k,[n,i]])=>{const s=sum(f.wear[k]);return`<button type="button" data-k="${k}" class="${s?"has":""}">${i}<span>${n}</span>${s?`<small>${esc(s)}</small>`:""}</button>`}).join("")};
@@ -10630,52 +10709,236 @@ function wearPop(k,f,done){const[n,i,tags]=WEAR[k],w=f.wear[k],a={col:w?.col||""
     if(c){a.col=a.col===c?"":c;P.querySelectorAll("[data-c]").forEach(x=>x.setAttribute("aria-pressed",x.dataset.c===a.col))}
     else if(t){a.tags=a.tags.includes(t)?a.tags.filter(x=>x!==t):[...a.tags,t];const o=a.tags.includes(t);b.classList.toggle("on",o);b.setAttribute("aria-pressed",o)}
     else if("x" in b.dataset)unpop();else ok()}}
-/* ---------- incident: a reminder for this guard only, it still has to go into Watchtower ---------- */
+/* ---------- incident: the fast window (Joey 2026-12-24) ----------
+   Type > what happened > where > people > add resources (optional) > submit, with a narrative if they want one.
+   Touch a type's icon and swipe: sliding onto a fingerprint picks it. Every screen also works with taps.
+   The submitter is always on the report; units they add get an alert and can add their part or fix it. It is still a
+   reminder for the submitter: Watchtower can't take incidents from the hub. */
+const IW={Contact:["#1e5f9b",["Providing Information","Public Assist","Unsafe Activity","Beach Water Hazard","Water Conditions","Public Lecture"]],
+Enforcement:["#0b2346",["Alcohol","Glass","Dog on beach","On the dunes","Swim zone"]],Medical:["#c8102e",["Cut or scrape","Jellyfish sting","Stingray","Heat illness","Sprain or fall"]],
+Rescue:["#b93a0c",["Rip current","Tired swimmer","Drop-off","Board or kayak","Boat"]],Prevention:["#0f6d66",["Moved swimmers","Rip warning","Weather warning","Swim zone","Marine life"]],
+Other:["#56627a",["Lost item","Found item","Facility issue","Equipment"]]};
+const ELSE="Something else",CHK='<path d="M5 12.5l4.700 4.700L19 7.500"/>',FP='<path d="M12 10a2 2 0 0 0-2 2c0 1.020-.1 2.510-.260 4M14 13.120c0 2.380 0 6.380-1 8.880M17.290 21.020c.120-.6.430-2.300.5-3.020M2 12a10 10 0 0 1 18-6M2 16h.01M21.800 16c.2-2 .131-5.354 0-6M5 19.500C5.500 18 6 15 6 12a6 6 0 0 1 .340-2M8.650 22c.210-.660.450-1.320.570-2M9 6.800a6 6 0 0 1 9 5.200v2"/>';
+/* Resource groups: [title color, tint, icon] */
+const RG={stand:["#7a5200","#fdf3d3","M3.5 8.5L12 4l8.5 4.5zM6.5 8.5V14M17.5 8.5V14M4.5 14h15M7.5 14L5 21M16.5 14l2.5 7M6.5 17.8h11"],duty:["#1e5f9b","#e4effa","M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0M8 12a4 4 0 1 0 8 0a4 4 0 1 0 -8 0M5.640 5.640L9.170 9.170M14.830 14.830L18.360 18.360M18.360 5.640L14.830 9.170M9.170 14.830L5.640 18.360"],cmd:["#5b3fa0","#efeafb","M5 9.500l7-5 7 5M5 14.750l7-5 7 5M5 20l7-5 7 5"],
+law:["#4a5661","#e7ebef","M12.00 4.30L14.29 9.44L19.89 10.04L15.71 13.81L16.88 19.31L12.00 16.50L7.12 19.31L8.29 13.81L4.11 10.04L9.71 9.44ZM10.6 2.9a1.4 1.4 0 1 0 2.8 0a1.4 1.4 0 1 0 -2.8 0M19.83 9.603a1.4 1.4 0 1 0 2.8 0a1.4 1.4 0 1 0 -2.8 0M16.3 20.45a1.4 1.4 0 1 0 2.8 0a1.4 1.4 0 1 0 -2.8 0M4.898 20.45a1.4 1.4 0 1 0 2.8 0a1.4 1.4 0 1 0 -2.8 0M1.375 9.603a1.4 1.4 0 1 0 2.8 0a1.4 1.4 0 1 0 -2.8 0"],
+ems:["#1b6b38","#e1f6e8","M4.500 17H2V6.500h12V17H9M14 10h4l4 3.700V17h-2.500M14.500 17H14M8 9v5M5.500 11.500h5M4.75 17.5a2 2 0 1 0 4 0a2 2 0 1 0 -4 0M15 17.5a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"],fire:["#a8201a","#fde9e6","M5.300 14.900C5.300 10.800 6.500 8 8.500 6.600M18.700 14.900c0-4.100-1.200-6.900-3.200-8.300M2 18c2-2.300 5.500-3.500 10-3.500s8 1.200 10 3.500c-2.500 1.600-6 2.300-10 2.300S4.500 19.600 2 18zM8.500 3.700c2.300.5 4.700.5 7 0v4.600c0 2-1.300 3.300-3.500 4.200-2.200-.9-3.500-2.200-3.500-4.200z"]};
+const AGY=["MSO Marine","MSO","Code Enforcement","Other","Alpha 11","Alpha 4","EMS Other","WMFD","Other Fire"],WINS={"EMS Other":["ems","ems","EMS Other",["Bravo","Alpha","District Chief"]],Other:["law","law","Other agencies",["Coast Guard","Longboat Key PD","Bradenton Beach PD","Holmes Beach PD"]],"Other Fire":["fire","fire","Other Fire",["West Manatee","Longboat Key","North River"]]};
+const HIP="Do not submit HIPAA Protected Information",ppl=n=>n==null?"":`${n} ${n===1?"person":"people"}`;
+/* How a pick reads on the report. */
+const spell=f=>f.res.flatMap(n=>n==="EMS Other"?[f.ems&&(f.ems.kind||f.ems.id)?[f.ems.kind==="District Chief"?"EMS District Chief":f.ems.kind||"EMS",f.ems.id].filter(Boolean).join(" "):n]:n==="Other"?[...f.law?.picks??[],...f.law?.other?[f.law.other]:[]]:n==="Other Fire"?[...(f.fire?.picks??[]).map(x=>x+" Fire"),...f.fire?.other?[f.fire.other]:[]]:[n]);
+/* What a pill reads: the detail when it is short, else its name and how many. */
+const pillName=(n,f)=>{if(!WINS[n]||!f.res.includes(n))return n;if(n==="EMS Other"){const e=spell({...f,res:[n]})[0].replace("EMS District ","");return e.length<11?e:n}const a=spell({...f,res:[n]}),x=(a[0]||"").replace(/ Fire$/,"");return n==="Other Fire"&&a.length===1&&x.length<15?x:`${n} · ${a.length}`};
+const whereOf=p=>!p?"":p.k==="stand"?[p.stand?`Stand ${p.stand}`:"",p.loc].filter(Boolean).join(", "):p.k==="gps"?p.wait?"Finding you…":"My location":"Map pin";
+const newInc=()=>({key:uid(),cat:"",what:"",place:null,people:null,res:[],ems:null,law:null,fire:null,note:"",at:new Date().toISOString(),ago:0,step:"type",t:Date.now()});
+/* Closed by accident? Within 5 minutes it opens where they left off. One that failed to send is always kept. */
 function incident(){
-  shut();S.back=document.querySelector(".mp-btn");const btn=S.back;if(btn){btn.classList.add("snap");setP(btn,1);btn.classList.remove("hot")}
-  const f=S.inc??={key:uid(),cat:"",stand:null,own:false,loc:"",note:"",at:null,ago:0};
-  // Until the guard changes them, stand and time follow today's schedule and the clock.
-  if(!f.ago)f.at=new Date().toISOString();
-  S.sheet=layer(" inc",`${hd(ALT,"Report incident","Do not submit HIPAA Protected Information",true)}
-<div class="mp-g"><div class="mp-t mp-w"><h4>Type of incident</h4><div class="inc-ty">${Object.entries(INC).map(([c,i])=>`<button type="button" data-cat="${c}" class="${f.cat===c?"on":""}" aria-pressed="${f.cat===c}">${I(i,30)}<span>${c}</span></button>`).join("")}</div></div>
-<div class="mp-w mp-d2"><button type="button" class="mp-t inc-pf" data-where></button><button type="button" class="mp-t inc-pf" data-when></button></div>
-<div class="mp-t mp-w"><h4>Short description</h4><textarea maxlength="200" aria-label="Short description" placeholder="What happened and what you did">${esc(f.note)}</textarea></div></div>
-${slider("Slide to Remind Me")}<button type="button" class="mp-lgl" data-log></button>`,"Report an incident");
-  const sheet=S.sheet,sh=sheet.firstElementChild,q=x=>sh.querySelector(x);
-  const fill=()=>{if(!f.own)f.stand=S.d?.stand??null;
-    q("[data-where]").innerHTML=`<h4>Where <em>Change</em></h4><b>${f.stand?`Stand ${f.stand}`:f.loc?"Other location":"Tap to add"}</b><small>${f.loc?esc(f.loc):f.stand&&!f.own?"From your schedule":f.stand?"Changed":"Stand or location"}</small>`;
-    q("[data-when]").innerHTML=`<h4>Time <em>Change</em></h4><b>${T(f.at)}</b><small>${f.ago?`${f.ago} min ago`:"Now"}</small>`;
-    q("[data-log]").innerHTML=`${LOG}See today’s log (${S.d?.log?.length??0})`};
-  fill();if(!S.d)refresh().then(()=>{S.sheet===sheet&&fill()});
-  sh.oninput=e=>{f.note=e.target.value};
-  sh.onclick=e=>{const b=e.target.closest("button");if(!b)return;const d=b.dataset;
-    if("x" in d)shut();else if("log" in d)logView(incident);
-    else if(d.cat){f.cat=d.cat;fail(sh);sh.querySelectorAll("[data-cat]").forEach(x=>{const o=x===b;x.classList.toggle("on",o);x.setAttribute("aria-pressed",o)})}
-    else if("where" in d)wherePop(f,fill);else if("when" in d)whenPop(f,fill)};
-  slide(q(".mp-sl"),()=>{if(!f.cat)return fail(sh,"Pick a type first.");notice(f)});
-  q("[data-x]").focus({preventScroll:true});
+  if(INC_SOON)return soon();
+  if(S.inc&&(S.incSent===S.inc.key||!S.inc.failed&&Date.now()-S.inc.t>3e5))S.inc=null;
+  fast(S.inc??=newInc())}
+/* ed = {inc, back}: changing a saved report instead of filling in a new one. */
+function fast(f,ed){
+  shut();S.back=document.querySelector(".mp-btn");const btn=S.back;if(btn&&!ed){btn.classList.add("snap");setP(btn,1);btn.classList.remove("hot")}
+  const el=document.createElement("div");el.className="mp-ov inc iw";el.innerHTML='<div class="iw-b" role="dialog" aria-modal="true" aria-label="Report an incident"></div>';document.body.append(el);document.documentElement.classList.add("tor-lock");S.sheet=el;
+  const B=el.firstElementChild,q=s=>B.querySelector(s),on=()=>S.sheet===el,still=matchMedia("(prefers-reduced-motion:reduce)").matches,ty={};let dg=null,node=[66,200],t0=0,timer=0,dt=null,wt=0,ret=null; // ret = a screen opened to change one answer: where to go back to, and what it was
+  const C=()=>IW[f.cat]?.[0]||"#1e5f9b",U=()=>S.d?.units||{stands:[],units:[],cmd:[],mine:[]},me=()=>S.lg||"",who=()=>ed?.inc.by||me();
+  const head=(t,back,s)=>`<div class="iw-h"><div><small>${esc(s??f.cat)}</small><h3>${t}</h3></div><div class="iw-n">${back?'<button type="button" data-back>Back</button>':""}<button type="button" class="x" data-x aria-label="Close">✕</button></div></div>`;
+  /* Text types in letter by letter; only what changed is typed again. */
+  const typed=(k,v,cls="")=>{const o=ty[k];if(!o||o.v!==v){let n=0;if(o)while(n<v.length&&o.v[n]===v[n])n++;ty[k]={v,t:Date.now()-n*28}}return`<b data-ty="${esc(k)}" class="${cls}" aria-hidden="true"></b>`};
+  const run=()=>{clearInterval(timer);const step=()=>{let more=false;B.querySelectorAll("[data-ty]").forEach(b=>{const o=ty[b.dataset.ty];if(!o)return;const n=still?o.v.length:Math.min(o.v.length,Math.floor((Date.now()-o.t)/28));if(b._n!==n){b._n=n;b.textContent=o.v.slice(0,n)}b.classList.toggle("iw-cr",n<o.v.length||b.classList.contains("live"));if(n<o.v.length)more=true});if(!more||!on())clearInterval(timer)};timer=setInterval(step,28);step()};
+  const unitsText=()=>{const a=spell(f);return a.length?`${who()} + ${a.join(", ")}`:`${who()} only`};
+  const PEN=I('<path d="M4 20l1-4.500L16.500 4a2.100 2.100 0 0 1 3 0l.5.5a2.100 2.100 0 0 1 0 3L8.500 19 4 20z"/>',17);
+  const tips=now=>{const big=innerWidth>=700,A=[["Type",f.cat,"type"],["What happened",f.what,"what"],["Where",whereOf(f.place),"where"],["People involved",f.people==null?"":String(f.people),"people"],["Resources",now==="go"||now==="res"||f.res.length?unitsText():"","res"],["Time",T(f.at),"time"]];
+    const L=A.filter(a=>big||a[1]&&(a[2]!=="res"||f.res.length));Object.keys(ty).forEach(k=>{if(!L.some(a=>a[0]===k)&&k!=="strip"&&!k.startsWith("log"))delete ty[k]});
+    return L.map(([l,v,s])=>{const cur=s===now,off=ret||!v||cur||s==="res"&&now!=="go";return`<button type="button" data-tip="${s}"${off?" disabled":""} class="${v&&!cur?"":cur?"cur":"no"}${v.length>17?" lng":""}" aria-label="${esc(off?`${l}: ${v||"not chosen yet"}`:`Change ${l}, ${v}`)}"><small>${l}${s==="time"&&!off?PEN:""}</small>${typed(l,cur&&s!=="res"?"Choosing now":v||"Not yet",cur?"live":"")}</button>`}).join("")};
+  const fp=I(FP,33),op=(n,i,x="",sub="")=>`<button type="button" data-i="${i}" class="${x}"><span>${esc(n)}${sub?`<small>${esc(sub)}</small>`:""}</span>${x==="ar"?"":`<i>${fp}</i>`}</button>`;
+  const names=()=>f.step==="what"?[...IW[f.cat][1],...f.cat==="Contact"?[]:[ELSE]]:f.step==="where"?["Use my location","Map","My Stand"]:["Add Resources","Submit"];
+  const draw=()=>{if(!on())return;const s=f.step;f.t=Date.now();B.style.setProperty("--c",C());B.className="iw-b"+(/^(what|where|go)$/.test(s)?" iw-sw":"");
+    if(s==="type"){const lt=ls("bp.incLook")==="light",n=S.d?.log?.length??0;
+      B.innerHTML=`<div class="iw-h iw-tp"><h3>Incident type</h3><div class="iw-n"><div class="iw-lk" role="group" aria-label="Box style"><button type="button" data-look="color" aria-pressed="${!lt}">Color</button><button type="button" data-look="light" aria-pressed="${lt}">Light</button></div><button type="button" class="x" data-x aria-label="Close">✕</button></div></div><div class="iw-hp"><span>${HIP}</span><button type="button" data-log>My Log${n?` (${n})`:""}</button></div><div class="iw-ty${lt?" lt":""}">${Object.keys(IW).map(c=>`<div style="--k:${IW[c][0]}"><button type="button" class="i" data-sw="${c}" aria-label="${c}, swipe mode"><span>${I(INC[c],36)}</span></button><button type="button" class="g" data-cat="${c}">${c}<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button></div>`).join("")}</div>`;return}
+    if(s==="note")return report();
+    if(s==="map")return mapView();
+    if(s==="pad")return pad();
+    if(s==="people"){B.innerHTML=`${head("People involved?",true)}<div class="iw-m"><div class="iw-tl two">${tips(s)}</div><div class="iw-pp">${[0,1,2,3,4,5,6,7,8,9,10,"+"].map(n=>`<button type="button" data-n="${n}"${n==="+"?' aria-label="Another number"':""}>${n}</button>`).join("")}</div></div><div class="iw-ft">Tap a number</div>`;return run()}
+    if(s==="res"){B.innerHTML=`${head("Add Resources",true)}${innerWidth<700?`<div class="iw-st"><small>${esc(line1())}</small>${typed("strip",strip())}</div>`:""}<div class="iw-m">${innerWidth>=700?`<div class="iw-tl">${tips(s)}</div>`:""}<div class="iw-rc"><div class="iw-rs">${groups()}</div><div class="iw-2">${ret?'<button type="button" class="one" data-ok>Done</button>':'<button type="button" data-narr>Add Narrative</button><button type="button" data-send>Submit</button>'}</div></div></div><div class="iw-ft">Tap to add. Double tap to remove.</div>`;return run()}
+    const L=names(),left=s==="where",my=f.st??S.d?.stand;
+    const subs=left?["GPS","Opens when you lift",my?`Stand ${my}`:"Pick a stand"]:s==="go"?[f.res.length?`${spell(f).length} added`:"Besides you, optional"]:[];
+    B.innerHTML=`<svg class="iw-tr" aria-hidden="true"><path/></svg>${head({what:"What happened?",where:"Where?",go:"Slide to submit"}[s],true)}<div class="iw-m">${s==="what"&&innerWidth<700?"":`<div class="iw-tl${left?"":" r"}">${tips(s)}</div>`}<div class="iw-op${left?" l":""}" style="${s==="go"?"flex-grow:.62":""}">${L.map((n,i)=>op(n,i,s==="go"?["ar","go"][i]:"",subs[i])).join("")}</div></div><div class="iw-nd">${I(s==="what"?INC[f.cat]:CHK,46)}</div><div class="iw-ft">${s==="go"?"Slide to the fingerprint to submit, or tap":"Slide to a fingerprint to choose, or tap"}</div>`;
+    const w=B.clientWidth,bb=B.getBoundingClientRect(),o=q(".iw-op").getBoundingClientRect(),pad0=w>=700?20:16,x=left?o.right-bb.left+(w>=700?64:50):w>=700?pad0+44:pad0+46;
+    // Tablet: the options sit at the right of their column so the circle has room on the left.
+    node=[x,Math.max(o.top-bb.top+44,Math.min(o.bottom-bb.top-44,node[1]))];const nd=q(".iw-nd");nd.style.left=node[0]+"px";nd.style.top=node[1]+"px";run();if(dg?.mv)paintDrag()};
+  const line1=()=>[f.cat,f.what,ppl(f.people),whereOf(f.place)].filter(Boolean).join(" · ");
+  const strip=()=>{const a=spell(f);let k=a.length;const say=()=>`${who()} + ${a.slice(0,k).join(", ")}${k<a.length?` +${a.length-k} more`:""}`;if(!k)return`${who()} only`;while(k>1&&say().length>36)k--;return say()};
+  /* ---------- resources ---------- */
+  const groups=()=>{const u=U(),own=who()===me(),
+    pill=(n,x="")=>{const o=f.res.includes(n),m=u.mine.includes(n)&&(own||o);return`<button type="button" data-r="${esc(n)}" class="${x}${m?" me":o?" sel":""}"${m?` disabled aria-label="${esc(n)}, you are always on the report"`:` aria-pressed="${o}"`}>${esc(m?"You":pillName(n,f))}</button>`},
+    card=(k,t,note,rows,all)=>{const n=spell({...f,res:f.res.filter(x=>all.includes(x))}).length,[h,tint,ic]=RG[k];return`<section style="--h:${h};--t:${tint}"${k==="stand"?' class="sd"':""}><h5>${I(`<path stroke-width="2" d="${ic}"/>`,17)}<span>${t}${note?` <small>${note}</small>`:""}</span>${n&&k!=="stand"?`<em>${n} added</em>`:""}</h5>${rows}</section>`},
+    rw=(L,cols,x)=>`<div class="iw-rw" style="grid-template-columns:${cols}">${L.map(n=>pill(n,x)).join("")}</div>`,two="1fr 1fr",ag="(other agency)",top=u.cmd.filter(n=>n!=="Chief"&&n!=="Captain");
+    return`<div>${card("stand","Stands","",u.stands.length?rw(u.stands,"1fr"):'<small>None open today</small>',u.stands)}</div><div>${u.units.length?card("duty","On duty units","",rw(u.units,two),u.units):""}${card("cmd","Command","",(top.length?rw(top,two)+'<div style="height:9px"></div>':"")+rw(["Chief","Captain"],two,"hf"),u.cmd)}${card("law","Law",ag,rw(AGY.slice(0,4),"1.6fr 1fr"),AGY.slice(0,4))}${card("ems","EMS",ag,rw(AGY.slice(4,7),"1fr 1fr 1.2fr"),AGY.slice(4,7))}${card("fire","Fire",ag,rw(AGY.slice(7),"1fr 1.5fr"),AGY.slice(7))}</div>`};
+  const setRes=L=>{f.res=L;for(const n in WINS)if(!L.includes(n))f[WINS[n][0]]=null;const s=q(".iw-rs"),y=s?.scrollTop??0,k=document.activeElement?.dataset?.r;if(s){s.innerHTML=groups();s.scrollTop=y;k&&[...s.querySelectorAll("[data-r]")].find(b=>b.dataset.r===k)?.focus({preventScroll:true})}
+    const st=q(".iw-st b");if(st)st.outerHTML=typed("strip",strip());const tl=q(".iw-tl");if(tl)tl.innerHTML=tips("res");run()};
+  /* One tap adds, a double tap takes it off, so tapping twice by accident never drops a unit. */
+  const pick=(n,key)=>{const has=f.res.includes(n),now=Date.now();clearTimeout(wt);
+    if(!has){dt=null;return WINS[n]?ask(n):setRes([...f.res,n])}
+    if(key&&WINS[n])return ask(n);
+    if(key||dt&&dt.n===n&&now-dt.t<450){dt=null;return setRes(f.res.filter(x=>x!==n))}
+    dt={n,t:now};if(WINS[n])wt=setTimeout(()=>{on()&&f.step==="res"&&!S.pop&&f.res.includes(n)&&ask(n)},460)};
+  /* EMS Other, Other and Other Fire open a small window. West Manatee is the same pick as WMFD, so it is never listed twice. */
+  const ask=n=>{const[k,g,t,L]=WINS[n],ems=k==="ems",v=f[k],a={p:ems?v?.kind?[v.kind]:[]:[...v?.picks??[],...k==="fire"&&f.res.includes("WMFD")?["West Manatee"]:[]]},[h,tint,ic]=RG[g];
+    const P=pop(`<div class="t"><i>${I(`<path d="${ic}"/>`,24)}</i><div><h3>${t}</h3><span>${ems?"All optional":"Pick any that responded"}</span></div></div><div class="o${ems?" k3":""}">${L.map(x=>`<button type="button" data-p="${x}" class="${a.p.includes(x)?"sel":""}" aria-pressed="${a.p.includes(x)}">${x}</button>`).join("")}</div><label><span>${ems?"Unit ID":k==="law"?"Another agency":"Another department"}</span><input type="text" maxlength="${ems?20:40}" autocomplete="off" placeholder="${ems?"Example: 7":"Not on the list"}" value="${esc((ems?v?.id:v?.other)||"")}"></label><div class="iw-2"><button type="button" data-x>Cancel</button><button type="button" data-ok>${f.res.includes(n)?"Save":"Add"}</button></div>`," iw-a",t);
+    P.style.setProperty("--h",h);P.style.setProperty("--t",tint);
+    const ok=()=>{const x=P.querySelector("input").value.replace(/\s+/g," ").trim();let R=[...f.res];const add=(m,o)=>{R=R.filter(y=>y!==m||o);if(o&&!R.includes(m))R.push(m)};
+      if(ems){f.ems={kind:a.p[0]||"",id:x};add(n,true)}else{const p=L.filter(y=>y!=="West Manatee"&&a.p.includes(y)),any=p.length>0||!!x;f[k]=any?{picks:p,other:x}:null;add(n,any);if(k==="fire")add("WMFD",a.p.includes("West Manatee"))}
+      unpop();setRes(R)};
+    P.onkeydown=e=>{if(e.key==="Enter"&&e.target.tagName==="INPUT"){e.preventDefault();ok()}};
+    P.onclick=e=>{const b=e.target.closest("button");if(!b)return;if("x" in b.dataset)unpop();else if("ok" in b.dataset)ok();else{const x=b.dataset.p;a.p=a.p.includes(x)?a.p.filter(y=>y!==x):ems?[x]:[...a.p,x];P.querySelectorAll("[data-p]").forEach(z=>{const o=a.p.includes(z.dataset.p);z.classList.toggle("sel",o);z.setAttribute("aria-pressed",o)})}}};
+  /* ---------- moving between screens ---------- */
+  const to=(s,pt)=>{if(f.step==="type"&&!f.ago)f.at=new Date().toISOString();f.step=s;t0=performance.now();if(pt)node=pt;if(!/^(what|where|go)$/.test(s))dg=null;draw();if(!dg)q("[data-back],[data-x]")?.focus({preventScroll:true})};
+  const vals=()=>({what:f.what,place:f.place,people:f.people,...pack()});
+  const change=k=>{ret={s:f.step,keep:vals()};dg=null;to(k)};
+  const finish=()=>{const s=ret.s;ret=null;dg=null;to(s)};
+  const after={what:"where",where:"people",map:"people",people:"go",pad:"go"};
+  const next=pt=>ret?finish():to(after[f.step],pt);
+  const choose=(i,pt)=>{const n=names()[i];if(n==null)return;navigator.vibrate?.(10);
+    if(f.step==="what"){if(n===ELSE){dg=null;clearDrag();return other()}f.what=n;return next(pt)}
+    if(f.step==="where"){dg=null;
+      if(n==="Map")return to("map");
+      if(n==="My Stand"){const st=f.st??S.d?.stand;if(!st){clearDrag();return standPop()}f.place={k:"stand",stand:st,loc:""};return next(pt)}
+      return locate(pt)}
+    if(i===0)return to("res");submit()};
+  /* A type's "Something else": a few typed words. */
+  const other=()=>{const P=pop(`<div class="t"><i>${I(INC[f.cat],24)}</i><div><h3>What happened?</h3><span>A few words. No names.</span></div></div><label><input type="text" maxlength="60" autocomplete="off" aria-label="What happened" value="${esc(IW[f.cat][1].includes(f.what)?"":f.what)}"></label><div class="iw-2"><button type="button" data-x>Cancel</button><button type="button" data-ok>Next</button></div>`," iw-a","What happened?"),i=P.querySelector("input");P.style.setProperty("--h",C());P.style.setProperty("--t","#eef2f6");
+    const ok=()=>{const v=i.value.replace(/\s+/g," ").trim();if(!v)return i.focus();unpop();f.what=v;next()};
+    P.onkeydown=e=>{if(e.key==="Enter"&&e.target===i){e.preventDefault();ok()}};P.onclick=e=>{const b=e.target.closest("button");if(b)"x" in b.dataset?unpop():ok()};i.focus()};
+  const standPop=()=>{const g={stand:f.place?.stand??null,loc:f.place?.k==="stand"?f.place.loc:""};wherePop(g,()=>{if(!g.stand&&!g.loc)return;f.place={k:"stand",stand:g.stand,loc:g.loc};next()})};
+  /* The phone finds the spot while the guard keeps going; if it can't, they come back to this screen. */
+  const locate=pt=>{const was=f.place,p=f.place={k:"gps",wait:true};
+    p.got=new Promise(ok=>{const no=m=>{if(f.place===p){f.place=was?.wait?null:was;
+          if(on()){unpop();if(ed)draw();else{const s=f.step==="sent"?f.sentFrom:f.step;f.step=s;if(s!=="where"&&s!=="people"&&!ret)change("where");else if(ret)finish();else to("where")}}
+          toast("We couldn’t get your location",m)}ok(false)};
+      if(!navigator.geolocation)return setTimeout(no,0,"This phone can’t share it. Use Map or My Stand.");
+      navigator.geolocation.getCurrentPosition(r=>{p.wait=false;p.lat=r.coords.latitude;p.lon=r.coords.longitude;p.acc=r.coords.accuracy;ok(true);if(!on()||f.place!==p)return;
+          const v=whereOf(p),tl=q('[data-tip="where"]');if(tl&&!dg){tl.outerHTML=tips(f.step).match(/<button[^>]*data-tip="where".*?<\/button>/)?.[0]??"";run()}
+          const s=q(".iw-st small");if(s)s.textContent=line1();const l=q('[data-row="where"] b');if(l){l.outerHTML=typed("logwhere",v);run()}},
+        er=>no(er.code===1?"Location is turned off for the hub. Use Map or My Stand.":"Use Map or My Stand."),{enableHighAccuracy:true,timeout:12e3,maximumAge:3e4})});
+    next(pt)};
+  const back=()=>{dg=null;if(f.step==="map")return to("where");if(f.step==="pad")return to("people");
+    if(ret){Object.assign(f,ret.keep);return finish()}
+    if(ed)return ed.back();
+    to({what:"type",where:"what",people:"where",go:"people",res:"go",note:"res"}[f.step])};
+  /* ---------- number pad ---------- */
+  const pad=()=>{let v="";B.innerHTML=`${head("How many people?",true)}<div class="iw-pd" aria-live="polite">0</div><div class="iw-ky">${["1","2","3","4","5","6","7","8","9","Clear","0","Delete"].map(k=>`<button type="button" data-k="${k}" class="${k.length>1?"w":""}">${k}</button>`).join("")}</div><button type="button" class="iw-go nv" data-pok disabled>Done</button>`;
+    B._key=k=>{v=k==="Clear"?"":k==="Delete"?v.slice(0,-1):(v+k).replace(/^0+(?=\d)/,"").slice(0,3);q(".iw-pd").textContent=v||"0";q("[data-pok]").disabled=!v};B._ok=()=>{if(v){f.people=+v;next()}}};
+  /* ---------- map: aerial picture, drag to move, tap to drop the pin ---------- */
+  const mapView=()=>{const p=f.place,st=p?.stand??S.d?.stand;let z=16,pin=p?.lat!=null?[p.lat,p.lon]:null,c=pin?[...pin]:!st||st>4?[27.456,-82.6935]:st===1?[27.4986,-82.7145]:[27.477,-82.7035],bad=0,good=0;
+    B.innerHTML=`${head("Tap the spot",true)}<div class="iw-mp" role="application" aria-label="Map. Drag to move it, tap to drop the pin."><div class="ly"></div><div class="pn" hidden><svg width="44" height="54" viewBox="0 0 44 54" aria-hidden="true"><path d="M22 52C10 36 4 29 4 20a18 18 0 0 1 36 0c0 9-6 16-18 32z" fill="currentColor" stroke="#fff" stroke-width="3"/><circle cx="22" cy="20" r="6.500" fill="#fff"/></svg></div><div class="zm"><button type="button" data-z="1" aria-label="Zoom in">+</button><button type="button" data-z="-1" aria-label="Zoom out">−</button></div><div class="ms" hidden>The map picture isn’t loading. Go back and use your location or My Stand.</div><div class="cr2">USGS</div></div><div class="iw-wt"></div><button type="button" class="iw-go" style="background:var(--c)" data-use disabled>Use this spot</button>`;
+    const M=q(".iw-mp"),ly=q(".ly"),size=()=>256*2**z,X=lon=>(lon+180)/360*size(),Y=lat=>(1-Math.asinh(Math.tan(lat*Math.PI/180))/Math.PI)/2*size(),lonOf=x=>x/size()*360-180,latOf=y=>Math.atan(Math.sinh(Math.PI*(1-2*y/size())))*180/Math.PI,have=new Map();
+    const paintMap=()=>{const w=M.clientWidth,h=M.clientHeight,ox=X(c[1])-w/2,oy=Y(c[0])-h/2,tz=Math.min(16,z),k=2**(z-tz),ts=256*k,want=new Set();
+      for(let y=Math.floor(oy/ts);y*ts<oy+h;y++)for(let x=Math.floor(ox/ts);x*ts<ox+w;x++){const id=`${tz}/${y}/${x}`;want.add(id);let i=have.get(id);if(!i){i=new Image;i.alt="";i.draggable=false;i.onload=()=>{good++;q(".ms")&&(q(".ms").hidden=true)};i.onerror=()=>{i.remove();bad++;if(!good&&q(".ms"))q(".ms").hidden=false};i.src=`/map/${id}`;have.set(id,i);ly.append(i)}i.style.cssText=`left:${x*ts-ox}px;top:${y*ts-oy}px;width:${ts+.5}px;height:${ts+.5}px`}
+      for(const[id,i]of have)if(!want.has(id)){i.remove();have.delete(id)}
+      const pn=q(".pn");pn.hidden=!pin;if(pin){pn.style.left=X(pin[1])-ox+"px";pn.style.top=Y(pin[0])-oy+"px"}q("[data-use]").disabled=!pin;q(".iw-wt").textContent=pin?`${pin[0].toFixed(5)}, ${pin[1].toFixed(5)}`:"Drag to move the map, tap to drop the pin"};
+    let d=null;M.onpointerdown=e=>{if(e.target.closest("button")||d)return;e.stopPropagation();M.setPointerCapture(e.pointerId);d={x:e.clientX,y:e.clientY,cx:X(c[1]),cy:Y(c[0]),mv:false,id:e.pointerId}};
+    M.onpointermove=e=>{if(!d||e.pointerId!==d.id)return;const dx=e.clientX-d.x,dy=e.clientY-d.y;if(!d.mv&&Math.hypot(dx,dy)<8)return;d.mv=true;c=[Math.max(27.32,Math.min(27.6,latOf(d.cy-dy))),Math.max(-82.83,Math.min(-82.52,lonOf(d.cx-dx)))];paintMap()};
+    M.onpointerup=e=>{if(!d||e.pointerId!==d.id)return;const o=d;d=null;if(o.mv)return;const b=M.getBoundingClientRect();pin=[latOf(Y(c[0])-b.height/2+e.clientY-b.top),lonOf(X(c[1])-b.width/2+e.clientX-b.left)];navigator.vibrate?.(10);paintMap()};M.onpointercancel=()=>{d=null};
+    B._zoom=n=>{z=Math.max(13,Math.min(18,z+n));if(pin)c=[...pin];have.forEach(i=>i.remove());have.clear();paintMap()};B._use=()=>{f.place={k:"map",lat:pin[0],lon:pin[1]};next()};paintMap()};
+  /* ---------- narrative and "Add your part" ---------- */
+  const report=()=>{const x=ed?.inc,own=!x||x.by===me(),rows=[["What","what",f.what||"Not given"],["Where","where",(x&&JSON.stringify(f.place)===JSON.stringify(JSON.parse(ed.was)[1])?x.where:whereOf(f.place))||"Not given"],["Time","time",T(f.at)],["People","people",f.people==null?"Not given":String(f.people)],["Units","res",[x?.by||me(),...spell(f)].join(", ")]];
+    B.innerHTML=`<div class="iw-h"><div><h3 style="margin-top:8px">${own?"Narrative":"Add your part"}</h3></div><div class="iw-n"><button type="button" data-back>Back</button></div></div><div class="iw-lg"><div><b>${esc(f.cat)}</b><span>${own?"":`From ${esc(x.by)}`}</span></div>${rows.map(([l,k,v])=>`<button type="button" data-row="${k}" aria-label="Change ${l}, ${esc(v)}"><span>${l}</span>${typed("log"+k,v)}${PEN}</button>`).join("")}${(x?.parts??[]).map(p=>`<p><span>${esc(p.by)}</span><b>${esc(p.text)}</b></p>`).join("")}</div><textarea maxlength="2000" aria-label="Narrative" placeholder="What did you see and do?">${esc(f.note)}</textarea><div class="iw-wn">${HIP}</div><button type="button" class="iw-go${ed?" nv":""}" ${ed?"data-save":"data-send"}>${ed?own||f.note||x.answered?"Save":"Save, nothing to add":"Submit"}</button>`;
+    q("textarea").oninput=e=>{f.note=e.target.value;const b=q("[data-save]");if(b&&!own)b.textContent=f.note.trim()||x.answered||dirty()?"Save":"Save, nothing to add"};run()};
+  const pack=()=>({res:f.res,ems:f.ems,law:f.law,fire:f.fire}),dirty=()=>JSON.stringify([f.what,f.place,f.people,pack(),f.at])!==ed.was;
+  const save=async()=>{const x=ed.inc,w=JSON.parse(ed.was),body={id:x.id,note:f.note},b=q("[data-save]");
+    if(f.place?.wait){b.disabled=true;b.textContent="Finding you…";if(!await f.place.got)return}
+    if(f.what!==w[0])body.what=f.what;if(f.place&&JSON.stringify(f.place)!==JSON.stringify(w[1]))body.place=clean(f.place);if(f.people!==w[2])body.people=f.people;if(JSON.stringify(pack())!==JSON.stringify(w[3]))Object.assign(body,pack());
+    if(f.at!==w[4])body.at=f.at;
+    if(!on())return;b.disabled=true;b.textContent="Saving…";const lg=S.lg;try{const d=await api("/incedit",body);take(d,lg);on()&&ed.back();toast("Saved",x.by===S.d.me?"The report is up to date.":`It’s on the report for ${x.by}.`)}catch(er){if(!on())return;b.disabled=false;b.textContent="Save";toast("That didn’t save",`${er.message} Tap Save again.`)}};
+  const clean=p=>p&&{k:p.k,stand:p.stand,loc:p.loc,lat:p.lat,lon:p.lon,acc:p.acc};
+  /* ---------- submit: saved right away, nobody is alerted until the 5 second undo is over ---------- */
+  const submit=async()=>{if(S.sending)return;clearTimeout(wt);dg=null;S.sending=true;const from=f.sentFrom=f.step,lg=S.lg;f.step="sent";
+    const ok=(i,h)=>{B.className="iw-b";B.innerHTML=`<div class="iw-ok" role="status">${i}${h}</div>`},spin=t=>ok(`<i class="w">${I('<path d="M12 6v6l4 2"/><circle cx="12" cy="12" r="9"/>',44)}</i>`,`<h3>${t}</h3>`);
+    const again=m=>{ok(`<i class="w">${I('<path d="M12 7v6M12 17v.1"/>',44)}</i>`,`<h3>Not sent yet</h3><p class="er">${esc(m)}</p><p>Nothing is lost. Try again when you have signal.</p><button type="button" class="iw-go" data-retry>Try again</button><button type="button" class="iw-go" data-edit>Go back</button>`);B._retry=()=>{f.step=from;submit()};B._edit=()=>to(from)};
+    try{spin(f.place?.wait?"Finding you…":"Sending…");
+      if(f.place?.wait&&!await f.place.got){S.sending=false;return}
+      const d=await api("/incident",{key:f.key,cat:f.cat,what:f.what,place:clean(f.place)||{},people:f.people,note:f.note,at:f.at,...pack()});
+      S.sending=false;S.incSent=f.key;take(d,lg);if(!on()){S.inc=null;return toast("Incident saved",d.when?`We’ll remind you at ${d.when} to submit it in Watchtower.`:"Submit it in Watchtower.")}
+      const al=spell({...f,res:f.res.filter(n=>!AGY.includes(n)&&!d.silent.includes(n))}),ag=spell({...f,res:f.res.filter(n=>AGY.includes(n))});let left=5;
+      ok(`<i>${I('<path stroke-width="2.600" d="M5 12.500l4.700 4.700L19 7.500"/>',50)}</i>`,`<h3>${esc(f.cat)} submitted to the Hub</h3><p>${esc([f.what,ppl(f.people)].filter(Boolean).join(", "))}</p><p>${esc([whereOf(f.place),T(f.at)].filter(Boolean).join(" · "))}</p>${al.length?`<p><b>Alerting ${esc(al.join(", "))}</b></p>`:""}${d.silent.length?`<p class="er">No phone alerts for ${esc(d.silent.join(", "))}. Radio them.</p>`:""}${ag.length?`<p>Also on the report: ${esc(ag.join(", "))}</p>`:""}${f.note.trim()?"<p>Narrative added</p>":""}<div class="nt">All Incidents in the Hub are for reminders only. You must submit all incidents to Watchtower.${d.when?` We’ll remind you at ${d.when}.`:""}</div><button type="button" class="iw-go nv" data-undo>Undo (5)</button>`);
+      const tm=setInterval(()=>{if(!on())return clearInterval(tm);const b=q("[data-undo]");if(--left>0){if(b&&!b.disabled)b.textContent=`Undo (${left})`;return}if(left===0){if(b?.disabled)return;b&&(b.outerHTML='<button type="button" class="iw-go nv" data-x>Done</button>');S.inc=null}if(left<=-4){clearInterval(tm);S.pop||shut()}},1e3);
+      B._undo=async()=>{const b=q("[data-undo]");b.disabled=true;b.textContent="Undoing…";try{const r=await api("/incundo",{key:f.key});clearInterval(tm);take(r,lg);f.key=uid();S.incSent=null;S.inc=f;on()&&to(from)}catch(er){S.inc=null;toast("Couldn’t undo it",er.message);on()&&(clearInterval(tm),shut())}}
+    }catch(er){S.sending=false;f.failed=true;on()?again(er.message):toast("Your incident wasn’t sent","Swipe Report Incident again to finish it.")}};
+  /* ---------- swipe ---------- */
+  const xy=e=>{const b=B.getBoundingClientRect();return[e.clientX-b.left,e.clientY-b.top]};
+  const at=e=>{for(const b of B.querySelectorAll("[data-i]")){const r=b.getBoundingClientRect();if(e.clientY>=r.top-3&&e.clientY<=r.bottom+3&&e.clientX>=r.left&&e.clientX<=r.right+(f.step==="where"?0:400)){const z=b.querySelector("i")?.getBoundingClientRect();return{i:+b.dataset.i,b,fp:!!z&&(f.step==="where"?e.clientX<=z.right:e.clientX>=z.left-2)}}if(f.step==="where"&&e.clientY>=r.top-3&&e.clientY<=r.bottom+3&&e.clientX<r.left)return{i:+b.dataset.i,b,fp:true}}return null};
+  const paintDrag=()=>{const p=q(".iw-tr path");p&&dg&&p.setAttribute("d",`M${node[0]} ${node[1]}L${dg.p[0]} ${dg.p[1]}`)};
+  const clearDrag=()=>{q(".iw-tr path")?.removeAttribute("d");B.querySelectorAll(".hv").forEach(b=>b.classList.remove("hv"))};
+  const swipes=()=>/^(what|where|go)$/.test(f.step);
+  B.addEventListener("pointerdown",e=>{if(e.button||!e.isPrimary)return;const ic=e.target.closest("[data-sw]");
+    if(ic){f.cat!==ic.dataset.sw&&(f.what="");f.cat=ic.dataset.sw;const r=ic.getBoundingClientRect(),b=B.getBoundingClientRect(),n=[r.left+r.width/2-b.left,r.top+r.height/2-b.top];try{B.setPointerCapture(e.pointerId)}catch{}dg={id:e.pointerId,s:xy(e),p:xy(e),mv:false,from:xy(e),fresh:true};to("what",n);return}
+    if(!swipes()||e.target.closest("[data-back],[data-x],[data-tip]:not(:disabled)"))return;try{B.setPointerCapture(e.pointerId)}catch{}dg={id:e.pointerId,s:xy(e),p:xy(e),mv:false,from:xy(e)}});
+  B.addEventListener("pointermove",e=>{if(!dg||e.pointerId!==dg.id||!swipes()||S.pop)return;const p=xy(e);dg.p=p;if(!dg.mv){if(Math.hypot(p[0]-dg.s[0],p[1]-dg.s[1])<8)return;dg.mv=true}
+    paintDrag();const h=at(e),armed=Math.hypot(p[0]-dg.from[0],p[1]-dg.from[1])>30;B.querySelectorAll("[data-i]").forEach(b=>b.classList.toggle("hv",armed&&b===h?.b));
+    if(h&&h.fp&&armed&&!(f.step==="where"&&h.i===1)){dg.from=p;choose(h.i,p)}});
+  const up=(e,ok)=>{if(!dg||e.pointerId!==dg.id)return;const o=dg;dg=null;if(!ok||!swipes()||S.pop)return clearDrag();const h=at(e);clearDrag();
+    if(o.mv?(f.step==="where"&&h?.i===1||f.step==="go"&&h?.i===0)&&h.b.contains(document.elementFromPoint(e.clientX,e.clientY)):!o.fresh&&h&&h.b.getBoundingClientRect().right>=e.clientX&&h.b.getBoundingClientRect().left<=e.clientX)choose(h.i)};
+  B.addEventListener("pointerup",e=>up(e,true));B.addEventListener("pointercancel",e=>up(e,false));
+  B.addEventListener("click",e=>{const b=e.target.closest("button");if(!b||b.disabled)return;const d=b.dataset;
+    if("i" in d||"sw" in d){if(e.detail===0){if("sw" in d){f.cat!==d.sw&&(f.what="");f.cat=d.sw;to("what")}else choose(+d.i)}return}
+    if(e.detail&&performance.now()-t0<220)return; // the tap that opened this screen
+    if("x" in d)return ed?ed.back():shut();
+    if("back" in d)return back();
+    if("log" in d)return logView(incident); // closing the log comes back here
+    if(d.look){try{localStorage.setItem("bp.incLook",d.look)}catch{}return draw()}
+    if(d.cat){f.cat!==d.cat&&(f.what="");f.cat=d.cat;const r=b.getBoundingClientRect();return to("what",[66,r.top+r.height/2-B.getBoundingClientRect().top])}
+    if(d.tip)return d.tip==="time"?whenPop(f,draw): d.tip==="type"?to("type"):change(d.tip);
+    if(d.n)return d.n==="+"?to("pad"):(f.people=+d.n,next());
+    if(d.k)return B._key(d.k);if("pok" in d)return B._ok();
+    if(d.z)return B._zoom(+d.z);if("use" in d)return B._use();
+    if(d.r)return pick(d.r,e.detail===0);
+    if("narr" in d)return clearTimeout(wt),to("note");if("send" in d)return submit();if("ok" in d)return clearTimeout(wt),finish();
+    if(d.row)return d.row==="time"?whenPop(f,draw):change(d.row);if("save" in d)return save();
+    if("retry" in d)return B._retry();if("edit" in d)return B._edit();if("undo" in d)return B._undo()});
+  if(ed){ed.was=JSON.stringify([f.what,f.place,f.people,pack(),f.at]);f.step="note"}
+  const rs=()=>{if(!on())return removeEventListener("resize",rs);if(f.step!=="sent"&&f.step!=="note"&&f.step!=="pad"&&!dg)draw()};addEventListener("resize",rs);
+  if(f.step==="sent")f.step=f.sentFrom;
+  draw();q("[data-x],[data-back]")?.focus({preventScroll:true});if(!S.d)refresh().then(()=>{on()&&/^(type|where|res)$/.test(f.step)&&!dg&&draw()});
 }
-function notice(f){const P=pop(`${hd(ALT,"Submit it in Watchtower","",true)}<p class="inc-nx">All Incidents in the Hub are for reminders only. You must submit all incidents to Watchtower.</p><button type="button" class="mp-bt rd" data-ok>I understand, Remind Me</button><button type="button" class="mp-bt o" data-x>Go back</button>`," inc","Submit it in Watchtower");
-  P.onclick=e=>{const b=e.target.closest("button");if(!b)return;if("x" in b.dataset)return unpop();
-    send(P,"/incident",{key:f.key,cat:f.cat,stand:f.stand,loc:f.loc,note:f.note,at:f.at},()=>{S.inc=null;shut();const w=S.d?.when;toast("Reminder set",w?`We’ll remind you at ${w} to submit it in Watchtower.`:"It’s in your Log and on My schedule tonight. Submit it in Watchtower.")})}}
+/* Open a saved incident: an added guard adds their part or fixes it, the submitter fixes it from My Log. */
+function incOpen(id,back){const x=S.d?.incs?.find(i=>i.id===id);if(!x)return toast("That incident is closed","Only today’s incidents can be changed here.");
+  const p=x.lat!=null?{k:/^GPS/.test(x.loc)?"gps":"map",lat:x.lat,lon:x.lon}:x.stand||x.loc?{k:"stand",stand:x.stand,loc:x.loc}:null;
+  fast({key:"",cat:x.cat,what:x.what,place:p,people:x.people,res:[...x.res],ems:x.ems,law:x.law,fire:x.fire,note:x.mine,at:x.at,ago:1,step:"note"},{inc:x,back:back||shut})}
 function wherePop(f,done){let n=f.stand;const nums=S.d?.stands?.length?S.d.stands:[1,2,3,4,5,6,7,8,9,10,11];
   const P=pop(`${hd(ALT,"Where did it happen?","Pick a stand, type a location, or both.",true)}<h4>Stand number</h4><div class="mp-st">${nums.map(x=>`<button type="button" data-v="${x}" aria-label="Stand ${x}" class="${x===n?"on":""}" aria-pressed="${x===n}">${x}</button>`).join("")}</div><input maxlength="120" autocomplete="off" aria-label="Other location" placeholder="Other location" value="${esc(f.loc)}"><button type="button" class="mp-bt" data-ok>Done</button>`," inc","Where did it happen?");
   const ok=()=>{if(n!==f.stand)f.own=true;f.stand=n;f.loc=P.querySelector("input").value.trim();unpop();done()};
   P.onkeydown=e=>{if(e.key==="Enter"&&e.target.tagName==="INPUT"){e.preventDefault();ok()}};
   P.onclick=e=>{const b=e.target.closest("button");if(!b)return;if("x" in b.dataset)unpop();else if("ok" in b.dataset)ok();else{n=n===+b.dataset.v?null:+b.dataset.v;P.querySelectorAll("[data-v]").forEach(x=>{const o=+x.dataset.v===n;x.classList.toggle("on",o);x.setAttribute("aria-pressed",o)})}}}
-function whenPop(f,done){const now=Date.now(),t=a=>new Date(now-a*6e4).toISOString();
-  const P=pop(`${hd(ALT,"When did it happen?","A best guess is fine.",true)}<div class="inc-ago">${[0,5,10,15,30,45,60,90,120].map(a=>`<button type="button" data-a="${a}" class="${f.ago===a?"on":""}" aria-pressed="${f.ago===a}">${a?a<60?`${a} min ago`:a===60?"1 hour ago":`${a/60} hours ago`:"Just now"}<small>${T(t(a))}</small></button>`).join("")}</div>`," inc","When did it happen?");
-  P.onclick=e=>{const b=e.target.closest("button");if(!b)return;if(b.dataset.a){f.ago=+b.dataset.a;f.at=t(f.ago)}unpop();done()}}
+/* When did it happen? One tap on a shortcut sets it and closes. The dial is for any other time: flick it, or tap a number. */
+function whenPop(f,done){
+  const PM=["AM","PM"],pad=n=>String(n).padStart(2,"0"),[h0,m0]=new Date(f.at).toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit",timeZone:"America/New_York"}).split(":").map(Number);
+  const cols={h:{l:"Hour",L:Array.from({length:12},(_,i)=>String(i+1)),v:(h0+11)%12,r:9},m:{l:"Minute",L:Array.from({length:60},(_,i)=>pad(i)),v:m0,r:5},p:{l:"AM or PM",L:PM,v:h0>11?1:0,r:1}},H=46;
+  const P=pop(`<div class="wh"><h3>When did it happen?</h3><button type="button" data-a="0">Now</button><button type="button" class="x" data-x aria-label="Close">✕</button></div><div class="wq">${[5,10,15,30,45,60].map(a=>`<button type="button" data-a="${a}" class="${f.ago===a?"sel":""}"><b>${a<60?`${a} min`:"1 hr"}</b><span>ago</span></button>`).join("")}</div><div class="wd"><i></i>${Object.entries(cols).map(([k,c])=>`<div class="wc" data-w="${k}" tabindex="0" role="spinbutton" aria-label="${c.l}">${Array.from({length:c.r},()=>c.L.map((t,i)=>`<span data-n="${i}">${t}</span>`).join("")).join("")}</div>`).join("")}</div><button type="button" class="iw-go nv" data-ok></button>`," iw-a iw-w","When did it happen?");
+  const w=k=>P.querySelector(`[data-w=${k}]`),nowMin=()=>{const[a,b]=new Date().toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit",timeZone:"America/New_York"}).split(":").map(Number);return a*60+b};
+  // Minutes since the dial's time. A time far ahead of now is last night's; a little ahead is a mistake.
+  const back=()=>{let d=nowMin()-((cols.h.v+1)%12+cols.p.v*12)*60-cols.m.v;return d<=-720?d+1440:d};
+  const say=()=>{const d=back(),b=P.querySelector("[data-ok]"),t=`${cols.h.v+1}:${pad(cols.m.v)} ${PM[cols.p.v]}`;b.disabled=d<0;b.textContent=d<0?`${t} hasn’t happened yet`:`Set ${t}${d?` (${d<60?`${d} min`:`${Math.floor(d/60)} hr${d%60?` ${d%60} min`:""}`} ago)`:""}`;
+    for(const k in cols){const c=cols[k],e=w(k);e.setAttribute("aria-valuetext",c.L[c.v]);e.setAttribute("aria-valuenow",c.v)}};
+  const at=k=>{const e=w(k);return Math.max(0,Math.min(e.children.length-1,Math.round(e.scrollTop/H)))},mark=k=>{const e=w(k),i=at(k);if(e._i===i)return;e.children[e._i]?.classList.remove("c");e.children[i].classList.add("c");e._i=i;cols[k].v=i%cols[k].L.length;e._on&&navigator.vibrate?.(4);say()};
+  const go=(k,i,smooth)=>w(k).scrollTo({top:i*H,behavior:smooth&&!matchMedia("(prefers-reduced-motion:reduce)").matches?"smooth":"instant"});
+  for(const k in cols){const c=cols[k],e=w(k);go(k,Math.floor(c.r/2)*c.L.length+c.v);mark(k);e.onscroll=()=>{e._on=true;mark(k)};
+    e.onkeydown=x=>{const d={ArrowUp:-1,ArrowDown:1}[x.key];if(d){x.preventDefault();go(k,at(k)+d)}}}
+  say();
+  const set=(a,d)=>{f.ago=a;f.at=new Date(Date.now()-d*6e4).toISOString();navigator.vibrate?.(10);unpop();done()};
+  P.onclick=e=>{const n=e.target.closest("[data-n]");if(n)return go(n.parentNode.dataset.w,[...n.parentNode.children].indexOf(n),true);
+    const b=e.target.closest("button");if(!b)return;if("x" in b.dataset)unpop();else if(b.dataset.a)set(+b.dataset.a,+b.dataset.a);else{const d=back();d>=0&&set(-1,d)}}}
 /* ---------- today's Log: what this guard entered, by category, to copy into Watchtower ---------- */
 function logView(from){
   shut();S.back=document.querySelector(".mp-btn");
   S.sheet=layer(" lgv","","My Log today");const sh=S.sheet.firstElementChild,cats=["Missing Person",...Object.keys(INC)];let busy=null;
-  const draw=()=>{const L=S.d?.log??[],left=L.filter(e=>!e.done).length,none=cats.filter(c=>!L.some(e=>e.cat===c)),y=sh.scrollTop,a=document.activeElement,fk=sh.contains(a)&&(a.dataset.copy?`[data-copy="${a.dataset.copy}"]`:a.dataset.mark?`[data-mark="${a.dataset.mark}"]`:"");
-    const h=`<div class="lh">${hd(LOG,"My Log today",`${new Date().toLocaleDateString("en-US",{weekday:"long",month:"short",day:"numeric",timeZone:"America/New_York"})}${L.length?` · ${left?`${left} of ${L.length} to submit`:"All submitted"}`:""}`,true)}</div>${cats.filter(c=>!none.includes(c)).map(c=>{const E=L.filter(e=>e.cat===c).sort((a,b)=>a.at<b.at?-1:1);return`<section class="${INC[c]?"":"ymp"}"><h5>${INC[c]?I(INC[c],20):MAG}${c}<em>${E.length}</em></h5>${E.map(e=>`<div class="lg-e${e.done?" dn":""}"><div class="lg-t"><b>${T(e.at)}</b> ${esc(e.where||"No location")}<p>${esc(e.text||"No description")}</p></div><div class="lg-b"><button type="button" data-copy="${e.k}">Copy</button><button type="button" data-mark="${e.k}" aria-pressed="${e.done}"${busy===e.k?" disabled":""}>${e.done?"✓ Submitted":"Mark as submitted"}</button></div></div>`).join("")}</section>`}).join("")}<p class="lg-n">${!S.d?"Loading…":L.length?none.length?`None today: ${none.join(", ")}`:"":"Nothing entered today. Missing person reports and incidents you enter show up here."}</p>`;
+  const draw=()=>{const L=S.d?.log??[],on=(S.d?.incs??[]).filter(x=>x.by!==S.d.me),left=L.filter(e=>!e.done).length,none=cats.filter(c=>!L.some(e=>e.cat===c)),y=sh.scrollTop,a=document.activeElement,fk=sh.contains(a)&&(a.dataset.copy?`[data-copy="${a.dataset.copy}"]`:a.dataset.mark?`[data-mark="${a.dataset.mark}"]`:"");
+    const h=`<div class="lh">${hd(LOG,"My Log today",`${new Date().toLocaleDateString("en-US",{weekday:"long",month:"short",day:"numeric",timeZone:"America/New_York"})}${L.length?` · ${left?`${left} of ${L.length} to submit`:"All submitted"}`:""}`,true)}</div>${cats.filter(c=>!none.includes(c)).map(c=>{const E=L.filter(e=>e.cat===c).sort((a,b)=>a.at<b.at?-1:1);return`<section class="${INC[c]?"":"ymp"}"><h5>${INC[c]?I(INC[c],20):MAG}${c}<em>${E.length}</em></h5>${E.map(e=>`<div class="lg-e${e.done?" dn":""}"><div class="lg-t"><b>${T(e.at)}</b> ${esc(e.where||"No location")}<p>${esc(e.text||"No description")}</p>${e.late?'<p class="lg-w">Changed after you submitted it. Check Watchtower.</p>':""}</div><div class="lg-b"><button type="button" data-copy="${e.k}">Copy</button>${e.k[0]==="i"&&!INC_SOON?`<button type="button" data-ed="${e.k.slice(1)}">Edit</button>`:""}<button type="button" data-mark="${e.k}" aria-pressed="${e.done}"${busy===e.k?" disabled":""}>${e.done?"✓ Submitted":"Mark as submitted"}</button></div></div>`).join("")}</section>`}).join("")}${on.length?`<section class="yin"><h5>${LOG}Added by others<em>${on.length}</em></h5>${on.map(x=>`<div class="lg-e"><div class="lg-t"><b>${T(x.at)}</b> ${esc([x.cat,x.where].filter(Boolean).join(", "))}<p>${esc(`${x.by} submits this one. ${x.mine?`You wrote: ${x.mine}`:x.answered?"You had nothing to add.":"They’re waiting for your part."}`)}</p></div><div class="lg-b"><button type="button" data-ed="${x.id}">${x.mine?"Edit your part":"Add your part"}</button></div></div>`).join("")}</section>`:""}<p class="lg-n">${!S.d?"Loading…":L.length?none.length?`None today: ${none.join(", ")}`:"":"Nothing entered today. Missing person reports and incidents you enter show up here."}</p>`;
     if(sh._h===h)return;sh._h=h;sh.innerHTML=h;sh.scrollTop=y;fk&&sh.querySelector(fk)?.focus({preventScroll:true})};
   S.log=draw;draw();if(!S.d)refresh();
   sh.onclick=async e=>{const b=e.target.closest("button");if(!b)return;const d=b.dataset;
     if("x" in d){shut();return from?.()}
+    if(d.ed)return incOpen(+d.ed,()=>logView(from));
     const x=S.d?.log?.find(l=>l.k===(d.copy||d.mark));if(!x)return;
     if(d.copy){const day=new Date(x.at).toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric",timeZone:"America/New_York"});
       try{await navigator.clipboard.writeText([`${x.cat}, ${day}, ${T(x.at)}`,x.where,x.text].filter(Boolean).join("\n"));b.textContent="Copied";setTimeout(()=>{if(b.isConnected)b.textContent="Copy"},1600)}catch{toast("Couldn’t copy","Press and hold the text to copy it instead.")}}
@@ -10711,13 +10974,13 @@ setInterval(tick,5e3);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden&&row())refresh()});
 "serviceWorker" in navigator&&navigator.serviceWorker.addEventListener("message",e=>{if(e.data&&e.data.pushNew&&row())refresh()});
 addEventListener("hashchange",()=>{if(S.sheet&&!/^#my\//.test(location.hash)){unpop();shut()}});
-let q=0;new MutationObserver(()=>{if(q)return;q=requestAnimationFrame(()=>{q=0;const r=row();if(!r)return;if(lgNow()!==S.lg)refresh();else if(!r.querySelector(".mp-btn")||(S.d?.open.length||S.d?.remind&&!S.d.remind.hide)&&!document.querySelector(".mp-cards"))paint()})}).observe(document.body,{childList:true,subtree:true});
-/* A tapped alert: /?pa=missing&ev=12 opens that event on the guard's own schedule; /?pa=wtlog asks the Watchtower
+let q=0;new MutationObserver(()=>{if(q)return;q=requestAnimationFrame(()=>{q=0;const r=row();if(!r)return;if(lgNow()!==S.lg)refresh();else if(!r.querySelector(".mp-btn")||(S.d?.open.length||asked().length||S.d?.remind&&!S.d.remind.hide)&&!document.querySelector(".mp-cards"))paint()})}).observe(document.body,{childList:true,subtree:true});
+/* A tapped alert: /?pa=missing&ev=12 opens that event on the guard's own schedule; /?pa=incident&ev=7 opens "Add your part"; /?pa=wtlog asks the Watchtower
    question (an iPhone alert has no buttons of its own, so this is where they are). */
-(()=>{const u=new URLSearchParams(location.search);const rm=u.get("pa")==="wtlog";if(!rm&&u.get("pa")!=="missing")return;const ev=Number(u.get("ev"))||0,id=ls("bps-quick-last-id");
+(()=>{const u=new URLSearchParams(location.search);const rm=u.get("pa")==="wtlog",inc=u.get("pa")==="incident";if(!rm&&!inc&&u.get("pa")!=="missing")return;const ev=Number(u.get("ev"))||0,id=ls("bps-quick-last-id");
   try{id&&sessionStorage.setItem("ag.cap."+id.toUpperCase(),"1")}catch{}
   history.replaceState(null,"",location.pathname+location.hash);if(/^[A-Za-z]{0,3}\d{1,4}$/.test(id)&&ls("bps-quick-pin"))location.hash="#my/"+id;
-  let n=0;const t=setInterval(async()=>{if(!row()){++n>480&&clearInterval(t);return}clearInterval(t);await refresh();if(!S.d)await refresh();if(rm){S.d?.remind?remindPop():S.d&&toast("Nothing to answer right now","If a report still needs logging, we’ll remind you again.");return}if(S.d?.open.some(e=>e.id===ev))detail(ev);else{const c=S.d?.closed.find(x=>x.id===ev);S.d&&toast(c?`Closed: ${c.who}, found`:"This event is closed",c?`${c.closedBy} closed it at ${T(c.closedAt)}. Stop searching.`:"There’s nothing more to do.")}},250)})();
+  let n=0;const t=setInterval(async()=>{if(!row()){++n>480&&clearInterval(t);return}clearInterval(t);await refresh();if(!S.d)await refresh();if(inc)return S.d&&incOpen(ev);if(rm){S.d?.remind?remindPop():S.d&&toast("Nothing to answer right now","If a report still needs logging, we’ll remind you again.");return}if(S.d?.open.some(e=>e.id===ev))detail(ev);else{const c=S.d?.closed.find(x=>x.id===ev);S.d&&toast(c?`Closed: ${c.who}, found`:"This event is closed",c?`${c.closedBy} closed it at ${T(c.closedAt)}. Stop searching.`:"There’s nothing more to do.")}},250)})();
 })();
 </script>
 <!-- LT Checklist (Joey 2026-12-22) -->

@@ -25584,7 +25584,7 @@ var SECURITY_HEADERS = {
   "x-content-type-options": "nosniff",
   "referrer-policy": "same-origin",
   "x-frame-options": "DENY",
-  "permissions-policy": "camera=(), microphone=(self), geolocation=()" // microphone: Melvin's Command mode
+  "permissions-policy": "camera=(), microphone=(self), geolocation=(self)" // microphone: Melvin's Command mode; geolocation: "Use my location" on an incident
 };
 // The page and its version (Joey 2026-12-22): open apps compare the stamped version with /public/version to notice a deploy.
 var appPageNow = null;
@@ -28493,11 +28493,11 @@ var pushForget = (db2, g) => run(db2, "DELETE FROM push_state WHERE k LIKE ? OR 
 // Watch-friendly extras (Joey picked style B, 2026-12-19): today/tomorrow alerts replace their older card, one action chip
 // on Android/Wear OS (iPhone ignores it), high urgency for overdue and same-day changes.
 var PUSH_TAG = { today: "today", sched: "tmrw", sv_overdue: "sv_overdue" };
-var PUSH_ACT = { logs: "Open log", overdue: "Open log", clean: "Open log", today: "My schedule", sched: "My schedule", timeoff: "My schedule", sv_fleet: "Open Fleet", sv_daily: "Open schedule", sv_sched: "Open schedule", sv_overdue: "Open Watchtower", sv_tor: "Open requests", sv_dispute: "Open Watchtower", gear: "Sign for it", missing: "Open", proj: "Open Projects", task: "Open task", wtlog: "Open" };
-var PUSH_HIGH = /* @__PURE__ */ new Set(["missing", "overdue", "message", "today", "sv_overdue", "wtlog"]);
+var PUSH_ACT = { logs: "Open log", overdue: "Open log", clean: "Open log", today: "My schedule", sched: "My schedule", timeoff: "My schedule", sv_fleet: "Open Fleet", sv_daily: "Open schedule", sv_sched: "Open schedule", sv_overdue: "Open Watchtower", sv_tor: "Open requests", sv_dispute: "Open Watchtower", gear: "Sign for it", missing: "Open", incident: "Open", proj: "Open Projects", task: "Open task", wtlog: "Open" };
+var PUSH_HIGH = /* @__PURE__ */ new Set(["missing", "incident", "overdue", "message", "today", "sv_overdue", "wtlog"]);
 async function pushSend(db2, { type, guards, title, body: text, url = "/", by = "", tag = "", act = "", acts, ttl }) {
   tag = tag || PUSH_TAG[type] || "", act = act || PUSH_ACT[type] || "";
-  const R = pushRules(db2), always = type === "message" || type === "test" || type === "missing";
+  const R = pushRules(db2), always = type === "message" || type === "test" || type === "missing" || type === "incident";
   if (!always && (!R.enabled || !type.startsWith("sv_") && R.types[type === "clean" ? "logs" : type] === false)) return null;
   let ids = [...new Set(guards.map((g) => String(g).toUpperCase()))];
   if (type.startsWith("sv_")) ids = ids.filter((g) => R.svg[g]?.[type.slice(3)] === true);
@@ -28671,6 +28671,7 @@ async function pushTick(db2) {
   try {
     const today = beachToday();
     run(db2, "DELETE FROM push_state WHERE (k LIKE 'd|%' OR k LIKE 'L|%' OR k LIKE 'M|%') AND substr(k, -10) < ?", today);
+    incDue(db2);
     const R = pushRules(db2);
     if (!R.enabled) return;
     const guards = all(db2, "SELECT DISTINCT guard FROM push_subs WHERE guard NOT LIKE 'ADMIN:%'").map((r) => r.guard);
@@ -29053,9 +29054,18 @@ function mpTable(db2) {
   db2.exec("CREATE TABLE IF NOT EXISTS incident_notes (id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL UNIQUE, by TEXT NOT NULL, day TEXT NOT NULL, at TEXT NOT NULL, cat TEXT NOT NULL, stand INTEGER, loc TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', created TEXT NOT NULL DEFAULT (datetime('now')))");
   db2.exec("CREATE INDEX IF NOT EXISTS incident_notes_by ON incident_notes (by, day)");
   db2.exec("CREATE TABLE IF NOT EXISTS wt_submitted (kind TEXT NOT NULL, ref INTEGER NOT NULL, at TEXT NOT NULL DEFAULT (datetime('now')), PRIMARY KEY (kind, ref))");
+  // The fast incident window (Joey 2026-12-24): what happened, people, a map spot and who was added (info = JSON
+  // {res, ems, fire, law, who: {name: [guards]}}). alerted 0 = still inside the undo window, due = when alerts go (ms).
+  const cols = new Set(all(db2, "PRAGMA table_info(incident_notes)").map((c) => c.name));
+  for (const [c, t] of [["what", "TEXT NOT NULL DEFAULT ''"], ["people", "INTEGER"], ["lat", "REAL"], ["lon", "REAL"], ["info", "TEXT NOT NULL DEFAULT ''"], ["alerted", "INTEGER NOT NULL DEFAULT 1"], ["due", "INTEGER NOT NULL DEFAULT 0"]]) if (!cols.has(c)) db2.exec(`ALTER TABLE incident_notes ADD COLUMN ${c} ${t}`);
+  // One row per added guard once they answered (text '' = nothing to add), and who changed what on the report.
+  db2.exec("CREATE TABLE IF NOT EXISTS incident_parts (incident INTEGER NOT NULL, by TEXT NOT NULL, at TEXT NOT NULL DEFAULT (datetime('now')), text TEXT NOT NULL DEFAULT '', PRIMARY KEY (incident, by))");
+  db2.exec("CREATE TABLE IF NOT EXISTS incident_edits (id INTEGER PRIMARY KEY AUTOINCREMENT, incident INTEGER NOT NULL, by TEXT NOT NULL, at TEXT NOT NULL DEFAULT (datetime('now')), field TEXT NOT NULL, was TEXT NOT NULL, now TEXT NOT NULL)");
   mpReady.add(db2);
 }
 var mpStr = (v, n) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, n);
+// A narrative keeps its line breaks.
+var mpNote = (v) => String(v ?? "").replace(/\r/g, "").replace(/[^\S\n]+/g, " ").replace(/\n{3,}/g, "\n\n").trim().slice(0, 2e3);
 var mpIso = (t) => t ? `${String(t).replace(" ", "T")}Z` : null;
 function mpInfo(b) {
   const age = b.age === "Under 1" ? "Under 1" : /^\d{1,3}$/.test(String(b.age ?? "")) && Number(b.age) <= 120 ? String(Number(b.age)) : "";
@@ -29126,11 +29136,10 @@ function mpAlert(db2, r, guards, title, text, by) {
 }
 // "Log your Incidents in Watchtower" (Joey 2026-12-22): whoever sent a Missing Person report or noted an incident today
 // is reminded at 4:45 PM, then every 5 minutes until everything is marked submitted (one by one in their Log, or all at
-// once with Already Done). One entered after 4:45 starts 5 minutes later. Incidents are reminders only: nobody else
-// is alerted. Pushes stop at 8 PM (like the log reminders) and in quiet hours; the card on My schedule stays until
+// once with Already Done). One entered after 4:45 starts 5 minutes later. Only the submitter gets it. Pushes stop at 8 PM (like the log reminders) and in quiet hours; the card on My schedule stays until
 // midnight. State per guard per day in push_state, M|guard|date: next = not before (ms), sent = reminders so far,
 // snooze = card hidden until then.
-var INC_CATS = ["Contact", "Enforcement", "Medical", "Rescue"];
+var INC_CATS = ["Contact", "Enforcement", "Medical", "Rescue", "Prevention", "Other"];
 var MPR_FROM = "16:45", MPR_TO = "20:00", MPR_MS = 5 * 6e4;
 var MPR_ACTS = [{ action: "done", title: "Already Done" }, { action: "snooze", title: "Remind me (5 mins)" }];
 var mprKey = (gid) => `M|${gid}|${beachToday()}`;
@@ -29146,8 +29155,143 @@ function mprLog(db2, gid) {
       cap(mpWho(i)), i.name ? `Name: ${i.name}` : "", wear ? `Wearing: ${wear}` : "", i.swim === "no" ? "Not a swimmer" : i.swim === "yes" ? "Swimmer" : "", sp ? `Special considerations: ${sp}` : "",
       r.found_at ? `Found ${mpTime(r.found_at)}${r.found_where ? `, ${r.found_where}` : ""}` : "", r.status === "closed" ? `Closed ${mpTime(r.closed_at)} by ${r.closed_by}${r.close_note ? `: ${r.close_note}` : ""}` : r.found_at ? "" : "Still missing"]) };
   });
-  const notes = all(db2, "SELECT * FROM incident_notes WHERE by = ? AND day = ? ORDER BY at, id", gid, today).map((r) => ({ k: `i${r.id}`, cat: r.cat, at: r.at, where: mpSeen(r), text: r.note, done: sub("i", r.id) }));
+  const notes = all(db2, "SELECT * FROM incident_notes WHERE by = ? AND day = ? ORDER BY at, id", gid, today).map((r) => ({ k: `i${r.id}`, cat: r.cat, at: r.at, where: mpSeen(r), text: incText(db2, r), done: sub("i", r.id), late: incLate(db2, r.id) }));
   return [...missing, ...notes];
+}
+// ---------- Fast incident window (Joey 2026-12-24) ----------
+// The submitter is always on the report. Units they add are alerted and can add their own narrative or fix the report;
+// outside agencies are only written on it. Still a reminder: Watchtower can't take incidents, so the submitter has to
+// enter it there. Alerts wait INC_HOLD so Undo can take the whole thing back before anyone hears about it.
+var INC_AGENCY = ["MSO Marine", "MSO", "Code Enforcement", "Other", "Alpha 11", "Alpha 4", "EMS Other", "WMFD", "Other Fire"];
+var INC_LAWS = ["Coast Guard", "Longboat Key PD", "Bradenton Beach PD", "Holmes Beach PD"], INC_FIRES = ["Longboat Key", "North River"], INC_EMS = ["Bravo", "Alpha", "District Chief"];
+var INC_WHATS = { Contact: ["Providing Information", "Public Assist", "Unsafe Activity", "Beach Water Hazard", "Water Conditions", "Public Lecture"], Enforcement: ["Alcohol", "Glass", "Dog on beach", "On the dunes", "Swim zone"], Medical: ["Cut or scrape", "Jellyfish sting", "Stingray", "Heat illness", "Sprain or fall"], Rescue: ["Rip current", "Tired swimmer", "Drop-off", "Board or kayak", "Boat"], Prevention: ["Moved swimmers", "Rip warning", "Weather warning", "Swim zone", "Marine life"], Other: ["Lost item", "Found item", "Facility issue", "Equipment"] };
+var INC_HOLD = 6500;
+var incInfo = (r) => { try { return JSON.parse(r.info || "{}"); } catch { return {}; } };
+// Who can be added today, with the guards behind each name. Chief is B1 and Captain B2; neither is on the schedule.
+function incUnits(db2) {
+  const c = callOn(db2), docs = (k) => all(db2, "SELECT data FROM app_docs WHERE collection = ? AND data IS NOT NULL", k).map((r) => JSON.parse(r.data));
+  const lgs = new Set(docs("personnel").filter((p) => p.active !== false).map((p) => String(p.lgNumber ?? "").toUpperCase()));
+  // An unpublished week can't say who is where: every stand is offered, to put on the report.
+  const stands = c.published ? c.stands.map((s) => ({ n: `Stand ${s.n}`, g: s.guards })) : docs("assignments").filter((a) => a.active !== false && a.kind === "stand" && !a.dayOnly).map((a) => Number(String(a.displayName ?? a.label ?? a.code ?? "").match(/(\d+)\s*$/)?.[1] ?? 0)).filter(Boolean).sort((a, b) => a - b).map((n) => ({ n: `Stand ${n}`, g: [] }));
+  return {
+    published: c.published, stands, units: c.units.map((u) => ({ n: u.label, g: u.guards })),
+    cmd: [...c.beach.filter((b) => b.n !== "1" && b.n !== "2").map((b) => ({ n: `Beach ${b.n}`, g: [`B${b.n}`] })), { n: "Chief", g: lgs.has("B1") ? ["B1"] : [] }, { n: "Captain", g: lgs.has("B2") ? ["B2"] : [] }]
+  };
+}
+var incTo = (r) => [...new Set(Object.values(incInfo(r).who ?? {}).flat())].filter((g) => g !== r.by);
+// The names as they read on the report: "EMS Other" becomes "Bravo 7", "Other Fire" its departments.
+function incNames(i) {
+  return (i.res ?? []).flatMap((n) => n === "EMS Other" ? [i.ems && (i.ems.kind || i.ems.id) ? [i.ems.kind === "District Chief" ? "EMS District Chief" : i.ems.kind || "EMS", i.ems.id].filter(Boolean).join(" ") : n]
+    : n === "Other" ? [...i.law?.picks ?? [], ...i.law?.other ? [i.law.other] : []]
+    : n === "Other Fire" ? [...(i.fire?.picks ?? []).map((x) => `${x} Fire`), ...i.fire?.other ? [i.fire.other] : []] : [n]);
+}
+var incPeople = (n) => n == null ? "" : `${n} ${n === 1 ? "person" : "people"}`;
+function incText(db2, r) {
+  const dot = (t) => t.filter(Boolean).map((x) => /[.!?]$/.test(x) ? x : `${x}.`).join(" "), names = incNames(incInfo(r));
+  const parts = all(db2, "SELECT by, text FROM incident_parts WHERE incident = ? AND text != '' ORDER BY at", r.id);
+  return dot([r.what, r.people == null ? "" : `${incPeople(r.people)} involved`, names.length ? `Also there: ${names.join(", ")}` : "", r.note, ...parts.map((p) => `${p.by}: ${p.text}`)]);
+}
+// Something was added or changed after the submitter marked it as submitted in Watchtower.
+var incLate = (db2, id) => {
+  const at = get(db2, "SELECT at FROM wt_submitted WHERE kind = 'i' AND ref = ?", id)?.at;
+  return !!at && !!(get(db2, "SELECT 1 AS y FROM incident_parts WHERE incident = ? AND text != '' AND at > ?", id, at) || get(db2, "SELECT 1 AS y FROM incident_edits WHERE incident = ? AND at > ?", id, at));
+};
+function incView(db2, r, gid) {
+  const i = incInfo(r), parts = all(db2, "SELECT by, at, text FROM incident_parts WHERE incident = ? ORDER BY at", r.id), mine = parts.find((p) => p.by === gid);
+  return {
+    id: r.id, by: r.by, at: r.at, cat: r.cat, what: r.what, people: r.people, stand: r.stand, loc: r.loc, lat: r.lat, lon: r.lon, where: mpSeen(r),
+    res: i.res ?? [], ems: i.ems ?? null, fire: i.fire ?? null, law: i.law ?? null, units: incNames(i), note: r.note, mine: r.by === gid ? r.note : mine?.text ?? "", answered: r.by === gid || !!mine,
+    parts: [...r.by !== gid && r.note ? [{ by: r.by, text: r.note }] : [], ...parts.filter((p) => p.by !== gid && p.text).map((p) => ({ by: p.by, text: p.text }))]
+  };
+}
+// Today's incidents this guard is on. An added guard sees one only after its undo window has passed.
+function incMine(db2, gid) {
+  return all(db2, "SELECT * FROM incident_notes WHERE day = ? AND (by = ? OR (alerted = 1 AND info LIKE ?)) ORDER BY id DESC LIMIT 60", beachToday(), gid, `%"${gid}"%`).filter((r) => r.by === gid || incTo(r).includes(gid)).map((r) => incView(db2, r, gid));
+}
+function incPlace(p) {
+  const stand = Math.round(Number(p?.stand)), lat = Number(p?.lat), lon = Number(p?.lon);
+  if (["gps", "map"].includes(p?.k) && p.lat != null && p.lon != null && Math.abs(lat) <= 90 && Math.abs(lon) <= 180) {
+    const near = p.k === "gps" && Number(p.acc) > 0 ? `, within ${Math.min(99999, Math.round(Number(p.acc) * 3.281))} ft` : "";
+    return { stand: null, lat: Number(lat.toFixed(6)), lon: Number(lon.toFixed(6)), loc: `${p.k === "gps" ? "GPS" : "Map pin"} ${lat.toFixed(5)}, ${lon.toFixed(5)}${near}` };
+  }
+  return { stand: stand >= 1 && stand <= 99 ? stand : null, lat: null, lon: null, loc: mpStr(p?.loc, 120) };
+}
+// had = the info already saved: a unit that stays on keeps the guards it was sent to.
+function incRes(db2, b, had = {}) {
+  const u = incUnits(db2), on = new Map([...u.stands, ...u.units, ...u.cmd].map((x) => [x.n, x.g])), was = had.who ?? {}, list = (v, ok) => (Array.isArray(v) ? v : []).filter((x) => ok.includes(x));
+  const res = [...new Set((Array.isArray(b.res) ? b.res : []).slice(0, 80).map(String))].filter((n) => on.has(n) || Object.hasOwn(was, n) || INC_AGENCY.includes(n));
+  const out = { res, who: {} };
+  if (res.includes("EMS Other")) out.ems = { kind: INC_EMS.includes(b.ems?.kind) ? b.ems.kind : "", id: mpStr(b.ems?.id, 20) };
+  if (res.includes("Other")) out.law = { picks: list(b.law?.picks, INC_LAWS), other: mpStr(b.law?.other, 40) };
+  if (res.includes("Other Fire")) out.fire = { picks: list(b.fire?.picks, INC_FIRES), other: mpStr(b.fire?.other, 40) };
+  for (const k of ["law", "fire"]) if (out[k] && !out[k].picks.length && !out[k].other) { out.res = out.res.filter((n) => n !== (k === "law" ? "Other" : "Other Fire")); delete out[k]; }
+  for (const n of out.res) if (!INC_AGENCY.includes(n)) out.who[n] = [...new Set(Object.hasOwn(was, n) ? was[n] : on.get(n))];
+  return out;
+}
+// The narrative and anything typed stay out of the push: it shows on lock screens.
+function incAlert(db2, r, guards, by) {
+  const to = [...new Set(guards)].filter((g) => g !== by && g !== r.by);
+  if (!to.length) return;
+  const known = INC_WHATS[r.cat]?.includes(r.what) ? r.what : "", at = r.stand ? `Stand ${r.stand}` : r.lat != null ? "a map spot" : "";
+  const facts = [known, incPeople(r.people)].filter(Boolean).join(", ");
+  pushSend(db2, { type: "incident", guards: to, title: `${r.cat}${at ? ` at ${at}` : ""}`, body: `${by} added you. ${facts ? `${facts}. ` : ""}Tap to add a narrative or edit.`, url: `/?pa=incident&ev=${r.id}`, by, tag: `incident-${r.id}` }).catch((e) => console.warn("Incident alert failed:", e?.message ?? e));
+}
+// Alerts whose undo window is over. Also run every tick, so a restart in those seconds doesn't lose them.
+function incDue(db2) {
+  mpTable(db2);
+  for (const r of all(db2, "SELECT * FROM incident_notes WHERE alerted = 0 AND due <= ?", Date.now())) {
+    if (run(db2, "UPDATE incident_notes SET alerted = 1 WHERE id = ? AND alerted = 0", r.id).changes) incAlert(db2, r, incTo(r), r.by);
+  }
+}
+// Aerial picture tiles for the incident map: public domain USGS imagery, fetched by the hub so phones only talk to the
+// hub. Only the water and beach around Anna Maria Island and Longboat Key.
+var INC_TILES = /* @__PURE__ */ new Map();
+async function incTile(res, z, y, x) {
+  const n = 2 ** z, lon = (x + 0.5) / n * 360 - 180, lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + 0.5) / n))) * 180 / Math.PI;
+  if (z < 13 || z > 16 || lat < 27.3 || lat > 27.62 || lon < -82.86 || lon > -82.5) return json(res, 404, { error: "Not found" });
+  const k = `${z}/${y}/${x}`;
+  let img = INC_TILES.get(k);
+  if (!img) {
+    try {
+      const r = await fetch(`https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/${k}`, { signal: AbortSignal.timeout(9e3) });
+      const type = String(r.headers.get("content-type") ?? "");
+      if (!r.ok || !/^image\/(jpeg|png)/.test(type)) throw new Error(`HTTP ${r.status}`);
+      img = { type, data: Buffer.from(await r.arrayBuffer()) };
+    } catch { return json(res, 502, { error: "The map picture is unavailable." }, { "cache-control": "no-store" }); }
+    if (INC_TILES.size >= 600) INC_TILES.delete(INC_TILES.keys().next().value);
+    INC_TILES.set(k, img);
+  }
+  res.writeHead(200, { "content-type": img.type, "cache-control": "public, max-age=2592000" });
+  res.end(img.data);
+}
+// Change a saved report. The submitter's note is on the report itself, an added guard's is their own part.
+function incEdit(db2, r, b, gid) {
+  const set = (field, was, now, sql, ...v) => {
+    if (was === now) return;
+    run(db2, `UPDATE incident_notes SET ${sql} WHERE id = ?`, ...v, r.id);
+    run(db2, "INSERT INTO incident_edits (incident, by, field, was, now) VALUES (?, ?, ?, ?, ?)", r.id, gid, field, was, now);
+  };
+  if (b.what != null && mpStr(b.what, 60)) set("what", r.what, mpStr(b.what, 60), "what = ?", mpStr(b.what, 60));
+  if (b.place) { const p = incPlace(b.place); if (p.stand || p.loc) set("where", mpSeen(r), mpSeen(p), "stand = ?, loc = ?, lat = ?, lon = ?", p.stand, p.loc, p.lat, p.lon); }
+  if (b.people != null) { const n = Math.round(Number(b.people)); if (n >= 0 && n <= 999) set("people", String(r.people ?? ""), String(n), "people = ?", n); }
+  const t = Date.parse(String(b.at ?? "")), hm = (x) => new Date(x).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/New_York" });
+  if (t > Date.now() - 864e5 && t <= Date.now() + 6e4) set("time", hm(r.at), hm(t), "at = ?", new Date(t).toISOString());
+  let added = [];
+  if (Array.isArray(b.res)) {
+    const had = incInfo(r), i = incRes(db2, b, had);
+    // Nobody but the submitter takes the person who is editing off the report.
+    if (r.by !== gid) for (const n of Object.keys(had.who ?? {})) if (had.who[n].includes(gid) && !i.res.includes(n)) { i.res.push(n); i.who[n] = had.who[n]; }
+    const before = new Set(incTo(r));
+    set("units", incNames(had).join(", "), incNames(i).join(", "), "info = ?", JSON.stringify(i));
+    added = incTo({ ...r, info: JSON.stringify(i) }).filter((g) => !before.has(g));
+  }
+  if (b.note != null) {
+    const text = mpNote(b.note);
+    if (r.by === gid) set("note", r.note, text, "note = ?", text);
+    else run(db2, "INSERT INTO incident_parts (incident, by, text) VALUES (?, ?, ?) ON CONFLICT(incident, by) DO UPDATE SET at = CASE WHEN text = excluded.text THEN at ELSE datetime('now') END, text = excluded.text", r.id, gid, text);
+  }
+  // While the undo window is open the alerts that are about to go already include them.
+  if (r.alerted && added.length) incAlert(db2, get(db2, "SELECT * FROM incident_notes WHERE id = ?", r.id), added, gid);
 }
 var mprOwed = (db2, gid) => mprLog(db2, gid).filter((e) => !e.done);
 // Something new to submit. had = it already had others waiting, so the reminders keep their own pace.
@@ -29200,8 +29344,8 @@ async function mpPublic(res, path, db2, req, method, gid) {
     const num = (a) => Number(String(a.displayName ?? a.label ?? a.code ?? "").match(/(\d+)\s*$/)?.[1] ?? 0);
     const stands = [...new Set(all(db2, "SELECT data FROM app_docs WHERE collection = 'assignments' AND data IS NOT NULL").map((r) => JSON.parse(r.data)).filter((a) => a.active !== false && a.kind === "stand").map(num).filter(Boolean))].sort((a, b) => a - b);
     const mine = wtGuardAsg(db2, gid, beachToday()).find((a) => a.kind === "stand");
-    const log = mprLog(db2, gid);
-    return json(res, 200, { me: gid, sup, open, closed, stands, stand: mine ? num(mine) || null : null, log, remind: mprView(db2, gid, log), ...extra }, nc);
+    const log = mprLog(db2, gid), names = (u) => ({ stands: u.stands.map((x) => x.n), units: u.units.map((x) => x.n), cmd: u.cmd.map((x) => x.n), mine: [...u.stands, ...u.units, ...u.cmd].filter((x) => x.g.includes(gid)).map((x) => x.n) });
+    return json(res, 200, { me: gid, sup, open, closed, stands, stand: mine ? num(mine) || null : null, log, remind: mprView(db2, gid, log), incs: incMine(db2, gid), units: names(incUnits(db2)), ...extra }, nc);
   };
   if (method === "GET") return state();
   const b = await body(req);
@@ -29211,16 +29355,35 @@ async function mpPublic(res, path, db2, req, method, gid) {
     if (!/^[A-Za-z0-9-]{8,60}$/.test(key)) throw new HttpErr(400, "Reload the page and try again.");
     if (!INC_CATS.includes(cat)) throw new HttpErr(400, "Pick a type first.");
     // A resend after a dropped connection must not make a second one.
-    const had = get(db2, "SELECT by FROM incident_notes WHERE key = ?", key);
+    const had = get(db2, "SELECT * FROM incident_notes WHERE key = ?", key);
     if (had && had.by !== gid) throw new HttpErr(409, "Reload the page and try again.");
-    if (!had) {
+    if (had) {
+      // The first try got through but the answer didn't, and they may have changed something before trying again.
+      if (had.cat !== cat) run(db2, "UPDATE incident_notes SET cat = ? WHERE id = ?", cat, had.id);
+      if (b.place) incEdit(db2, had, b, gid);
+    } else {
       if (get(db2, "SELECT COUNT(*) AS n FROM incident_notes WHERE by = ? AND created >= datetime('now', '-10 minutes')", gid).n >= 20) throw new HttpErr(429, "That's a lot of incidents in a few minutes. Try again shortly.");
-      const now = Date.now(), t = Date.parse(String(b.at ?? "")), stand = Math.round(Number(b.stand)), waiting = mprOwed(db2, gid).length > 0;
-      run(db2, "INSERT INTO incident_notes (key, by, day, at, cat, stand, loc, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", key, gid, beachToday(), new Date(t > now - 864e5 && t < now ? t : now).toISOString(), cat, stand >= 1 && stand <= 99 ? stand : null, mpStr(b.loc, 120), mpStr(b.note, 200));
+      // A page opened before this window came out still sends stand, loc and note only.
+      const now = Date.now(), t = Date.parse(String(b.at ?? "")), p = incPlace(b.place ?? b), i = incRes(db2, b), n = b.people == null ? NaN : Math.round(Number(b.people)), waiting = mprOwed(db2, gid).length > 0;
+      run(db2, "INSERT INTO incident_notes (key, by, day, at, cat, stand, loc, note, what, people, lat, lon, info, alerted, due) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)", key, gid, beachToday(), new Date(t > now - 864e5 && t < now ? t : now).toISOString(), cat, p.stand, p.loc, mpNote(b.note), mpStr(b.what, 60), n >= 0 && n <= 999 ? n : null, p.lat, p.lon, JSON.stringify(i), now + INC_HOLD);
+      setTimeout(() => { try { incDue(db2); } catch (e) { console.warn("Incident alert failed:", e?.message ?? e); } }, INC_HOLD + 100).unref?.();
       mprOwe(db2, gid, waiting);
     }
-    const s = pst(db2, mprKey(gid)), hm = pushHM();
-    return state({ when: hm < MPR_FROM ? "4:45 PM" : hm < MPR_TO ? new Date(Math.max(s?.next || 0, Date.now() + 6e4)).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/New_York" }) : null });
+    const s = pst(db2, mprKey(gid)), hm = pushHM(), row = get(db2, "SELECT * FROM incident_notes WHERE key = ?", key), who = incInfo(row).who ?? {};
+    // Units with no guard on them, or whose guards have no phone signed up for alerts: the submitter should radio them.
+    const phones = new Set(all(db2, "SELECT DISTINCT guard FROM push_subs").map((x) => x.guard)), silent = Object.keys(who).filter((n) => !who[n].some((g) => phones.has(g)));
+    return state({ inc: row.id, silent, when: hm < MPR_FROM ? "4:45 PM" : hm < MPR_TO ? new Date(Math.max(s?.next || 0, Date.now() + 6e4)).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/New_York" }) : null });
+  }
+  if (path === "/public/missing/incundo") {
+    // Only inside the undo window: after that people have been alerted.
+    if (!run(db2, "DELETE FROM incident_notes WHERE key = ? AND by = ? AND alerted = 0", String(b.key ?? ""), gid).changes) throw new HttpErr(409, "It's too late to undo. You can still edit it from My Log.");
+    return state();
+  }
+  if (path === "/public/missing/incedit") {
+    const r = get(db2, "SELECT * FROM incident_notes WHERE id = ? AND day = ?", Number(b.id) || 0, beachToday());
+    if (!r || r.by !== gid && !(r.alerted && incTo(r).includes(gid))) throw new HttpErr(404, "We couldn't find that incident.");
+    incEdit(db2, r, b, gid);
+    return state();
   }
   if (path === "/public/missing/logmark") {
     // Only the guard's own entries from today.
@@ -30834,6 +30997,8 @@ function createHostedServer(db2, opts) {
       res.end(readFileSync2(full));
       return;
     }
+    const tile = method === "GET" && path.match(/^\/map\/(1[3-6])\/(\d{1,5})\/(\d{1,5})$/);
+    if (tile) return incTile(res, Number(tile[1]), Number(tile[2]), Number(tile[3]));
     if (method === "GET" && (path === "/" || path === "/index.html")) {
       if (!existsSync2(opts.pagePath)) return json(res, 500, { error: "The web app has not been built. Run npm run build:web." });
       const page = appPage(opts.pagePath);
@@ -30860,7 +31025,7 @@ function createHostedServer(db2, opts) {
         return json(res, 502, { error: "Conditions are unavailable right now." }, { "cache-control": "no-store" });
       }
     }
-    if ((path === "/public/schedule" || path === "/public/agency" || path === "/public/week" || path === "/public/training" || path === "/public/training/captain" || path === "/public/training/history" || path === "/public/training/medical" || path === "/public/watchtower/form" || path === "/public/watchtower/options" || path === "/public/watchtower/crew" || path === "/public/watchtower/last" || path === "/public/watchtower/fleet" || path === "/public/watchtower/me") && method === "GET" || path === "/public/pin" && method === "GET" || path.startsWith("/public/push/") && (method === "GET" || method === "POST") || (path === "/public/tor" || path === "/public/tor/new" || path === "/public/tor/cancel") && (method === "GET" || method === "POST") || path === "/public/gear" && method === "GET" || path === "/public/gear/sign" && method === "POST" || path === "/public/gtasks" && method === "GET" || /^\/public\/gtasks\/(seen|check|done)$/.test(path) && method === "POST" || (path === "/public/ltcheck" || path === "/public/ltcheck/staffing" || path === "/public/ltcheck/callon" || path === "/public/ltcheck/log" || path === "/public/ltcheck/report") && method === "GET" || /^\/public\/ltcheck\/(item|done)$/.test(path) && method === "POST" || path === "/public/missing" && method === "GET" || /^\/public\/missing\/(report|update|found|reopen|close|remind|incident|logmark)$/.test(path) && method === "POST" || (path === "/public/training/log" || path === "/public/training/skill" || path === "/public/training/medical/quiz" || path === "/public/training/medical/signoff" || path === "/public/training/undo" || path === "/public/watchtower/send" || path === "/public/watchtower/dispute" || path === "/public/streak" || path === "/public/pin/setup") && method === "POST") {
+    if ((path === "/public/schedule" || path === "/public/agency" || path === "/public/week" || path === "/public/training" || path === "/public/training/captain" || path === "/public/training/history" || path === "/public/training/medical" || path === "/public/watchtower/form" || path === "/public/watchtower/options" || path === "/public/watchtower/crew" || path === "/public/watchtower/last" || path === "/public/watchtower/fleet" || path === "/public/watchtower/me") && method === "GET" || path === "/public/pin" && method === "GET" || path.startsWith("/public/push/") && (method === "GET" || method === "POST") || (path === "/public/tor" || path === "/public/tor/new" || path === "/public/tor/cancel") && (method === "GET" || method === "POST") || path === "/public/gear" && method === "GET" || path === "/public/gear/sign" && method === "POST" || path === "/public/gtasks" && method === "GET" || /^\/public\/gtasks\/(seen|check|done)$/.test(path) && method === "POST" || (path === "/public/ltcheck" || path === "/public/ltcheck/staffing" || path === "/public/ltcheck/callon" || path === "/public/ltcheck/log" || path === "/public/ltcheck/report") && method === "GET" || /^\/public\/ltcheck\/(item|done)$/.test(path) && method === "POST" || path === "/public/missing" && method === "GET" || /^\/public\/missing\/(report|update|found|reopen|close|remind|incident|incundo|incedit|logmark)$/.test(path) && method === "POST" || (path === "/public/training/log" || path === "/public/training/skill" || path === "/public/training/medical/quiz" || path === "/public/training/medical/signoff" || path === "/public/training/undo" || path === "/public/watchtower/send" || path === "/public/watchtower/dispute" || path === "/public/streak" || path === "/public/pin/setup") && method === "POST") {
       if (method === "POST" && req.headers["x-requested-with"] !== "bps") throw new HttpErr(403, "Request refused.");
       const ip = String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "").split(",").pop().trim();
       const now = Date.now();
