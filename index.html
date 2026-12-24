@@ -10454,7 +10454,9 @@ setInterval(()=>{document.visibilityState==="visible"&&document.querySelector(".
 .mp-y,.mp-r{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px}
 .mp-y{flex:1;padding:8px 11px 8px 21px;transform:translateX(calc(var(--p)*40%))}
 .mp-r{position:absolute;inset:0;background:linear-gradient(180deg,#dc2438,#b90d28);color:#fff;transform:translateX(calc(-100% + 13px + var(--p)*(100% - 13px)));box-shadow:3px 0 8px rgba(80,0,10,calc(var(--p)*.6))}
-.mp-r.soon{background:linear-gradient(180deg,#5d6b80,#465266);gap:1px}.mp-btn:has(.soon).red{border-color:#465266!important}.mp-btn:has(.soon).hot{box-shadow:0 0 0 4px rgba(70,82,102,.22)!important}.mp-alt:disabled{color:#56627a!important;cursor:default}
+.mp-r.soon{background:linear-gradient(180deg,#5d6b80,#465266);gap:1px}.qa-idrow .mp-btn .soon small{text-align:center;white-space:nowrap!important;width:auto!important}[data-gth] .ld.qa .mp-btn .soon{gap:5px}[data-gth] .ld.qa .qa-idrow .mp-btn .soon small{font-size:12px!important;line-height:1.2}[data-gth] .ld.qa .qa-idrow:has(.ag-btn) .mp-btn .soon>svg{display:none}
+.soon>:not(.mp-tab){opacity:calc(var(--p)*2)}@media (max-width:560px){.qa-idrow:has(.ag-btn) .mp-btn .soon small{font-size:10px}}
+.mp-btn:has(.soon).red{border-color:#465266!important}[data-gth] .ld.qa .qa-idrow>.mp-btn:has(.soon).red{box-shadow:0 2px 0 #343e4e}.mp-btn:has(.soon).hot{box-shadow:0 0 0 4px rgba(70,82,102,.22)!important}.mp-alt:disabled{color:#56627a!important;cursor:default}
 .mp-tab{position:absolute;right:0;top:0;bottom:0;width:13px;display:grid;place-items:center;opacity:calc(1 - var(--p)*2)}
 .mp-btn.snap .mp-y,.mp-btn.snap .mp-r{transition:transform .22s cubic-bezier(.2,.8,.3,1)}
 .qa-idrow .mp-btn.red{border-color:#b90d28}.qa-idrow .mp-btn.hot{box-shadow:0 0 0 4px rgba(200,16,46,.22)}
@@ -10612,7 +10614,7 @@ function paint(){
   const r=row();if(!r||!S.lg){document.querySelectorAll(".mp-btn,.mp-cards").forEach(x=>x.remove());return}
   const pill=r.querySelector(".qa-id");if(!pill)return;
   let b=r.querySelector(".mp-btn");
-  if(!b){b=document.createElement("button");b.type="button";b.className="mp-btn";b.innerHTML=`<span class="mp-clip"><span class="mp-y">${MAG}<small>Missing Person</small></span><span class="mp-r${INC_SOON?" soon":""}" aria-hidden="true">${INC_SOON?`${LOCK}<small>Incident</small><small>Coming soon</small>`:`${ALT}<small>Report Incident</small>`}<span class="mp-tab"><svg width="7" height="12" viewBox="0 0 7 12" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1.500 1.500L5.500 6l-4 4.500"/></svg></span></span></span>`;swipe(b);pill.after(b);hint(b)}
+  if(!b){b=document.createElement("button");b.type="button";b.className="mp-btn";b.innerHTML=`<span class="mp-clip"><span class="mp-y">${MAG}<small>Missing Person</small></span><span class="mp-r${INC_SOON?" soon":""}" aria-hidden="true">${INC_SOON?`${LOCK}<small>Incident<br>Coming soon</small>`:`${ALT}<small>Report Incident</small>`}<span class="mp-tab"><svg width="7" height="12" viewBox="0 0 7 12" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1.500 1.500L5.500 6l-4 4.500"/></svg></span></span></span>`;swipe(b);pill.after(b);hint(b)}
   const open=S.d?.open??[],live=open.some(e=>e.status==="live");
   b.classList.toggle("live",live);b.classList.toggle("wait",!live&&!!open.length);
   let n=b.querySelector(".mp-n");if(!open.length)n?.remove();else{if(!n){n=document.createElement("b");n.className="mp-n";b.append(n)}if(n.textContent!==String(open.length))n.textContent=open.length}
