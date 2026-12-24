@@ -31114,15 +31114,18 @@ var tvAuto = () => beachToday() <= TV_XMAS_LAST ? "water" : "shoreline";
 var tvPicked = (db2) => { const t = readDoc(db2, "config", "tvtheme")?.theme; return TV_THEMES.includes(t) ? t : ""; };
 var tvByTime = (a, b) => a.date.localeCompare(b.date) || (a.time || "99").localeCompare(b.time || "99");
 function tvDay(db2) {
-  const co = callOn(db2), date = co.date, who = /* @__PURE__ */ new Map(), byId = /* @__PURE__ */ new Map();
+  const co = callOn(db2), date = co.date, who = /* @__PURE__ */ new Map(), byId = /* @__PURE__ */ new Map(), tint = /* @__PURE__ */ new Map();
   const docs = (c) => all(db2, "SELECT data FROM app_docs WHERE collection = ? AND data IS NOT NULL", c).map((r) => JSON.parse(r.data));
   for (const p of docs("personnel")) {
     const lg = String(p.lgNumber ?? "").toUpperCase();
     if (!lg) continue;
     byId.set(String(p.id), lg);
-    if (p.active !== false || !who.has(lg)) who.set(lg, wtStr(p.name ?? "", 40));
+    if (p.active !== false || !who.has(lg)) {
+      who.set(lg, wtStr(p.name ?? "", 40));
+      tint.set(lg, LABEL_COLORS.includes(p.labelColor) ? p.labelColor : "white");
+    }
   }
-  const g = (lg) => ({ id: lg, name: who.get(lg) ?? "" });
+  const g = (lg) => ({ id: lg, name: who.get(lg) ?? "", color: tint.get(lg) ?? "white" });
   const out = {
     date, published: co.published, v: tvPage()?.v ?? "", theme: tvPicked(db2) || tvAuto(),
     training: tvTraining(db2).filter((t) => t.date === date).sort(tvByTime).map((t) => roPick(t, ["title", "time", "where", "lead"])),
@@ -31152,7 +31155,8 @@ function tvDay(db2) {
 }
 var tvWx = (d) => d && ({
   air: d.airNow ?? null, hi: d.hi ?? null, water: d.water?.f ?? null, wind: d.wind ? { dir: d.wind.dir ?? "", mph: d.wind.mph ?? null } : null,
-  rip: ["low", "moderate", "high"].includes(d.surfZone?.rip) ? d.surfZone.rip : ""
+  rip: ["low", "moderate", "high"].includes(d.surfZone?.rip) ? d.surfZone.rip : "",
+  tides: (d.tides ?? []).filter((t) => t.t.slice(0, 10) === beachToday()).map((t) => ({ t: t.t.slice(11, 16), type: t.type }))
 });
 async function tvPublic(res, path, db2, req, method, admin, setCookie) {
   const send = (code, o, h = {}) => json(res, code, o, { "cache-control": "no-store", ...h });
