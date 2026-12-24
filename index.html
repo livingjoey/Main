@@ -10375,6 +10375,7 @@ setInterval(()=>{document.visibilityState==="visible"&&document.querySelector(".
 .mp-y,.mp-r{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px}
 .mp-y{flex:1;padding:8px 11px 8px 21px;transform:translateX(calc(var(--p)*40%))}
 .mp-r{position:absolute;inset:0;background:linear-gradient(180deg,#dc2438,#b90d28);color:#fff;transform:translateX(calc(-100% + 13px + var(--p)*(100% - 13px)));box-shadow:3px 0 8px rgba(80,0,10,calc(var(--p)*.6))}
+.mp-r.soon{background:linear-gradient(180deg,#5d6b80,#465266);gap:1px}.mp-btn:has(.soon).red{border-color:#465266!important}.mp-btn:has(.soon).hot{box-shadow:0 0 0 4px rgba(70,82,102,.22)!important}.mp-alt:disabled{color:#56627a!important;cursor:default}
 .mp-tab{position:absolute;right:0;top:0;bottom:0;width:13px;display:grid;place-items:center;opacity:calc(1 - var(--p)*2)}
 .mp-btn.snap .mp-y,.mp-btn.snap .mp-r{transition:transform .22s cubic-bezier(.2,.8,.3,1)}
 .qa-idrow .mp-btn.red{border-color:#b90d28}.qa-idrow .mp-btn.hot{box-shadow:0 0 0 4px rgba(200,16,46,.22)}
@@ -10483,6 +10484,7 @@ setInterval(()=>{document.visibilityState==="visible"&&document.querySelector(".
 const I=(b,w=24)=>`<svg width="${w}" height="${w}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${b}</svg>`;
 const MAG=I('<circle class="mp-lens" cx="10.5" cy="10.5" r="7.5" fill="#ffc91f"/><path d="M16 16l5 5" stroke-width="2.6"/><circle cx="10.5" cy="8.6" r="1.9"/><path d="M7 14.3c.5-1.8 1.7-2.8 3.5-2.8s3 1 3.5 2.8"/>');
 const ALT=I('<path d="M12 3.500L2.500 20h19z"/><path d="M12 10v4.500M12 17.300v.1" stroke-width="2.400"/>'),LOG=I('<rect x="5" y="3.500" width="14" height="17" rx="2"/><path d="M9 3.500h6v3H9zM9 11h6M9 15h6"/>',20);
+const LOCK=I('<rect x="5" y="11" width="14" height="9.500" rx="2.500"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',18);
 const INC={Contact:'<path d="M4 5h16v11H11l-4.500 4v-4H4z"/><path d="M8 9h8M8 12h5"/>',Enforcement:'<path d="M12 3l7.500 2.500v5.500c0 5-3.200 8.300-7.500 10-4.300-1.700-7.500-5-7.500-10V5.500z"/><path d="M12 8l1.200 2.500 2.700.3-2 1.900.500 2.700-2.400-1.300-2.400 1.300.500-2.700-2-1.900 2.700-.3z"/>',Medical:'<rect x="3.500" y="3.500" width="17" height="17" rx="4"/><path d="M12 8v8M8 12h8"/>',Rescue:'<circle cx="12" cy="12" r="8.500"/><circle cx="12" cy="12" r="3.500"/><path d="M6 6l3.500 3.500M18 6l-3.500 3.500M6 18l3.500-3.500M18 18l-3.500-3.500"/>',Prevention:'<path d="M5 21V4M5 4.500c4.500-2 8 2 14 0v9c-6 2-9.500-2-14 0"/>',Other:'<path d="M6 12a1 1 0 1 1-2 0 1 1 0 0 1 2 0zM13 12a1 1 0 1 1-2 0 1 1 0 0 1 2 0zM20 12a1 1 0 1 1-2 0 1 1 0 0 1 2 0z"/>'};
 const ARR=I('<path d="M9 5.5l6.5 6.5L9 18.500" stroke-width="2.6"/>',22);
 const WEAR={
@@ -10531,7 +10533,7 @@ function paint(){
   const r=row();if(!r||!S.lg){document.querySelectorAll(".mp-btn,.mp-cards").forEach(x=>x.remove());return}
   const pill=r.querySelector(".qa-id");if(!pill)return;
   let b=r.querySelector(".mp-btn");
-  if(!b){b=document.createElement("button");b.type="button";b.className="mp-btn";b.innerHTML=`<span class="mp-clip"><span class="mp-y">${MAG}<small>Missing Person</small></span><span class="mp-r" aria-hidden="true">${ALT}<small>Report Incident</small><span class="mp-tab"><svg width="7" height="12" viewBox="0 0 7 12" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1.500 1.500L5.500 6l-4 4.500"/></svg></span></span></span>`;swipe(b);pill.after(b);hint(b)}
+  if(!b){b=document.createElement("button");b.type="button";b.className="mp-btn";b.innerHTML=`<span class="mp-clip"><span class="mp-y">${MAG}<small>Missing Person</small></span><span class="mp-r${INC_SOON?" soon":""}" aria-hidden="true">${INC_SOON?`${LOCK}<small>Incident</small><small>Coming soon</small>`:`${ALT}<small>Report Incident</small>`}<span class="mp-tab"><svg width="7" height="12" viewBox="0 0 7 12" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1.500 1.500L5.500 6l-4 4.500"/></svg></span></span></span>`;swipe(b);pill.after(b);hint(b)}
   const open=S.d?.open??[],live=open.some(e=>e.status==="live");
   b.classList.toggle("live",live);b.classList.toggle("wait",!live&&!!open.length);
   let n=b.querySelector(".mp-n");if(!open.length)n?.remove();else{if(!n){n=document.createElement("b");n.className="mp-n";b.append(n)}if(n.textContent!==String(open.length))n.textContent=open.length}
@@ -10550,16 +10552,17 @@ function swipe(b){let x0=null,y0=0,p=0,mv=false,busy=false;
     if(!mv){if(dx<10||dx<Math.abs(dy)*1.5)return;mv=true;b.classList.remove("snap");b.setPointerCapture(e.pointerId)}
     const q=Math.max(0,Math.min(1,dx/b.clientWidth));if(p<.6&&q>=.6)navigator.vibrate?.(12);p=q;setP(b,p)});
   const end=ok=>{if(x0==null)return;x0=null;if(!mv)return;b.classList.add("snap");if(!ok||p<.6)return setP(b,0);
+    if(INC_SOON){busy=true;setP(b,1);b.classList.remove("hot");soon();setTimeout(()=>{busy=false;setP(b,0)},1400);return}
     busy=true;setP(b,1);try{localStorage.setItem("bp.incHint","9")}catch{}
     setTimeout(()=>{b.classList.remove("hot");b.classList.add("pulse");navigator.vibrate?.([15,60,15])},180);
     setTimeout(()=>{busy=false;b.classList.remove("pulse");if(!S.sheet&&!S.pop&&lgNow()===S.lg&&row())incident();else setP(b,0)},960)};
   b.addEventListener("pointerup",()=>end(true));b.addEventListener("pointercancel",()=>end(false));
   b.addEventListener("click",()=>{if(mv){mv=false;return}busy||tap()})}
 /* The first three visits the button leans right once, so the red side shows. A finished swipe ends that. */
-function hint(b){const n=Number(ls("bp.incHint"))||0;if(S.hint||n>=3||matchMedia("(prefers-reduced-motion:reduce)").matches)return;S.hint=true;try{localStorage.setItem("bp.incHint",n+1)}catch{}
+function hint(b){const n=Number(ls("bp.incHint"))||0;if(INC_SOON||S.hint||n>=3||matchMedia("(prefers-reduced-motion:reduce)").matches)return;S.hint=true;try{localStorage.setItem("bp.incHint",n+1)}catch{}
   const lean=p=>{if(b.isConnected&&!b.classList.contains("red"))b.style.setProperty("--p",p)};b.classList.add("snap");[[900,.22],[1250,0],[1600,.22],[1950,0]].forEach(([t,p])=>setTimeout(lean,t,p))}
 function tap(){const o=S.d?.open??[];if(!o.length)return report();
-  const p=pop(`${hd(MAG,"Missing Person",`${o.length} open`,true)}${o.map(e=>`<button type="button" class="mp-bt o" data-ev="${e.id}">${esc(e.who)}${e.status==="found"?" · marked found":""}</button>`).join("")}<button type="button" class="mp-bt" data-new>Report someone else</button><button type="button" class="mp-alt" data-inc>Not a missing person? Report an incident</button>`);
+  const p=pop(`${hd(MAG,"Missing Person",`${o.length} open`,true)}${o.map(e=>`<button type="button" class="mp-bt o" data-ev="${e.id}">${esc(e.who)}${e.status==="found"?" · marked found":""}</button>`).join("")}<button type="button" class="mp-bt" data-new>Report someone else</button><button type="button" class="mp-alt" data-inc${INC_SOON?" disabled":""}>${INC_SOON?"Report an incident: coming soon":"Not a missing person? Report an incident"}</button>`);
   p.onclick=e=>{const b=e.target.closest("button");if(!b)return;unpop();if(b.dataset.ev)detail(+b.dataset.ev);else if("new" in b.dataset)report();else if("inc" in b.dataset)incident()}}
 /* ---------- windows ---------- */
 const hd=(ic,t,s,x,sm)=>`<div class="mp-hd"><i>${ic}</i><div><h3${sm?' class="sm"':""}>${esc(t)}</h3><span>${esc(s)}</span></div>${x?'<button type="button" class="mp-x" data-x aria-label="Close">✕</button>':""}</div>`;
@@ -10580,6 +10583,8 @@ function slide(s,fire){const k=s.querySelector("button");let x0=null,m=0;const m
   k.onkeydown=e=>{if(e.key==="Enter"&&!e.repeat&&!S.sending){e.preventDefault();fire()}}}
 const fail=(el,t)=>{let p=el.querySelector(".mp-err");if(!t)return p?.remove();if(!p){p=document.createElement("p");p.className="mp-err";p.setAttribute("role","alert");el.querySelector(".mp-sl,.mp-bt").before(p)}p.textContent=t};
 /* ---------- quick alert ---------- */
+/* Joey 2026-12-24: incidents are locked as "Coming soon" for now. false opens the new window to everyone. */
+const INC_SOON=true,soon=()=>toast("Report Incident is coming soon","For now, enter incidents in Watchtower.");
 const uid=()=>crypto.randomUUID?crypto.randomUUID():[...crypto.getRandomValues(new Uint8Array(16))].map(b=>b.toString(16).padStart(2,"0")).join("");
 const sum=w=>{if(!w)return"";const t=w.tags.join(", ");return[[w.col,w.col&&t?t.toLowerCase():t].filter(Boolean).join(" "),w.txt].filter(Boolean).join(", ")};
 function report(){
@@ -10591,7 +10596,7 @@ function report(){
 <div class="mp-two"><div class="mp-t"><h4>Sex</h4><div class="mp-ch" data-pick="sex">${[["male","Male"],["female","Female"]].map(([v,l])=>`<button type="button" data-v="${v}" ${on(f.sex,v)}>${l}</button>`).join("")}</div></div><div class="mp-t"><h4>Swimmer</h4><div class="mp-ch" data-pick="swim">${[["yes","Yes"],["no","No"]].map(([v,l])=>`<button type="button" data-v="${v}" ${on(f.swim,v)}>${l}</button>`).join("")}</div></div></div>
 <div class="mp-t mp-w"><h4>Clothing <em>All optional</em></h4><div class="mp-cl"></div></div>
 <div class="mp-t mp-w"><h4>Last seen · Stand number</h4><div class="mp-st" data-pick="stand">${nums.map(n=>`<button type="button" data-v="${n}" aria-label="Stand ${n}" ${on(f.stand,n)}>${n}</button>`).join("")}</div><input data-in="loc" maxlength="120" autocomplete="off" aria-label="Other location" placeholder="Other location" value="${esc(f.loc)}"></div></div>
-${slider("Slide to alert everyone on duty")}<button type="button" class="mp-alt" data-inc>Not a missing person? Report an incident</button>`,"Report a missing person");
+${slider("Slide to alert everyone on duty")}<button type="button" class="mp-alt" data-inc${INC_SOON?" disabled":""}>${INC_SOON?"Report an incident: coming soon":"Not a missing person? Report an incident"}</button>`,"Report a missing person");
   const sh=S.sheet.firstElementChild;sh.classList.add("mp-rep");
   const age=()=>{const a=sh.querySelector("[data-age]");a.textContent=f.age||"Tap";a.className="mp-age"+(f.age?" v":"")+(f.age==="Under 1"?" lg":"");a.setAttribute("aria-label",f.age?`Age ${f.age}, change`:"Age, not set")};
   const cl=()=>{sh.querySelector(".mp-cl").innerHTML=Object.entries(WEAR).map(([k,[n,i]])=>{const s=sum(f.wear[k]);return`<button type="button" data-k="${k}" class="${s?"has":""}">${i}<span>${n}</span>${s?`<small>${esc(s)}</small>`:""}</button>`}).join("")};
@@ -10647,6 +10652,7 @@ const whereOf=p=>!p?"":p.k==="stand"?[p.stand?`Stand ${p.stand}`:"",p.loc].filte
 const newInc=()=>({key:uid(),cat:"",what:"",place:null,people:null,res:[],ems:null,law:null,fire:null,note:"",at:new Date().toISOString(),ago:0,step:"type",t:Date.now()});
 /* Closed by accident? Within 5 minutes it opens where they left off. One that failed to send is always kept. */
 function incident(){
+  if(INC_SOON)return soon();
   if(S.inc&&(S.incSent===S.inc.key||!S.inc.failed&&Date.now()-S.inc.t>3e5))S.inc=null;
   fast(S.inc??=newInc())}
 /* ed = {inc, back}: changing a saved report instead of filling in a new one. */
@@ -10846,7 +10852,7 @@ function logView(from){
   shut();S.back=document.querySelector(".mp-btn");
   S.sheet=layer(" lgv","","My Log today");const sh=S.sheet.firstElementChild,cats=["Missing Person",...Object.keys(INC)];let busy=null;
   const draw=()=>{const L=S.d?.log??[],on=(S.d?.incs??[]).filter(x=>x.by!==S.d.me),left=L.filter(e=>!e.done).length,none=cats.filter(c=>!L.some(e=>e.cat===c)),y=sh.scrollTop,a=document.activeElement,fk=sh.contains(a)&&(a.dataset.copy?`[data-copy="${a.dataset.copy}"]`:a.dataset.mark?`[data-mark="${a.dataset.mark}"]`:"");
-    const h=`<div class="lh">${hd(LOG,"My Log today",`${new Date().toLocaleDateString("en-US",{weekday:"long",month:"short",day:"numeric",timeZone:"America/New_York"})}${L.length?` · ${left?`${left} of ${L.length} to submit`:"All submitted"}`:""}`,true)}</div>${cats.filter(c=>!none.includes(c)).map(c=>{const E=L.filter(e=>e.cat===c).sort((a,b)=>a.at<b.at?-1:1);return`<section class="${INC[c]?"":"ymp"}"><h5>${INC[c]?I(INC[c],20):MAG}${c}<em>${E.length}</em></h5>${E.map(e=>`<div class="lg-e${e.done?" dn":""}"><div class="lg-t"><b>${T(e.at)}</b> ${esc(e.where||"No location")}<p>${esc(e.text||"No description")}</p>${e.late?'<p class="lg-w">Changed after you submitted it. Check Watchtower.</p>':""}</div><div class="lg-b"><button type="button" data-copy="${e.k}">Copy</button>${e.k[0]==="i"?`<button type="button" data-ed="${e.k.slice(1)}">Edit</button>`:""}<button type="button" data-mark="${e.k}" aria-pressed="${e.done}"${busy===e.k?" disabled":""}>${e.done?"✓ Submitted":"Mark as submitted"}</button></div></div>`).join("")}</section>`}).join("")}${on.length?`<section class="yin"><h5>${LOG}Added by others<em>${on.length}</em></h5>${on.map(x=>`<div class="lg-e"><div class="lg-t"><b>${T(x.at)}</b> ${esc([x.cat,x.where].filter(Boolean).join(", "))}<p>${esc(`${x.by} submits this one. ${x.mine?`You wrote: ${x.mine}`:x.answered?"You had nothing to add.":"They’re waiting for your part."}`)}</p></div><div class="lg-b"><button type="button" data-ed="${x.id}">${x.mine?"Edit your part":"Add your part"}</button></div></div>`).join("")}</section>`:""}<p class="lg-n">${!S.d?"Loading…":L.length?none.length?`None today: ${none.join(", ")}`:"":"Nothing entered today. Missing person reports and incidents you enter show up here."}</p>`;
+    const h=`<div class="lh">${hd(LOG,"My Log today",`${new Date().toLocaleDateString("en-US",{weekday:"long",month:"short",day:"numeric",timeZone:"America/New_York"})}${L.length?` · ${left?`${left} of ${L.length} to submit`:"All submitted"}`:""}`,true)}</div>${cats.filter(c=>!none.includes(c)).map(c=>{const E=L.filter(e=>e.cat===c).sort((a,b)=>a.at<b.at?-1:1);return`<section class="${INC[c]?"":"ymp"}"><h5>${INC[c]?I(INC[c],20):MAG}${c}<em>${E.length}</em></h5>${E.map(e=>`<div class="lg-e${e.done?" dn":""}"><div class="lg-t"><b>${T(e.at)}</b> ${esc(e.where||"No location")}<p>${esc(e.text||"No description")}</p>${e.late?'<p class="lg-w">Changed after you submitted it. Check Watchtower.</p>':""}</div><div class="lg-b"><button type="button" data-copy="${e.k}">Copy</button>${e.k[0]==="i"&&!INC_SOON?`<button type="button" data-ed="${e.k.slice(1)}">Edit</button>`:""}<button type="button" data-mark="${e.k}" aria-pressed="${e.done}"${busy===e.k?" disabled":""}>${e.done?"✓ Submitted":"Mark as submitted"}</button></div></div>`).join("")}</section>`}).join("")}${on.length?`<section class="yin"><h5>${LOG}Added by others<em>${on.length}</em></h5>${on.map(x=>`<div class="lg-e"><div class="lg-t"><b>${T(x.at)}</b> ${esc([x.cat,x.where].filter(Boolean).join(", "))}<p>${esc(`${x.by} submits this one. ${x.mine?`You wrote: ${x.mine}`:x.answered?"You had nothing to add.":"They’re waiting for your part."}`)}</p></div><div class="lg-b"><button type="button" data-ed="${x.id}">${x.mine?"Edit your part":"Add your part"}</button></div></div>`).join("")}</section>`:""}<p class="lg-n">${!S.d?"Loading…":L.length?none.length?`None today: ${none.join(", ")}`:"":"Nothing entered today. Missing person reports and incidents you enter show up here."}</p>`;
     if(sh._h===h)return;sh._h=h;sh.innerHTML=h;sh.scrollTop=y;fk&&sh.querySelector(fk)?.focus({preventScroll:true})};
   S.log=draw;draw();if(!S.d)refresh();
   sh.onclick=async e=>{const b=e.target.closest("button");if(!b)return;const d=b.dataset;
