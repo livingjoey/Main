@@ -29720,27 +29720,32 @@ function leadStaff(db2, date) {
 // (open with a guard on them), then squads and vessels with a crew, then Beach units (B units on today's schedule) by number.
 // The week's entries already hold today's moves. Guards sick all day are left out, and Sick / Out takes guards off their post.
 // Not in service (Joey 2026-12-24): `down` lists stands closed today, open with no guard or marked Out of Service in
-// Maintenance, then every Fleet unit that is out, in the shop or ready for pickup, with the reason given in Fleet.
+// Maintenance, then squads, boats and jet skis with no crew today or down in Fleet, with the reason given there. The rest
+// of Fleet (ATVs, trucks, trailers) is left out on purpose.
 var CALL_DOWN = { out: "Out of service", shop: "In the shop", pickup: "Ready for pickup" };
-var CALL_TYPES = ["truck", "boat", "ski", "atv", "trailer"];
+var CALL_KINDS = ["medical", "boat", "pwc"];
+// A unit is matched by what it is and its number: the schedule says "Jet Ski 4" where Fleet says "Ski 4".
+var callKey = (kind, name) => { const n = String(name ?? "").match(/(\d+)\s*$/)?.[1]; return n ? `${kind} ${Number(n)}` : ""; };
+var callKind = (x) => x.type === "boat" ? "boat" : x.type === "ski" ? "pwc" : x.type === "truck" && /^squad\b/i.test(x.unit) ? "medical" : "";
 var callNote = (v) => { const t = String(v ?? "").replace(/\s+/g, " ").trim(); return t.length > 90 ? `${t.slice(0, 89).trimEnd()}\u2026` : t; };
 var callNum = (a, b) => String(a).localeCompare(String(b), void 0, { numeric: true });
-// Why each unit is down: the reason typed when it was last moved to the status it has now.
+// Squads, boats and jet skis that are down in Fleet, by key. The note is the reason typed when it got the status it has now.
 function callFleet(db2) {
   let fleet = [];
   try { fleet = wtFleetList(db2); } catch {}
-  const down = fleet.filter((x) => CALL_DOWN[x.status]).sort((a, b) => CALL_TYPES.indexOf(a.type) - CALL_TYPES.indexOf(b.type) || callNum(a.unit, b.unit));
+  const down = fleet.filter((x) => CALL_DOWN[x.status] && callKind(x));
   const log = !down.length ? [] : all(db2, "SELECT data FROM app_docs WHERE collection = 'config' AND id LIKE 'fleetlog-%' AND data IS NOT NULL").flatMap((r) => Object.values(JSON.parse(r.data).entries ?? {})).filter((e) => e && Array.isArray(e.changes)).sort((a, b) => String(b.at).localeCompare(String(a.at)));
-  return { fleet, down: down.map((x) => {
-    const e = log.find((l) => String(l.assetId) === x.id && l.changes.some((c) => c.f === "status"));
-    return { unit: x.unit, why: CALL_DOWN[x.status], note: e?.changes.some((c) => c.f === "status" && c.to === x.status) ? callNote(e.reason) : "" };
-  }) };
+  return new Map(down.map((x) => {
+    const e = log.find((l) => String(l.assetId) === x.id && l.changes.some((c) => c.f === "status")), kind = callKind(x);
+    return [callKey(kind, x.unit) || `${kind} ${x.unit}`, { kind, unit: x.unit, why: CALL_DOWN[x.status], note: e?.changes.some((c) => c.f === "status" && c.to === x.status) ? callNote(e.reason) : "" }];
+  }));
 }
+var callSort = (l) => l.sort((a, b) => CALL_KINDS.indexOf(a.kind) - CALL_KINDS.indexOf(b.kind) || callNum(a.unit, b.unit)).map(({ kind, ...x }) => x);
 function callOn(db2) {
   const date = beachToday(), at = (/* @__PURE__ */ new Date()).toISOString();
   const docs = (c) => all(db2, "SELECT data FROM app_docs WHERE collection = ? AND data IS NOT NULL", c).map((r) => JSON.parse(r.data));
-  const w = readDoc(db2, "weeks", weekStartOf(date)), { fleet, down } = callFleet(db2);
-  if (!w || w.status !== "published") return { date, at, published: false, stands: [], off: [], units: [], beach: [], down };
+  const w = readDoc(db2, "weeks", weekStartOf(date)), fleet = callFleet(db2);
+  if (!w || w.status !== "published") return { date, at, published: false, stands: [], off: [], units: [], beach: [], down: callSort([...fleet.values()]) };
   const lgs = new Map(docs("personnel").map((p) => [String(p.id), String(p.lgNumber ?? "").toUpperCase()]));
   const dc = Object.values(w.dailyChanges ?? {}).filter((c) => c && c.date === date);
   const gone = new Set(dc.filter((c) => c.kind === "sick" && c.whole !== false).map((c) => String(c.personnelId)));
@@ -29756,7 +29761,6 @@ function callOn(db2) {
   });
   // A guard on a stand puts it in service unless it was closed for today. Open with nobody on it is shown as a warning.
   const all2 = posts.filter((a) => a.kind === "stand").sort((a, b) => callNum(a.n, b.n)), up = (a) => a.set !== false && (a.open || a.guards.length > 0);
-  const flat = (v) => String(v ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
   // A stand marked Out of Service in Maintenance is not in service even with a guard on it, so the guards are named.
   const sd = readDoc(db2, "config", "stands") ?? {}, broken = (a) => sd.stands?.[a.n]?.status === "out";
   const fixes = (a) => Object.values(sd.repairs ?? {}).filter((x) => x && x.text && !x.fixed && String(x.stand) === a.n).sort((x, y) => String(x.at).localeCompare(String(y.at))).map((x) => x.text).join("; ");
@@ -29764,10 +29768,15 @@ function callOn(db2) {
     stand: a.n, why: broken(a) ? "Out of service" : up(a) ? "No guard" : "Closed today",
     note: broken(a) ? [callNote(fixes(a)), up(a) && a.guards.length ? `${a.guards.join(", ")} assigned today` : ""].filter(Boolean).join(" \xB7 ") : ""
   }));
-  const units = ["medical", "boat", "pwc"].flatMap((k) => posts.filter((a) => a.kind === k && a.guards.length).sort((a, b) => callNum(a.n, b.n))).map((a) => {
-    const names = a.names.map(flat).filter(Boolean);
-    return { label: a.label, guards: a.guards, warn: CALL_DOWN[fleet.find((x) => names.includes(flat(x.unit)))?.status] ?? "" };
+  // Same for a unit that is down in Fleet: a crew on it is named, but it isn't read as in service.
+  const crewed = CALL_KINDS.flatMap((k) => posts.filter((a) => a.kind === k).sort((a, b) => callNum(a.n, b.n))).map((a) => ({ ...a, key: callKey(a.kind, a.label) }));
+  const units = crewed.filter((a) => a.guards.length).map((a) => ({ label: a.label, guards: a.guards, warn: fleet.get(a.key)?.why ?? "" }));
+  const downUnits = crewed.filter((a) => fleet.has(a.key) || !a.guards.length).map((a) => {
+    const f = fleet.get(a.key);
+    return { kind: a.kind, unit: a.label, why: f?.why ?? "No crew", note: f ? [f.note, a.guards.length ? `${a.guards.join(", ")} assigned today` : ""].filter(Boolean).join(" \xB7 ") : "" };
   });
+  const posted = new Set(crewed.map((a) => a.key));
+  for (const [k, f] of fleet) if (!posted.has(k)) downUnits.push(f);
   const beach = /* @__PURE__ */ new Map();
   const add = (id, where) => { if (/^B\d/.test(id)) beach.set(id, [.../* @__PURE__ */ new Set([...beach.get(id) ?? [], ...where ? [where] : []])]); };
   for (const a of [...posts.filter((x) => x.kind !== "stand"), ...all2]) for (const id of a.guards) add(id, a.label);
@@ -29776,7 +29785,7 @@ function callOn(db2) {
     date, at, published: true,
     stands: all2.filter(up).map((a) => ({ n: a.n, guards: a.guards, ...broken(a) ? { out: true } : {} })), off: all2.filter((a) => !up(a)).map((a) => a.n),
     units, beach: [...beach].sort((a, b) => callNum(a[0], b[0])).map(([id, where]) => ({ n: id.slice(1), where })),
-    down: [...downStands, ...down]
+    down: [...downStands, ...callSort(downUnits)]
   };
 }
 var ltReady = /* @__PURE__ */ new WeakSet();
