@@ -28725,17 +28725,46 @@ function pushSave(db2, guard, sub, device, prefs) {
   for (const r of extra) run(db2, "DELETE FROM push_subs WHERE id = ?", r.id);
   run(db2, "DELETE FROM push_guard WHERE guard = ?", guard);
 }
+// Profile Themes (Joey 2026-12-23): the look a guard picked in Settings, kept with their number so it follows them to another phone.
+// "original" is a pick too; null = never picked.
+var GUARD_THEMES = ["original", "color", "emblem", "beach"];
+// The three looks need two things (Joey 2026-12-24): a log streak that once reached 10 shifts, and alerts turned on for the guard's phone.
+// The streak goes by their best, so a later miss never locks them. Alerts have to stay on; the pick is kept and comes back with them.
+// Tablets and computers don't count as a phone: device() in the page names them "iPad", "Android tablet", "Windows computer" and so on.
+var SKIN_STREAK = 10;
+function guardSkins(db2, gid) {
+  const p = gpPersonByLg(db2, gid);
+  skTable(db2);
+  const r = p ? get(db2, "SELECT current, best FROM log_streaks WHERE person = ?", gpKey(p)) : null;
+  const earned = (r?.best ?? 0) >= SKIN_STREAK;
+  const phone = all(db2, "SELECT device FROM push_subs WHERE guard = ?", String(gid ?? "")).some((s) => /^(iPhone|Android)( \(Home Screen\))?$/.test(s.device));
+  return { open: earned && phone, earned, phone, streak: r?.current ?? 0, need: SKIN_STREAK };
+}
+var guardTheme = (db2, gid) => {
+  if (!guardSkins(db2, gid).open) return "original";
+  const t = pst(db2, `gth|${gid}`);
+  return GUARD_THEMES.includes(t) ? t : null;
+};
 // Guard side (already passed the own-PIN gate for gid).
 async function pushPublic(res, path, url, db2, req, method, gid) {
   const R = pushRules(db2), b = method === "POST" ? await body(req) : {};
   const nc = { "cache-control": "no-store" };
   const mine = (ep) => ep ? get(db2, "SELECT * FROM push_subs WHERE endpoint = ? AND guard = ?", String(ep), gid) : null;
   if (path === "/public/push/status" && method === "GET") {
-    const s = mine(url.searchParams.get("endpoint"));
+    const s = mine(url.searchParams.get("endpoint")), dev = String(url.searchParams.get("device") ?? "").slice(0, 60);
+    if (s && dev && s.device !== dev) run(db2, "UPDATE push_subs SET device = ? WHERE id = ?", dev, s.id);
     const g = get(db2, "SELECT state, at, remind FROM push_guard WHERE guard = ?", gid);
-    return json(res, 200, { key: pushKeys(db2).pub, enabled: R.enabled, sup: R.svg[gid] ?? null, cardDays: R.cardDays, on: !!s, prefs: s ? pushPrefIn(pushPrefs(s)) : null, remind: !!g?.remind, state: g?.state ?? null, phones: get(db2, "SELECT COUNT(*) AS n FROM push_subs WHERE guard = ?", gid).n }, nc);
+    return json(res, 200, { key: pushKeys(db2).pub, enabled: R.enabled, sup: R.svg[gid] ?? null, cardDays: R.cardDays, on: !!s, prefs: s ? pushPrefIn(pushPrefs(s)) : null, remind: !!g?.remind, state: g?.state ?? null, phones: get(db2, "SELECT COUNT(*) AS n FROM push_subs WHERE guard = ?", gid).n, theme: guardTheme(db2, gid), skins: guardSkins(db2, gid) }, nc);
   }
   if (method !== "POST") throw new HttpErr(405, "Method not allowed.");
+  if (path === "/public/push/theme") {
+    const t = String(b.theme ?? "");
+    if (!gid) throw new HttpErr(400, "Guard number missing.");
+    if (!GUARD_THEMES.includes(t)) throw new HttpErr(400, "Unknown theme.");
+    if (t !== "original" && !guardSkins(db2, gid).open) throw new HttpErr(403, `Themes unlock after a ${SKIN_STREAK} shift log streak, with alerts on for your phone.`);
+    pstSet(db2, `gth|${gid}`, t);
+    return json(res, 200, { ok: true, theme: t }, nc);
+  }
   if (path === "/public/push/subscribe") {
     pushSave(db2, gid, pushSubIn(b.sub), b.device, pushPrefIn(b.prefs));
     return json(res, 200, { ok: true }, nc);
