@@ -29077,7 +29077,7 @@ function mpTable(db2) {
   // The fast incident window (Joey 2026-12-24): what happened, people, a map spot and who was added (info = JSON
   // {res, ems, fire, law, who: {name: [guards]}}). alerted 0 = still inside the undo window, due = when alerts go (ms).
   const cols = new Set(all(db2, "PRAGMA table_info(incident_notes)").map((c) => c.name));
-  for (const [c, t] of [["what", "TEXT NOT NULL DEFAULT ''"], ["people", "INTEGER"], ["lat", "REAL"], ["lon", "REAL"], ["info", "TEXT NOT NULL DEFAULT ''"], ["alerted", "INTEGER NOT NULL DEFAULT 1"], ["due", "INTEGER NOT NULL DEFAULT 0"]]) if (!cols.has(c)) db2.exec(`ALTER TABLE incident_notes ADD COLUMN ${c} ${t}`);
+  for (const [c, t] of [["what", "TEXT NOT NULL DEFAULT ''"], ["people", "INTEGER"], ["lat", "REAL"], ["lon", "REAL"], ["info", "TEXT NOT NULL DEFAULT ''"], ["ended", "TEXT NOT NULL DEFAULT ''"], ["alerted", "INTEGER NOT NULL DEFAULT 1"], ["due", "INTEGER NOT NULL DEFAULT 0"]]) if (!cols.has(c)) db2.exec(`ALTER TABLE incident_notes ADD COLUMN ${c} ${t}`);
   // One row per added guard once they answered (text '' = nothing to add), and who changed what on the report.
   db2.exec("CREATE TABLE IF NOT EXISTS incident_parts (incident INTEGER NOT NULL, by TEXT NOT NULL, at TEXT NOT NULL DEFAULT (datetime('now')), text TEXT NOT NULL DEFAULT '', PRIMARY KEY (incident, by))");
   db2.exec("CREATE TABLE IF NOT EXISTS incident_edits (id INTEGER PRIMARY KEY AUTOINCREMENT, incident INTEGER NOT NULL, by TEXT NOT NULL, at TEXT NOT NULL DEFAULT (datetime('now')), field TEXT NOT NULL, was TEXT NOT NULL, now TEXT NOT NULL)");
@@ -29223,7 +29223,10 @@ function mprLog(db2, gid) {
 // enter it there. Alerts wait INC_HOLD so Undo can take the whole thing back before anyone hears about it.
 var INC_AGENCY = ["MSO Marine", "MSO", "Code Enforcement", "Other", "Alpha 11", "Alpha 4", "EMS Other", "WMFD", "Other Fire"];
 var INC_LAWS = ["Coast Guard", "Longboat Key PD", "Bradenton Beach PD", "Holmes Beach PD"], INC_FIRES = ["Longboat Key", "North River"], INC_EMS = ["Bravo", "Alpha", "District Chief"];
-var INC_WHATS = { Contact: ["Providing Information", "Public Assist", "Unsafe Activity", "Beach Water Hazard", "Water Conditions", "Public Lecture"], Enforcement: ["Alcohol", "Glass", "Dog on beach", "On the dunes", "Swim zone"], Medical: ["Cut or scrape", "Jellyfish sting", "Stingray", "Heat illness", "Sprain or fall"], Rescue: ["Rip current", "Tired swimmer", "Drop-off", "Board or kayak", "Boat"], Prevention: ["Moved swimmers", "Rip warning", "Weather warning", "Swim zone", "Marine life"], Other: ["Lost item", "Found item", "Facility issue", "Equipment"] };
+var INC_WHATS = { Contact: ["Providing Information", "Public Assist", "Unsafe Activity", "Beach Water Hazard", "Water Conditions", "Public Lecture"], Enforcement: ["Alcohol", "Glass", "Dog on beach", "Groin or pier", "Vessel in swim area", "Fishing in swim area", "Digging or shovel", "Drone", "On the dunes", "Outside swim area", "Tent or structure", "Fire or fireworks", "Litter", "Vehicle on beach", "Wildlife"], Medical: ["Cut or scrape", "Jellyfish sting", "Stingray", "Heat illness", "Sprain or fall"], Rescue: ["Rip current", "Tired swimmer", "Drop-off", "Board or kayak", "Boat"], Prevention: ["Moved swimmers", "Rip warning", "Weather warning", "Swim zone", "Marine life"], Other: ["Lost item", "Found item", "Facility issue", "Equipment"] };
+// How it ended, asked only for these types.
+var INC_ENDS = { Enforcement: ["Warned, complied", "Told to leave", "Refused", "Citation issued"] };
+var incEnd = (cat, v) => INC_ENDS[cat]?.includes(v) ? v : "";
 var INC_HOLD = 6500;
 var incInfo = (r) => { try { return JSON.parse(r.info || "{}"); } catch { return {}; } };
 // Who can be added today, with the guards behind each name. Chief is B1 and Captain B2; neither is on the schedule.
@@ -29248,7 +29251,7 @@ var incPeople = (n) => n == null ? "" : `${n} ${n === 1 ? "person" : "people"}`;
 function incText(db2, r) {
   const dot = (t) => t.filter(Boolean).map((x) => /[.!?]$/.test(x) ? x : `${x}.`).join(" "), names = incNames(incInfo(r));
   const parts = all(db2, "SELECT by, text FROM incident_parts WHERE incident = ? AND text != '' ORDER BY at", r.id);
-  return dot([r.what, r.people == null ? "" : `${incPeople(r.people)} involved`, names.length ? `Also there: ${names.join(", ")}` : "", r.note, ...parts.map((p) => `${p.by}: ${p.text}`)]);
+  return dot([r.what, r.people == null ? "" : `${incPeople(r.people)} involved`, r.ended, names.length ? `Also there: ${names.join(", ")}` : "", r.note, ...parts.map((p) => `${p.by}: ${p.text}`)]);
 }
 // Something was added or changed after the submitter marked it as submitted in Watchtower.
 var incLate = (db2, id) => {
@@ -29258,7 +29261,7 @@ var incLate = (db2, id) => {
 function incView(db2, r, gid) {
   const i = incInfo(r), parts = all(db2, "SELECT by, at, text FROM incident_parts WHERE incident = ? ORDER BY at", r.id), mine = parts.find((p) => p.by === gid);
   return {
-    id: r.id, by: r.by, at: r.at, cat: r.cat, what: r.what, people: r.people, stand: r.stand, loc: r.loc, lat: r.lat, lon: r.lon, where: mpSeen(r),
+    id: r.id, by: r.by, at: r.at, cat: r.cat, what: r.what, end: r.ended, people: r.people, stand: r.stand, loc: r.loc, lat: r.lat, lon: r.lon, where: mpSeen(r),
     res: i.res ?? [], ems: i.ems ?? null, fire: i.fire ?? null, law: i.law ?? null, units: incNames(i), note: r.note, mine: r.by === gid ? r.note : mine?.text ?? "", answered: r.by === gid || !!mine,
     parts: [...r.by !== gid && r.note ? [{ by: r.by, text: r.note }] : [], ...parts.filter((p) => p.by !== gid && p.text).map((p) => ({ by: p.by, text: p.text }))]
   };
@@ -29292,7 +29295,7 @@ function incAlert(db2, r, guards, by) {
   const to = [...new Set(guards)].filter((g) => g !== by && g !== r.by);
   if (!to.length) return;
   const known = INC_WHATS[r.cat]?.includes(r.what) ? r.what : "", at = r.stand ? `Stand ${r.stand}` : r.lat != null ? "a map spot" : "";
-  const facts = [known, incPeople(r.people)].filter(Boolean).join(", ");
+  const facts = [known, incPeople(r.people), r.ended].filter(Boolean).join(", ");
   pushSend(db2, { type: "incident", guards: to, title: `${r.cat}${at ? ` at ${at}` : ""}`, body: `${by} added you. ${facts ? `${facts}. ` : ""}Tap to add a narrative or edit.`, url: `/?pa=incident&ev=${r.id}`, by, tag: `incident-${r.id}` }).catch((e) => console.warn("Incident alert failed:", e?.message ?? e));
 }
 // Alerts whose undo window is over. Also run every tick, so a restart in those seconds doesn't lose them.
@@ -29331,6 +29334,7 @@ function incEdit(db2, r, b, gid) {
     run(db2, "INSERT INTO incident_edits (incident, by, field, was, now) VALUES (?, ?, ?, ?, ?)", r.id, gid, field, was, now);
   };
   if (b.what != null && mpStr(b.what, 60)) set("what", r.what, mpStr(b.what, 60), "what = ?", mpStr(b.what, 60));
+  if (b.end != null && incEnd(b.cat ?? r.cat, b.end)) set("ended", r.ended, b.end, "ended = ?", b.end);
   if (b.place) { const p = incPlace(b.place); if (p.stand || p.loc) set("where", mpSeen(r), mpSeen(p), "stand = ?, loc = ?, lat = ?, lon = ?", p.stand, p.loc, p.lat, p.lon); }
   if (b.people != null) { const n = Math.round(Number(b.people)); if (n >= 0 && n <= 999) set("people", String(r.people ?? ""), String(n), "people = ?", n); }
   const t = Date.parse(String(b.at ?? "")), hm = (x) => new Date(x).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/New_York" });
@@ -29427,13 +29431,13 @@ async function mpPublic(res, path, db2, req, method, gid) {
     if (had && had.by !== gid) throw new HttpErr(409, "Reload the page and try again.");
     if (had) {
       // The first try got through but the answer didn't, and they may have changed something before trying again.
-      if (had.cat !== cat) run(db2, "UPDATE incident_notes SET cat = ? WHERE id = ?", cat, had.id);
+      if (had.cat !== cat) run(db2, "UPDATE incident_notes SET cat = ?, ended = '' WHERE id = ?", cat, had.id);
       if (b.place) incEdit(db2, had, b, gid);
     } else {
       if (get(db2, "SELECT COUNT(*) AS n FROM incident_notes WHERE by = ? AND created >= datetime('now', '-10 minutes')", gid).n >= 20) throw new HttpErr(429, "That's a lot of incidents in a few minutes. Try again shortly.");
       // A page opened before this window came out still sends stand, loc and note only.
       const now = Date.now(), t = Date.parse(String(b.at ?? "")), p = incPlace(b.place ?? b), i = incRes(db2, b), n = b.people == null ? NaN : Math.round(Number(b.people)), waiting = mprOwed(db2, gid).length > 0;
-      run(db2, "INSERT INTO incident_notes (key, by, day, at, cat, stand, loc, note, what, people, lat, lon, info, alerted, due) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)", key, gid, beachToday(), new Date(t > now - 864e5 && t < now ? t : now).toISOString(), cat, p.stand, p.loc, mpNote(b.note), mpStr(b.what, 60), n >= 0 && n <= 999 ? n : null, p.lat, p.lon, JSON.stringify(i), now + INC_HOLD);
+      run(db2, "INSERT INTO incident_notes (key, by, day, at, cat, stand, loc, note, what, people, lat, lon, info, ended, alerted, due) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)", key, gid, beachToday(), new Date(t > now - 864e5 && t < now ? t : now).toISOString(), cat, p.stand, p.loc, mpNote(b.note), mpStr(b.what, 60), n >= 0 && n <= 999 ? n : null, p.lat, p.lon, JSON.stringify(i), incEnd(cat, b.end), now + INC_HOLD);
       setTimeout(() => { try { incDue(db2); } catch (e) { console.warn("Incident alert failed:", e?.message ?? e); } }, INC_HOLD + 100).unref?.();
       mprOwe(db2, gid, waiting);
     }
