@@ -10726,6 +10726,7 @@ setInterval(()=>{document.visibilityState==="visible"&&document.querySelector(".
 .mp-p{margin:0 0 12px;font-size:15px;line-height:1.45}
 .mp-rd{height:64px;display:grid;place-items:center;font:700 40px Montserrat,sans-serif;margin-bottom:8px}.mp-rd.no{color:#8a96a8}.mp-rd.wd{font-size:28px}
 .mp-kp{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.mp-kp button{height:60px;border:1.5px solid #cfd8e3;border-radius:16px;background:#fff;font:700 24px Montserrat,sans-serif;padding:0;touch-action:manipulation}.mp-kp button:active{background:#fff0bd}.mp-kp .tx{font:700 15px 'Public Sans',sans-serif;background:#f3f6fa}
+.mp-sil{margin:0 0 14px;font-size:17px;line-height:1.45}.mp-sil b{display:block;font-size:15px}.mp-sil small{display:block;margin-top:4px;font-size:13.5px;color:#4a5a70}
 .mp-toast{position:fixed;z-index:2200;left:50%;top:calc(12px + env(safe-area-inset-top));transform:translateX(-50%);width:min(420px,calc(100% - 20px));box-sizing:border-box;border-radius:18px;background:#fff;border:1.5px solid #e0a800;box-shadow:0 8px 30px rgba(9,22,42,.3);padding:12px 14px;font:500 14px/1.4 'Public Sans',system-ui,sans-serif;color:#0b2346}.mp-toast b{display:block;font-size:15px}
 @keyframes mpFade{from{opacity:0}}
 /* Photo of the missing person (Joey 2026-12-24) */
@@ -11007,7 +11008,7 @@ ${slider("Slide to alert everyone on duty")}<button type="button" class="mp-alt"
   slide(sh.querySelector(".mp-sl"),async()=>{
     S.sending=true;fail(sh);const s=sh.querySelector(".mp-sl"),t=s.querySelector("span"),lg=S.lg;s.classList.add("busy");t.textContent="Sending…";
     try{const pic=f.pic,d=await api("/report",{...f,pic:void 0});S.f=null;if(S.sheet?.firstElementChild===sh)shut();take(d,lg);const n=d.sent;
-      toast("Alert sent",n?`${n.people} ${n.people===1?"person":"people"} on duty, ${n.phones} with phone alerts on. Radio it in too.`:"Everyone on duty was already alerted.");if(pic&&S.lg===lg)sendPic(d.id,pic)}
+      n?.silent?.length?pop(`${hd(MAG,"Alert sent",`Sent to ${n.phones} of ${n.people} on duty`,true)}<p class="mp-sil"><b>Radio these ${n.silent.length===1?"one":n.silent.length}</b>${esc(n.silent.join(", "))}<small>No phone alerts turned on</small></p><button type="button" class="mp-bt" data-x>OK</button>`,"","Alert sent").onclick=e=>{e.target.closest("[data-x]")&&unpop()}:toast("Alert sent",n?`${n.people} ${n.people===1?"person":"people"} on duty alerted. Radio it in too.`:"Everyone on duty was already alerted.");if(pic&&S.lg===lg)sendPic(d.id,pic)}
     catch(er){fail(sh,`Not sent. ${er.message} Radio it in, then slide again.`);s.classList.remove("busy");t.textContent="Slide to alert everyone on duty"}
     finally{S.sending=false}});
   sh.querySelector("[data-x]").focus({preventScroll:true});

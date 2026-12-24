@@ -28521,7 +28521,13 @@ async function pushSend(db2, { type, guards, title, body: text, url = "/", by = 
   const logId = run(db2, "INSERT INTO push_log (day, type, title, body, url, by) VALUES (?, ?, ?, ?, ?, ?)", beachToday(), type, title.slice(0, 120), text.slice(0, 400), url, String(by ?? "").slice(0, 80)).lastId;
   await Promise.all(use.map(async (s) => {
     const tok = pushCr.randomBytes(12).toString("base64url");
-    const st = await pushOne(db2, s, { title, body: text, url, tok, tag, act, acts }, PUSH_HIGH.has(type) ? "high" : "normal", ttl);
+    const send = () => pushOne(db2, s, { title, body: text, url, tok, tag, act, acts }, PUSH_HIGH.has(type) ? "high" : "normal", ttl);
+    let st = await send();
+    // A missing person alert gets a second try. If the first one did land, the same tag replaces it on the phone.
+    if (st === "failed" && type === "missing") {
+      await new Promise((r) => setTimeout(r, 3e3));
+      st = await send();
+    }
     run(db2, "INSERT INTO push_deliv (log_id, guard, sub_id, status, tok) VALUES (?, ?, ?, ?, ?)", logId, s.guard, s.id, st, tok);
   }));
   return logId;
@@ -29175,23 +29181,39 @@ function mpLog(db2) {
   const names = new Map(gpPeople(db2).map((p) => [String(p.lgNumber ?? "").toUpperCase(), String(p.name ?? "")]));
   return { events: all(db2, "SELECT * FROM missing_events ORDER BY id DESC LIMIT 1000").map((r) => ({ ...mpView(db2, r), day: beachToday(new Date(mpIso(r.at))), byName: names.get(r.by) ?? "", closedName: names.get(r.closed_by) ?? "" })) };
 }
-// Who is on duty today: on the published schedule and not logged sick. If this week isn't published nobody can be
-// ruled out, so everyone counts. If no supervisor is on duty, every supervisor does: someone has to close the event.
+// Who is on duty now (Joey 2026-12-24: everyone on duty is alerted). On duty = a post on today's published schedule and
+// not sick for the whole day. Also: a guard logged for Extra time today, one who comes in late (from that time) or
+// leaves early (until then), one sick for part of the day, and the Chief and Captain, who are never on the schedule, on
+// their working days. When it isn't clear, they are alerted. If this week isn't published nobody can be ruled out, so
+// everyone counts. If no scheduled supervisor is on duty, every supervisor does: someone has to close the event.
+var mpCmd = (g) => g === "B1" || g === "B2";
 function mpDuty(db2) {
-  const ctx = pushCtx(db2), today = beachToday(), ids = /* @__PURE__ */ new Set();
+  const ctx = pushCtx(db2), today = beachToday(), now = pushHM(), ids = /* @__PURE__ */ new Set();
   const people = ctx.people.filter((p) => p.active !== false && p.lgNumber);
   const lg = (p) => String(p.lgNumber).toUpperCase();
-  const sick = new Set(Object.values(readDoc(db2, "weeks", weekStartOf(today))?.dailyChanges ?? {}).filter((c) => c && c.date === today && c.kind === "sick").map((c) => String(c.personnelId)));
-  for (const p of people) { const a = ctx.asg(p, today); if (a === null || a.length && !sick.has(String(p.id))) ids.add(lg(p)); }
+  const chg = Object.values(readDoc(db2, "weeks", weekStartOf(today))?.dailyChanges ?? {}).filter((c) => c && c.date === today);
+  const works = (p) => {
+    const a = ctx.asg(p, today);
+    if (a === null) return true;
+    const mine = chg.filter((c) => String(c.personnelId) === String(p.id)), sick = mine.find((c) => c.kind === "sick"), out = mine.find((c) => c.kind === "out");
+    if (sick && sick.whole !== false) return false;
+    if (a.length || sick || mine.some((c) => c.kind === "extra")) return true;
+    if (out) return out.reason === "Late In" ? !out.time || now >= out.time : out.reason === "Early Out" ? !out.time || now < out.time : false;
+    if (!mpCmd(lg(p))) return false;
+    const off = regularDaysOff({ daysOff: new Set(p.daysOff ?? []), daysOffCycle: p.daysOffCycle?.length > 1 ? p.daysOffCycle.map((d) => new Set(d)) : void 0, cycleStart: p.cycleStart }, today);
+    return !off.has(weekdayIndex(today)) && !ctx.timeoff.some((t) => String(t.personnelId) === String(p.id) && torAbsent(t) && t.startDate <= today && t.endDate >= today);
+  };
+  for (const p of people) if (works(p)) ids.add(lg(p));
   const sups = people.map(lg).filter(pushIsSv), on = sups.filter((g) => ids.has(g));
-  const sv = on.length ? on : sups;
+  const sv = on.some((g) => !mpCmd(g)) ? on : sups;
   return { all: [.../* @__PURE__ */ new Set([...ids, ...sv])], sv, on: ids };
 }
+// silent = who has no phone signed up for alerts, so the sender knows who to radio.
 function mpAlert(db2, r, guards, title, text, by) {
   const to = guards.filter((g) => g !== by);
   pushSend(db2, { type: "missing", guards: to, title: pushClip(title, 110), body: pushClip(text, 300), url: `/?pa=missing&ev=${r.id}`, by, tag: `missing-${r.id}` }).catch((e) => console.warn("Missing person alert failed:", e?.message ?? e));
-  const ids = to.length ? all(db2, `SELECT DISTINCT guard FROM push_subs WHERE guard IN (${to.map(() => "?").join(",")})`, ...to).length : 0;
-  return { people: to.length, phones: ids };
+  const phones = new Set(all(db2, "SELECT DISTINCT guard FROM push_subs").map((x) => x.guard)), silent = to.filter((g) => !phones.has(g)).sort((a, b) => a.localeCompare(b, void 0, { numeric: true }));
+  return { people: to.length, phones: to.length - silent.length, silent };
 }
 // "Log your Incidents in Watchtower" (Joey 2026-12-22): whoever sent a Missing Person report or noted an incident today
 // is reminded at 4:45 PM, then every 5 minutes until everything is marked submitted (one by one in their Log, or all at
