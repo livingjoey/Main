@@ -1575,6 +1575,8 @@ ul.plain { margin: 0; padding: 0; list-style: none; display: flex; flex-directio
 .rv-pop p { margin: 6px 0 0; }
 .rv-pop ul { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
 .rv-pop li { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 8px; padding: 6px 8px; border: 1px solid var(--vac-b); border-radius: 8px; background: var(--vac); color: var(--vac-i); }
+.rv-pop li.leave { border-color: var(--lv-b); background: var(--lv); color: var(--lv-i); }
+.rv-t { flex-basis: 100%; font-size: 11px; font-weight: 600; }
 .rv-d { font-weight: 700; }
 .rv-n { margin-left: auto; font-size: 11.5px; }
 .rv-now { padding: 1px 6px; border-radius: 999px; background: var(--vac-i); color: var(--vac); font: 800 10px/1.5 var(--sans); text-transform: uppercase; }
@@ -3124,7 +3126,7 @@ function _1(e){let t=Xi.find(s=>s.id===_.tab),r=K1(e);if(!r.length)return y`<div
       ${s}
       <div class="cands" data-keep-scroll="roster">
         <div class="group-title ok">Free to work · ${f.length}</div>
-        ${f.map(g=>p(g,`${Nt(g.lgNumber,g.shiftsPerWeek).label} \xB7 ${r.get(g.id)?.count??0}/${Nt(g.lgNumber,g.shiftsPerWeek).shiftsPerWeek} this week${rvVac(r.get(g.id)?.vac)}`))}
+        ${f.map(g=>p(g,`${Nt(g.lgNumber,g.shiftsPerWeek).label} \xB7 ${r.get(g.id)?.count??0}/${Nt(g.lgNumber,g.shiftsPerWeek).shiftsPerWeek} this week${rvTxt(r.get(g.id)?.offd)}`))}
         <div class="group-title">Working · ${u.length}</div>
         ${u.map(g=>p(g,c.get(g.id).join(" \xB7 ")))}
         <div class="group-title muted">Off · ${h.length}</div>
@@ -3132,9 +3134,9 @@ function _1(e){let t=Xi.find(s=>s.id===_.tab),r=K1(e);if(!r.length)return y`<div
       </div>
     </div>`}let d=n.filter(l=>(r.get(l.id)?.count??0)<Nt(l.lgNumber,l.shiftsPerWeek).shiftsPerWeek).length;return y`<div class="panel roster" data-drop-roster>
     ${i}
-    <p class="muted small">Shifts and vacation days this week against each person's weekly shifts (LG 5 and B 4 unless set on their profile). Hover or tap a guard for upcoming vacations. Hours include Event time outside the shift. ${d?y`<strong class="warntext">${d} below target.</strong>`:"Everyone is at target."}</p>
+    <p class="muted small">Shifts, vacation days and personal holidays this week against each person's weekly shifts (LG 5 and B 4 unless set on their profile). Hover or tap a guard for upcoming time off. Hours include Event time outside the shift. ${d?y`<strong class="warntext">${d} below target.</strong>`:"Everyone is at target."}</p>
     ${s}
-    <div class="cands" data-keep-scroll="roster">${n.map(l=>{let c=Nt(l.lgNumber,l.shiftsPerWeek),u=r.get(l.id)?.count??0,vc=r.get(l.id)?.vac??0,f=u===c.shiftsPerWeek?"ok":u>c.shiftsPerWeek?"over":"under";return y`<div class="cand" draggable="true" data-pid="${l.id}" data-q="${(l.lgNumber+" "+l.name).toLowerCase()}"><span class="chip lc-${l.labelColor}">${l.lgNumber}</span><span class="cand-main"><span class="cand-name">${l.name}</span><span class="cand-detail">${c.label} · ${r.get(l.id)?.hours??0} h${vc?y` <span class="rv-vac">${rvVac(vc)}</span>`:""}${r.get(l.id)?.untimed?y` <span class="warntext" title="An Event this guard is on has no time set, so it adds no hours">· event time missing</span>`:""}${c.start?` \xB7 ${c.start.replace(":","")}\u2013${c.end.replace(":","")}`:""}</span></span><span class="shifts ${f}" title="${vc?`${r.get(l.id).shifts} worked + ${vc} vacation, of ${c.shiftsPerWeek} shifts this week`:`${u} of ${c.shiftsPerWeek} shifts this week`}">${u}/${c.shiftsPerWeek}</span></div>`})}</div>
+    <div class="cands" data-keep-scroll="roster">${n.map(l=>{let c=Nt(l.lgNumber,l.shiftsPerWeek),u=r.get(l.id)?.count??0,vc=rvParts(r.get(l.id)?.offd),f=u===c.shiftsPerWeek?"ok":u>c.shiftsPerWeek?"over":"under";return y`<div class="cand" draggable="true" data-pid="${l.id}" data-q="${(l.lgNumber+" "+l.name).toLowerCase()}"><span class="chip lc-${l.labelColor}">${l.lgNumber}</span><span class="cand-main"><span class="cand-name">${l.name}</span><span class="cand-detail">${c.label} · ${r.get(l.id)?.hours??0} h${vc.length?y`<span class="rv-vac">${rvTxt(r.get(l.id).offd)}</span>`:""}${r.get(l.id)?.untimed?y` <span class="warntext" title="An Event this guard is on has no time set, so it adds no hours">· event time missing</span>`:""}${c.start?` \xB7 ${c.start.replace(":","")}\u2013${c.end.replace(":","")}`:""}</span></span><span class="shifts ${f}" title="${vc.length?`${r.get(l.id).shifts} worked + ${vc.join(" + ")}, of ${c.shiftsPerWeek} shifts this week`:`${u} of ${c.shiftsPerWeek} shifts this week`}">${u}/${c.shiftsPerWeek}</span></div>`})}</div>
     ${n.length?"":y`<p class="muted small">No active lifeguards yet. <a href="#personnel">Add personnel</a>.</p>`}
   </div>`}function rk(e){let t=[];for(let r of e.days)for(let n of r.assignments)if(n.open)for(let a of n.slots)a.entry&&a.entry.issues.length&&!a.entry.overrideReason&&t.push({date:r.date,slotId:a.slotId,kind:n.kind});return t}function nk(e){let t=P.weeks.get(e)?.weekNote?.trim();return t?y`<button type="button" class="week-note set" id="week-note" title="Weekly note: ${t}"><span class="att-tag">Attention</span><span class="wn-text">${t}</span></button>`:y`<button type="button" class="btn tiny note-btn" id="week-note" title="Add a weekly note (shows at the top of PDF exports and in Quick Access)">${L("note",12)} Weekly note</button>`}function ak(e){let t=P.weeks.get(e),r=t?.lastChange??(t?.publishedBy&&t.publishedAt?{by:t.publishedBy,at:t.publishedAt}:null);if(!r)return y`<span class="last-change small muted">No changes yet</span>`;let n=new Date(r.at),a=isNaN(+n)?"":`${n.toLocaleDateString("en-US",{weekday:"short",month:"numeric",day:"numeric"})}, ${n.toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit"})}`;return y`<span class="last-change small muted" title="${r.at}">Last changes made by <strong>${r.by}</strong>${a?` \xB7 ${a}`:""}</span>`}/* ---------- Daily changes (log only) + Week data report ---------- */
 var dcState={ws:null,day:null,sel:null,pending:null,q:"",drag:null,close:null},dcReasons=["Late In","Early Out","No call / No show","Other"],dcOldReasons={"Late arrival":"Late In","Left early":"Early Out","No call / no show":"No call / No show"},dcTimed=r=>r==="Late In"||r==="Early Out",dcTo24=t=>{let m=/^\s*(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m?\.?\s*$/i.exec(t||"");if(m){let h=+m[1]%12+(m[3].toLowerCase()==="p"?12:0);return`${String(h).padStart(2,"0")}:${m[2]??"00"}`}return/^\d{2}:\d{2}$/.test(t||"")?t:""},dcTo12=t=>{let m=/^(\d{2}):(\d{2})$/.exec(t||"");if(!m)return t;let h=+m[1];return`${h%12||12}:${m[2]} ${h<12?"AM":"PM"}`};
@@ -5779,25 +5781,27 @@ function pjBadge(n){if(n==null&&PJ.d){let c=pjCounts();n=c.tome+c.conf}if(n==nul
 async function pjPoll(){try{let r=await fetch("/store/projects/count",{credentials:"same-origin",headers:{"x-requested-with":"bps"}});if(r.ok){let o=await r.json();pjBadge(o.n)}}catch{}}
 setTimeout(pjPoll,2500);setInterval(()=>{document.visibilityState==="visible"&&pjPoll()},3*6e4);
 
-/* ---------- Vacations in the roster (Joey 2026-12-23) ----------
-   Hovering (mouse) or tapping (touch) a guard in the schedule roster shows their current and upcoming vacations.
-   The roster counter is shifts + vacation days. A vacation day counts only on a day the guard would normally work
-   and isn't on shift, and vacation never pushes the counter past the weekly target (only real shifts can). */
-function rvIsVac(p,d,off){return off.some(o=>o.type==="vacation"&&o.startDate<=d&&o.endDate>=d)&&!swOff({timeOff:off},d,Vi(p,d).includes(Na(d)))}
+/* ---------- Vacations and personal holidays in the roster (Joey 2026-12-23) ----------
+   Hovering (mouse) or tapping (touch) a guard in the schedule roster shows their current and upcoming vacations and personal holidays.
+   The roster counter is shifts + vacation days + personal holidays. A day off counts once, only on a day the guard would normally
+   work and isn't on shift, and never pushes the counter past the weekly target (only real shifts can). */
+var RV_TYPES=["vacation","leave"];
+function rvIsOff(p,d,off,type){return off.some(o=>o.type===type&&o.startDate<=d&&o.endDate>=d)&&!swOff({timeOff:off},d,Vi(p,d).includes(Na(d)))}
 function rvOff(pid){return[...P.timeOff.values()].filter(o=>o.personnelId===pid)}
-function rvDays(p,ws,on){let off=rvOff(p.id);return off.some(o=>o.type==="vacation")?Ye(ws).filter(d=>!on.has(d)&&rvIsVac(p,d,off)).length:0}
-function rvAdd(c,p,vac){let max=Nt(p.lgNumber,p.shiftsPerWeek).shiftsPerWeek;return c.vac=vac,c.count=c.shifts+Math.min(vac,Math.max(0,max-c.shifts)),c}
-function rvVac(n){return n?` \xB7 ${n} vacation day${n===1?"":"s"}`:""}
+function rvDays(p,ws,on){let off=rvOff(p.id).filter(o=>o.endDate>=ws&&o.startDate<=ze(ws,6)),n={vacation:0,leave:0};if(off.some(o=>RV_TYPES.includes(o.type)))for(let d of Ye(ws)){let t=on.has(d)?null:RV_TYPES.find(t=>rvIsOff(p,d,off,t));t&&n[t]++}return n}
+function rvAdd(c,p,offd){let max=Nt(p.lgNumber,p.shiftsPerWeek).shiftsPerWeek;return c.offd=offd,c.count=c.shifts+Math.min(offd.vacation+offd.leave,Math.max(0,max-c.shifts)),c}
+function rvParts(o){return[o?.vacation?`${o.vacation} vacation day${o.vacation===1?"":"s"}`:"",o?.leave?`${o.leave} personal holiday${o.leave===1?"":"s"}`:""].filter(Boolean)}
+function rvTxt(o){return rvParts(o).map(x=>` \xB7 ${x}`).join("")}
 function rvCand(e){let p=P.personnel.get(e.personnelId),max=Nt(e.lgNumber,p?.shiftsPerWeek).shiftsPerWeek,c={shifts:e.shiftsThisWeek};
-p?rvAdd(c,p,rvDays(p,Z.weekStart,new Set(Object.values(P.weeks.get(Z.weekStart)?.entries??{}).filter(x=>x&&x.personnelId===p.id).map(x=>x.date)))):c.count=c.shifts;return`${c.count}/${max} this week${rvVac(c.vac)}`}
-/* Vacations not over yet, soonest first. Days entered one by one that touch are shown as one vacation. */
-function rvUpcoming(pid){let out=[];for(let o of rvOff(pid).filter(o=>o.type==="vacation").sort((a,b)=>a.startDate<b.startDate?-1:a.startDate>b.startDate?1:0)){let l=out[out.length-1];l&&o.startDate<=ze(l.to,1)?o.endDate>l.to&&(l.to=o.endDate):out.push({from:o.startDate,to:o.endDate})}return out.filter(v=>v.to>=Et())}
+p?rvAdd(c,p,rvDays(p,Z.weekStart,new Set(Object.values(P.weeks.get(Z.weekStart)?.entries??{}).filter(x=>x&&x.personnelId===p.id).map(x=>x.date)))):c.count=c.shifts;return`${c.count}/${max} this week${rvTxt(c.offd)}`}
+/* Vacations and personal holidays not over yet, soonest first. Days of one type entered one by one that touch are shown as one. */
+function rvUpcoming(pid){let out=[],by=(a,b)=>a<b?-1:a>b?1:0;for(let o of rvOff(pid).filter(o=>RV_TYPES.includes(o.type)).sort((a,b)=>by(a.startDate,b.startDate))){let l=out.findLast(x=>x.type===o.type);l&&o.startDate<=ze(l.to,1)?o.endDate>l.to&&(l.to=o.endDate):out.push({type:o.type,from:o.startDate,to:o.endDate})}return out.filter(v=>v.to>=Et())}
 function rvLabel(v){let yr0=Et().slice(0,4),y1=v.from.slice(0,4),y2=v.to.slice(0,4),f=(d,yy)=>dcShortDay(d)+(yy?`, ${yy}`:"");return v.from===v.to?f(v.from,y1!==yr0&&y1):`${f(v.from,y1!==y2&&y1)} \u2013 ${f(v.to,(y2!==yr0||y1!==y2)&&y2)}`}
 var RV={pid:null,el:null,timer:0,touch:!1},RV_MAX=6;
 function rvRow(pid){return document.querySelector(`.panel.roster .cand[data-pid="${pid}"]`)}
 function rvHide(){clearTimeout(RV.timer),RV.timer=0,RV.el?.remove(),RV.el=null,RV.pid=null}
-function rvHtml(p){let l=rvUpcoming(p.id),off=rvOff(p.id),n=v=>Ou(v.from,v.to).filter(d=>rvIsVac(p,d,off)).length;return y`<div class="rv-head"><strong>${p.lgNumber} ${p.name}</strong><span>Upcoming vacations</span></div>
-  ${l.length?y`<ul>${l.slice(0,RV_MAX).map(v=>{let k=n(v);return y`<li><span class="rv-d">${rvLabel(v)}</span>${v.from<=Et()?y`<span class="rv-now">Now</span>`:""}<span class="rv-n">${k} work day${k===1?"":"s"}</span></li>`})}</ul>${l.length>RV_MAX?y`<p>+${l.length-RV_MAX} more in Time Off</p>`:""}`:y`<p>None scheduled.</p>`}`.value}
+function rvHtml(p){let l=rvUpcoming(p.id),off=rvOff(p.id),n=v=>Ou(v.from,v.to).filter(d=>rvIsOff(p,d,off,v.type)).length;return y`<div class="rv-head"><strong>${p.lgNumber} ${p.name}</strong><span>Upcoming vacations and personal holidays</span></div>
+  ${l.length?y`<ul>${l.slice(0,RV_MAX).map(v=>{let k=n(v);return y`<li class="${v.type}"><span class="rv-t">${Fo(v.type).label}</span><span class="rv-d">${rvLabel(v)}</span>${v.from<=Et()?y`<span class="rv-now">Now</span>`:""}<span class="rv-n">${k} work day${k===1?"":"s"}</span></li>`})}</ul>${l.length>RV_MAX?y`<p>+${l.length-RV_MAX} more in Time Off</p>`:""}`:y`<p>None scheduled.</p>`}`.value}
 /* Left of the roster when there is room, otherwise just under (or over) the row. */
 function rvPlace(row){let r=row.getBoundingClientRect(),b=RV.el.getBoundingClientRect(),m=8,left=r.left-b.width-10,top=r.top;left<m&&(left=Math.min(Math.max(m,r.left),innerWidth-b.width-m),top=r.bottom+6,top+b.height>innerHeight-m&&(top=r.top-b.height-6));
 RV.el.style.left=`${left}px`,RV.el.style.top=`${Math.max(m,Math.min(top,innerHeight-b.height-m))}px`}
