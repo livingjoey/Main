@@ -30486,7 +30486,7 @@ function arTimecard(db2, from, to) {
         } else if (c.kind === "extra") {
           const why = AR_TC_OLD[c.reason] ?? arStr(c.reason), mins = Math.round((Number(c.hours) || 0) * 60), fr = /^\d{2}:\d{2}$/.test(c.from || "") ? arMin(c.from) : null;
           xt += Number(c.hours) || 0;
-          const ei = why === "Early In" || why !== "Late Out" && fr != null && fr < s0, lo = !ei && (why === "Late Out" || fr != null && fr >= s1);
+          const ei = !c.called && (why === "Early In" || why !== "Late Out" && fr != null && fr < s0), lo = !c.called && !ei && (why === "Late Out" || fr != null && fr >= s1);
           if (ei) { r.earlyIn = arStr(c.from); r.earlyInMin = (Number(r.earlyInMin) || 0) + mins; }
           else if (lo) { r.lateOut = arStr(c.to); r.lateOutMin = (Number(r.lateOutMin) || 0) + mins; }
           else r.other.push(`Extra time: ${why || "Other"} +${arNum(c.hours)} h`);
@@ -30495,7 +30495,8 @@ function arTimecard(db2, from, to) {
       xt = arNum(xt);
       const ev = uniq.filter((a) => a.kind === "extra").map((a) => w?.eventTimes?.[`${a.id}|${d}`]);
       const onShift = uniq.some((a) => a.kind !== "extra") || ev.some((e) => e?.whole);
-      const s = uniq.length ? arHours(sh, onShift, ev) : { hours: 0, extra: 0 };
+      // A guard called in from a day off: the logged hours are the whole day, not on top of a shift (same as bpoBase).
+      const s = uniq.length && !chg.some((c) => c.kind === "extra" && c.called) ? arHours(sh, onShift, ev) : { hours: 0, extra: 0 };
       lost = s.hours > 0 ? Math.min(s.hours, lost) : 0;
       r.workedH = arNum(Math.max(0, s.hours - lost) + xt + (Number(r.compH) || 0));
       const before = cum;
