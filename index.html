@@ -5167,9 +5167,12 @@ ST_PAGES.push(["tv","TV","Show today's stands, units and training on a televisio
 var TVS={d:null,err:"",form:null,busy:!1,iv:0};
 var tvsTime=t=>{if(!t)return"";let[h,m]=t.split(":").map(Number);return`${h%12||12}:${String(m).padStart(2,"0")} ${h<12?"AM":"PM"}`};
 function tvsSeen(s){return s.live?"On now":s.seen_at?`Last on ${paWhen(s.seen_at)}`:"Not on yet"}
+var TVS_TH=[["shoreline","Shoreline"],["water","Still Water (Christmas)"],["dusk","Gulf Sunset"],["night","Night Watch"],["poster","Vintage Poster"],["reef","Manatee Reef"]];
 function tvsHtml(){let d=TVS.d,f=TVS.form;
   return y`<div class="tvs-hd"><h1>${L("tv",24)}<span>TV</span></h1><p>Shows today's stands, units and training. It updates by itself when the schedule changes. Who is sick or out is not shown.</p></div>
   ${TVS.err?y`<p class="error" role="alert">${TVS.err}</p>`:""}
+  <section class="ar-card tvs-thc"><h2>Theme</h2><p class="muted">Every connected TV switches in a few seconds.${d?.xmas?" Still Water stays through Dec 30, then the TV goes back to Shoreline.":""}</p>
+    <div class="tvs-ths">${TVS_TH.map(([k,n])=>y`<button type="button" class="tvs-th" data-tvs-th="${k}" aria-pressed="${d?.theme===k?"true":"false"}"><img src="/icons/tv/${k}.webp" width="480" height="270" alt=""><span>${n}${d?.theme===k?y`<small>On the TV</small>`:""}</span></button>`)}</div></section>
   <div class="tvs-two"><section class="ar-card"><h2>Connect a TV</h2>
     <ol class="tvs-ol"><li>On the TV's web browser, open <b class="tvs-url">${location.host}/tv</b></li><li>Type the code it shows here.</li></ol>
     <form id="tvs-code" class="tvs-code"><label class="field"><span>Code on the TV</span><input id="tvs-in" class="input mono" inputmode="numeric" autocomplete="off" maxlength="4" placeholder="0000"></label><button class="btn primary">Connect</button></form>
@@ -5193,6 +5196,7 @@ document.addEventListener("submit",async ev=>{let f=ev.target;if(f.id==="tvs-cod
   if(f.id==="tvs-form"){ev.preventDefault();tvsKeep();D("#tvs-ferr").hidden=!0;if(await tvsDo("/store/tv/training",TVS.form,"#tvs-ferr")){D("#tvs-form").remove();TVS.form=null;tvsDraw();X("Saved. The TV updates in a few seconds.")}}});
 document.addEventListener("click",async ev=>{let t=ev.target.closest?.("#tvs button");if(!t)return;let s=t.dataset;
   if("tvsNew"in s){TVS.form={id:"",title:"",date:TVS.d.today,time:"",where:"",lead:""};tvsDraw();D("#tvs-form [name=title]")?.focus()}
+  else if(s.tvsTh){if(s.tvsTh===TVS.d?.theme)return;if(await tvsDo("/store/tv/theme",{theme:s.tvsTh})){tvsDraw();D(`[data-tvs-th="${s.tvsTh}"]`)?.focus()}}
   else if("tvsX"in s){D("#tvs-form").remove();TVS.form=null;tvsDraw()}
   else if(s.tvsEd){let x=TVS.d.training.find(x=>x.id===s.tvsEd);if(x){D("#tvs-form")?.remove();TVS.form={...x};tvsDraw();D("#tvs-form [name=title]")?.focus()}}
   else if(s.tvsTr){let x=TVS.d.training.find(x=>x.id===s.tvsTr);x&&So(`Remove ${x.title}?`,"It comes off the TV.","Remove",async()=>{if(await tvsDo("/store/tv/training/remove",{id:x.id})){if(TVS.form?.id===x.id){D("#tvs-form")?.remove();TVS.form=null}tvsDraw()}})}
@@ -9646,6 +9650,10 @@ html.tor-lock{overflow:hidden}
 .ar-meter{height:7px;border-radius:5px;background:rgba(127,140,160,.2);margin:6px 0 3px;width:220px;overflow:hidden}.ar-meter i{display:block;height:100%;background:linear-gradient(90deg,#2a9d8f,#1d5fb8)}
 /* Settings > TV */
 .tvs{max-width:1080px}.tvs-hd h1{display:flex;align-items:center;gap:10px;font-size:22px;margin:0 0 6px}.tvs-hd p{margin:0 0 18px;max-width:62ch;color:var(--muted)}
+.tvs-thc{margin-bottom:20px}.tvs-thc>p{margin:0 0 14px}.tvs-ths{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.tvs-th{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;padding:0;border:2px solid var(--line);border-radius:12px;overflow:hidden;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}.tvs-th img{display:block;width:100%;height:auto;aspect-ratio:16/9}
+.tvs-th span{display:block;padding:8px 12px 10px;font-weight:600;line-height:1.3}.tvs-th small{display:block;color:var(--accent);font-size:13px}.tvs-th[aria-pressed=true]{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}.tvs-th:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+@media (max-width:760px){.tvs-ths{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.tvs-th span{padding:7px 9px 9px;font-size:14px}}
 .tvs-two{display:grid;grid-template-columns:1fr 1fr;gap:20px;align-items:start}
 .tvs-ol{margin:0 0 14px;padding-left:20px;line-height:1.7}.tvs-url{overflow-wrap:anywhere}
 .tvs-code{display:flex;gap:10px;align-items:flex-end}.tvs-code .field{margin:0}.tvs-code input{width:130px;font-size:24px;letter-spacing:.2em;text-align:center}.tvs-code .btn{min-height:44px}
