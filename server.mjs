@@ -25605,7 +25605,9 @@ var HOME_ICONS = {
   "/manifest.webmanifest": ["manifest.webmanifest", "application/manifest+json"],
   "/melvin-head-96.png": ["melvin-head-96.png", "image/png"],
   "/melvin-160.png": ["melvin-160.png", "image/png"],
-  "/melvin-512.png": ["melvin-512.png", "image/png"]
+  "/melvin-512.png": ["melvin-512.png", "image/png"],
+  // Settings > TV theme pictures (sample names).
+  ...Object.fromEntries(["shoreline", "water", "dusk", "night", "poster", "reef"].map((t) => [`/icons/tv/${t}.webp`, [`tv/${t}.webp`, "image/webp"]]))
 };
 // Welcome-back logo reveal: the emblem cut into its parts (Joey, 2026-12-18).
 for (const n of ["oarA", "oarB", "ring", "center", "l0", "l1", "l2", "l3", "l4", "l5", "l6", "l7", "l8", "l9", "l10", "mask", "wreath"]) HOME_ICONS[`/emblem/${n}.webp`] = [`emblem/${n}.webp`, "image/webp"];
@@ -31106,6 +31108,10 @@ function tvPage() {
   return tvPageNow = { key, html, v: createHashAi("sha256").update(html).digest("hex").slice(0, 16) };
 }
 var tvTraining = (db2) => { const l = readDoc(db2, "config", "tvtraining")?.items; return Array.isArray(l) ? l : []; };
+// "" = nobody picked one: Still Water through Dec 30 like the guard phones, then Shoreline.
+var TV_THEMES = ["shoreline", "water", "dusk", "night", "poster", "reef"], TV_XMAS_LAST = "2026-12-30";
+var tvAuto = () => beachToday() <= TV_XMAS_LAST ? "water" : "shoreline";
+var tvPicked = (db2) => { const t = readDoc(db2, "config", "tvtheme")?.theme; return TV_THEMES.includes(t) ? t : ""; };
 var tvByTime = (a, b) => a.date.localeCompare(b.date) || (a.time || "99").localeCompare(b.time || "99");
 function tvDay(db2) {
   const co = callOn(db2), date = co.date, who = /* @__PURE__ */ new Map(), byId = /* @__PURE__ */ new Map();
@@ -31118,7 +31124,7 @@ function tvDay(db2) {
   }
   const g = (lg) => ({ id: lg, name: who.get(lg) ?? "" });
   const out = {
-    date, published: co.published, v: tvPage()?.v ?? "",
+    date, published: co.published, v: tvPage()?.v ?? "", theme: tvPicked(db2) || tvAuto(),
     training: tvTraining(db2).filter((t) => t.date === date).sort(tvByTime).map((t) => roPick(t, ["title", "time", "where", "lead"])),
     stands: [], units: [], other: []
   };
@@ -31190,7 +31196,7 @@ async function tvAdmin(res, path, db2, me, method, req) {
   tvTable(db2);
   const today = beachToday();
   const state = () => ({
-    today,
+    today, theme: tvPicked(db2) || tvAuto(), xmas: !tvPicked(db2) && tvAuto() === "water",
     screens: all(db2, "SELECT id, name, added_by, created_at, seen_at, (seen_at >= datetime('now', '-3 minutes')) AS live FROM tv_screens ORDER BY id").map((r) => ({ ...r, live: !!r.live })),
     training: tvTraining(db2).filter((t) => t.date >= today).sort(tvByTime)
   });
@@ -31209,6 +31215,13 @@ async function tvAdmin(res, path, db2, me, method, req) {
   }
   if (path === "/store/tv/remove") {
     run(db2, "DELETE FROM tv_screens WHERE id = ?", Number(b.id) || 0);
+    return done();
+  }
+  if (path === "/store/tv/theme") {
+    const t = String(b.theme ?? "");
+    if (!TV_THEMES.includes(t)) throw new HttpErr(400, "Pick one of the themes.");
+    // Still Water picked during the holidays is the automatic choice again, so it ends by itself.
+    writeDoc(db2, "config", "tvtheme", { theme: t === "water" && tvAuto() === "water" ? "" : t, by: String(me.identifier ?? "") });
     return done();
   }
   if (path === "/store/tv/training") {
