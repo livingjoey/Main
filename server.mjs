@@ -29064,7 +29064,46 @@ function mpTable(db2) {
   // One row per added guard once they answered (text '' = nothing to add), and who changed what on the report.
   db2.exec("CREATE TABLE IF NOT EXISTS incident_parts (incident INTEGER NOT NULL, by TEXT NOT NULL, at TEXT NOT NULL DEFAULT (datetime('now')), text TEXT NOT NULL DEFAULT '', PRIMARY KEY (incident, by))");
   db2.exec("CREATE TABLE IF NOT EXISTS incident_edits (id INTEGER PRIMARY KEY AUTOINCREMENT, incident INTEGER NOT NULL, by TEXT NOT NULL, at TEXT NOT NULL DEFAULT (datetime('now')), field TEXT NOT NULL, was TEXT NOT NULL, now TEXT NOT NULL)");
+  // One photo per event, only while it is open (Joey 2026-12-24). photo = the file's random name in mpDir().
+  const ev = new Set(all(db2, "PRAGMA table_info(missing_events)").map((c) => c.name));
+  for (const c of ["photo", "photo_by", "photo_at"]) if (!ev.has(c)) db2.exec(`ALTER TABLE missing_events ADD COLUMN ${c} TEXT`);
   mpReady.add(db2);
+}
+// The photo is a plain file beside the database, never inside it: SQLite keeps deleted bytes around, a deleted file is
+// gone. Closing the event deletes it. Exports, the archive, /ro, alerts and the admin log never read this folder.
+var MP_PHOTO_MAX = 1024 * 1024;
+var mpDir = () => arPath.join(arPath.dirname(arPath.resolve(process.env.DB_PATH ?? "./data/beach-patrol.db")), "missing-photos");
+var mpFile = (name) => arPath.join(mpDir(), `${name}.jpg`);
+function mpPhotoSave(b64) {
+  const s = String(b64 ?? "").replace(/^data:image\/jpeg;base64,/, "");
+  if (s.length > MP_PHOTO_MAX * 1.4) throw new HttpErr(413, "That photo is too large.");
+  const buf = Buffer.from(s, "base64");
+  if (buf.length > MP_PHOTO_MAX) throw new HttpErr(413, "That photo is too large.");
+  if (buf.length < 100 || buf[0] !== 255 || buf[1] !== 216 || buf[2] !== 255) throw new HttpErr(400, "That file isn't a photo the hub can use.");
+  const name = randomBytes3(16).toString("hex");
+  arFs.mkdirSync(mpDir(), { recursive: true, mode: 0o700 });
+  arFs.writeFileSync(mpFile(name), buf, { mode: 0o600 });
+  return name;
+}
+// Takes the photo off the event, then deletes the file. If the delete fails, mpPhotoSweep tries again.
+function mpPhotoDrop(db2, r) {
+  if (!r.photo) return;
+  run(db2, "UPDATE missing_events SET photo = NULL, photo_by = NULL, photo_at = NULL WHERE id = ?", r.id);
+  try { arFs.rmSync(mpFile(r.photo), { force: true }); } catch (e) { console.warn("Missing person photo not deleted yet:", e?.message ?? e); }
+}
+// At start and every 10 minutes: any photo that no open event uses is deleted.
+function mpPhotoSweep(db2) {
+  try {
+    mpTable(db2);
+    for (const r of all(db2, "SELECT * FROM missing_events WHERE status = 'closed' AND photo IS NOT NULL")) mpPhotoDrop(db2, r);
+    if (!arFs.existsSync(mpDir())) return;
+    const keep = new Set(all(db2, "SELECT photo FROM missing_events WHERE photo IS NOT NULL").map((r) => `${r.photo}.jpg`));
+    for (const f of arFs.readdirSync(mpDir())) if (!keep.has(f)) arFs.rmSync(arPath.join(mpDir(), f), { force: true });
+  } catch (e) { console.warn("Missing person photo cleanup:", e?.message ?? e); }
+}
+function mpPhotoStart(db2) {
+  mpPhotoSweep(db2);
+  setInterval(() => mpPhotoSweep(db2), Number(process.env.MP_PHOTO_TICK_MS) || 6e5).unref?.();
 }
 var mpStr = (v, n) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, n);
 // A narrative keeps its line breaks.
@@ -29342,7 +29381,7 @@ async function mpPublic(res, path, db2, req, method, gid) {
   const sup = pushIsSv(gid), duty = mpDuty(db2);
   const sees = (r) => sup || duty.on.has(gid) || r.by === gid;
   const state = (extra = {}) => {
-    const open = all(db2, "SELECT * FROM missing_events WHERE status != 'closed' ORDER BY id DESC LIMIT 20").filter(sees).map((r) => mpView(db2, r));
+    const open = all(db2, "SELECT * FROM missing_events WHERE status != 'closed' ORDER BY id DESC LIMIT 20").filter(sees).map((r) => ({ ...mpView(db2, r), photo: r.photo ? { v: r.photo.slice(0, 8), by: r.photo_by, at: mpIso(r.photo_at) } : null }));
     const closed = all(db2, "SELECT * FROM missing_events WHERE status = 'closed' AND closed_at >= datetime('now', '-30 minutes') ORDER BY id DESC LIMIT 10").filter(sees).map((r) => ({ id: r.id, who: mpWho(JSON.parse(r.info)), closedBy: r.closed_by, closedAt: mpIso(r.closed_at) }));
     const num = (a) => Number(String(a.displayName ?? a.label ?? a.code ?? "").match(/(\d+)\s*$/)?.[1] ?? 0);
     const stands = [...new Set(all(db2, "SELECT data FROM app_docs WHERE collection = 'assignments' AND data IS NOT NULL").map((r) => JSON.parse(r.data)).filter((a) => a.active !== false && a.kind === "stand").map(num).filter(Boolean))].sort((a, b) => a - b);
@@ -29350,6 +29389,15 @@ async function mpPublic(res, path, db2, req, method, gid) {
     const log = mprLog(db2, gid), names = (u) => ({ stands: u.stands.map((x) => x.n), units: u.units.map((x) => x.n), cmd: u.cmd.map((x) => x.n), mine: [...u.stands, ...u.units, ...u.cmd].filter((x) => x.g.includes(gid)).map((x) => x.n) });
     return json(res, 200, { me: gid, sup, open, closed, stands, stand: mine ? num(mine) || null : null, log, remind: mprView(db2, gid, log), incs: incMine(db2, gid), units: names(incUnits(db2)), ...extra }, nc);
   };
+  if (path === "/public/missing/photo" && method === "GET") {
+    // Same people as the event itself: on duty, a supervisor, or whoever reported it. Never cached.
+    const r = get(db2, "SELECT * FROM missing_events WHERE id = ? AND status != 'closed'", Number(new URL(req.url ?? "/", "http://x").searchParams.get("ev")) || 0);
+    let img = null;
+    if (r?.photo && sees(r)) try { img = arFs.readFileSync(mpFile(r.photo)); } catch {}
+    if (!img) return json(res, 404, { error: "There's no photo on this report." }, nc);
+    res.writeHead(200, { "content-type": "image/jpeg", "content-length": img.length, ...nc });
+    return void res.end(img);
+  }
   if (method === "GET") return state();
   const b = await body(req);
   if (path === "/public/missing/remind") { const answer = mprAnswer(db2, gid, b.act); return state({ answer }); }
@@ -29430,6 +29478,20 @@ async function mpPublic(res, path, db2, req, method, gid) {
     note(r.id, "note", text);
     return state();
   }
+  if (path === "/public/missing/photo") {
+    // Anyone who sees the event can add the first photo; only who added it or a supervisor can change or remove it.
+    if (r.photo && r.photo_by !== gid && !sup) throw new HttpErr(403, `${r.photo_by} already added a photo. Ask them or a supervisor to change it.`);
+    if (b.remove === true) {
+      if (r.photo) { mpPhotoDrop(db2, r); note(r.id, "photodel"); }
+      return state();
+    }
+    if (get(db2, "SELECT COUNT(*) AS n FROM missing_updates WHERE event = ? AND kind = 'photo'", r.id).n >= 20) throw new HttpErr(429, "This event has had too many photos. Use the radio.");
+    const name = mpPhotoSave(b.img);
+    mpPhotoDrop(db2, r);
+    run(db2, "UPDATE missing_events SET photo = ?, photo_by = ?, photo_at = datetime('now') WHERE id = ?", name, gid, r.id);
+    note(r.id, "photo");
+    return state();
+  }
   if (path === "/public/missing/found") {
     const where = mpStr(b.where, 120);
     // Two guards can tap this at once: only the first one counts and alerts.
@@ -29451,6 +29513,7 @@ async function mpPublic(res, path, db2, req, method, gid) {
   const n = run(db2, "UPDATE missing_events SET status = 'closed', closed_by = ?, closed_at = datetime('now'), close_note = ? WHERE id = ? AND status != 'closed'", gid, text, r.id).changes;
   if (n) {
     note(r.id, "close", text);
+    if (r.photo) { mpPhotoDrop(db2, r); note(r.id, "photoend"); }
     mpAlert(db2, r, [.../* @__PURE__ */ new Set([...duty.all, r.by])], `Closed: ${who}, found`, `${gid} closed the event. Stop searching.`, gid);
   }
   return state();
@@ -30900,7 +30963,7 @@ var RO_ROUTES = {
     return { items: LT_ITEMS.map(([id, label]) => ({ id, label })), days };
   }],
   "/ro/missing-persons": ["Missing person events: times, stand and who handled them only", (db2) => ({
-    events: all(db2, "SELECT id, status, by, at, info, found_by, found_at, closed_by, closed_at FROM missing_events ORDER BY id DESC LIMIT 200").map((r) => ({ id: r.id, status: r.status, by: r.by, at: mpIso(r.at), stand: arTry(() => JSON.parse(r.info).stand, null) ?? null, foundBy: r.found_by, foundAt: mpIso(r.found_at), closedBy: r.closed_by, closedAt: mpIso(r.closed_at), updates: all(db2, "SELECT by, at, kind FROM missing_updates WHERE event = ? ORDER BY id", r.id).map((u) => ({ by: u.by, at: mpIso(u.at), kind: u.kind })) }))
+    events: all(db2, "SELECT id, status, by, at, info, found_by, found_at, closed_by, closed_at FROM missing_events ORDER BY id DESC LIMIT 200").map((r) => ({ id: r.id, status: r.status, by: r.by, at: mpIso(r.at), stand: arTry(() => JSON.parse(r.info).stand, null) ?? null, foundBy: r.found_by, foundAt: mpIso(r.found_at), closedBy: r.closed_by, closedAt: mpIso(r.closed_at), updates: all(db2, "SELECT by, at, kind FROM missing_updates WHERE event = ? AND kind NOT LIKE 'photo%' ORDER BY id", r.id).map((u) => ({ by: u.by, at: mpIso(u.at), kind: u.kind })) }))
   })],
   "/ro/push-rules": ["Alert rules", (db2) => ({ rules: roPick(pushRules(db2), [...Object.keys(PUSH_DEF), "svg"]) })]
 };
@@ -30950,6 +31013,7 @@ function createHostedServer(db2, opts) {
   arStart(db2);
   wttStart(db2);
   skStart(db2);
+  mpPhotoStart(db2);
   const attempts = /* @__PURE__ */ new Map();
   const lookups = /* @__PURE__ */ new Map();
   const pinFails = /* @__PURE__ */ new Map();
@@ -31028,7 +31092,7 @@ function createHostedServer(db2, opts) {
         return json(res, 502, { error: "Conditions are unavailable right now." }, { "cache-control": "no-store" });
       }
     }
-    if ((path === "/public/schedule" || path === "/public/agency" || path === "/public/week" || path === "/public/training" || path === "/public/training/captain" || path === "/public/training/history" || path === "/public/training/medical" || path === "/public/watchtower/form" || path === "/public/watchtower/options" || path === "/public/watchtower/crew" || path === "/public/watchtower/last" || path === "/public/watchtower/fleet" || path === "/public/watchtower/me") && method === "GET" || path === "/public/pin" && method === "GET" || path.startsWith("/public/push/") && (method === "GET" || method === "POST") || (path === "/public/tor" || path === "/public/tor/new" || path === "/public/tor/cancel") && (method === "GET" || method === "POST") || path === "/public/gear" && method === "GET" || path === "/public/gear/sign" && method === "POST" || path === "/public/gtasks" && method === "GET" || /^\/public\/gtasks\/(seen|check|done)$/.test(path) && method === "POST" || (path === "/public/ltcheck" || path === "/public/ltcheck/staffing" || path === "/public/ltcheck/callon" || path === "/public/ltcheck/log" || path === "/public/ltcheck/report") && method === "GET" || /^\/public\/ltcheck\/(item|done)$/.test(path) && method === "POST" || path === "/public/missing" && method === "GET" || /^\/public\/missing\/(report|update|found|reopen|close|remind|incident|incundo|incedit|logmark)$/.test(path) && method === "POST" || (path === "/public/training/log" || path === "/public/training/skill" || path === "/public/training/medical/quiz" || path === "/public/training/medical/signoff" || path === "/public/training/undo" || path === "/public/watchtower/send" || path === "/public/watchtower/dispute" || path === "/public/streak" || path === "/public/pin/setup") && method === "POST") {
+    if ((path === "/public/schedule" || path === "/public/agency" || path === "/public/week" || path === "/public/training" || path === "/public/training/captain" || path === "/public/training/history" || path === "/public/training/medical" || path === "/public/watchtower/form" || path === "/public/watchtower/options" || path === "/public/watchtower/crew" || path === "/public/watchtower/last" || path === "/public/watchtower/fleet" || path === "/public/watchtower/me") && method === "GET" || path === "/public/pin" && method === "GET" || path.startsWith("/public/push/") && (method === "GET" || method === "POST") || (path === "/public/tor" || path === "/public/tor/new" || path === "/public/tor/cancel") && (method === "GET" || method === "POST") || path === "/public/gear" && method === "GET" || path === "/public/gear/sign" && method === "POST" || path === "/public/gtasks" && method === "GET" || /^\/public\/gtasks\/(seen|check|done)$/.test(path) && method === "POST" || (path === "/public/ltcheck" || path === "/public/ltcheck/staffing" || path === "/public/ltcheck/callon" || path === "/public/ltcheck/log" || path === "/public/ltcheck/report") && method === "GET" || /^\/public\/ltcheck\/(item|done)$/.test(path) && method === "POST" || (path === "/public/missing" || path === "/public/missing/photo") && method === "GET" || /^\/public\/missing\/(photo|report|update|found|reopen|close|remind|incident|incundo|incedit|logmark)$/.test(path) && method === "POST" || (path === "/public/training/log" || path === "/public/training/skill" || path === "/public/training/medical/quiz" || path === "/public/training/medical/signoff" || path === "/public/training/undo" || path === "/public/watchtower/send" || path === "/public/watchtower/dispute" || path === "/public/streak" || path === "/public/pin/setup") && method === "POST") {
       if (method === "POST" && req.headers["x-requested-with"] !== "bps") throw new HttpErr(403, "Request refused.");
       const ip = String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "").split(",").pop().trim();
       const now = Date.now();
