@@ -27595,7 +27595,9 @@ function lsDefaults(db2) {
     checkout: { on: true, days: all7, opens: "00:00", due: dueAt, overdue: overdueAt, remind: rem, sv: true },
     stand: { on: true, days: all7, opens: "00:00", due: dueAt, overdue: overdueAt, remind: rem, sv: true },
     clean: { on: true, days: all7, opens: `${String(WT_CLEAN_HOUR).padStart(2, "0")}:00`, due: `${String(WT_CLEAN_HOUR).padStart(2, "0")}:00`, overdue: "18:00", remind: { on: false, every: 15, max: 2 }, sv: false },
-    training: { on: true, days: all7 }
+    // Training Log (Joey 2026-12-24): same settings as the rest. Until an admin sets times it stays due all day, with no
+    // alerts (nothing goes out after 8 PM).
+    training: { on: true, days: all7, opens: "00:00", due: "23:59", overdue: "23:59", remind: rem, sv: false }
   };
 }
 function lsNorm(c, D) {
@@ -27603,15 +27605,13 @@ function lsNorm(c, D) {
   for (const k of LS_KEYS) {
     const d = D[k], v = c && typeof c[k] === "object" && c[k] ? c[k] : {};
     const o = { on: typeof v.on === "boolean" ? v.on : d.on, days: Array.isArray(v.days) && v.days.length === 7 ? v.days.map((x) => x === true) : d.days.slice() };
-    if (k !== "training") {
-      o.opens = lsHM(v.opens, d.opens); o.due = lsHM(v.due, d.due); o.overdue = lsHM(v.overdue, d.overdue);
-      if (o.due < o.opens) o.due = o.opens;
-      if (o.overdue < o.due) o.overdue = o.due;
-      const r = v.remind && typeof v.remind === "object" ? v.remind : {};
-      const every = Math.round(Number(r.every)), max = Math.round(Number(r.max));
-      o.remind = { on: typeof r.on === "boolean" ? r.on : d.remind.on, every: every >= 5 && every <= 240 ? every : d.remind.every, max: max >= 1 && max <= 10 ? max : d.remind.max };
-      o.sv = typeof v.sv === "boolean" ? v.sv : d.sv;
-    }
+    o.opens = lsHM(v.opens, d.opens); o.due = lsHM(v.due, d.due); o.overdue = lsHM(v.overdue, d.overdue);
+    if (o.due < o.opens) o.due = o.opens;
+    if (o.overdue < o.due) o.overdue = o.due;
+    const r = v.remind && typeof v.remind === "object" ? v.remind : {};
+    const every = Math.round(Number(r.every)), max = Math.round(Number(r.max));
+    o.remind = { on: typeof r.on === "boolean" ? r.on : d.remind.on, every: every >= 5 && every <= 240 ? every : d.remind.every, max: max >= 1 && max <= 10 ? max : d.remind.max };
+    o.sv = typeof v.sv === "boolean" ? v.sv : d.sv;
     out[k] = o;
   }
   return out;
@@ -27622,12 +27622,12 @@ function logSched(db2) {
 var lsDow = (date) => (/* @__PURE__ */ new Date(`${date}T12:00:00Z`)).getUTCDay();
 var lsDayOn = (S, k, date) => !!(S[k] && S[k].on && S[k].days[lsDow(date)]);
 var lsNowHM = () => new Intl.DateTimeFormat("en-GB", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(/* @__PURE__ */ new Date());
-// Today's state of each timed log: on (scheduled today), open (past its opening time), late (past overdue).
+// Today's state of each log: on (scheduled today), open (past its opening time), late (past overdue).
 function lsToday(S, date = beachToday(), now = lsNowHM()) {
   const o = {};
   for (const k of LS_KEYS) {
     const c = S[k], on = lsDayOn(S, k, date);
-    o[k] = k === "training" ? { on } : { on, open: on && now >= c.opens, late: on && now >= c.overdue, opens: c.opens, due: c.due, overdue: c.overdue };
+    o[k] = { on, open: on && now >= c.opens, late: on && now >= c.overdue, opens: c.opens, due: c.due, overdue: c.overdue };
   }
   return o;
 }
@@ -27641,10 +27641,11 @@ function lsAway(onPost, chg, toff) {
   return away ? ["toff", away.type === "swap_off" ? "Swapped off" : PUSH_TOFF[away.type] ?? "Time off"] : null;
 }
 // Training Log in the guard's due list (Joey 2026-12-22): due on the days ticked in the Log schedule when the guard is
-// working, until they log any workout or skill that beach day (in the hub or in Watchtower). Null while training is off.
+// working, from its opening time until they log any workout or skill that beach day (in the hub or in Watchtower). Null
+// while training is off.
 function trainToday(db2, gid) {
   if (readDoc(db2, "config", "training")?.enabled !== true) return null;
-  const today = beachToday(), id = String(gid ?? "").trim().toUpperCase(), on = lsDayOn(logSched(db2), "training", today);
+  const today = beachToday(), id = String(gid ?? "").trim().toUpperCase(), L = lsToday(logSched(db2), today).training;
   const docs = (c) => all(db2, "SELECT data FROM app_docs WHERE collection = ? AND data IS NOT NULL", c).map((r) => JSON.parse(r.data));
   const p = docs("personnel").find((x) => String(x.lgNumber ?? "").toUpperCase() === id);
   const isMe = (e) => e && p && String(e.personnelId) === String(p.id);
@@ -27653,10 +27654,10 @@ function trainToday(db2, gid) {
   const hub = ["training_logs", "training_skill_logs"].some((tb) => all(db2, `SELECT created_at FROM ${tb} WHERE guard = ? AND created_at >= datetime('now', '-2 day')`, id).some((r) => wtDayOf(String(r.created_at).replace(" ", "T") + "Z")?.day === today));
   const wt = hub ? null : wttRows(db2, today, today, id);
   const done = hub || wt.physical.length + wt.skills.length > 0;
-  return { on, need, done, due: on && need && !done };
+  return { on: L.on, need, done, due: need && !done && L.open, later: need && !done && L.on && !L.open, late: L.late, opens: L.opens };
 }
 async function logSchedRoute(res, db2, method, req) {
-  if (method === "GET") return json(res, 200, { sched: logSched(db2), defaults: lsDefaults(db2), today: beachToday() }, { "cache-control": "no-store" });
+  if (method === "GET") return json(res, 200, { sched: logSched(db2), trainingOn: readDoc(db2, "config", "training")?.enabled === true, defaults: lsDefaults(db2), today: beachToday() }, { "cache-control": "no-store" });
   const b = await body(req);
   const next = lsNorm(b && b.sched, logSched(db2));
   writeDoc(db2, "config", "logsched", next);
@@ -28015,7 +28016,7 @@ function logReport(db2, pid, me) {
       for (const [k, yes] of [["checkout", squad && sq], ["stand", stand && st], ["training", true]]) {
         if (!yes || L[k] || !lsDayOn(LS, k, d)) continue;
         if (disp.has(`${d}|${k}`)) need[k] = "disputed";
-        else if (d === today) need[k] = k !== "training" && now >= LS[k].overdue ? "missed" : "due";
+        else if (d === today) need[k] = now >= LS[k].overdue ? "missed" : "due";
         else if (d >= WT_MISSED_FROM) need[k] = "missed";
       }
     }
@@ -28214,6 +28215,15 @@ function agencySnap(db2, gid) {
   const bunits = active.filter((p) => /^B\d/i.test(p.lgNumber)).map((p) => { const id = String(p.lgNumber).toUpperCase(); return { id, pts: pts.get(id) ?? 0, req: need(id) }; }).sort((a, b) => a.id.localeCompare(b.id, void 0, { numeric: true }));
   const lgs = active.filter((p) => !/^B\d/i.test(p.lgNumber)).map((p) => { const id = String(p.lgNumber).toUpperCase(); return { pts: pts.get(id) ?? 0, req: need(id) }; });
   const training = { on: tr.enabled === true, week: ws, bunits, lg: { n: lgs.length, met: lgs.filter((x) => x.pts >= x.req).length, avg: lgs.length ? Math.round(lgs.reduce((s, x) => s + x.pts, 0) / lgs.length) : 0, req } };
+  // Training Log today: who is working and has logged, on the Log schedule's days and times (null while training is off).
+  let trainLog = null;
+  if (tr.enabled === true && published && ov && ti >= 0) {
+    const toff = docs("timeoff"), rows = ov.guards.filter((g) => {
+      const p = g.days[ti]?.asg.length ? people.find((x) => String(x.lgNumber ?? "").toUpperCase() === g.lg) : null;
+      return p && !lsAway(true, dc.filter((c) => String(c.personnelId) === String(p.id)), toff.filter((t) => String(t.personnelId) === String(p.id) && t.startDate <= today && t.endDate >= today));
+    });
+    trainLog = { ...lt.training, need: rows.length, who: rows.filter((g) => !g.days[ti].sent.training).map((g) => g.lg) };
+  }
   // Time off / swap requests waiting
   let requests = [];
   try { torTable(db2); requests = all(db2, "SELECT guard, type, start, end FROM time_off_requests WHERE status = 'pending' ORDER BY start LIMIT 50").map((r) => ({ guard: String(r.guard).toUpperCase(), type: PUSH_TOFF[r.type] ?? "Time off", start: r.start, end: r.end })); } catch {}
@@ -28224,7 +28234,7 @@ function agencySnap(db2, gid) {
     staff: { onDuty: [...onIds].filter((pid) => !sick.has(pid)).length, scheduled: schedIds.size, sick: [...schedIds].filter((pid) => sick.has(pid)).length, out: changes.filter((c) => c.kind === "out").length, supervisors: [...onIds].map(lgOf).filter((x) => /^B\d/.test(x)).sort((a, b) => a.localeCompare(b, void 0, { numeric: true })) },
     stands: { open: openStands.length, total: stands.length, staffed: openStands.filter((s) => s.guards.some((g) => !g.sick)).length },
     beaches, units, changes, moves,
-    logs: { built: !!(ov && (ov.built.stand || ov.built.checkout)), missing, clean, sched: { checkout: ov?.built.checkout ? lt.checkout : null, stand: ov?.built.stand ? lt.stand : null } },
+    logs: { built: !!(ov && (ov.built.stand || ov.built.checkout)), missing, clean, training: trainLog, sched: { checkout: ov?.built.checkout ? lt.checkout : null, stand: ov?.built.stand ? lt.stand : null } },
     fleet: { total: fleet.length, down: fleetDown, due: fleetDue },
     training, requests
   };
@@ -28560,7 +28570,7 @@ var pushJoin = (a) => a.length < 2 ? a.join("") : `${a.slice(0, -1).join(", ")} 
 // Milestones per log: "due" at its Due by time, "r<i>" every N minutes after that (up to the max), "overdue" at
 // its Overdue time. Each fires once per guard per day, only while that guard still owes the log; the ones that
 // fall in the same tick go out together. Nothing after 8 PM or in quiet hours.
-var LS_NAME = { checkout: "Squad Check-out", stand: "Stand/Vehicle log", clean: "Cleaning Log" };
+var LS_NAME = { checkout: "Squad Check-out", stand: "Stand/Vehicle log", clean: "Cleaning Log", training: "Training Log" };
 var lsAddMin = (hm, n) => { const t = Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3)) + n; return t >= 1440 ? "24:00" : `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`; };
 function lsMilestones(c, now) {
   const out = [];
@@ -28573,34 +28583,39 @@ function lsMilestones(c, now) {
   }
   return out;
 }
+// The logs that can alert today. The Training Log lives in the hub, so it needs the Training Log switched on, not Watchtower.
+function lsAlertKeys(db2, S, today) {
+  const wtOn = !!(wtKeys().id && wtKeys().secret), trOn = readDoc(db2, "config", "training")?.enabled === true;
+  return LS_KEYS.filter((k) => (k === "training" ? trOn : wtOn) && lsDayOn(S, k, today));
+}
 async function pushLogsTick(db2, R, guards, today, now, quiet) {
-  if (quiet || now >= "20:00" || !(wtKeys().id && wtKeys().secret)) return;
-  const S = logSched(db2);
-  const keys = ["checkout", "stand", "clean"].filter((k) => lsDayOn(S, k, today));
+  if (quiet || now >= "20:00") return;
+  const S = logSched(db2), keys = lsAlertKeys(db2, S, today);
+  if (!keys.length) return;
   const ms = new Map(keys.map((k) => [k, lsMilestones(S[k], now)]));
   // Older keys (before the log schedule) still count, so nobody gets the same alert twice on the day it ships.
-  const old = (g, k, m) => m === "due" ? (k === "clean" ? pst(db2, `L|${g}|clean|${today}`) : pst(db2, `L|${g}|due|${today}`)) : m === "overdue" && k !== "clean" ? pst(db2, `L|${g}|overdue|${today}`) : void 0;
+  const old = (g, k, m) => k === "training" ? void 0 : m === "due" ? (k === "clean" ? pst(db2, `L|${g}|clean|${today}`) : pst(db2, `L|${g}|due|${today}`)) : m === "overdue" && k !== "clean" ? pst(db2, `L|${g}|overdue|${today}`) : void 0;
   // Reminder i covers every earlier one: a guard who missed some (phone off) gets only the latest.
   const seen = (g, k, m) => pst(db2, `L|${g}|${k}|${m}|${today}`) || old(g, k, m) || m.startsWith("r") && Array.from({ length: S[k].remind.max - Number(m.slice(1)) }, (_, i) => `r${Number(m.slice(1)) + i + 1}`).some((x) => pst(db2, `L|${g}|${k}|${x}|${today}`));
   const todo = (g) => keys.flatMap((k) => ms.get(k).filter((m) => !seen(g, k, m)).map((m) => ({ k, m })));
   if (!guards.some((g) => todo(g).length)) return;
-  await wtPullKick(db2, 6e4);
+  if (wtKeys().id && wtKeys().secret) await wtPullKick(db2, 6e4);
   const cap = (x) => x.charAt(0).toUpperCase() + x.slice(1);
   for (const g of guards) {
     const ev = todo(g);
     if (!ev.length) continue;
     for (const e of ev) pstSet(db2, `L|${g}|${e.k}|${e.m}|${today}`, 1);
     const t = wtGuardToday(db2, g), lk = (k) => `/?pa=logs${k ? `&log=${k}` : ""}#my/${g}`;
-    const owes = (k) => k === "checkout" ? !!(t.due && t.squad) : k === "stand" ? !!t.stand?.due : !!t.clean?.due;
+    const owes = (k) => k === "checkout" ? !!(t.due && t.squad) : k === "stand" ? !!t.stand?.due : k === "training" ? !!trainToday(db2, g)?.due : !!t.clean?.due;
     const nm = (k) => k === "checkout" ? `${pushSqName(t.squad)} check-out` : LS_NAME[k];
     const lkey = (k) => k === "checkout" ? "squad" : k;
     const by = (k) => pushTime12(S[k].overdue);
     const grp = (m) => [...new Set(ev.filter((e) => (m === "r" ? e.m.startsWith("r") : e.m === m) && owes(e.k)).map((e) => e.k))];
     const od = grp("overdue"), due = grp("due").filter((k) => !od.includes(k)), rem = grp("r").filter((k) => !od.includes(k) && !due.includes(k));
     const url = (ks) => lk(ks.length === 1 ? lkey(ks[0]) : ""), act = (ks) => ks.length === 1 ? "Open log" : "Open logs";
-    if (od.length) await pushSend(db2, { type: "overdue", guards: [g], tag: "logs", url: url(od), act: act(od), title: od.length === 1 ? `${cap(nm(od[0]))} overdue` : `${od.length} logs overdue`, body: od.length === 1 ? (od[0] === "clean" ? "Fill it in before you leave today." : `Was due by ${by(od[0])}. Open the hub to send it.`) : od.map(nm).join(", ") });
-    if (due.length) await pushSend(db2, { type: "logs", guards: [g], tag: "logs", url: url(due), act: act(due), title: due.length === 1 ? `${cap(nm(due[0]))} due` : `${due.length} logs due`, body: due.length === 1 ? (due[0] === "clean" ? "Fill it in before you leave today." : `Send by ${by(due[0])} today.`) : due.map((k) => `${nm(k)} by ${by(k)}`).join(", ") });
-    if (rem.length) await pushSend(db2, { type: "logs", guards: [g], tag: "logs", url: url(rem), act: act(rem), title: rem.length === 1 ? `Reminder: ${nm(rem[0])}` : `Reminder: ${rem.length} logs not sent`, body: rem.length === 1 ? (now >= S[rem[0]].overdue ? `Still not sent. Was due by ${by(rem[0])}.` : `Still not sent. Due by ${by(rem[0])}.`) : rem.map(nm).join(", ") });
+    if (od.length) await pushSend(db2, { type: "overdue", guards: [g], tag: "logs", url: url(od), act: act(od), title: od.length === 1 ? `${cap(nm(od[0]))} overdue` : `${od.length} logs overdue`, body: od.length === 1 ? (od[0] === "clean" ? "Fill it in before you leave today." : `Was due by ${by(od[0])}. Open the hub to ${od[0] === "training" ? "log it" : "send it"}.`) : od.map(nm).join(", ") });
+    if (due.length) await pushSend(db2, { type: "logs", guards: [g], tag: "logs", url: url(due), act: act(due), title: due.length === 1 ? `${cap(nm(due[0]))} due` : `${due.length} logs due`, body: due.length === 1 ? (due[0] === "clean" ? "Fill it in before you leave today." : due[0] === "training" ? `Log a workout or skill by ${by(due[0])} today.` : `Send by ${by(due[0])} today.`) : due.map((k) => `${nm(k)} by ${by(k)}`).join(", ") });
+    if (rem.length) await pushSend(db2, { type: "logs", guards: [g], tag: "logs", url: url(rem), act: act(rem), title: rem.length === 1 ? `Reminder: ${nm(rem[0])}` : `Reminder: ${rem.length} logs not ${rem.includes("training") ? "done" : "sent"}`, body: rem.length === 1 ? `Still not ${rem[0] === "training" ? "logged" : "sent"}. ${now >= S[rem[0]].overdue ? "Was due" : "Due"} by ${by(rem[0])}.` : rem.map(nm).join(", ") });
   }
 }
 async function pushSchedTick(db2, R, guards, today, quiet) {
@@ -28981,17 +28996,17 @@ async function pushSvTick(db2, R, today, now, quiet) {
   // Overdue summary (Log schedule, Joey 2026-12-21): when a log with "Tell supervisors" on reaches its Overdue
   // time, one summary of every on-duty guard who still owes it. Logs that turn overdue together share one alert.
   const LSv = logSched(db2);
-  const svKeys = ["checkout", "stand", "clean"].filter((k) => LSv[k].sv && lsDayOn(LSv, k, today) && now >= LSv[k].overdue && !pst(db2, `L|SV|ov|${k}|${today}`) && !(k !== "clean" && pst(db2, `L|SV|overdue|${today}`)));
-  if (S.overdue && !quiet && wtKeys().id && wtKeys().secret && now < "20:00" && svKeys.length) {
+  const svKeys = lsAlertKeys(db2, LSv, today).filter((k) => LSv[k].sv && now >= LSv[k].overdue && !pst(db2, `L|SV|ov|${k}|${today}`) && !((k === "checkout" || k === "stand") && pst(db2, `L|SV|overdue|${today}`)));
+  if (S.overdue && !quiet && now < "20:00" && svKeys.length) {
     for (const k of svKeys) pstSet(db2, `L|SV|ov|${k}|${today}`, 1);
-    await wtPullKick(db2, 6e4);
+    if (wtKeys().id && wtKeys().secret) await wtPullKick(db2, 6e4);
     const lines = [];
     for (const p of ctx.people) {
       if (p.active === false || !p.lgNumber) continue;
       const asg = ctx.asg(p, today);
       if (!asg || !asg.length) continue;
       const g = String(p.lgNumber).toUpperCase(), t = wtGuardToday(db2, g);
-      const items = [svKeys.includes("checkout") && t.due && t.squad && "Squad Check-out", svKeys.includes("stand") && t.stand?.due && "Stand/Vehicle", svKeys.includes("clean") && t.clean?.due && "Cleaning"].filter(Boolean);
+      const items = [svKeys.includes("checkout") && t.due && t.squad && "Squad Check-out", svKeys.includes("stand") && t.stand?.due && "Stand/Vehicle", svKeys.includes("clean") && t.clean?.due && "Cleaning", svKeys.includes("training") && trainToday(db2, g)?.due && "Training"].filter(Boolean);
       if (items.length) lines.push(`${g} · ${items.join(", ")}`);
     }
     lines.sort((a, b) => a.localeCompare(b, void 0, { numeric: true }));
