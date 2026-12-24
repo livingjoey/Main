@@ -1418,7 +1418,12 @@ ul.plain { margin: 0; padding: 0; list-style: none; display: flex; flex-directio
 @media (max-width: 760px) {
   .shell { flex-direction: column; }
   .rail { position: sticky; top: env(safe-area-inset-top, 0px); height: auto; flex: none; flex-direction: row; overflow-x: auto; padding: 6px max(8px, env(safe-area-inset-left, 0px)); gap: 2px; }
-  .brand { display: none; }
+  /* The logo (My guard view) stays pinned at the left while the menu scrolls sideways under it */
+  a.brand { position: sticky; left: 0; z-index: 2; flex: 0 0 48px; min-height: 44px; align-items: center; margin: 0; padding: 0; border-radius: 0; background: var(--rail); box-shadow: -8px 0 0 var(--rail), 1px 0 0 rgba(255, 255, 255, .18); }
+  a.brand:hover { background: var(--rail); }
+  a.brand:active { transform: none; }
+  a.brand:active .ic { transform: scale(.9); }
+  a.brand:focus-visible { outline-offset: -3px; }
   .navi { flex: 0 0 auto; padding: 6px 8px; }
   .rail-foot { margin: 0 0 0 auto; flex-direction: row; }
   .topbar, .subbar { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
