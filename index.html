@@ -10862,8 +10862,8 @@ function wearPop(k,f,done){const[n,i,tags]=WEAR[k],w=f.wear[k],a={col:w?.col||""
    The submitter is always on the report; units they add get an alert and can add their part or fix it. It is still a
    reminder for the submitter: Watchtower can't take incidents from the hub. */
 const IW={Contact:["#1e5f9b",["Providing Information","Public Assist","Unsafe Activity","Beach Water Hazard","Water Conditions","Public Lecture"]],
-/* County Code 2-24. The third list is under "Something else"; the last one asks how it ended. */
-Enforcement:["#0b2346",["Alcohol","Glass","Dog on beach","Groin or pier","Vessel in swim area","Fishing in swim area","Digging or shovel","Drone"],["On the dunes","Outside swim area","Tent or structure","Fire or fireworks","Litter","Vehicle on beach","Wildlife"],["Warned, complied","Told to leave","Refused","Citation issued"]],Medical:["#c8102e",["Cut or scrape","Jellyfish sting","Stingray","Heat illness","Sprain or fall"]],
+/* Joey's list and order (2026-12-24). The next list is under "Other"; the last one asks how it ended. */
+Enforcement:["#0b2346",["Pets","Fishing","No Swim","Jetty/Pier","Hole","Boat"],["Alcohol","Glass","Drone","On the dunes","Tent or structure","Fire or fireworks","Litter","Vehicle on beach","Wildlife"],["Warned, complied","Told to leave","Refused","Citation issued"]],Medical:["#c8102e",["Cut or scrape","Jellyfish sting","Stingray","Heat illness","Sprain or fall"]],
 Rescue:["#b93a0c",["Rip current","Tired swimmer","Drop-off","Board or kayak","Boat"]],Prevention:["#0f6d66",["Moved swimmers","Rip warning","Weather warning","Swim zone","Marine life"]],
 Other:["#56627a",["Lost item","Found item","Facility issue","Equipment"]]};
 const ELSE="Something else",CHK='<path d="M5 12.5l4.700 4.700L19 7.500"/>',FP='<path d="M12 10a2 2 0 0 0-2 2c0 1.020-.1 2.510-.260 4M14 13.120c0 2.380 0 6.380-1 8.880M17.290 21.020c.120-.6.430-2.300.5-3.020M2 12a10 10 0 0 1 18-6M2 16h.01M21.800 16c.2-2 .131-5.354 0-6M5 19.500C5.500 18 6 15 6 12a6 6 0 0 1 .340-2M8.650 22c.210-.660.450-1.320.570-2M9 6.800a6 6 0 0 1 9 5.200v2"/>';
@@ -10901,7 +10901,7 @@ function fast(f,ed){
     const L=A.filter(a=>big||a[1]&&(a[2]!=="res"||f.res.length));Object.keys(ty).forEach(k=>{if(!L.some(a=>a[0]===k)&&k!=="strip"&&!k.startsWith("log"))delete ty[k]});
     return L.map(([l,v,s])=>{const cur=s===now,off=ret||!v||cur||s==="res"&&now!=="go";return`<button type="button" data-tip="${s}"${off?" disabled":""} class="${v&&!cur?"":cur?"cur":"no"}${v.length>17?" lng":""}" aria-label="${esc(off?`${l}: ${v||"not chosen yet"}`:`Change ${l}, ${v}`)}"><small>${l}${s==="time"&&!off?PEN:""}</small>${typed(l,cur&&s!=="res"?"Choosing now":v||"Not yet",cur?"live":"")}</button>`}).join("")};
   const fp=I(FP,33),op=(n,i,x="",sub="")=>`<button type="button" data-i="${i}" class="${x}"><span>${esc(n)}${sub?`<small>${esc(sub)}</small>`:""}</span>${x==="ar"?"":`<i>${fp}</i>`}</button>`;
-  const names=()=>f.step==="what"?[...IW[f.cat][1],...f.cat==="Contact"?[]:[ELSE]]:f.step==="where"?["Use my location","Map","My Stand"]:f.step==="end"?ends():["Add Resources","Submit"];
+  const names=()=>f.step==="what"?[...IW[f.cat][1],...f.cat==="Contact"?[]:[f.cat==="Enforcement"?"Other":ELSE]]:f.step==="where"?["Use my location","Map","My Stand"]:f.step==="end"?ends():["Add Resources","Submit"];
   const draw=()=>{if(!on())return;const s=f.step;f.t=Date.now();B.style.setProperty("--c",C());B.className="iw-b"+(/^(what|where|end|go)$/.test(s)?" iw-sw":"");
     if(s==="type"){const lt=ls("bp.incLook")==="light",n=S.d?.log?.length??0;
       B.innerHTML=`<div class="iw-h iw-tp"><h3>Incident type</h3><div class="iw-n"><div class="iw-lk" role="group" aria-label="Box style"><button type="button" data-look="color" aria-pressed="${!lt}">Color</button><button type="button" data-look="light" aria-pressed="${lt}">Light</button></div><button type="button" class="x" data-x aria-label="Close">✕</button></div></div><div class="iw-hp"><span>${HIP}</span><button type="button" data-log>My Log${n?` (${n})`:""}</button></div><div class="iw-ty${lt?" lt":""}">${Object.keys(IW).map(c=>`<div style="--k:${IW[c][0]}"><button type="button" class="i" data-sw="${c}" aria-label="${c}, swipe mode"><span>${I(INC[c],36)}</span></button><button type="button" class="g" data-cat="${c}">${c}<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button></div>`).join("")}</div>`;return}
@@ -10949,7 +10949,7 @@ function fast(f,ed){
   const after={what:"where",where:"people",map:"people",people:"go",pad:"go",end:"go"};
   const next=pt=>{if(ret)return finish();const n=after[f.step];to(n==="go"&&f.step!=="end"&&ends()?"end":n,pt)};
   const choose=(i,pt)=>{const n=names()[i];if(n==null)return;navigator.vibrate?.(10);
-    if(f.step==="what"){if(n===ELSE){dg=null;clearDrag();return other()}f.what=n;return next(pt)}
+    if(f.step==="what"){if(i>=IW[f.cat][1].length){dg=null;clearDrag();return other()}f.what=n;return next(pt)}
     if(f.step==="end"){f.end=n;return next(pt)}
     if(f.step==="where"){dg=null;
       if(n==="Map")return to("map");
