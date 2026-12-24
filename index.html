@@ -8999,7 +8999,7 @@ async function refresh(force){
     let th0=window.gthN||0,ask=()=>api(`/public/push/status?endpoint=${encodeURIComponent(S.sub?.endpoint||"")}&device=${encodeURIComponent(device())}`);S.st=await ask();S.at=Date.now();
     // Same phone, alerts allowed, but the server lost it (or another guard signs in here): link it again quietly.
     if(S.sub&&!S.st.on&&Notification.permission==="granted"&&S.st.state!=="off"){try{await api("/public/push/subscribe",{sub:S.sub.toJSON(),device:device(),prefs:{}});S.st.on=!0;S.st.prefs={logs:!0,today:!0,sched:!0};S.st=await ask()}catch{}}
-    (window.gthN||0)===th0&&window.gthSync?.(lg,S.st.theme);
+    (window.gthN||0)===th0&&window.gthSync?.(lg,S.st.theme,S.st.skins?.open);
   }catch{S.st=null}finally{S.busy=false}
   draw();
 }
@@ -11641,13 +11641,14 @@ setInterval(async()=>{
 }
 </style>
 <style id="gth-css">
-/* Profile Themes (Joey 2026-12-23): three looks a guard can pick in Settings (color = A, emblem = B, beach = C) for the guard pages and the forms they open.
+/* Profile Themes (Joey 2026-12-23): looks a guard can pick in Settings (color = A, emblem = B, beach = C) for the guard pages and the forms they open.
+   "water" (Still Water, Joey 2026-12-24) is the Christmas look: it sets data-gth="water beach", so it takes the beach layout and changes only what its own block at the end says.
    Everything here hangs on html[data-gth], which the script below sets only on guard pages. No pick, or "original" = none of this applies. */
 html[data-gth]{--g-bg:#fff;--g-ink:#1b2433;--g-mut:#5d6776;--g-line:#e6e9ee;--g-bar:#e4e7ec;--g-barink:#2b3444;--g-pill:#fff;--g-pl:#d3d8e0;--g-grn:#1f7a45;--g-amb:#a8500a;--g-red:#c0282a;--g-blu:#2560b8;
  --g-tb:#dcebfa;--g-tp:#e8e0f7;--g-tg:#dcefe2;--g-ty:#fbeecb;--g-tr:#f8d9dc;--g-tx:#eceff3;--g-to:#fce3d3;--g-today:#eef7ff;--g-nx:#14233f;--g-onx:#fff;--g-r:9px;--g-tr2:4px;--g-disp:'Montserrat','Public Sans',system-ui,sans-serif;
  --g-c:#1273ad;--g-c1:#2a93cf;--g-c2:#0d5c8c;--g-on:#fff;--g-acc:var(--g-c);--g-accd:#0a4a72}
 html[data-gth=emblem]{--g-c:#14275c;--g-c1:#d43a3c;--g-c2:#a81a1d;--g-acc:#c9282b;--g-accd:#8d1416}
-html[data-gth=beach]{--g-c:#8ecbe8;--g-c1:#2389bf;--g-c2:#0f6796;--g-acc:#0f6796;--g-accd:#0f6796;--g-bg:#f3f0e8;--g-r:99px;--g-tr2:50%}
+html[data-gth~=beach]{--g-c:#8ecbe8;--g-c1:#2389bf;--g-c2:#0f6796;--g-acc:#0f6796;--g-accd:#0f6796;--g-bg:#f3f0e8;--g-r:99px;--g-tr2:50%}
 html[data-gth=color][data-gthp=training] .ld,html[data-gth=color] .dialog.gth-logs{--g-c:#6a3fa3;--g-c1:#8a5cc6;--g-c2:#532d86;--g-accd:#45236f}
 /* forms: one color per form in "color", squad colors on the badge everywhere */
 html[data-gth=color] .dialog.gthf[data-gf=stand]{--g-c:#f2b61c;--g-c1:#ffd257;--g-c2:#e3a200;--g-on:#1b2433}
@@ -11659,7 +11660,7 @@ html[data-gth] .dialog.gthf[data-gf="4"]{--g-c1:#d8434c;--g-c2:#961521}html[data
 html[data-gth],html[data-gth] body{background:var(--g-bg)}html[data-gth] body{margin:0}
 [data-gth] .ld.qa{background:var(--g-bg);color:var(--g-ink);padding:calc(10px + env(safe-area-inset-top)) 0 60px;--ld-ink:var(--g-ink);--ld-muted:var(--g-mut)}
 [data-gth] .ld.qa::before{content:"";position:absolute;left:0;right:0;top:0;height:calc(104px + env(safe-area-inset-top));background:var(--g-pat),var(--g-c);background-size:var(--g-pats)}
-[data-gth=beach] .ld.qa::before{background:var(--g-pat) center bottom/cover,var(--g-c)}
+[data-gth~=beach] .ld.qa::before{background:var(--g-pat) center bottom/cover,var(--g-c)}
 [data-gth] .ld.qa>.ld-waves,[data-gth] .ld.qa>.ld-tower{display:none}
 [data-gth] .ld.qa .ld-inner{padding:94px 0 0!important;align-items:stretch;width:min(780px,100%)}
 [data-gth] .ld.qa.qa-all .ld-inner{width:min(1240px,100%)}
@@ -11670,7 +11671,7 @@ html[data-gth],html[data-gth] body{background:var(--g-bg)}html[data-gth] body{ma
 [data-gth] .ld.qa .qa-adm:hover{background:rgba(0,0,0,.14);color:var(--g-on)}
 [data-gth] .ld.qa .qa-adm.on{background:#16a34a;color:#fff}
 [data-gth] .ld.qa .qa-adm svg{width:24px;height:24px}
-[data-gth=beach] .ld.qa .qa-back,[data-gth=beach] .ld.qa .qa-adm:not(.on){color:#12324a}
+[data-gth~=beach] .ld.qa .qa-back,[data-gth~=beach] .ld.qa .qa-adm:not(.on){color:#12324a}
 [data-gth] .ld.qa .bwx{top:2px}
 [data-gth] .gth-hd{order:-9;position:relative;height:46px}
 [data-gth] .gth-bdg{position:absolute;left:44px;top:-42px;box-sizing:border-box;width:84px;height:84px;border-radius:50%;border:5px solid var(--g-bg);background:linear-gradient(180deg,var(--g-c1) 0 42%,var(--g-c2) 42%);color:#fff;display:grid;place-items:center;font:700 27px/1 var(--g-disp)}
@@ -11713,7 +11714,7 @@ html:not([data-gth]) :is(.gth-hd,.gth-sub,.gth-bdg){display:none!important}
 [data-gth] .ld.qa .qa-idrow:has(.ag-btn) .mp-btn{padding:0;flex:0 1 auto}
 [data-gth] .ld.qa .qa-idrow:has(.ag-btn) .mp-btn small{white-space:normal;width:min-content;font-size:13px}
 [data-gth] .ld.qa .qa-idrow:has(.ag-btn) .mp-y{padding:0 10px 0 19px;gap:5px}
-[data-gth=beach] .ld.qa .qa-idrow>button{box-shadow:none}
+[data-gth~=beach] .ld.qa .qa-idrow>button{box-shadow:none}
 [data-gth] .ld.qa :is(.mp-cards,.gp-setup,.pa-card,.attention,.qa-note){order:-5}
 [data-gth] .ld.qa .mp-cards:not(:empty){margin:12px 14px 0;width:auto}
 [data-gth] .ld.qa .pa-card{margin:14px 14px 0;max-width:none;border-radius:12px;box-shadow:none}
@@ -11758,14 +11759,14 @@ html:not([data-gth]) :is(.gth-hd,.gth-sub,.gth-bdg){display:none!important}
 [data-gth] .ld.qa .qa-day:is([data-k=off],[data-k=away]) .qa-hrs{display:none}
 [data-gth] .ld.qa .qa-day:has([data-expand])::after{content:"";grid-area:1/5;width:18px;height:18px;background:var(--gi-chv) center/18px no-repeat;opacity:.55;transition:transform .15s}
 [data-gth] .ld.qa .qa-day:has([aria-expanded=true])::after{transform:rotate(90deg)}
-[data-gth] .ld.qa .qa-day.is-today{background:var(--g-today);box-shadow:inset 4px 0 0 var(--g-c)}[data-gth=beach] .ld.qa .qa-day.is-today{box-shadow:inset 4px 0 0 var(--g-c1)}
+[data-gth] .ld.qa .qa-day.is-today{background:var(--g-today);box-shadow:inset 4px 0 0 var(--g-c)}[data-gth~=beach] .ld.qa .qa-day.is-today{box-shadow:inset 4px 0 0 var(--g-c1)}
 [data-gth] .ld.qa .is-today :is(.qa-dn,.qa-dd)::after{font-weight:700;color:var(--g-ink)}
 [data-gth] .ld.qa .is-today .qa-where{font-weight:700}
 [data-gth] .ld.qa .is-today .qa-hrs{color:var(--g-blu)}[data-gth] .ld.qa .is-today .qa-hrs::before{content:"today"}
 [data-gth] .ld.qa .qa-foot{margin:0;padding:14px;box-sizing:border-box;justify-content:flex-start}
 [data-gth] .ld.qa .pa-gear i{position:absolute}
 [data-gth] .ld.qa .qa-foot [data-download],[data-gth] .ld.qa .pa-gear{height:44px;min-height:44px;border-radius:var(--g-r);border:1px solid var(--g-pl);background:var(--g-pill);color:var(--g-ink);font:600 14.5px var(--g-disp);box-shadow:0 2px 0 var(--g-pl)}
-[data-gth=beach] .ld.qa .qa-foot [data-download],[data-gth=beach] .ld.qa .pa-gear{box-shadow:none}
+[data-gth~=beach] .ld.qa .qa-foot [data-download],[data-gth~=beach] .ld.qa .pa-gear{box-shadow:none}
 [data-gth] .ld.qa .qa-foot:has(.pa-gear) .qa-total{display:none}
 [data-gth] .ld.qa .qa-loading{margin-top:60px}
 [data-gth] .ld.qa>.ld-inner>:is(.qa-hint,.qa-other,.qa-myid,.qa-pub){margin-left:14px;margin-right:14px}
@@ -11776,7 +11777,7 @@ html:not([data-gth]) :is(.gth-hd,.gth-sub,.gth-bdg){display:none!important}
 [data-gth] .ld.qa .wd-d.on{background:var(--g-acc);border-color:var(--g-acc);color:#fff}[data-gth] .ld.qa .wd-d.on .wd-tt{color:#fff}
 [data-gth] .ld.qa .wd-title{margin:14px 0 0;background:var(--g-bar);min-height:38px;align-items:center;padding:0 14px}
 [data-gth] .ld.qa .wd-title h3{font:700 14px/1.2 var(--sans);color:var(--g-barink)}[data-gth] .ld.qa .wd-duty{font-weight:600}
-[data-gth] .ld.qa .wd-you{margin:0;border:0;border-radius:0;background:var(--g-today);box-shadow:inset 4px 0 0 var(--g-c);padding:12px 14px}[data-gth=beach] .ld.qa .wd-you{box-shadow:inset 4px 0 0 var(--g-c1)}
+[data-gth] .ld.qa .wd-you{margin:0;border:0;border-radius:0;background:var(--g-today);box-shadow:inset 4px 0 0 var(--g-c);padding:12px 14px}[data-gth~=beach] .ld.qa .wd-you{box-shadow:inset 4px 0 0 var(--g-c1)}
 [data-gth] .ld.qa .wd-you.off{background:none;box-shadow:none;border-bottom:1px solid var(--g-line)}
 [data-gth] .ld.qa .wd-you-k{color:var(--g-blu);text-transform:none;letter-spacing:0;font-size:13px}[data-gth] .ld.qa .wd-you-txt strong{font:600 18px/1.25 var(--sans);color:var(--g-ink)}
 [data-gth] .ld.qa .wd-you-link{border-radius:var(--g-r);border-color:var(--g-pl);color:var(--g-ink)}
@@ -11789,30 +11790,30 @@ html:not([data-gth]) :is(.gth-hd,.gth-sub,.gth-bdg){display:none!important}
 /* All Week */
 [data-gth] .ld.qa .qa-gridwrap{margin-top:10px;border-radius:0;box-shadow:none}
 /* C: cards on sand, centered */
-[data-gth=beach] .gth-bdg{left:50%;margin-left:-42px}
-[data-gth=beach] .gth-sub{text-align:center;margin-inline:14px}
-[data-gth=beach] .ld.qa .lt-row{justify-content:center;padding:0 14px}
-[data-gth=beach] .ld.qa .lt-row.has{display:contents}[data-gth=beach] .ld.qa .lt-row.has .qa-view{order:-8;align-self:center;z-index:31}[data-gth=beach] .ld.qa .lt-row.has .lt-b{order:-5;align-self:center;margin-top:12px}
-[data-gth=beach] .ld.qa .qa-vmenu{left:50%;transform:translateX(-50%)}
-[data-gth=beach] .ld.qa .qa-idrow,[data-gth=beach] .ld.qa .qa-foot{justify-content:center}
-[data-gth=beach] .ld.qa :is(.qa-week,.wd-title){background:none;padding:0 26px}
-[data-gth=beach] .ld.qa :is(.qa-grid,.wd-table,.qa-gridwrap){width:auto;margin:0 12px;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 1px 3px rgba(40,50,70,.13)}
-[data-gth=beach] .ld.qa .qa-gridwrap{overflow:auto}
-[data-gth=beach] .ld.qa .qa-day:last-child{border-bottom:0}
-[data-gth=beach] .ld.qa .wd-you{width:auto;margin:0 12px 10px;border-radius:16px}[data-gth=beach] .ld.qa .wd-you.off{background:#fff}
+[data-gth~=beach] .gth-bdg{left:50%;margin-left:-42px}
+[data-gth~=beach] .gth-sub{text-align:center;margin-inline:14px}
+[data-gth~=beach] .ld.qa .lt-row{justify-content:center;padding:0 14px}
+[data-gth~=beach] .ld.qa .lt-row.has{display:contents}[data-gth~=beach] .ld.qa .lt-row.has .qa-view{order:-8;align-self:center;z-index:31}[data-gth~=beach] .ld.qa .lt-row.has .lt-b{order:-5;align-self:center;margin-top:12px}
+[data-gth~=beach] .ld.qa .qa-vmenu{left:50%;transform:translateX(-50%)}
+[data-gth~=beach] .ld.qa .qa-idrow,[data-gth~=beach] .ld.qa .qa-foot{justify-content:center}
+[data-gth~=beach] .ld.qa :is(.qa-week,.wd-title){background:none;padding:0 26px}
+[data-gth~=beach] .ld.qa :is(.qa-grid,.wd-table,.qa-gridwrap){width:auto;margin:0 12px;background:var(--g-card);border-radius:16px;overflow:hidden;box-shadow:0 1px 3px rgba(40,50,70,.13)}
+[data-gth~=beach] .ld.qa .qa-gridwrap{overflow:auto}
+[data-gth~=beach] .ld.qa .qa-day:last-child{border-bottom:0}
+[data-gth~=beach] .ld.qa .wd-you{width:auto;margin:0 12px 10px;border-radius:16px}[data-gth~=beach] .ld.qa .wd-you.off{background:var(--g-card)}
 /* Training Log */
 [data-gth] .ld.qa .qa-logo{display:none}
 [data-gth] .ld.qa .qa-title{order:-8;margin:0;padding:6px 14px 0 44px;font:500 27px/1.15 var(--g-disp);letter-spacing:0;text-transform:none;text-align:left}
-[data-gth=beach] .ld.qa .qa-title{text-align:center;padding:6px 14px 0}
+[data-gth~=beach] .ld.qa .qa-title{text-align:center;padding:6px 14px 0}
 [data-gth] .ld.qa.tl .qa-idrow:not(:has(button)){display:none}
 [data-gth] .ld.qa.tl .ld-inner>:not(.qa-back,.qa-adm,.gth-hd,.gth-sub,.qa-title,.sr,.bwx){margin-left:14px;margin-right:14px;width:auto;max-width:none}
 [data-gth] .ld.qa.tl .tl-sec{border-radius:12px;box-shadow:none}
-[data-gth] .ld.qa.tl .tl-sec-ic{border-radius:var(--g-tr2);background:var(--g-c)}[data-gth=beach] .ld.qa.tl .tl-sec-ic{background:var(--g-c2)}
+[data-gth] .ld.qa.tl .tl-sec-ic{border-radius:var(--g-tr2);background:var(--g-c)}[data-gth~=beach] .ld.qa.tl .tl-sec-ic{background:var(--g-c2)}
 @media (min-width:821px){
  [data-gth] .ld.qa::before{height:120px}[data-gth] .ld.qa .ld-inner{padding-top:110px!important}
  [data-gth] .ld.qa .bwx{top:22px}[data-gth] .ld.qa :is(.qa-back,.qa-adm){top:22px}
- [data-gth]:not([data-gth=beach]) .ld.qa .gth-bdg{left:14px;width:96px;height:96px;top:-54px;font-size:31px}[data-gth]:not([data-gth=beach]) .ld.qa .gth-hd{height:0}
- [data-gth]:not([data-gth=beach]) .ld.qa .lt-row,[data-gth]:not([data-gth=beach]) .ld.qa .qa-title{padding-left:128px}[data-gth]:not([data-gth=beach]) .ld.qa .gth-sub{margin-left:128px}
+ [data-gth]:not([data-gth~=beach]) .ld.qa .gth-bdg{left:14px;width:96px;height:96px;top:-54px;font-size:31px}[data-gth]:not([data-gth~=beach]) .ld.qa .gth-hd{height:0}
+ [data-gth]:not([data-gth~=beach]) .ld.qa .lt-row,[data-gth]:not([data-gth~=beach]) .ld.qa .qa-title{padding-left:128px}[data-gth]:not([data-gth~=beach]) .ld.qa .gth-sub{margin-left:128px}
 }
 @media (max-width:389px){[data-gth] .ld.qa .qa-idrow{margin-inline:10px;gap:7px}[data-gth] .ld.qa .qa-idrow>button{padding:0 10px;font-size:14px}[data-gth] .ld.qa .mp-y{padding:0 9px 0 19px}[data-gth] .ld.qa .mp-btn small{font-size:13.5px}[data-gth] .ld.qa .qa-idrow:has(.ag-btn)>button:not(.mp-btn)>svg{display:none}}
 @media (max-width:345px){[data-gth] .ld.qa .mp-btn small{white-space:normal;width:min-content}}
@@ -11844,15 +11845,15 @@ html:not([data-gth]) :is(.gth-hd,.gth-sub,.gth-bdg){display:none!important}
 [data-gth] .dialog.gth-logs{padding:0;overflow:auto;width:min(480px,100%)}
 [data-gth] .gth-logs .dl-pick{gap:0;padding-bottom:18px}
 [data-gth] .gth-logs .dl-h{position:relative;display:block;padding:118px 14px 14px 44px;min-height:0}
-[data-gth=beach] .gth-logs .dl-h{padding-inline:14px;text-align:center}
-[data-gth] .dialog .gth-bdg{width:80px;height:80px;top:44px;left:40px}[data-gth=beach] .dialog .gth-bdg{left:50%;margin-left:-40px}
+[data-gth~=beach] .gth-logs .dl-h{padding-inline:14px;text-align:center}
+[data-gth] .dialog .gth-bdg{width:80px;height:80px;top:44px;left:40px}[data-gth~=beach] .dialog .gth-bdg{left:50%;margin-left:-40px}
 [data-gth] .gth-logs .dl-h>div{position:relative;display:flex;flex-direction:column-reverse}
 [data-gth] .gth-logs .dl-h h2{margin:12px 0 0;font:500 27px/1.15 var(--g-disp);color:var(--g-ink)}
 [data-gth] .gth-logs .dl-eb{margin-top:3px;font:400 15.5px/1.35 var(--sans);letter-spacing:0;text-transform:none;color:var(--g-mut)}
 [data-gth] :is(.gth-logs .dl-h,.gthf .wt-fh) [data-close]{position:absolute;right:8px;top:8px;width:44px;height:44px;min-height:0;border:0;border-radius:50%;background:none;color:var(--g-on);display:grid;place-items:center;z-index:3}
 [data-gth] :is(.gth-logs .dl-h,.gthf .wt-fh) [data-close]:hover{background:rgba(0,0,0,.16)}
 [data-gth] :is(.gth-logs .dl-h,.gthf .wt-fh) [data-close] svg{width:22px;height:22px;stroke-width:2.4}
-[data-gth=beach] :is(.gth-logs .dl-h,.gthf .wt-fh) [data-close]{color:#12324a}
+[data-gth~=beach] :is(.gth-logs .dl-h,.gthf .wt-fh) [data-close]{color:#12324a}
 [data-gth] .gth-logs .dl-q{background:var(--g-bar);color:var(--g-barink);font:700 14px/1.2 var(--sans);padding:11px 14px}
 [data-gth] .gth-logs .dl-opt,[data-gth] .gth-logs .dl-mopt{position:relative;flex-direction:row;justify-content:flex-start;gap:13px;min-height:66px;padding:9px 14px;border:0!important;border-bottom:1px solid var(--g-line)!important;border-radius:0;background:none!important;text-align:left;animation:none!important;box-shadow:none!important}
 [data-gth] .gth-logs :is(.dl-opt,.dl-mopt):focus-visible{outline:2px solid var(--g-acc);outline-offset:-2px}
@@ -11874,10 +11875,10 @@ html:not([data-gth]) :is(.gth-hd,.gth-sub,.gth-bdg){display:none!important}
 [data-gth] .gth-logs .dl-mopt small{font:600 14.5px/1 var(--sans);letter-spacing:0;text-transform:none;color:var(--g-mut)}
 [data-gth] .gth-logs .dl-mdue small{color:var(--g-red)}[data-gth] .gth-logs .dl-mdone small{color:var(--g-grn)}
 [data-gth] .gth-logs .dl-mby{grid-column:2/-1;font-size:13px;color:var(--g-mut)}
-[data-gth=beach] .gth-logs .dl-q{background:none;padding:8px 26px}
-[data-gth=beach] .gth-logs :is(.dl-opt,.dl-mopt){width:calc(100% - 24px);margin:0 12px;background:var(--g-card)!important}
-[data-gth=beach] .gth-logs .dl-q+*{border-radius:16px 16px 0 0!important}[data-gth=beach] .gth-logs .dl-mopt:last-child{border-radius:0 0 16px 16px!important;border-bottom:0!important}
-html[data-gth=beach]{--g-card:#fff}
+[data-gth~=beach] .gth-logs .dl-q{background:none;padding:8px 26px}
+[data-gth~=beach] .gth-logs :is(.dl-opt,.dl-mopt){width:calc(100% - 24px);margin:0 12px;background:var(--g-card)!important}
+[data-gth~=beach] .gth-logs .dl-q+*{border-radius:16px 16px 0 0!important}[data-gth~=beach] .gth-logs .dl-mopt:last-child{border-radius:0 0 16px 16px!important;border-bottom:0!important}
+html[data-gth~=beach]{--g-card:#fff}
 @media (max-width:760px){[data-gth] #modal:has(>.dialog.gth-logs){padding:0;align-items:stretch}[data-gth] .dialog.gth-logs{width:100%;max-width:none;max-height:none;height:100dvh;border-radius:0}}
 
 /* ---------- forms: header ---------- */
@@ -11886,29 +11887,29 @@ html[data-gth=beach]{--g-card:#fff}
 html[data-gth] body .dialog.gthf.wt-full{padding:0!important}
 [data-gth] .dialog.gthf .wt-fh,[data-gth] .dialog.gthf .wt-fh.wt-fh-mark,[data-gth] .dialog.gthf form.wt-clean .wt-fh,[data-gth] .dialog.gthf form.wt-lt .wt-fh{position:relative;display:block;flex:none;box-sizing:border-box;margin:0;border:0;border-radius:0;overflow:visible;min-height:152px;padding:92px 14px 8px 112px;background:none!important}
 [data-gth] .gth-logs .dl-h::before,[data-gth] .dialog.gthf .wt-fh::before{content:"";position:absolute;left:0;right:0;top:0;height:84px;border-radius:0;background:var(--g-pat) left top/var(--g-pats),var(--g-c)}
-[data-gth=beach] .gth-logs .dl-h::before,[data-gth=beach] .dialog.gthf .wt-fh::before{background:var(--g-pat) center bottom/cover,var(--g-c)}
+[data-gth~=beach] .gth-logs .dl-h::before,[data-gth~=beach] .dialog.gthf .wt-fh::before{background:var(--g-pat) center bottom/cover,var(--g-c)}
 [data-gth] .gthf .wt-fh .gth-bdg{left:18px;top:42px;font-size:32px;z-index:2;position:absolute!important}
-[data-gth=beach] .gthf .wt-fh .gth-bdg{left:50%;top:32px}
+[data-gth~=beach] .gthf .wt-fh .gth-bdg{left:50%;top:32px}
 [data-gth] .gthf .wt-fh>.spacer,[data-gth] .gthf .wt-fh .wt-eb{display:none}
 [data-gth] .gthf .wt-fh .h2,[data-gth] .dialog.wtb .wt-fh .wtb-t{display:block;margin:0;font:600 21px/1.2 var(--g-disp);letter-spacing:0;color:var(--g-ink)}
 [data-gth] .dialog.wtb .wt-fh .h2{display:none}
 [data-gth] .gthf .wt-fh .gth-sub{margin:3px 0 0;font-size:14px;line-height:1.3}.gthf .gth-sub b{color:var(--g-red)}
-[data-gth=beach] .dialog.gthf .wt-fh,[data-gth=beach] .dialog.gthf .wt-fh.wt-fh-mark,[data-gth=beach] .dialog.gthf form.wt-clean .wt-fh,[data-gth=beach] .dialog.gthf form.wt-lt .wt-fh{padding:114px 14px 6px;text-align:center;min-height:0}
+[data-gth~=beach] .dialog.gthf .wt-fh,[data-gth~=beach] .dialog.gthf .wt-fh.wt-fh-mark,[data-gth~=beach] .dialog.gthf form.wt-clean .wt-fh,[data-gth~=beach] .dialog.gthf form.wt-lt .wt-fh{padding:114px 14px 6px;text-align:center;min-height:0}
 [data-gth] .gthf .wt-fh .wt-sqmark{right:58px;top:42px;transform:translateY(-50%);z-index:0;font-size:88px;line-height:1;background:none!important;color:rgba(255,255,255,.2);-webkit-text-fill-color:currentColor;opacity:1!important;animation:none}
 [data-gth=emblem] .gthf .wt-fh .wt-sqmark{color:rgba(255,143,146,.34)}
-[data-gth=beach] .gthf .wt-fh .wt-sqmark{right:auto;left:96px;font-size:58px;top:36px;color:rgba(18,50,74,.22)}
+[data-gth~=beach] .gthf .wt-fh .wt-sqmark{right:auto;left:96px;font-size:58px;top:36px;color:rgba(18,50,74,.22)}
 [data-gth] .gthf .wt-fh .wt-mvtog{position:absolute;right:58px;top:14px;z-index:3}
 [data-gth] .gthf .wt-prog{padding:0;margin:0!important;flex:none}
 [data-gth] .gthf .wt-pn{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 [data-gth] .gthf .wt-pbar{height:5px;border-radius:0;background:var(--g-bar)}[data-gth] .gthf .wt-pbar i{border-radius:0;background:#ef6a32}
-[data-gth=beach] .gthf .wt-pbar{margin:6px 26px 4px;border-radius:9px}
+[data-gth~=beach] .gthf .wt-pbar{margin:6px 26px 4px;border-radius:9px}
 [data-gth] .gthf .wtb-pill{display:none}
 [data-gth] .gthf .wt-ferr{margin:0;padding:9px 14px;color:var(--g-red);background:var(--g-tr);font-weight:600}
 [data-gth] .dialog.gthf:not(.wtb) .wt-fbody{padding:14px 16px}
 /* foot */
-[data-gth] .gthf .wt-ff{flex:none;padding:11px 14px calc(14px + env(safe-area-inset-bottom));border-top:1px solid var(--g-line);gap:10px;background:var(--g-bg)}[data-gth=beach] .gthf .wt-ff{border-top:0}
+[data-gth] .gthf .wt-ff{flex:none;padding:11px 14px calc(14px + env(safe-area-inset-bottom));border-top:1px solid var(--g-line);gap:10px;background:var(--g-bg)}[data-gth~=beach] .gthf .wt-ff{border-top:0}
 [data-gth] .dialog.wtb .wt-ff .btn.wt-back{width:54px;height:50px;min-height:50px;border-radius:var(--g-r);border:1px solid var(--g-pl);background:var(--g-pill);color:var(--g-ink);flex:none}
-[data-gth=beach] .dialog.wtb .wt-ff .btn.wt-back{width:50px}
+[data-gth~=beach] .dialog.wtb .wt-ff .btn.wt-back{width:50px}
 [data-gth] .dialog.wtb .wt-ff .btn.wt-next,[data-gth] .dialog.wtb .wt-ff .wt-go{height:50px;min-height:50px;border-radius:var(--g-r);background:var(--g-nx);border:1px solid var(--g-nx);color:var(--g-onx);box-shadow:none;font-family:var(--g-disp);font-weight:600}
 [data-gth] .dialog.gthf .wt-ff .wt-go,[data-gth] .dialog.gthf .wt-ff .wt-go:hover{background:var(--g-nx)!important;border:1px solid var(--g-nx)!important;color:var(--g-onx)!important;box-shadow:none!important;text-shadow:none;border-radius:var(--g-r)!important}
 [data-gth] .dialog.wtb .wt-ff .btn.wt-next::before{font:600 16px/1 var(--g-disp)}
@@ -11934,7 +11935,7 @@ html[data-gth] body .dialog.gthf.wt-full{padding:0!important}
 [data-gth] .dialog.wtb .wt-ynrow>.wtb-st{grid-area:2/2;align-self:start;font:400 13.5px/1.3 var(--sans);color:var(--g-mut)}[data-gth] .dialog.wtb .wt-ynrow.wtb-bad>.wtb-st{color:var(--g-red)}
 [data-gth] .dialog.wtb .wt-fq.wt-ynrow>.wt-taps{grid-area:1/3/3/4;display:flex!important;flex-direction:row!important;gap:7px!important;width:auto}
 [data-gth] .dialog.wtb .wt-grp.wt-fs .wt-fq.wt-ynrow>.wt-taps button{box-sizing:border-box;width:50px!important;min-width:0;height:44px!important;min-height:44px!important;padding:0!important;display:grid;place-items:center;border-radius:var(--g-r)!important;border:1px solid var(--g-pl)!important;background:var(--g-pill)!important;box-shadow:none!important;color:var(--g-mut)!important;font-size:17px!important;font-weight:600}
-[data-gth=beach] .dialog.wtb .wt-grp.wt-fs .wt-fq.wt-ynrow>.wt-taps button{width:44px!important}
+[data-gth~=beach] .dialog.wtb .wt-grp.wt-fs .wt-fq.wt-ynrow>.wt-taps button{width:44px!important}
 [data-gth] .dialog.wtb .wt-grp.wt-fs .wt-fq.wt-ynrow>.wt-taps button[data-v=true].on{background:var(--g-tg)!important;border-color:var(--g-grn)!important;color:var(--g-grn)!important}[data-gth] .dialog.wtb .wt-grp.wt-fs .wt-fq.wt-ynrow>.wt-taps button[data-v=false].on{background:var(--g-tr)!important;border-color:var(--g-red)!important;color:var(--g-red)!important}
 [data-gth] .dialog.wtb .wt-ynrow>:is(textarea,.wt-ynnote,.wt-note2,input:not([type=hidden])){grid-column:1/-1}
 /* bag sections */
@@ -11949,9 +11950,9 @@ html[data-gth] body .dialog.gthf.wt-full{padding:0!important}
 [data-gth] .dialog.wtb .wt-grp.on>.wt-ynbar{padding:10px 14px!important}[data-gth] .dialog.wtb .wt-ynbar>div:first-child span{color:var(--g-mut)!important}
 /* slide to confirm */
 [data-gth] .dialog.gthf .wt-swipe{border:0!important;border-radius:11px;background:var(--g-bar)!important;box-shadow:none!important}
-[data-gth=beach] .dialog.gthf .wt-swipe{background:#e2dfd5!important}[data-gth=beach] .dialog.gthf .wt-swipe{border-radius:99px}
+[data-gth~=beach] .dialog.gthf .wt-swipe{background:#e2dfd5!important}[data-gth~=beach] .dialog.gthf .wt-swipe{border-radius:99px}
 [data-gth] .dialog.gthf .wt-swtext{font:600 15px/1.2 var(--g-disp)!important;letter-spacing:0;color:var(--g-barink)!important;text-shadow:none}
-[data-gth] .dialog.gthf .wt-swthumb{border-radius:8px;background:var(--g-nx)!important;color:var(--g-onx)!important;border:0!important;box-shadow:none!important}[data-gth=beach] .dialog.gthf .wt-swthumb{border-radius:50%}
+[data-gth] .dialog.gthf .wt-swthumb{border-radius:8px;background:var(--g-nx)!important;color:var(--g-onx)!important;border:0!important;box-shadow:none!important}[data-gth~=beach] .dialog.gthf .wt-swthumb{border-radius:50%}
 [data-gth] .dialog.gthf .wt-swthumb::before,[data-gth] .dialog.gthf .wt-swthumb::after{display:none}
 [data-gth] .dialog.gthf .wt-swthumb svg{color:inherit;stroke:currentColor}
 [data-gth] .dialog.gthf .wt-swipe.done{background:var(--g-tg)!important}[data-gth] .dialog.gthf .wt-swipe.done .wt-swthumb{background:var(--g-grn)!important;color:var(--g-bg)!important}[data-gth] .dialog.gthf .wt-swdone{color:var(--g-grn);font-family:var(--g-disp);font-weight:600}
@@ -12001,15 +12002,15 @@ html[data-gth] body .dialog.gthf.wt-full{padding:0!important}
 [data-gth] .dialog.wtb .wt-review .wt-rv li button{padding:12px 14px!important}[data-gth] .dialog.wtb .wt-review .wt-rv li button small{font-size:15px!important;color:var(--g-mut)}[data-gth] .dialog.wtb .wt-review .wt-rv li button b{font-size:15px!important;font-weight:600;color:var(--g-ink)}
 [data-gth] .dialog.wtb .wt-review .wt-rv li.wtb-x button :is(b,small){color:var(--g-red)}
 /* C: groups become cards */
-[data-gth=beach] .dialog.wtb .wt-fbody{padding:8px 12px 16px}
-[data-gth=beach] .dialog.wtb .wt-grp.on>:is(.wt-fq,.wt-bagcat .wt-bagrows){background:var(--g-card)!important}
-[data-gth=beach] .dialog.wtb .wt-grp.on>.wt-fq,[data-gth=beach] .dialog.wtb .wt-grp.on>.wt-fq:is(.wtb-ok,.wtb-bad,[data-when]){border-radius:16px;border-bottom:0!important;margin:0 0 9px}
-[data-gth=beach] .dialog.wtb .wt-grp.on>.wt-fq.wt-ynrow{background:var(--g-card)!important;border-radius:16px}
-[data-gth=beach] .dialog.wtb .wt-bagcat .wt-bagrows{background:var(--g-card);border-radius:16px;overflow:hidden;margin-bottom:8px}[data-gth=beach] .dialog.wtb .wt-bagcat .wt-bagrows .wt-ynrow:last-child{border-bottom:0!important}
-[data-gth=beach] .dialog.wtb .wt-bagcat .wt-baghd{background:none;border:0}
-[data-gth=beach] .dialog.wtb .wt-grp.on>:is(.wt-bagbar,.wt-ynbar){padding:4px 0 10px!important;border:0}
-[data-gth=beach] .dialog.wtb .wt-fs:not(.wt-grp)>.wt-fq.on>span:first-child{background:none}[data-gth=beach] .dialog.wtb .wt-fs:not(.wt-grp)>.wt-fq.on .wt-taps,[data-gth=beach] .dialog.wtb .wt-review .wt-rv{background:var(--g-card);border-radius:16px;overflow:hidden;border:0}
-[data-gth=beach] .dialog.wtb .wt-clbch h3{background:none!important}[data-gth=beach] .dialog.wtb .wtb-prob{margin:4px 0 10px;border-radius:16px}[data-gth=beach] .dialog.wtb :is(.wt-kits,.wt-clgrid){padding:4px 0}
+[data-gth~=beach] .dialog.wtb .wt-fbody{padding:8px 12px 16px}
+[data-gth~=beach] .dialog.wtb .wt-grp.on>:is(.wt-fq,.wt-bagcat .wt-bagrows){background:var(--g-card)!important}
+[data-gth~=beach] .dialog.wtb .wt-grp.on>.wt-fq,[data-gth~=beach] .dialog.wtb .wt-grp.on>.wt-fq:is(.wtb-ok,.wtb-bad,[data-when]){border-radius:16px;border-bottom:0!important;margin:0 0 9px}
+[data-gth~=beach] .dialog.wtb .wt-grp.on>.wt-fq.wt-ynrow{background:var(--g-card)!important;border-radius:16px}
+[data-gth~=beach] .dialog.wtb .wt-bagcat .wt-bagrows{background:var(--g-card);border-radius:16px;overflow:hidden;margin-bottom:8px}[data-gth~=beach] .dialog.wtb .wt-bagcat .wt-bagrows .wt-ynrow:last-child{border-bottom:0!important}
+[data-gth~=beach] .dialog.wtb .wt-bagcat .wt-baghd{background:none;border:0}
+[data-gth~=beach] .dialog.wtb .wt-grp.on>:is(.wt-bagbar,.wt-ynbar){padding:4px 0 10px!important;border:0}
+[data-gth~=beach] .dialog.wtb .wt-fs:not(.wt-grp)>.wt-fq.on>span:first-child{background:none}[data-gth~=beach] .dialog.wtb .wt-fs:not(.wt-grp)>.wt-fq.on .wt-taps,[data-gth~=beach] .dialog.wtb .wt-review .wt-rv{background:var(--g-card);border-radius:16px;overflow:hidden;border:0}
+[data-gth~=beach] .dialog.wtb .wt-clbch h3{background:none!important}[data-gth~=beach] .dialog.wtb .wtb-prob{margin:4px 0 10px;border-radius:16px}[data-gth~=beach] .dialog.wtb :is(.wt-kits,.wt-clgrid){padding:4px 0}
 
 /* ---------- attestation ---------- */
 [data-gth] .wt-att.wtb-att .wt-attcard{background:var(--g-bg);color:var(--g-ink)}
@@ -12019,7 +12020,7 @@ html[data-gth] body .dialog.gthf.wt-full{padding:0!important}
 [data-gth] .wt-att.wtb-att .wtb-stl{font:600 13.5px/1.2 var(--sans);letter-spacing:0;text-transform:none;color:var(--g-mut)}
 [data-gth] .wt-att.wtb-att .wt-atttext{background:var(--g-pill);border-color:var(--g-pl);color:var(--g-ink);font-family:'Times New Roman',Times,serif;font-size:16px;line-height:1.45}
 [data-gth] .wt-att.wtb-att .wt-attpin{background:none;border-color:var(--g-pl)}[data-gth] .wt-att.wtb-att .wt-attpin>span{font:600 13.5px/1.2 var(--sans);letter-spacing:0;text-transform:none;color:var(--g-mut)}
-[data-gth] .wt-att.wtb-att .wtb-pins i{background:var(--g-pill);border-color:var(--g-pl);color:var(--g-ink);border-radius:10px}[data-gth=beach] .wt-att.wtb-att .wtb-pins i{border-radius:50%;width:50px}
+[data-gth] .wt-att.wtb-att .wtb-pins i{background:var(--g-pill);border-color:var(--g-pl);color:var(--g-ink);border-radius:10px}[data-gth~=beach] .wt-att.wtb-att .wtb-pins i{border-radius:50%;width:50px}
 [data-gth] .wt-att.wtb-ok :is(.wt-atttext,.wt-attpin,.wtb-pins i){background:var(--g-tg);border-color:var(--g-grn)}[data-gth] .wt-att.wtb-ok :is(.wtb-stl,.wt-attpin>span,.wtb-pins i){color:var(--g-grn)}
 /* AED dates, chips and tiles */
 [data-gth] .dialog.wtb .wt-exphead>span:first-child,[data-gth] .dialog.wtb .wt-chiprow>span:first-child{font:500 16px/1.3 var(--sans)!important;color:var(--g-ink)!important}
@@ -12033,17 +12034,41 @@ html[data-gth] body .dialog.gthf.wt-full{padding:0!important}
 [data-gth] .dialog.wtb .wt-chiprow .wt-checks label.wt-xd,[data-gth] .dialog.wtb .wt-tiles .wt-checks label.wt-xd{background:var(--g-tr)!important;border-color:var(--g-red)!important;color:var(--g-red)!important}
 [data-gth] .dialog.wtb .wt-bagrows .wt-chiprow{padding:12px 14px!important;border-bottom:1px solid var(--g-line)}
 [data-gth] .dialog.wtb .wt-chiprow .wt-qty{background:none;color:inherit;opacity:.8}
-[data-gth=beach] .dialog.wtb .wt-chiprow .wt-checks label,[data-gth=beach] .dialog.wtb :is(.wt-expyrs,.wt-expmos) button{border-radius:14px}
+[data-gth~=beach] .dialog.wtb .wt-chiprow .wt-checks label,[data-gth~=beach] .dialog.wtb :is(.wt-expyrs,.wt-expmos) button{border-radius:14px}
+/* ---------- Still Water (Christmas 2026): a big pale sun over a flat Gulf ----------
+   One drawing, 262px tall, always centered and standing on the bottom of the header. Shorter headers crop sky off the top. */
+html[data-gth~=water]{--g-bg:#e9ebe4;--g-card:#fbfbf6;--g-ink:#232c2f;--g-mut:#566063;--g-line:#e3e6dd;--g-bar:#d3d8d0;--g-barink:#333f42;--g-pill:#fbfbf6;--g-pl:#c3cac2;--g-blu:#2f5f6e;--g-tb:#d9e1de;--g-tx:#e8eae3;--g-tp:#e2dfe8;--g-today:#e6eeec;--g-nx:#2c3639;--g-c:#b3b096;--g-c1:#ea6a56;--g-c2:#c33a29;--g-on:#232c2f;--g-acc:#2c3639;--g-accd:#2c3639}
+[data-gth~=water] .ld.qa::before,[data-gth~=water] .gth-logs .dl-h::before,[data-gth~=water] .dialog.gthf .wt-fh::before{background:var(--g-pat) center bottom/auto 262px no-repeat,var(--g-c)}
+[data-gth~=water] .gth-bdg,[data-gth~=water] .dialog .gth-bdg,[data-gth~=water] .gthf .wt-fh .gth-bdg{left:max(8px,calc(50% - 161px));margin:0;width:54px;height:54px;border:0;font-size:18px;background:radial-gradient(circle at 36% 28%,var(--g-c1),var(--g-c2) 78%)}
+[data-gth~=water] .gth-bdg.long{font-size:15px}[data-gth~=water] .gth-bdg svg{width:30px;height:30px}
+[data-gth~=water] .ld.qa::before{height:calc(228px + env(safe-area-inset-top))}
+[data-gth~=water] .ld.qa .ld-inner{padding-top:74px!important}[data-gth~=water] .ld.qa :is(.bwx,.qa-back,.qa-adm){top:2px}
+[data-gth~=water] .ld.qa .gth-hd{height:0}[data-gth~=water] .ld.qa .gth-bdg{top:-26px}
+[data-gth~=water] .ld.qa .gth-sub{white-space:nowrap;margin-bottom:86px}
+[data-gth~=water] .ld.qa :is(.qa-back,.qa-adm:not(.on)),[data-gth~=water] :is(.gth-logs .dl-h,.gthf .wt-fh) [data-close]{color:var(--g-ink)}
+[data-gth~=water] .ld.qa .qa-adm:not(.on),[data-gth~=water] :is(.gth-logs .dl-h,.gthf .wt-fh) [data-close]{background:rgba(255,253,242,.72)}
+[data-gth~=water] .ld.qa .qa-idlog .qa-iddot{background:#c33a29;color:#fff}
+[data-gth~=water] .ld.qa .qa-day.is-today,[data-gth~=water] .ld.qa .wd-you:not(.off){box-shadow:inset 4px 0 0 var(--g-c2)}
+[data-gth~=water] .gth-logs .dl-h{padding:70px 14px 74px}[data-gth~=water] .gth-logs .dl-h::before{height:100%}[data-gth~=water] .gth-logs .dl-h h2{margin-top:0}[data-gth~=water] .dialog.gth-logs .gth-bdg{top:44px}
+[data-gth~=water] .dialog.gthf .wt-fh,[data-gth~=water] .dialog.gthf .wt-fh.wt-fh-mark,[data-gth~=water] .dialog.gthf form.wt-clean .wt-fh,[data-gth~=water] .dialog.gthf form.wt-lt .wt-fh{padding:58px 14px 0;height:190px;min-height:0}
+[data-gth~=water] .dialog.gthf .wt-fh::before{height:100%}[data-gth~=water] .dialog.gthf .wt-fh>div{position:relative;z-index:1}[data-gth~=water] .gthf .wt-fh .gth-bdg{top:20px}[data-gth~=water] .gthf .wt-fh .wt-sqmark{display:none}
+[data-gth~=water] .dialog.gthf .wt-swipe{background:#d6dbd3!important}
+.gth-op.water{grid-column:1/-1}.gth-op.water i{height:92px;background-color:#b3b096;background-size:auto 124px;background-position:center bottom}.gth-op.water span{padding-top:11px}.gth-op.water u{display:none}
+.gth-msg:empty{display:none}
+/* the PIN screen: guards who are signed out see it in the default look */
+[data-gth] .ld.qa .ld-inner>form{box-sizing:border-box;align-self:center;width:min(420px,calc(100% - 28px))}[data-gth] .ld.qa .ld-inner>.qa-empty{margin-left:14px;margin-right:14px}
 </style>
 <script id="gth-js">
 /* Profile Themes (Joey 2026-12-23): picks the look, keeps it with the guard's number (this phone + the server), and adds the badge, subtitle and icons the CSS above needs.
    Pages redraw often, so everything here only ever adds to what is there and can run again at any time. */
 (()=>{
-const T=["color","emblem","beach"],root=document.documentElement,KEY="bp-gth-",$=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
+/* LOCKED looks have to be unlocked (see goal below); original and water are open to every guard.
+   Still Water is what a guard who never picked anything sees through Dec 30, 2026 (Joey 2026-12-24). After that it is Original again, and Still Water stays in the picker. */
+const LOCKED=["color","emblem","beach"],T=[...LOCKED,"water"],HOLIDAY_END=Date.parse("2026-12-31T00:00:00-05:00"),dflt=()=>Date.now()<HOLIDAY_END?"water":"original",root=document.documentElement,KEY="bp-gth-",$=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
 const ls=(k,v)=>{try{return v===void 0?localStorage.getItem(k):localStorage.setItem(k,v)}catch{return null}};
 const page=()=>{let m=location.hash.match(/^#(my|day|week|training)(?=\/|$)/);return m?m[1]:null};
 const lgNow=()=>{let m=location.hash.match(/^#(?:my|training)\/([A-Za-z]{0,3}\d{1,4})/);return String(m?m[1]:ls("bps-quick-last-id")||"").toUpperCase()};
-const pick=()=>{let lg=lgNow(),t=lg&&ls(KEY+lg);return T.includes(t)?t:"original"};
+const pick=()=>{let lg=lgNow(),t=lg&&ls(KEY+lg);return t==="original"||T.includes(t)?t:dflt()};
 /* drawings, as CSS images */
 const uri=s=>`url("data:image/svg+xml,${encodeURIComponent(s)}")`;
 const SV=(w,h,b,a="")=>`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" ${a}>${b}</svg>`;
@@ -12054,6 +12079,18 @@ function facets(){let s="",k=7,cw=64,ch=44,R=()=>(k=(k*16807)%2147483647)/214748
 /* the tower stands right of the middle on a phone, clear of the badge and the shield button */
 function beach(w){let h=110,f=w/390,q=["#8ecbe8","#cfeaf4","#ffe08a","#3a9ac6","#1f7dab","#ecd9ae"];
   return SV(w,h,`<defs><linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${q[0]}"/><stop offset="1" stop-color="${q[1]}"/></linearGradient></defs><path d="M0 0H${w}V${h}H0z" fill="url(#s)"/><circle cx="${74*f}" cy="${h-46}" r="15" fill="${q[2]}"/><path d="M0 ${h-38}H${w}V${h}H0z" fill="${q[3]}"/><path d="M0 ${h-25}q${w/8} -9 ${w/4} 0t${w/4} 0 ${w/4} 0 ${w/4} 0V${h}H0z" fill="${q[4]}"/><path d="M0 ${h}V${h-7}Q${w*.55} ${h-6} ${w} ${h-24}V${h}z" fill="${q[5]}"/><g transform="translate(${w-132*Math.min(f,2.2)} ${h-60}) scale(.78)"><path d="M9 32 1 66M43 32l8 30M4 50h44M8 38l36 22" stroke="#fff" stroke-width="3.5" fill="none"/><path d="M2 30h48v5H2z" fill="#fff"/><path d="M9 12h34v18H9z" fill="#fff"/><path d="M15 16h22v8H15z" fill="#2b5c7c"/><path d="M3 13 12 3h28l9 10z" fill="#b5382f"/></g>`,'preserveAspectRatio="xMidYMax slice"')}
+/* Still Water. Everything is placed from the middle (x 0), so one drawing fits every width: a phone shows the sun and the two palm groups next to it, a computer the rest of the shore too. */
+function water(w){let H=208,ink="#2c3639",red="#d8412f",rim="#f8f4e6",n=v=>+v.toFixed(1),q=31,R=()=>(q=(q*16807)%2147483647)/2147483647,sp="",ln="",pl="";
+  const palm=(x,h,r,lean)=>{let X=x+lean,Y=H-h,tw=h*.045,mx=x+lean*.25,my=H-h/2,d="",rib="";
+    [[-3.05,.96,.34],[-2.62,1,.2],[-2.15,.86,.06],[-1.57,.72,0],[-.99,.86,.06],[-.52,1,.2],[-.09,.96,.34],[2.75,.74,.3],[.4,.74,.3]].forEach(([a,k,dr])=>{let L=r*k,qx=X+Math.cos(a)*L*.6,qy=Y+Math.sin(a)*L*.6-L*.16,ex=X+Math.cos(a)*L,ey=Y+Math.sin(a)*L+r*dr,N=Math.max(8,Math.round(L/3.4)),
+      P=t=>{let u=1-t;return[u*u*X+2*u*t*qx+t*t*ex,u*u*Y+2*u*t*qy+t*t*ey]};rib+=`M${n(X)} ${n(Y)}Q${n(qx)} ${n(qy)} ${n(ex)} ${n(ey)}`;
+      for(let i=2;i<=N;i++){let t=i/N,[px,py]=P(t),[ax,ay]=P(t-.02),[bx,by]=P(Math.min(1,t+.02)),g=Math.atan2(by-ay,bx-ax),l=r*.24*Math.sin(Math.PI*Math.min(.96,t*.86+.12));for(let s of[1,-1]){let b=g+s*(.95-.25*t);d+=`M${n(px)} ${n(py)}l${n(Math.cos(b)*l)} ${n(Math.sin(b)*l+l*.28)}`}}});
+    return`<path fill="${ink}" d="M${n(x-tw*1.5)} ${H}Q${n(mx-tw)} ${n(my)} ${n(X-tw*.5)} ${n(Y)}h${n(tw)}Q${n(mx+tw)} ${n(my)} ${n(x+tw*1.5)} ${H}z"/><path d="${d}" stroke="${ink}" stroke-width="${n(Math.max(.7,r*.018))}" stroke-linecap="round" fill="none"/><path d="${rib}" stroke="${ink}" stroke-width="${n(Math.max(1,r*.028))}" stroke-linecap="round" fill="none"/>`};
+  [[-165,50,27,7],[-123,26,14,-4],[161,92,40,-10],[117,44,21,6],[-330,78,36,10],[-282,36,18,-5],[-520,58,28,-8],[-700,88,40,10],[-655,40,20,-5],[372,40,20,5],[540,84,38,9],[590,42,20,-6],[760,64,30,-9]].forEach(a=>{Math.abs(a[0])<w/2+30&&(pl+=palm(...a))});
+  for(let i=0;i<w/10;i++)sp+=`<circle cx="${n((R()-.5)*w)}" cy="${n(R()*150)}" r="${n(.5+R()*1.2)}" opacity="${n(.35+R()*.6)}"/>`;
+  for(let i=0;i<w/52;i++)ln+=`M${n((R()-.5)*w)} ${n(H+11+R()*32)}h${n(26+R()*34)}`;
+  return SV(w,262,`<defs><linearGradient id="k" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b3b096"/><stop offset="1" stop-color="#e6dfc7"/></linearGradient><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b9c1b8"/><stop offset="1" stop-color="#e9ebe4"/></linearGradient><clipPath id="c"><path d="M${-w/2} 0h${w}v${H}h${-w}z"/></clipPath></defs><g transform="translate(${w/2})"><path d="M${-w/2} 0h${w}v${H}h${-w}z" fill="url(#k)"/><g fill="#fffdf2">${sp}</g><g clip-path="url(#c)"><g fill="#f3ead0" opacity=".6"><circle cx="-191" cy="206" r="34"/><circle cx="189" cy="210" r="46"/></g><circle cy="184" r="112" fill="#fbf5e4"/></g><path d="M${-w/2} ${H}h${w}v54h${-w}z" fill="url(#g)"/><path fill="#fbf5e4" opacity=".5" d="M-109 ${H}H109C101 232 67 252 0 262-67 252-101 232-109 ${H}z"/><g transform="translate(0 ${H*2}) scale(1 -1)" opacity=".2">${pl}</g>${pl}<path d="M${-w/2} ${H}h${w}" stroke="${rim}" opacity=".8"/><path d="${ln}" stroke="${rim}" stroke-width="1.3" stroke-linecap="round" opacity=".6"/><circle cx="105" cy="102" r="8" fill="${red}"/>
+<ellipse cx="11" cy="233" rx="28" ry="2.5" fill="${ink}" opacity=".18"/><g transform="translate(11 229)"><path fill="${red}" d="M-22 0C-14-3 16-3 24-2 18 3-14 3-22 0z"/><path d="M8-22 13 6" stroke="${ink}" stroke-width="1.3"/><g transform="translate(0 -1) scale(.72)"><g stroke="${ink}" stroke-linecap="round" fill="none"><path stroke-width="2.7" d="M-2.200-14V-1M2.300-14 3-1"/><path stroke-width="2.200" d="M4-27.500 11-25M-4-27-6-18"/></g><path fill="${ink}" d="M-4.600-29.500H4.600L4-18H-4z"/><circle cy="-33.500" r="3.500" fill="${ink}"/><path fill="${red}" d="M-4.400-19.500H4.400L5-11H.6L0-14-.6-11H-5zM-3.900-35.200C-3-41.500 3-42 7-37.500L3.900-35.200z"/><circle cx="7.200" cy="-37" r="1.500" fill="#fff"/><path d="M-4.200-35H4.200" stroke="#fff" stroke-width="1.800" stroke-linecap="round"/></g><path transform="translate(-12 -2.500) scale(.55)" fill="${ink}" d="M-7-9 5-9C6-12 8-13 10-13L14-11 10.500-8.500 8-5 7-5 7 0H5.500L5-4.500H-4L-4.500 0H-6L-6.500-5C-8-7-9-10-11-12z"/></g></g>`)}
 const IC={stand:"M5 9h14M7 9V4h10v5M7 9 4.5 21M17 9l2.500 12M6 15h12M5.300 19 17 9.500",off:"M4 20h16M12 20V7M4 11a8 7 0 0 1 16 0z",truck:"M2 16V7h11v9M13 10h4l4 3.500V16h-2M9 17h6M5 17a2 2 0 1 0 4 0a2 2 0 1 0-4 0M15 17a2 2 0 1 0 4 0a2 2 0 1 0-4 0",boat:"M3 14h18l-2.500 5H5.500zM7 14v-4h8l2 4M11 10V6h3",ski:"M3 15h13l5-3-3 6H5zM8 15l4-6h4M12 9 9.500 8M3 21c2-1 3-1 5 0s3 1 5 0 3-1 5 0",cal:"M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM3 10h18M8 3v4M16 3v4",chv:"m9 5 7 7-7 7",
   clip:"M7 4h10a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM9 4V2.500h6V4M9 10h6M9 14h6M9 18h3",spray:"M9 9h5v12H9zM10 9V5h3v4M13 5h3M10 5H8M9 14h5",kit:"M5 8h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2zM9 8V5h6v3M12 11v6M9 14h6",atv:"M2.500 16a3.500 3.500 0 1 0 7 0a3.500 3.500 0 1 0-7 0M14.500 16a3.500 3.500 0 1 0 7 0a3.500 3.500 0 1 0-7 0M9.500 16h5M4 11.500l4-1.500h7l4 1.500M14 10l2-4h2.500",
   light:"M9 18h6M10 21h4M12 3a6 6 0 0 0-3.500 10.900c.6.500 1 1.200 1 2.100h5c0-.9.4-1.600 1-2.100A6 6 0 0 0 12 3z",siren:"M7 17v-5a5 5 0 0 1 10 0v5M4.500 17h15v3.500h-15zM12 3V2M4.500 6l-1-1M19.500 6l1-1",damage:"M12 4 2.500 20h19zM12 10v5M12 17.500v.2",ck:"m5 12.500 4.500 4.500L19 7.500"};
@@ -12062,14 +12099,17 @@ const ico=(k,c,w=1.6)=>uri(SV(24,24,`<path d="${IC[k]}" fill="none" stroke="${c}
 const badgeSvg=k=>`<svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${IC[k]}"/></svg>`;
 function sheet(){if($("#gth-img"))return;let st=document.createElement("style"),v=c=>Object.keys(IC).map(k=>`--gi-${k}:${ico(k,c,k==="chv"?2.2:1.6)}`).join(";"),fa=uri(facets());st.id="gth-img";
   st.textContent=`html[data-gth]{${v("#2b3444")};--g-pat:${fa};--g-pats:1024px 132px}html[data-gth] .wt-att{--gi-shield:${ico("shield","#fff",1.7)}!important}
-html[data-gth=beach]{--g-pat:${uri(beach(390))};--g-pats:cover}
-@media (min-width:700px){html[data-gth=beach] .ld{--g-pat:${uri(beach(1280))}}html[data-gth=beach] .dialog.wt-full{--g-pat:${uri(beach(880))}}}
+html[data-gth~=beach]{--g-pat:${uri(beach(390))};--g-pats:cover}
+@media (min-width:700px){html[data-gth~=beach] .ld{--g-pat:${uri(beach(1280))}}html[data-gth~=beach] .dialog.wt-full{--g-pat:${uri(beach(880))}}}
+html[data-gth~=water]{--g-pat:${uri(water(480))}}
+@media (min-width:481px){html[data-gth~=water] :is(.ld,.dialog,.dialog.wt-full){--g-pat:${uri(water(1920))}}}
+.gth-op.water i{background-image:${uri(water(900))}}
 .gth-op.color i{background-image:${fa};background-color:#1273ad}.gth-op.emblem i{background-image:${fa};background-color:#14275c}.gth-op.beach i{background-image:${uri(beach(220))}}`;
   document.head.append(st)}
 const set=(el,k,v)=>{v==null||v===!1?k in el.dataset&&delete el.dataset[k]:el.dataset[k]!==String(v)&&(el.dataset[k]=v)};
 const text=(el,h)=>{if(el._g!==h){el._g=h;el.innerHTML=h}};
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-function apply(){let p=page(),t=p?pick():"original",on=t!=="original";on&&sheet();set(root,"gth",on&&t);set(root,"gthp",on&&p);return on&&p}
+function apply(){let p=page(),t=p?pick():"original",on=t!=="original";on&&sheet();set(root,"gth",on&&(t==="water"?"water beach":t));set(root,"gthp",on&&p);return on&&p}
 function deco(){let p=apply();if(!p)return;
   let q=$(".ld.qa"),inn=q&&$(":scope>.ld-inner",q);if(inn)guard(inn,p);
   $$("#modal .dialog").forEach(dialog)}
@@ -12102,19 +12142,19 @@ function dialog(d){
   $$(".wt-ynrow",f).forEach(r=>{if(r.dataset.gq!=null)return;let t=$(".wt-qty",r)?.textContent.trim()||"",m=t.match(/^×\s*(\d+)$/),n=t.match(/^(\d+)\s*min/i);r.dataset.gq=m?"×"+m[1]:n?n[1]+"+":"";if(m)r.dataset.gx="1";
     let ic=r.dataset.ic,l=r.firstElementChild?.textContent||"";r.dataset.gi=ic==="light"||ic==="siren"?ic:/tower|stand/i.test(l)?"stand":/vehicle|atv/i.test(l)?"atv":"kit"})}
 /* ---------- picker (Settings) ---------- */
-const NAMES=[["original","Original","Today's look"],["color","Color by section","Blue, purple, yellow"],["emblem","Navy and red","Emblem colors"],["beach","Beach","Tower and sand"]];
-/* Locked until the guard's log streak has reached 10 shifts once and alerts are on for their phone (Joey 2026-12-24). k = {open, earned, phone, streak, need} from the server; the server refuses a locked pick too. */
+const NAMES=[["water","Still Water","Christmas look, open to everyone"],["original","Original","Today's look"],["color","Color by section","Blue, purple, yellow"],["emblem","Navy and red","Emblem colors"],["beach","Beach","Tower and sand"]];
+/* LOCKED looks stay locked until the guard's log streak has reached 10 shifts once and alerts are on for their phone (Joey 2026-12-24). k = {open, earned, phone, streak, need} from the server; the server refuses a locked pick too. */
 const LOCK='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
 const step=(ok,t,v,x)=>`<li class="${ok?"ok":""}"><em aria-hidden="true">${ok?"✓":""}</em><div><p><b>${t}</b><span>${v}</span></p>${x}</div></li>`;
-const goal=k=>k?`<div class="gth-goal"><b>To unlock themes</b><ol>${step(k.earned,`${k.need} shift streak`,k.earned?"Done":`${k.streak} of ${k.need}`,k.earned?"":`<i><s style="width:${Math.min(100,k.streak/k.need*100)}%"></s></i><small>Send every log you have due, ${k.need} shifts in a row.</small>`)}${step(k.phone,"Alerts on for your phone",k.phone?"On":"Off",k.phone?"":"<small>Open Settings on your phone and turn on alerts. A tablet doesn't count.</small>")}</ol></div>`:'<p class="gth-msg">Themes need to be unlocked. Connect to the internet to see how close you are.</p>';
-window.gthPicker=sk=>{sheet();let c=pick(),lk=!sk?.open;return`<div class="gth-pick" role="radiogroup" aria-label="Profile theme">${NAMES.map(([k,n,s])=>`${lk&&k!=="original"?`<button type="button" class="gth-op ${k} lock" role="radio" aria-checked="false" aria-disabled="true" aria-label="${n}, locked"><i></i><u></u><span>${n}<small>${s}</small></span><em>${LOCK}</em></button>`:`<button type="button" class="gth-op ${k}" role="radio" aria-checked="${k===c}" data-gth-pick="${k}"><i></i><u></u><span>${n}<small>${s}</small></span><em aria-hidden="true">✓</em></button>`}`).join("")}</div>${lk?goal(sk):'<p class="gth-msg" role="status">Only you see it. Keep alerts on for your phone to keep your theme.</p>'}`};
+const goal=k=>k?`<div class="gth-goal"><b>To unlock the other themes</b><ol>${step(k.earned,`${k.need} shift streak`,k.earned?"Done":`${k.streak} of ${k.need}`,k.earned?"":`<i><s style="width:${Math.min(100,k.streak/k.need*100)}%"></s></i><small>Send every log you have due, ${k.need} shifts in a row.</small>`)}${step(k.phone,"Alerts on for your phone",k.phone?"On":"Off",k.phone?"":"<small>Open Settings on your phone and turn on alerts. A tablet doesn't count.</small>")}</ol></div>`:'<p class="gth-msg">The other themes need to be unlocked. Connect to the internet to see how close you are.</p>';
+window.gthPicker=sk=>{sheet();let c=pick(),lk=!sk?.open;return`<div class="gth-pick" role="radiogroup" aria-label="Profile theme">${NAMES.map(([k,n,s])=>`${lk&&LOCKED.includes(k)?`<button type="button" class="gth-op ${k} lock" role="radio" aria-checked="false" aria-disabled="true" aria-label="${n}, locked"><i></i><u></u><span>${n}<small>${s}</small></span><em>${LOCK}</em></button>`:`<button type="button" class="gth-op ${k}" role="radio" aria-checked="${k===c}" data-gth-pick="${k}"><i></i><u></u><span>${n}<small>${s}</small></span><em aria-hidden="true">✓</em></button>`}`).join("")}</div>${lk?`<p class="gth-msg" role="status"></p>${goal(sk)}`:'<p class="gth-msg" role="status">Only you see it. Color by section, Navy and red, and Beach need alerts on for your phone.</p>'}`};
 /* save(theme) = the server call of the Settings sheet. The look changes right away; if the save fails it stays on this phone only. */
 window.gthPick=async(ov,k,save)=>{let lg=lgNow();if(!lg||!NAMES.some(n=>n[0]===k))return;window.gthN=(window.gthN||0)+1;ls(KEY+lg,k);
   $$("[data-gth-pick]",ov).forEach(b=>b.setAttribute("aria-checked",b.dataset.gthPick===k));deco();
   let m=$(".gth-msg",ov),say=(t,e)=>{if(!m)return;m.className="gth-msg"+(e?" err":"");m.textContent=t};
   try{await save(k);say("Saved. It follows your number to any phone.")}catch{say("Saved on this phone only. Tap it again when you have a connection.",!0)}};
-/* what the server has wins, so a pick made on another phone shows up here */
-window.gthSync=(lg,t)=>{if(!lg||!t||ls(KEY+lg)===t)return;ls(KEY+lg,t);deco()};
+/* What the server has wins, so a pick made on another phone shows up here. "default" = their pick is locked right now, null = never picked. */
+window.gthSync=(lg,t,open)=>{if(!lg)return;let v=ls(KEY+lg)||"";if(!t&&!open&&LOCKED.includes(v))t="default";if(!t)return;if(t==="default")t="";if(v===t)return;ls(KEY+lg,t);deco()};
 let r=0;const kick=()=>{r||(r=requestAnimationFrame(()=>{r=0;try{deco()}catch(e){console.warn("theme",e)}}))};
 new MutationObserver(kick).observe(document.body,{childList:!0,subtree:!0,attributes:!0,attributeFilter:["data-sq"]});
 addEventListener("hashchange",()=>{apply();kick()});apply();kick();

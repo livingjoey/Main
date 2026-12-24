@@ -28727,8 +28727,9 @@ function pushSave(db2, guard, sub, device, prefs) {
 }
 // Profile Themes (Joey 2026-12-23): the look a guard picked in Settings, kept with their number so it follows them to another phone.
 // "original" is a pick too; null = never picked.
-var GUARD_THEMES = ["original", "color", "emblem", "beach"];
-// The three looks need two things (Joey 2026-12-24): a log streak that once reached 10 shifts, and alerts turned on for the guard's phone.
+// "water" (Still Water, the Christmas look) is open to every guard (Joey 2026-12-24). The page makes it the default through Dec 30, 2026 for anyone who never picked.
+var GUARD_THEMES = ["original", "color", "emblem", "beach", "water"], OPEN_THEMES = ["original", "water"];
+// The other three looks need two things (Joey 2026-12-24): a log streak that once reached 10 shifts, and alerts turned on for the guard's phone.
 // The streak goes by their best, so a later miss never locks them. Alerts have to stay on; the pick is kept and comes back with them.
 // Tablets and computers don't count as a phone: device() in the page names them "iPad", "Android tablet", "Windows computer" and so on.
 var SKIN_STREAK = 10;
@@ -28741,9 +28742,9 @@ function guardSkins(db2, gid) {
   return { open: earned && phone, earned, phone, streak: r?.current ?? 0, need: SKIN_STREAK };
 }
 var guardTheme = (db2, gid) => {
-  if (!guardSkins(db2, gid).open) return "original";
   const t = pst(db2, `gth|${gid}`);
-  return GUARD_THEMES.includes(t) ? t : null;
+  if (!GUARD_THEMES.includes(t)) return null;
+  return OPEN_THEMES.includes(t) || guardSkins(db2, gid).open ? t : "default"; // a locked pick is kept, but shows as the default look
 };
 // Guard side (already passed the own-PIN gate for gid).
 async function pushPublic(res, path, url, db2, req, method, gid) {
@@ -28761,7 +28762,7 @@ async function pushPublic(res, path, url, db2, req, method, gid) {
     const t = String(b.theme ?? "");
     if (!gid) throw new HttpErr(400, "Guard number missing.");
     if (!GUARD_THEMES.includes(t)) throw new HttpErr(400, "Unknown theme.");
-    if (t !== "original" && !guardSkins(db2, gid).open) throw new HttpErr(403, `Themes unlock after a ${SKIN_STREAK} shift log streak, with alerts on for your phone.`);
+    if (!OPEN_THEMES.includes(t) && !guardSkins(db2, gid).open) throw new HttpErr(403, `This theme unlocks after a ${SKIN_STREAK} shift log streak, with alerts on for your phone.`);
     pstSet(db2, `gth|${gid}`, t);
     return json(res, 200, { ok: true, theme: t }, nc);
   }
