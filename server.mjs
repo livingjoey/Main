@@ -28206,7 +28206,7 @@ function agencySnap(db2, gid) {
   try { fleet = wtFleetList(db2); } catch {}
   const fleetDown = fleet.filter((x) => x.status === "out" || x.status === "shop" || x.status === "pickup").map((x) => ({ unit: x.unit, status: x.status }));
   const fleetDue = fleet.filter((x) => x.status === "due").map((x) => ({ unit: x.unit, status: x.status }));
-  // Training this week: B units + LG average against each guard's required points
+  // Training this week: each LG against their required points (B units only feed the count tile; Joey 2026-12-24)
   const tr = readDoc(db2, "config", "training") ?? {};
   const req = Math.round(Number(tr.required)) >= 1 ? Math.round(Number(tr.required)) : 40;
   const greq = tr.guardRequired && typeof tr.guardRequired === "object" ? tr.guardRequired : {};
@@ -28215,8 +28215,8 @@ function agencySnap(db2, gid) {
   const active = people.filter((p) => p.active && p.lgNumber);
   const need = (id) => { const n = Math.round(Number(greq[id])); return n >= 1 && n <= 1e3 ? n : req; };
   const bunits = active.filter((p) => /^B\d/i.test(p.lgNumber)).map((p) => { const id = String(p.lgNumber).toUpperCase(); return { id, pts: pts.get(id) ?? 0, req: need(id) }; }).sort((a, b) => a.id.localeCompare(b.id, void 0, { numeric: true }));
-  const lgs = active.filter((p) => !/^B\d/i.test(p.lgNumber)).map((p) => { const id = String(p.lgNumber).toUpperCase(); return { pts: pts.get(id) ?? 0, req: need(id) }; });
-  const training = { on: tr.enabled === true, week: ws, bunits, lg: { n: lgs.length, met: lgs.filter((x) => x.pts >= x.req).length, avg: lgs.length ? Math.round(lgs.reduce((s, x) => s + x.pts, 0) / lgs.length) : 0, req } };
+  const lgs = active.filter((p) => !/^B\d/i.test(p.lgNumber)).map((p) => { const id = String(p.lgNumber).toUpperCase(); return { id, pts: pts.get(id) ?? 0, req: need(id) }; }).sort((a, b) => a.id.localeCompare(b.id, void 0, { numeric: true }));
+  const training = { on: tr.enabled === true, week: ws, bunits, lg: { list: lgs, n: lgs.length, met: lgs.filter((x) => x.pts >= x.req).length, avg: lgs.length ? Math.round(lgs.reduce((s, x) => s + x.pts, 0) / lgs.length) : 0, req } };
   // Training Log today: who is working and has logged, on the Log schedule's days and times (null while training is off).
   let trainLog = null;
   if (tr.enabled === true && published && ov && ti >= 0) {
