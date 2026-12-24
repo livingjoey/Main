@@ -4194,7 +4194,7 @@ function wtFill(fid,lg){wtG=lg?{lg,pin:wtG?.pin}:null;let f=wtS.detail[fid]?.for
       if(!answers.length){err.textContent="Fill in at least one answer.";err.hidden=!1;return}
       let when=wtWhenVal(dlg),pay={id:wtG?.lg,form:f.id,key,formName:f.name,summary:sum.join(" · "),answers,...(dlg._wtFleet?.length?{fleet:dlg._wtFleet}:{}),...(when?{creationDateTime:new Date(when).toISOString()}:{})};
       if(f.lt){if(go.disabled)return;let h=go.innerHTML;go.disabled=!0;go.textContent="Sending…";try{await wtReq(`/store/watchtower/forms/${encodeURIComponent(f.id)}/responses`,"/public/watchtower/send",{method:"POST",body:JSON.stringify(pay)});dlg._ltSent=!0;close();X(`Sent to Watchtower: ${f.name}`)}catch(e){go.disabled=!1;go.innerHTML=h;err.textContent=e?.message||"Couldn't send. Try again.";err.hidden=!1}finally{wtG||wtLoadSends()}return}
-      wtAttest(dlg,async(pin,as)=>{try{await wtReq(`/store/watchtower/forms/${encodeURIComponent(f.id)}/responses`,"/public/watchtower/send",{method:"POST",body:JSON.stringify({...pay,attest:{agree:!0,pin,...(as?{as}:{})}})})}finally{wtG||wtLoadSends()}wtG&&(/squad/i.test(f.name)?dlClearDue():WT_CLEAN.test(f.name)?dlClearDue("clean"):wtIsStand(f)&&dlClearDue("stand"));close();X(`Sent to Watchtower: ${f.name}`)})}},!0)}
+      wtAttest(dlg,async(pin,as)=>{try{await wtReq(`/store/watchtower/forms/${encodeURIComponent(f.id)}/responses`,"/public/watchtower/send",{method:"POST",body:JSON.stringify({...pay,attest:{agree:!0,pin,...(as?{as}:{})}})})}finally{wtG||wtLoadSends()}wtG&&(/squad/i.test(f.name)?dlClearDue():WT_CLEAN.test(f.name)?dlClearDue("clean"):wtIsStand(f)&&dlClearDue("stand"));await window.wtbSent?.(dlg);close();X(`Sent to Watchtower: ${f.name}`)})}},!0)}
 /* Forms linked from the LT Checklist (Joey 2026-12-22): no signing. First window = the supervisor's name + the date; every other question as Watchtower has it. */
 function wtGroupLt(dlg,f,lg){let items=f.fields.flatMap(x=>x.items).filter(i=>i.submittable),
   nm=items.find(i=>i.type==="users"&&/\bname\b|lieutenant|\blt\b|supervisor|leader|completed|submitted/i.test(i.label)),dt=items.find(i=>i.type==="dateTime"&&/\bdate\b/i.test(i.label));
@@ -9052,14 +9052,10 @@ kick();
 .dialog.wtb .wt-ff .btn.wt-next.wt-wait{background:#f1f4f8;border:1.5px dashed #d7dee7;color:#a9b4c2;box-shadow:none;opacity:1;filter:none}
 .dialog.wtb .wt-ff .btn.wt-next.wt-pulse::after{border-color:rgba(11,35,70,.5)}
 .dialog.wtb .wt-ff .wt-go{border-radius:999px;min-height:46px}
-/* ===== Readiness Attestation (all forms): shield entrance, red title, PIN shield ===== */
-.wt-att.wtb-att .wt-attcard{position:relative;animation:wtbShield .95s cubic-bezier(.2,.9,.25,1.05) backwards,wtbGlow 1.5s ease-out .95s;transform-origin:50% 100%}
-@keyframes wtbShield{
-0%{clip-path:polygon(50% 0%,92% 9%,92% 50%,50% 94%,8% 50%,8% 9%);transform:translateY(70px) scale(.7) perspective(700px) rotateX(18deg);opacity:0}
-25%{opacity:1}
-62%{clip-path:polygon(50% 0%,92% 9%,92% 50%,50% 94%,8% 50%,8% 9%);transform:translateY(0) scale(.86)}
-86%{clip-path:polygon(50% 0,100% 0,100% 100%,50% 100%,0 100%,0 0);transform:scale(1.015)}
-100%{clip-path:polygon(50% 0,100% 0,100% 100%,50% 100%,0 100%,0 0);transform:none}}
+/* ===== Readiness Attestation (all forms): slides up under a silver glass sheen, red title, PIN shield, old-TV exit (Joey 2026-12-23) ===== */
+.wt-att.wtb-att .wt-attcard{position:relative;animation:wtbUp .5s cubic-bezier(.2,.9,.3,1) backwards,wtbGlow 1.5s ease-out .5s}
+@keyframes wtbUp{from{transform:translateY(100%)}}
+@media (min-width:761px){@keyframes wtbUp{from{transform:translateY(100vh)}}}
 @keyframes wtbGlow{0%{box-shadow:0 -10px 40px rgba(11,35,70,.25),0 0 0 0 rgba(236,241,247,0)}25%{box-shadow:0 -10px 40px rgba(11,35,70,.25),0 0 0 2px rgba(236,241,247,.95),0 0 26px 8px rgba(214,224,236,.85),0 0 60px 14px rgba(255,255,255,.45)}100%{box-shadow:0 -10px 40px rgba(11,35,70,.25),0 0 0 0 rgba(236,241,247,0)}}
 .wtb-metal{position:absolute;inset:0;border-radius:inherit;z-index:6;pointer-events:none;background:linear-gradient(105deg,rgba(255,255,255,0) 30%,rgba(255,255,255,.95) 50%,rgba(255,255,255,0) 70%) no-repeat,linear-gradient(160deg,#f4f6f9 0%,#c5cdd8 28%,#fff 44%,#a9b4c2 60%,#e6eaf0 78%,#b3bdca 100%);background-size:300% 100%,100% 100%;background-position:120% 0,0 0;animation:wtbMetal 1.7s ease-in both}
 @keyframes wtbMetal{0%{opacity:1;background-position:120% 0,0 0}50%{opacity:1}100%{opacity:0;background-position:-20% 0,0 0}}
@@ -9097,15 +9093,20 @@ kick();
 .wtb-frost{position:absolute;inset:0;border-radius:inherit;z-index:9;background:rgba(255,255,255,.55);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);opacity:0;pointer-events:none}
 .wtb-big{position:absolute;z-index:10;left:50%;top:50%;width:220px;height:255px;margin:-128px 0 0 -110px;pointer-events:none;opacity:0}
 .wtb-big svg{width:100%;height:100%;overflow:visible}
-.wtb-big .gr,.wtb-big .rd{opacity:0;transition:opacity .35s}
+.wtb-big .gr,.wtb-big .rd{opacity:0;transition:opacity .175s}
 .wtb-big.green .gr{opacity:1}.wtb-big.red .rd{opacity:1}
 .wtb-big .ck{stroke-dasharray:140;stroke-dashoffset:140}
-.wtb-big.green .ck{transition:stroke-dashoffset .45s ease-out .15s;stroke-dashoffset:0}
+.wtb-big.green .ck{transition:stroke-dashoffset .225s ease-out .075s;stroke-dashoffset:0}
 .wtb-big .gl{transform:translateX(-260px)}
-.wtb-big.scan .gl{transition:transform .9s ease;transform:translateX(260px)}
+.wtb-big.scan .gl{transition:transform .45s ease;transform:translateX(260px)}
 @keyframes wtbShake{0%,100%{translate:0}20%{translate:-10px}40%{translate:9px}60%{translate:-6px}80%{translate:4px}}
 .wtb-big.red svg{animation:wtbShake .45s ease}
 @media (prefers-reduced-motion:reduce){.wt-att.wtb-att .wt-attcard,.wtb-rim,.wtb-flare,.wt-att.wtb-att .wt-atthd b{animation:none}.wtb-metal{display:none}}
+/* after sending: the window squashes to a line like an old TV, the green slider stays, then flips away into a point */
+.wt-att.wtb-att.sending .wt-attbar{opacity:1;filter:none}
+.wtb-tvbar{position:absolute;z-index:30;perspective:500px;pointer-events:none}
+.wtb-tvw{position:absolute;inset:0;z-index:12;border-radius:inherit;background:linear-gradient(#e9fff2,#fff 45%,#d6f7e3);opacity:0;pointer-events:none}
+.wtb-tvdot{position:absolute;z-index:31;left:50%;top:50%;width:14px;height:14px;margin:-7px;border-radius:50%;background:#fff;box-shadow:0 0 10px 4px #bbf7d0,0 0 34px 12px rgba(34,197,94,.75);opacity:0;pointer-events:none}
 /* PIN drawer (Joey 2026-12-22): opens by itself at the end of the statement, leaves on the right PIN. Keys are .mp-kp, the Missing Person Age pad. */
 .wt-att.wtb-att .wt-attcard{transition:transform .32s cubic-bezier(.2,.9,.3,1)}
 .wt-att.wtb-att .wt-attpin{cursor:pointer}.wt-att.wtb-att .wt-attpin input{pointer-events:none}
@@ -9164,6 +9165,27 @@ function wiz(dlg){if(dlg._wtb)return;let form=$("form.wt-wiz",dlg),h2=$(".wt-fh 
   let later=()=>{q||(q=requestAnimationFrame(sync))};["input","change","click"].forEach(e=>dlg.addEventListener(e,()=>setTimeout(later,0),!0));
   new MutationObserver(later).observe(dlg,{subtree:!0,childList:!0,attributes:!0,attributeFilter:["class","hidden","data-sq","aria-pressed"]});sync()}
 /* ---------- attestation ---------- */
+/* Plays after a signed form is sent, just before its window closes. It must never throw or hang: the form is already sent, so an error here would read as "couldn't send". */
+window.wtbSent=async dlg=>{let ov=$(".wt-att",dlg),card=ov&&$(".wt-attcard",ov),sw=ov&&$(".wt-swipe",ov);if(!card||!sw||document.hidden||matchMedia("(prefers-reduced-motion: reduce)").matches)return;
+  try{await Promise.race([tvOff(dlg,ov,card,sw),new Promise(r=>setTimeout(r,2500))])}catch{}};
+async function tvOff(dlg,ov,card,sw){
+  let o=ov.getBoundingClientRect(),c=card.getBoundingClientRect(),b=sw.getBoundingClientRect(),cy=b.top+b.height/2,mv=`translateY(${o.top+o.height/2-cy}px)`,line=4/c.height,
+    run=(el,k,duration,easing="linear",delay=0)=>el.animate(k,{duration,easing,delay,fill:"forwards"}).finished.catch(()=>{});
+  let box=document.createElement("div");box.className="wtb-tvbar wt-hasswipe";box.style.cssText=`left:${b.left-o.left}px;top:${b.top-o.top}px;width:${b.width}px;height:${b.height}px`;
+  let bar=sw.cloneNode(!0);bar.classList.remove("wt-pulse");$(".wt-swdone",bar).textContent="✓ Sent";box.append(bar);
+  let white=document.createElement("div");white.className="wtb-tvw";card.append(white);let dot=document.createElement("div");dot.className="wtb-tvdot";ov.append(box,dot);
+  sw.style.visibility="hidden";ov.style.pointerEvents="none";card.style.transition="none";card.style.transformOrigin=`50% ${cy-c.top}px`;
+  await new Promise(r=>setTimeout(r,250));
+  let e="cubic-bezier(.6,0,.25,1)";run(white,[{opacity:0},{opacity:.25,offset:.45},{opacity:1}],460);
+  await Promise.all([run(card,[{transform:"none"},{transform:`${mv} scaleY(${line})`}],460,e),run(box,[{transform:"none"},{transform:mv}],460,e)]);
+  /* the form behind goes with it */
+  [...dlg.children].forEach(x=>x!==ov&&run(x,[{opacity:0}],500));run(dlg,[{backgroundColor:"transparent",backgroundImage:"none",borderColor:"transparent",boxShadow:"none"}],500);
+  let sc=dlg.parentElement&&$(":scope>.scrim",dlg.parentElement);sc&&run(sc,[{opacity:0}],760);
+  run(ov,[{backgroundColor:"rgba(11,35,70,0)",backdropFilter:"blur(0px)"}],760);
+  run(card,[{transform:`${mv} scale(1,${line})`},{transform:`${mv} scale(.01,${line})`}],400,"cubic-bezier(.45,0,.75,.6)").then(()=>card.style.visibility="hidden");
+  let glow=run(dot,[{opacity:0,transform:"scale(.3)"},{opacity:1,transform:"scale(1.15)",offset:.55},{opacity:0,transform:"scale(0)"}],420,"linear",380);
+  await run(bar,[{transform:"rotateX(0) scaleX(1)"},{transform:"rotateX(180deg) scaleX(.72)",offset:.4},{transform:"rotateX(360deg) scaleX(.3)",offset:.78},{transform:"rotateX(450deg) scaleX(.02)"}],520,"ease-in");
+  box.remove();await glow}
 const SHIELD='M110 6 200 40v78c0 65-39 109-90 130C59 227 20 183 20 118V40Z';
 function att(ov){if(ov._wtb)return;ov._wtb=1;ov.classList.add("wtb-att");let card=$(".wt-attcard",ov);if(!card)return;
   let band=document.createElement("div");band.className="wtb-band";card.prepend(band);
@@ -9182,8 +9204,8 @@ function att(ov){if(ov._wtb)return;ov._wtb=1;ov.classList.add("wtb-att");let car
 <path class="ck" d="M70 130 100 158 152 98" fill="none" stroke="#fff" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/></svg>`;card.append(frost,big);
   const red=matchMedia("(prefers-reduced-motion: reduce)").matches,wait=ms=>new Promise(r=>setTimeout(r,red?0:ms));
   let off=()=>{let c=card.getBoundingClientRect(),r=(ic||stl).getBoundingClientRect();return[r.left+r.width/2-(c.left+c.width/2),r.top+r.height/2-(c.top+c.height/2)]};
-  let grow=()=>{let[x,y]=off();frost.animate([{opacity:0},{opacity:1}],{duration:red?1:300,fill:"forwards"});big.animate([{opacity:1,transform:`translate(${x}px,${y}px) scale(.07)`},{opacity:1,transform:"translate(0,0) scale(1.06)",offset:.75},{opacity:1,transform:"none"}],{duration:red?1:600,easing:"cubic-bezier(.3,.8,.3,1)",fill:"forwards"});requestAnimationFrame(()=>big.classList.add("scan"))};
-  let shrink=()=>{let[x,y]=off();frost.animate([{opacity:1},{opacity:0}],{duration:red?1:380,fill:"forwards"});return big.animate([{opacity:1,transform:"none"},{opacity:0,transform:`translate(${x}px,${y}px) scale(.07)`}],{duration:red?1:480,easing:"cubic-bezier(.5,0,.7,.4)",fill:"forwards"}).finished.catch(()=>{}).then(()=>big.classList.remove("scan","green","red"))};
+  let grow=()=>{let[x,y]=off();frost.animate([{opacity:0},{opacity:1}],{duration:red?1:150,fill:"forwards"});big.animate([{opacity:1,transform:`translate(${x}px,${y}px) scale(.07)`},{opacity:1,transform:"translate(0,0) scale(1.06)",offset:.75},{opacity:1,transform:"none"}],{duration:red?1:300,easing:"cubic-bezier(.3,.8,.3,1)",fill:"forwards"});requestAnimationFrame(()=>big.classList.add("scan"))};
+  let shrink=()=>{let[x,y]=off();frost.animate([{opacity:1},{opacity:0}],{duration:red?1:190,fill:"forwards"});return big.animate([{opacity:1,transform:"none"},{opacity:0,transform:`translate(${x}px,${y}px) scale(.07)`}],{duration:red?1:240,easing:"cubic-bezier(.5,0,.7,.4)",fill:"forwards"}).finished.catch(()=>{}).then(()=>big.classList.remove("scan","green","red"))};
   /* PIN drawer: types into the PIN box, so everything that listens to that box keeps working */
   let pad=null,padBusy=!1,padLive=0;pin.readOnly=!0;pin.setAttribute("inputmode","none");
   let who=()=>String(asin?asin.value:$(".wt-attwho b",ov)?.textContent||"").trim().toUpperCase(),
@@ -9204,8 +9226,8 @@ function att(ov){if(ov._wtb)return;ov._wtb=1;ov.classList.add("wtb-att");let car
     let res="skip";try{let w=String($('.wt-attwho b',ov)?.textContent||id).trim().toUpperCase()||id;if(w){let r=await fetch(`/public/pin?id=${encodeURIComponent(w)}`,{credentials:"omit",headers:{"x-requested-with":"bps","x-guard-id":w,"x-access-pin":p}});res=r.ok?"ok":r.status===401?"bad":"skip";res==="bad"&&(why=(await r.json().catch(()=>null))?.error||"")}}catch{res==="bad"||(res="skip")}
     pad?.classList.remove("chk");if(my!==run)return;
     if(res==="bad"){navigator.vibrate?.([30,40,30]);pad?.classList.add("no");padSay(!why||/not right/i.test(why)?"That PIN is not right. Try again.":why);await new Promise(r=>setTimeout(r,650));pad?.classList.remove("no");pin.value="";paint();padPaint();return}
-    pad?.classList.add("yes");await wait(260);await padClose();if(my!==run)return;grow();await wait(750);if(my!==run)return shrink();
-    big.classList.add("green");navigator.vibrate?.(12);await wait(900);if(my!==run)return shrink();await shrink();ok=!0;ov.classList.add("wtb-ok");bar.classList.remove("wtb-hold");$("em",sp).textContent=res==="ok"?"✓ Verified":"✓ PIN entered"}
+    pad?.classList.add("yes");await wait(260);await padClose();if(my!==run)return;grow();await wait(375);if(my!==run)return shrink();
+    big.classList.add("green");navigator.vibrate?.(12);await wait(450);if(my!==run)return shrink();await shrink();ok=!0;ov.classList.add("wtb-ok");bar.classList.remove("wtb-hold");$("em",sp).textContent=res==="ok"?"✓ Verified":"✓ PIN entered"}
   pin.addEventListener("input",()=>{paint();padPaint();if(ok||run){ok=!1;ov.classList.remove("wtb-ok");bar.classList.add("wtb-hold");run++}if(/^\d{4}$/.test(pin.value.trim())&&(!asin||asin.value.trim()))verify()});
   asin&&asin.addEventListener("input",()=>{pin.value="";paint();padPaint();run++;ok&&(ok=!1,ov.classList.remove("wtb-ok"),bar.classList.add("wtb-hold"))});
   asin&&asin.addEventListener("change",padOpen);
