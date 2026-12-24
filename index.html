@@ -4223,9 +4223,9 @@ function wtGroupLt(dlg,f,lg){let items=f.fields.flatMap(x=>x.items).filter(i=>i.
     /* a select's change would jump to the next window, so only the name card is told */
     (c||nb).dispatchEvent(new Event("change",{bubbles:!0}))}).catch(()=>{})}
 /* Called by the LT Checklist. Resolves once the form is open; closed(sent) runs when its window goes away. */
-window.wtLtOpen=async(item,lg,closed)=>{wtG={lg,pin:$i()};let d=await wtReq("",`/public/watchtower/form?${wtQ({form:"lt-"+item})}`),m=D("#modal");
+window.wtLtOpen=async(item,lg,closed,have)=>{wtG={lg,pin:$i()};let d=await wtReq("",`/public/watchtower/form?${wtQ({form:"lt-"+item})}`),m=D("#modal");
   /* the Mote report has its own pages (window.moteOpen, near the end of this file); false = the form in Watchtower no longer looks like it */
-  if(item==="mote"&&window.moteOpen&&await window.moteOpen({form:d.form,lg,me:()=>wtReq("",`/public/watchtower/me?${wtQ({form:d.form.id})}`),opts:id=>wtItemOpts(d.form.id,id),send:pay=>wtReq("","/public/watchtower/send",{method:"POST",body:JSON.stringify(pay)}),toast:X,closed}))return;
+  if(item==="mote"&&window.moteOpen&&await window.moteOpen({form:d.form,lg,me:()=>wtReq("",`/public/watchtower/me?${wtQ({form:d.form.id})}`),opts:id=>wtItemOpts(d.form.id,id),send:pay=>wtReq("","/public/watchtower/send",{method:"POST",body:JSON.stringify(pay)}),toast:X,closed,have}))return;
   /* the leadership updates too (window.leadOpen); its staffing page reads the day's schedule with the daily changes applied */
   if(item==="ltlog"&&window.leadOpen&&await window.leadOpen({form:d.form,lg,me:()=>wtReq("",`/public/watchtower/me?${wtQ({form:d.form.id})}`),opts:id=>wtItemOpts(d.form.id,id),staffing:date=>wtReq("",`/public/ltcheck/staffing?${wtQ({date})}`),send:pay=>wtReq("","/public/watchtower/send",{method:"POST",body:JSON.stringify(pay)}),toast:X,closed}))return;
   wtS.detail[d.form.id]={form:d.form};wtFill(d.form.id,lg);
@@ -11146,6 +11146,9 @@ function save(path,body,key){
     try{const d=await api(path,body);if(S.lg===lg)S.d=d}catch(e){if(S.lg===lg){S.err=e.message;again=e.status===409}}
     if(S.lg!==lg)return;S.n++;S.at=Date.now();S.busy.delete(key);
     if(again){const m=S.err;await refresh();S.err=m}paint();draw()})}
+/* a form per beach: which ones are in while the item isn't checked yet */
+const partL=(d,i)=>{const p=i.beaches&&!d.items[i.id]&&d.parts?.[i.id];if(!p?.length)return"";const n=p.map(x=>i.beaches.find(b=>b[0]===x.beach)?.[1].replace(/ Beach$/,"")).filter(Boolean),u=p.length-n.length;
+  return`<small class="fs">${p.length} of ${i.beaches.length} sent: ${[...n,...u?[`${u} without a beach name`]:[]].join(", ")}</small>`};
 const cnt=d=>d.list.filter(i=>d.items[i.id]).length;
 function paint(){
   const r=row();if(!r)return;let b=r.querySelector(".lt-b");
@@ -11164,7 +11167,7 @@ function draw(){
   if(k!=null){const e=S.ov.querySelector(`[data-k="${k}"]`);(e&&!e.disabled?e:S.ov.querySelector("[data-x]")).focus({preventScroll:true})}}
 function listH(){
   const d=S.d,n=d?cnt(d):0,t=d?d.list.length:0,dn=d?.done,sv=S.busy.has("*");
-  return`<div class="lt-s${dn?" done":""}" role="dialog" aria-modal="true" aria-label="LT Checklist"><div class="lt-h"><i>${dn?ok(24,2.6):list(23)}</i><div><h3>LT Checklist</h3><span>${d?`${D(d.day,{weekday:"long",...MD})} · ${n} of ${t} checked`:"Today"}</span></div><button type="button" class="lt-c" data-x data-k="x" aria-label="Close">${X(18)}</button></div>${!d?S.err?err():'<p class="lt-m">Loading…</p>':`<div class="lt-bar"><i style="width:${n/t*100}%"></i></div><div class="lt-l">${d.list.map(({id,label,form,call})=>{const c=d.items[id],b=S.busy.has(id),fo=form&&!c&&!b&&!dn,r=`<button type="button" class="lt-r${c?" k":""}${b?" busy":""}" data-i="${id}" data-k="${id}" role="checkbox" aria-checked="${!!c}"${dn||c?.src?" disabled":""}><i>${c?ok(17,3.2):""}</i><span>${esc(label)}${src(c)}${!call?"":b?'<small class="fs w">Saving…</small>':!c?"":S.ask===id?'<small class="fs q">Tap again to uncheck</small>':`<small class="fs w">${by(c)} ${tm(c)}</small>`}</span>${call?"":b?"<em>Saving…</em>":c?S.ask===id?'<em class="q">Tap again<br>to uncheck</em>':`<em>${by(c)}<br>${tm(c)}</em>`:""}</button>`;return fo?`<div class="lt-rw">${r}<button type="button" class="lt-fo" data-f="${id}" data-k="f-${id}" aria-label="Fill out the form for ${esc(label)}"${S.open?" disabled":""}>${S.open===id?"Opening…":`Fill out ${chev(0)}`}</button></div>`:call?`<div class="lt-rw">${r}<button type="button" class="lt-fo lt-cb" data-call data-k="call">${RAD}Call on</button></div>`:r}).join("")}</div>${dn?`<div class="lt-dn">${ok(24,2.6)}<div>Done for today<small>Marked by ${esc(dn.by)} at ${T(dn.at)}</small></div><button type="button" data-u data-k="u"${sv?" disabled":""}>Undo</button></div>`:""}${err()}${dn&&!d.captain?"":`<div class="lt-ft">${d.captain?`<button type="button" class="lt-log" data-log data-k="log">${HIST}Log</button>`:""}${dn?"":`<button type="button" class="lt-go" data-go data-k="go"${n<t||sv||S.busy.size?" disabled":""}>${sv?"Saving…":"Done"}</button>`}</div>`}`}</div>`}
+  return`<div class="lt-s${dn?" done":""}" role="dialog" aria-modal="true" aria-label="LT Checklist"><div class="lt-h"><i>${dn?ok(24,2.6):list(23)}</i><div><h3>LT Checklist</h3><span>${d?`${D(d.day,{weekday:"long",...MD})} · ${n} of ${t} checked`:"Today"}</span></div><button type="button" class="lt-c" data-x data-k="x" aria-label="Close">${X(18)}</button></div>${!d?S.err?err():'<p class="lt-m">Loading…</p>':`<div class="lt-bar"><i style="width:${n/t*100}%"></i></div><div class="lt-l">${d.list.map(it=>{const{id,label,form,call}=it,c=d.items[id],b=S.busy.has(id),fo=form&&!c&&!b&&!dn,r=`<button type="button" class="lt-r${c?" k":""}${b?" busy":""}" data-i="${id}" data-k="${id}" role="checkbox" aria-checked="${!!c}"${dn||c?.src?" disabled":""}><i>${c?ok(17,3.2):""}</i><span>${esc(label)}${src(c)}${partL(d,it)}${!call?"":b?'<small class="fs w">Saving…</small>':!c?"":S.ask===id?'<small class="fs q">Tap again to uncheck</small>':`<small class="fs w">${by(c)} ${tm(c)}</small>`}</span>${call?"":b?"<em>Saving…</em>":c?S.ask===id?'<em class="q">Tap again<br>to uncheck</em>':`<em>${by(c)}<br>${tm(c)}</em>`:""}</button>`;return fo?`<div class="lt-rw">${r}<button type="button" class="lt-fo" data-f="${id}" data-k="f-${id}" aria-label="Fill out the form for ${esc(label)}"${S.open?" disabled":""}>${S.open===id?"Opening…":`Fill out ${chev(0)}`}</button></div>`:call?`<div class="lt-rw">${r}<button type="button" class="lt-fo lt-cb" data-call data-k="call">${RAD}Call on</button></div>`:r}).join("")}</div>${dn?`<div class="lt-dn">${ok(24,2.6)}<div>Done for today<small>Marked by ${esc(dn.by)} at ${T(dn.at)}</small></div><button type="button" data-u data-k="u"${sv?" disabled":""}>Undo</button></div>`:""}${err()}${dn&&!d.captain?"":`<div class="lt-ft">${d.captain?`<button type="button" class="lt-log" data-log data-k="log">${HIST}Log</button>`:""}${dn?"":`<button type="button" class="lt-go" data-go data-k="go"${n<t||sv||S.busy.size?" disabled":""}>${sv?"Saving…":"Done"}</button>`}</div>`}`}</div>`}
 /* ---------- weekly log (Captain Privileges) ---------- */
 async function openLog(week){
   const w=S.log={want:week||"",d:null};S.view="log";S.err="";draw();
@@ -11177,12 +11180,12 @@ function logH(){
   // before the checklist existed / still to come: nothing to show, not "missed"
   const kind=d=>!g.first||d.day<g.first||d.day>g.today?"fu":d.done?"ok":d.day===g.today?"to":"mi";
   const nav=`<div class="lt-wk"><button type="button" class="lt-c" data-w="${shift(g.week,-7)}" data-k="prev" aria-label="Week before"${g.older?"":" disabled"}>${chev(1)}</button><b>${D(g.week,MD)} – ${D(shift(g.week,6),MD)}</b><button type="button" class="lt-c" data-w="${shift(g.week,7)}" data-k="next" aria-label="Next week"${g.current?" disabled":""}>${chev(0)}</button></div>`;
-  const rl=(d,id,c)=>c?.src&&g.items.find(i=>i.id===id)?.report?`<button type="button" class="lt-rl" data-r="${d.day}" data-ri="${id}" data-k="r-${d.day}-${id}">See report ${chev(0)}</button>`:"";
+  const rl=(d,id,c)=>(c?.src||!c&&d.parts?.[id]?.length)&&g.items.find(i=>i.id===id)?.report?`<button type="button" class="lt-rl" data-r="${d.day}" data-ri="${id}" data-k="r-${d.day}-${id}">See report ${chev(0)}</button>`:"";
   const s=g.days.find(d=>d.day===S.sel)||g.days[0],sk=kind(s),wd=d=>D(d,{weekday:"short"}).toUpperCase();
   const strip=`<div class="lt-ds">${g.days.map(d=>{const k=kind(d),n=num(d);return`<button type="button" class="${k}${d===s?" on":""}" data-s="${d.day}" data-k="${d.day}" aria-pressed="${d===s}" aria-label="${D(d.day,{weekday:"long",...MD})}${k==="fu"?"":k==="ok"?", done":`, ${n} of ${N} checked`}"><small>${wd(d.day)}</small><b>${+d.day.slice(8)}</b><i>${k==="fu"?"":k==="ok"?ok(15):`${n}/${N}`}</i></button>`}).join("")}</div>`;
-  const rows=`<div class="lt-l">${g.items.map(({id,label})=>{const c=s.items[id],m=!c&&(sk==="mi"||sk==="ok");return`<div class="lt-r${c?" k":m?" ms":""}"><i>${c?ok(17,3.2):m?X(14):""}</i><span>${esc(label)}${src(c)}${rl(s,id,c)}</span>${c?`<em>${by(c)}<br>${tm(c)}</em>`:m?"<em><b>Missed</b></em>":""}</div>`}).join("")}</div>`,left=N-num(s);
+  const rows=`<div class="lt-l">${g.items.map(it=>{const{id,label}=it,c=s.items[id],m=!c&&(sk==="mi"||sk==="ok");return`<div class="lt-r${c?" k":m?" ms":""}"><i>${c?ok(17,3.2):m?X(14):""}</i><span>${esc(label)}${src(c)}${partL(s,it)}${rl(s,id,c)}</span>${c?`<em>${by(c)}<br>${tm(c)}</em>`:m?"<em><b>Missed</b></em>":""}</div>`}).join("")}</div>`,left=N-num(s);
   const foot=s.done?`<div class="lt-dn">${ok(24,2.6)}<div>Marked done<small>${esc(s.done.by)} at ${T(s.done.at)}</small></div></div>`:sk==="mi"?`<div class="lt-dn no">${X(20)}<div>Never marked done<small>${left?`${left} ${left===1?"item was":"items were"} missed`:"Every item was checked"}</small></div></div>`:"";
-  const td=(d,c,no,id)=>{const k=kind(d);return c?`<td class="y">${by(c)}<small>${tm(c)}</small>${id?rl(d,id,c):""}</td>`:k==="mi"||k==="ok"?`<td class="m"><b>${no}</b></td>`:`<td${d.day===g.today?' class="t"':""}></td>`};
+  const td=(d,c,no,id)=>{const k=kind(d),pn=id&&!c&&d.parts?.[id]?.length,pt=pn?`<small>${pn} of 3 sent</small>${rl(d,id,c)}`:"";return c?`<td class="y">${by(c)}<small>${tm(c)}</small>${id?rl(d,id,c):""}</td>`:k==="mi"||k==="ok"?`<td class="m"><b>${no}</b>${pt}</td>`:`<td${d.day===g.today?' class="t"':""}>${pt}</td>`};
   const grid=`<table class="lt-t"><tr><td style="background:none"></td>${g.days.map(d=>`<th scope="col"${d.day===g.today?' class="t"':""}>${wd(d.day)}<small>${+d.day.slice(5,7)}/${+d.day.slice(8)}</small></th>`).join("")}</tr>${g.items.map(i=>`<tr><th scope="row">${esc(i.label)}</th>${g.days.map(d=>td(d,d.items[i.id],"Missed",i.id)).join("")}</tr>`).join("")}<tr><th scope="row"><b>Marked done</b></th>${g.days.map(d=>td(d,d.done,"Not done")).join("")}</tr></table>`;
   return w(`${nav}<div class="lt-ph">${strip}${rows}${foot}</div>${grid}`)}
 /* ---------- one day's report, from the weekly log ---------- */
@@ -11191,7 +11194,7 @@ async function openRep(day,item){
   try{const d=await api(`/report?item=${item}&day=${day}`);if(S.rep!==w)return;w.d=d}catch(e){if(S.rep!==w)return;S.err=e.message}draw()}
 function repH(){
   const r=S.rep,d=r.d,ans=a=>a.date?new Date(a.a).toLocaleString("en-US",{...MD,hour:"numeric",minute:"2-digit",timeZone:"America/New_York"}):a.a.replace(/\bIntnese\b/g,"Intense").replace(/macroalge\b/g,"macroalgae");
-  return`<div class="lt-s" role="dialog" aria-modal="true" aria-label="Report"><div class="lt-h"><button type="button" class="lt-c" data-rb data-k="rb" aria-label="Back to the weekly log">${chev(1)}</button><div><h3>${esc(S.log.d.items.find(i=>i.id===r.item)?.label)}</h3><span>${D(r.day,{weekday:"long",...MD})}</span></div><button type="button" class="lt-c" data-x data-k="x" aria-label="Close">${X(18)}</button></div>${!d?S.err?`${err()}<div class="lt-ft"><button type="button" class="lt-log" data-r="${r.day}" data-ri="${r.item}" data-k="again">Try again</button></div>`:'<p class="lt-m">Loading…</p>':d.reports.map(p=>`<div class="lt-rp"><b>${esc(p.by)}</b>${p.at?` at ${T(p.at)}`:""} · ${p.src==="wt"?"Done in Watchtower":"Sent from the hub"}</div>${p.answers.length?`<dl class="lt-qa">${p.answers.map(a=>`<div><dt>${esc(a.q)}</dt><dd>${esc(ans(a))}</dd></div>`).join("")}</dl>`:'<p class="lt-m">The answers aren\'t here yet. Open it in Watchtower.</p>'}`).join("")||'<p class="lt-m">No report found for this day.</p>'}</div>`}
+  return`<div class="lt-s" role="dialog" aria-modal="true" aria-label="Report"><div class="lt-h"><button type="button" class="lt-c" data-rb data-k="rb" aria-label="Back to the weekly log">${chev(1)}</button><div><h3>${esc(S.log.d.items.find(i=>i.id===r.item)?.label)}</h3><span>${D(r.day,{weekday:"long",...MD})}</span></div><button type="button" class="lt-c" data-x data-k="x" aria-label="Close">${X(18)}</button></div>${!d?S.err?`${err()}<div class="lt-ft"><button type="button" class="lt-log" data-r="${r.day}" data-ri="${r.item}" data-k="again">Try again</button></div>`:'<p class="lt-m">Loading…</p>':d.reports.map(p=>`<div class="lt-rp">${p.beach?`<b>${esc(p.beach)}</b> · `:""}<b>${esc(p.by)}</b>${p.at?` at ${T(p.at)}`:""} · ${p.src==="wt"?"Done in Watchtower":"Sent from the hub"}</div>${p.answers.length?`<dl class="lt-qa">${p.answers.map(a=>`<div><dt>${esc(a.q)}</dt><dd>${esc(ans(a))}</dd></div>`).join("")}</dl>`:'<p class="lt-m">The answers aren\'t here yet. Open it in Watchtower.</p>'}`).join("")||'<p class="lt-m">No report found for this day.</p>'}</div>`}
 /* ---------- Call on: today's stands, squads, vessels and Beach units, to read to ECC ---------- */
 const RAD=I('<path d="M8 8V2.500M6.500 8h11v12a1.500 1.500 0 0 1-1.500 1.500H8A1.500 1.500 0 0 1 6.500 20zM9.500 11.500h5v3h-5zM10 18h.01M14 18h.01"/>',17),CPY=I('<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4V4h11v1"/>');
 async function loadCall(){
@@ -11218,7 +11221,7 @@ let askT=0;
 /* the form opens over the page, and the checklist comes back when it closes, sent or not */
 async function fill(id){
   if(S.open)return;S.open=id;S.err="";S.ask="";draw();const o=S.ov,lg=S.lg,back=S.back;
-  try{await window.wtLtOpen(id,lg,()=>{if(lgNow()===lg&&!S.ov&&row()){open();S.back=back}});S.open="";if(S.ov===o){shut();document.querySelector("#modal .icon-btn[data-close]")?.focus({preventScroll:true})}}
+  try{await window.wtLtOpen(id,lg,()=>{if(lgNow()===lg&&!S.ov&&row()){open();S.back=back}},S.d?.parts?.[id]);S.open="";if(S.ov===o){shut();document.querySelector("#modal .icon-btn[data-close]")?.focus({preventScroll:true})}}
   catch(e){S.open="";S.err=e?.message||"Couldn't open the form. Try again.";draw()}}
 function click(e){
   const b=e.target.closest("button");if(!b||b.disabled)return;const x=b.dataset,d=S.d;
@@ -11252,8 +11255,6 @@ let q=0;new MutationObserver(()=>{if(q)return;q=requestAnimationFrame(()=>{q=0;c
 .mt-x,.mt-bk{width:46px;height:46px;border-radius:50%;border:1.5px solid #d3dbe5;background:#fff;display:grid;place-items:center;padding:0;flex:none}
 .mt-p{padding:10px 16px 12px;flex:none}.mt-p span{display:block;font-size:13px;font-weight:700;color:#56657a;margin-bottom:7px}.mt-p div{height:6px;border-radius:9px;background:#e2e8f0;overflow:hidden}.mt-p i{display:block;height:100%;border-radius:9px;background:#f0703a;transition:width .25s}
 .mt-b{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:4px 16px 16px;display:flex;flex-direction:column;gap:8px}.mt-b>*{flex:none}
-.mt-q{font:700 22px/1.25 Montserrat,sans-serif;margin:16px 4px 8px}
-.mt-pill{display:flex;align-items:center;justify-content:center;width:100%;min-height:120px;margin-bottom:6px;padding:0 60px;border-radius:999px;border:2px solid #0a5c8f;background:#e6f0f7;font:700 23px/1.2 Montserrat,sans-serif!important;position:relative}.mt-pill svg{position:absolute;right:30px}.mt-ov .mt-pill.on{background:#0a5c8f;color:#fff}
 .mt-c{--h:#0a5c8f;--b:#e4f0f8;--e:#a5cbe3;min-width:0;margin:0;border:1px solid var(--e);border-radius:16px;background:#fbfcfe;padding:7px 12px 7px}
 .mt-c.ok{background:var(--b)}.mt-c.sub{border-left:5px solid var(--h)}
 .mt-c.gr{--h:#0b2346;--b:#e9f6ec;--e:#a9d9b5}.mt-c.gr:not(.ok){--e:#dbe3ec}.mt-c.al{--h:#0f766e;--b:#e2f4f1;--e:#8fcfc4}.mt-c.db{--h:#95560f;--b:#fbf1df;--e:#e3c78f}.mt-c.ir{--h:#a8283f;--b:#fcebee;--e:#ecb9c2}.mt-c.je{--h:#6a3fa0;--b:#f1eafa;--e:#cdb8e6}.mt-c.sk{--h:#46607c;--b:#edf1f6;--e:#b9c7d6}.mt-c.hz{--h:#b34708;--b:#fdf0e4;--e:#f0c49c}.mt-c.no{--h:#33475f;--b:#eef2f7;--e:#c3ccd7}
@@ -11265,13 +11266,10 @@ let q=0;new MutationObserver(()=>{if(q)return;q=requestAnimationFrame(()=>{q=0;c
 .mt-o{width:100%;min-height:46px;margin-top:6px;border-radius:12px;border:1.5px solid #c3ccd7;background:#fff;font-weight:700;font-size:14px}
 .mt-in{display:block;width:100%;min-height:46px;margin-top:6px;border-radius:12px;border:1.5px solid #8a9db2;background:#fff;color:#0b2346;padding:10px 14px;font-size:16px;font-weight:600;line-height:1.4}.mt-in:focus,.mt-n:focus{outline:0;border-color:#0a5c8f;box-shadow:0 0 0 3px #cfe3f2}.mt-in::placeholder{color:#5b6b80;font-weight:500}textarea.mt-in{min-height:112px;font-weight:500;resize:none}
 .mt-ov .mt-g+.mt-in,.mt-ov .mt-o{margin-top:6px}
-.mt-s{display:flex;align-items:center;gap:10px}.mt-s b{flex:1;font:700 17px Montserrat,sans-serif}
 .mt-n{width:84px;height:44px;padding:0 6px;border:1.5px solid #8a9db2;border-radius:11px;background:#fff;text-align:center;font:700 21px Montserrat,sans-serif!important;color:#0b2346}
-.mt-m{height:44px;padding:0 14px;border-radius:999px;border:1.5px solid #0a5c8f;background:#e6f0f7;font-weight:700;font-size:14px}.mt-ov .mt-m{color:#0a5c8f}.mt-ov .mt-m.on{background:#0a5c8f;color:#fff}
 .mt-r{-webkit-appearance:none;appearance:none;display:block;width:100%;height:44px;margin:0!important;padding:0;background:none;border:0;touch-action:pan-y;cursor:pointer}
 .mt-r::-webkit-slider-runnable-track{height:10px;border-radius:9px;background:linear-gradient(90deg,#0a5c8f var(--p),#d3dce6 var(--p))}.mt-r::-moz-range-track{height:10px;border-radius:9px;background:linear-gradient(90deg,#0a5c8f var(--p),#d3dce6 var(--p))}
 .mt-r::-webkit-slider-thumb{-webkit-appearance:none;width:34px;height:34px;margin-top:-12px;border-radius:50%;background:#fff;border:3px solid #0a5c8f;box-shadow:0 3px 9px rgba(9,22,42,.25)}.mt-r::-moz-range-thumb{width:34px;height:34px;box-sizing:border-box;border-radius:50%;background:#fff;border:3px solid #0a5c8f;box-shadow:0 3px 9px rgba(9,22,42,.25)}
-.mt-l{position:relative;height:17px;margin:-3px 17px 0}.mt-l span{position:absolute;transform:translateX(-50%);font-size:13px;font-weight:600;color:#4a5a70}
 .mt-v{--h:#0a5c8f;border:1px solid #dbe3ec;border-left:5px solid var(--h);border-radius:14px;padding:4px 12px 9px}.mt-v h3{display:flex;align-items:center;margin:0;font:700 14.5px Montserrat,sans-serif;color:var(--h)}.mt-v h3 button{margin:0 -8px 0 auto;min-height:40px;padding:0 8px;border:0;background:none;font-weight:700;font-size:14.5px;color:#0a5c8f}
 .mt-v dl{display:grid;grid-template-columns:1fr 1fr;gap:5px 14px;margin:0}.mt-v dl div{min-width:0}.mt-v .w{grid-column:1/-1}.mt-v dt{font-size:13px;line-height:1.25;color:#4a5a70}.mt-v dd{margin:0;font-weight:600;font-size:14.5px;line-height:1.3;overflow-wrap:anywhere;white-space:pre-line}
 .mt-e{margin:0;padding:0 16px 10px;color:#b91c1c;font-weight:600;font-size:14.5px;flex:none}
@@ -11279,7 +11277,14 @@ let q=0;new MutationObserver(()=>{if(q)return;q=requestAnimationFrame(()=>{q=0;c
 .mt-nx{flex:1;min-height:52px;border-radius:999px;border:0;background:#0b2346;font-weight:700;font-size:16px;display:flex;align-items:center;justify-content:center;gap:9px}.mt-ov .mt-nx{color:#fff}.mt-ov .mt-nx:disabled{background:#eef2f6;color:#5b6b80;border:1.5px dashed #a9b8c8;cursor:default}
 .mt-ov .mt-nx.send{background:linear-gradient(180deg,#dcebff,#bfd9fb);border:1.5px solid #8db8ee;color:#1743b8}
 .mt-in2{animation:mtIn .22s ease-out}@keyframes mtIn{from{opacity:0;transform:translateY(-8px)}}
-@media (max-width:374px){.mt-b,.mt-f,.mt-p{padding-left:10px;padding-right:10px}.mt-c{padding-left:8px;padding-right:8px}.mt-g{gap:4px}.mt-g button{font-size:12.5px;padding:6px 0}.mt-g.big button{font-size:13.5px}}
+/* three beaches: one line per beach in an opened question, and the send list */
+.mt-ov [hidden]{display:none}.mt-ov .mq-d{margin:-8px -8px -6px auto;min-height:44px;padding:0 8px;border:0;background:none;color:#0a5c8f;font:700 14.5px 'Public Sans',sans-serif;text-decoration:underline;text-underline-offset:3px}
+.mq-a{display:flex;align-items:center;gap:4px;margin:6px 0 1px;font-size:13px;font-weight:600;color:#4a5a70}.mq-a.y{color:#14602c;font-weight:700}
+.mq-r{display:grid;grid-template-columns:62px minmax(0,1fr);gap:4px;align-items:center;margin-bottom:5px}.mq-r>b{font-size:13.5px}.mq-r .mt-g{gap:4px}.mq-r .mt-g button{min-height:54px;font-size:12px;border-radius:10px;gap:2px;padding:3px 0}.mq-r .mt-g svg{height:20px;width:auto}.mq-r.w{grid-template-columns:minmax(0,1fr);border-top:1.5px solid var(--e);padding-top:7px;margin-bottom:7px}.mq-r.w .mt-g button{font-size:13px}.mq-r.w textarea.mt-in{min-height:64px;margin-top:0}
+.mq-n{display:grid;grid-template-columns:66px 1fr 70px;gap:8px;align-items:center;height:50px}.mq-n b{font-size:14px}.mq-n .mt-n{width:70px;font-size:18px!important}
+.mq-b{display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;border:1.5px solid #c3ccd7;border-radius:16px;padding:12px 14px 4px}.mq-b>div{flex:1;min-width:0}.mq-b>div b{display:block;font:700 17px/1.3 Montserrat,sans-serif}.mq-b small{display:block;font-size:13.5px;line-height:1.35;font-weight:600;color:#4a5a70}.mq-b em{font-style:normal;font-weight:700;font-size:14.5px;display:flex;gap:4px;align-items:center;color:#14602c}.mq-b.dn{background:#e9f6ec;border-color:#a9d9b5;padding-bottom:12px}.mq-b.bad{background:#fdeeee;border-color:#e8a5a5}.mq-b.bad small{color:#a01818}.mq-b>button{min-height:46px;padding:0 16px;border-radius:99px;border:0;background:#0b2346;font-weight:700;font-size:14.5px}.mt-ov .mq-b>button{color:#fff}
+.mq-b details{flex:1 0 100%}.mq-b summary{min-height:44px;display:flex;align-items:center;font-weight:700;font-size:14px;color:#0a5c8f;cursor:pointer}.mq-b h4{display:flex;align-items:center;justify-content:space-between;margin:0;border-top:1px solid #dbe3ec;font:700 14px Montserrat,sans-serif}.mq-b h4 button{min-height:44px;border:0;background:none;padding:0 4px 0 16px;font:700 14px 'Public Sans',sans-serif}.mt-ov .mq-b h4 button{color:#0a5c8f}.mq-b dl .w{grid-column:1/-1}.mq-b dl{margin:0;padding:0 0 8px;display:grid;grid-template-columns:1fr 1fr;gap:6px 14px}.mq-b dt{font-size:13px;color:#4a5a70}.mq-b dd{margin:0;font-size:14.5px;font-weight:600;overflow-wrap:anywhere;white-space:pre-line}
+@media (max-width:374px){.mq-r{grid-template-columns:56px minmax(0,1fr)}.mt-ov .mq-r .mt-g button{font-size:11px}.mt-ov .mq-r.w .mt-g button{font-size:12.5px}.mt-b,.mt-f,.mt-p{padding-left:10px;padding-right:10px}.mt-c{padding-left:8px;padding-right:8px}.mt-g{gap:4px}.mt-g button{font-size:12.5px;padding:6px 0}.mt-g.big button{font-size:13.5px}}
 @media (min-width:700px){.mt-ov{align-items:center;padding:20px;background:rgba(9,22,42,.5)}.mt-d{width:560px;height:min(860px,100%);border-radius:22px}}
 @media (prefers-reduced-motion:reduce){.mt-in2{animation:none}.mt-p i{transition:none}}
 /* a report opened from the weekly log */
@@ -11294,7 +11299,7 @@ let q=0;new MutationObserver(()=>{if(q)return;q=requestAnimationFrame(()=>{q=0;c
 (()=>{
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const I=(b,w=18,s=2)=>`<svg width="${w}" height="${w}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${s}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${b}</svg>`;
-const OK=I('<path d="M5 12.5l4.5 4.5L19 7.5"/>',28,3),X=I('<path d="M6 6l12 12M18 6L6 18"/>'),BACK=I('<path d="M15 5l-7 7 7 7"/>',20,2.4),FWD=I('<path d="M5 5l7 7-7 7M13 5l7 7-7 7"/>',20,2.4),TOWER=I('<path d="M7 3h10v6H7zM6 9h12M8.5 9L7 21M15.5 9L17 21M8 14h8M7.5 18h9"/>');
+const X=I('<path d="M6 6l12 12M18 6L6 18"/>'),BACK=I('<path d="M15 5l-7 7 7 7"/>',20,2.4),FWD=I('<path d="M5 5l7 7-7 7M13 5l7 7-7 7"/>',20,2.4),TOWER=I('<path d="M7 3h10v6H7zM6 9h12M8.5 9L7 21M15.5 9L17 21M8 14h8M7.5 18h9"/>'),CHK=I('<path d="M5 12.5l4.5 4.5L19 7.5"/>',15,3.4);
 /* ---------- icons ---------- */
 const J=b=>`<svg width="28" height="26" viewBox="0 0 28 26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${b}</svg>`;
 const at=(x,y,k,b)=>`<g transform="translate(${x} ${y}) scale(${k})" stroke-width="${2/k}">${b}</g>`;
@@ -11313,7 +11318,8 @@ const BREAK=J('<path d="M2 17C4 8 11 3 17 6c4 2 4 7 .5 8-2.5.6-4-1.5-3-3.3M2 23h
    on: the question it follows, opt: may stay empty, multi: more than one can be picked, other: has a box to type in */
 const COUNT=[["None",NONE],["Some"],["Many"]],count=(a,b)=>[COUNT[0],["Some",a],["Many",b]],place=(a,b,c)=>[["Beach",a,/^(on )?(the )?beach$/i],["Water",b,/^(in )?(the )?water$/i],["Beach and Water",c,/beach.*water|both/i]];
 const PAGES=[
- {id:"loc",t:"Location",hue:"#0b2346",q:[{k:"loc",t:"Location",re:/location|beach|site|where/i,o:[["Manatee Beach","",/manatee/i],["Coquina Beach","",/coquina/i]]}]},
+ /* not a page: each beach's report fills this in by itself */
+ {id:"loc",t:"Location",hue:"#0b2346",q:[{k:"loc",t:"Location",re:/location|beach|site|where/i,o:[["Manatee Beach","",/manatee/i],["Cortez Beach","",/cortez/i],["Coquina Beach","",/coquina/i]]}]},
  {id:"att",t:"Attendance",hue:"#0a5c8f",q:[
   {k:"swim",t:"Swimmers",re:/swimmer/i,num:1},{k:"surf",t:"Surfers",re:/surfer/i,num:1},{k:"sand",t:"Sand",re:/\bsand\b/i,num:1},
   {k:"crowd",t:"Crowds",re:/^crowds?\b/i,c:"gr",big:"txt",o:[["None"],["Some"],["Many"]]}]},
@@ -11343,7 +11349,7 @@ const PAGES=[
   {k:"note",t:"Other Notes",hint:"optional",re:/note|comment/i,c:"no",opt:1,area:1}]}];
 const PEN=J('<path d="M17.5 4.5l5 5L10 22H5v-5z"/>'),REC=/^(users|positions|assets)$/;
 /* the slider gives small numbers more room */
-const STOP=[0,5,10,15,20,25,50,75,100,150,200,300,400,500,750,1000],MARK=[0,20,100,500,1000],near=v=>STOP.reduce((b,s,i)=>Math.abs(s-v)<Math.abs(STOP[b]-v)?i:b,0);
+const STOP=[0,5,10,15,20,25,50,75,100,150,200,300,400,500,750,1000],near=v=>STOP.reduce((b,s,i)=>Math.abs(s-v)<Math.abs(STOP[b]-v)?i:b,0);
 const nz=s=>String(s??"").toLowerCase().replace(/feet/g,"ft").replace(/[^a-z0-9]+/g,"");
 const drafts={};// a form closed half way comes back as it was, until it is sent
 
@@ -11373,124 +11379,147 @@ async function plan(form,opts){
   more.forEach((i,n)=>{const real=i.rec?i.rec.map(o=>({l:o.name,v:o.id})):i.type==="boolean"?[{l:"Yes",v:true},{l:"No",v:false}]:(i.options||[]).map(o=>({l:o,v:o}));Q["x"+n]={k:"x"+n,t:i.label||i.title||"Question",it:i,c:"gr",big:"txt",cols:2,o:real.map(o=>({...o,ic:""})),many:i.multiple,multi:i.multiple,other:i.allowOther?"below":null,area:!real.length,list:real.length>12}});
   return{Q,user,dates,more:more.length}}
 
-window.moteOpen=async({form,lg,me,opts,send,toast,closed})=>{
+/* Joey 2026-12-24: one report per beach, all three filled out together (his pick, option B): the same pages as before, one tap
+   answers a question for every beach, and "Differs?" opens just that question into a row per beach. */
+const BE=[["man","Manatee",/manatee/i],["cor","Cortez",/cortez/i],["coq","Coquina",/coquina/i]],bn=b=>BE.find(x=>x[0]===b)[1];
+window.moteOpen=async({form,lg,me,opts,send,toast,closed,have=[]})=>{
   const P=await plan(form,opts);if(!P)return false;
-  const Q=P.Q,day=()=>new Date().toLocaleDateString("en-CA",{timeZone:"America/New_York"}),dk=lg+day();
-  const pages=PAGES.map(p=>({...p,q:p.q.map(q=>q.k==="loc"?Q.loc||{...q,it:null,o:q.o.map(o=>({l:o[0],ic:"",v:o[0]}))}:Q[q.k]).filter(Boolean)})).filter(p=>p.q.length);
+  const Q=P.Q,dk=lg+new Date().toLocaleDateString("en-CA",{timeZone:"America/New_York"});
+  const pages=PAGES.filter(p=>p.id!=="loc").map(p=>({...p,q:p.q.map(q=>Q[q.k]).filter(Boolean)})).filter(p=>p.q.length);
   if(P.more)pages.push({id:"more",t:"More questions",hue:"#33475f",q:Object.values(Q).filter(q=>/^x\d/.test(q.k))});
-  const all=pages.flatMap(p=>p.q);
-  const A=drafts[dk]||={v:{},o:{},when:null,user:"",page:0,seen:0},key=()=>A.key||=(crypto.randomUUID?.()??Date.now()+"-"+Math.random().toString(36).slice(2)).replace(/[^A-Za-z0-9-]/g,"");
-  all.forEach(q=>{if(q.num&&A.v[q.k]==null)A.v[q.k]=0});
-  let users=[],uok=!P.user,sending=false,err="",back=null,shown=new Set(),dead=false;
-  const who=()=>P.user?users.find(u=>u.id===A.user)?.name||"":"";
-  if(P.user)Promise.all([me(),opts(P.user.id)]).then(([m,l])=>{users=l;const n=nz(m.wt),t=nz(m.name),w=String(m.name||"").toLowerCase().split(/\s+/);A.user||=(l.find(u=>m.wt&&(u.id===m.wt||nz(u.name)===n))||l.find(u=>t&&nz(u.name)===t)||l.find(u=>{const z=u.name.toLowerCase().split(/[^a-z0-9'-]+/);return w.length>1&&z.includes(w[0])&&z.includes(w[w.length-1])}))?.id||""}).catch(e=>{err=e?.message||"Couldn't load the names."}).finally(()=>{uok=true;if(cur().id==="rep"||cur().id==="rv")draw()});
-  /* ---------- answers ---------- */
-  const none=q=>/^none$/i.test(q?.o.find(o=>o.v===A.v[q.k])?.l||"");
-  const vis=q=>!q.on||!Q[q.on]||A.v[q.on]!=null&&A.v[q.on]!==""&&!none(Q[q.on]);
-  const picks=q=>{const v=A.v[q.k];return Array.isArray(v)?v:v==null||v===""?[]:[v]};
-  const typed=q=>A.o[q.k]!=null?A.o[q.k].trim():"";
-  const done=q=>q.opt||q.num||(A.o[q.k]!=null&&!q.multi?!!typed(q):picks(q).length>0||!!typed(q))||q.area&&!!String(A.v[q.k]||"").trim();
-  const text=q=>q.num?Number(A.v[q.k]||0).toLocaleString("en-US"):q.area?String(A.v[q.k]||"").trim():[...picks(q).map(v=>q.o.find(o=>o.v===v)?.l??v),typed(q)].filter(Boolean).join(", ");
+  const all=pages.flatMap(p=>p.q),each=f=>Object.fromEntries(BE.map(([b])=>[b,f(b)]));
+  const A=drafts[dk]||={v:each(()=>({})),o:each(()=>({})),key:each(()=>(crypto.randomUUID?.()??Date.now()+"-"+Math.random().toString(36).slice(2)).replace(/[^A-Za-z0-9-]/g,"")),sent:{},err:{},split:{},when:null,user:"",view:"tb",page:0,edit:false};
+  have.forEach(h=>{if(h.beach)A.sent[h.beach]||={by:h.by,at:h.at}});
+  /* the beaches still to send; a beach already in today isn't asked again */
+  let act=BE.map(b=>b[0]).filter(b=>!A.sent[b]);if(!act.length)act=BE.map(b=>b[0]);
+  act.forEach(b=>all.forEach(q=>{if(q.num&&A.v[b][q.k]==null)A.v[b][q.k]=0}));
+  let users=[],uok=!P.user,sending="",err="",dead=false,did=false,shown=new Set();
+  if(P.user)Promise.all([me(),opts(P.user.id)]).then(([m,l])=>{users=l;const n=nz(m.wt),t=nz(m.name),w=String(m.name||"").toLowerCase().split(/\s+/);A.user||=(l.find(u=>m.wt&&(u.id===m.wt||nz(u.name)===n))||l.find(u=>t&&nz(u.name)===t)||l.find(u=>{const z=u.name.toLowerCase().split(/[^a-z0-9'-]+/);return w.length>1&&z.includes(w[0])&&z.includes(w[w.length-1])}))?.id||""}).catch(e=>{err=e?.message||"Couldn't load the names."}).finally(()=>{uok=true;if(A.view!=="tb")draw()});
+  /* ---------- answers, one set per beach ---------- */
+  const picks=(q,b)=>{const v=A.v[b][q.k];return Array.isArray(v)?v:v==null||v===""?[]:[v]};
+  const none=(q,b)=>/^none$/i.test(q.o.find(o=>o.v===A.v[b][q.k])?.l||"");
+  const shows=(q,b)=>!q.on||!Q[q.on]||picks(Q[q.on],b).length>0&&!none(Q[q.on],b);
+  const on=q=>act.filter(b=>shows(q,b)),vis=q=>on(q).length>0;
+  const typed=(q,b)=>(A.o[b][q.k]??"").trim();
+  const done=(q,b)=>!!(q.opt||q.num||(A.o[b][q.k]!=null&&!q.multi?typed(q,b):picks(q,b).length||typed(q,b))||q.area&&String(A.v[b][q.k]||"").trim());
+  const full=q=>on(q).every(b=>done(q,b)),ready=p=>p.q.every(q=>full(q));
+  const text=(q,b)=>q.num?Number(A.v[b][q.k]||0).toLocaleString("en-US"):q.area?String(A.v[b][q.k]||"").trim():[...picks(q,b).map(v=>q.o.find(o=>o.v===v)?.l??v),typed(q,b)].filter(Boolean).join(", ");
   const when=()=>A.when?new Date(A.when):new Date(),local=d=>new Date(d.getTime()-d.getTimezoneOffset()*6e4).toISOString().slice(0,16);
-  function set(q,v){
-    if(q.k==="flag"&&q.many){// Purple can fly with one other flag
-      const pu=q.o.find(o=>o.l==="Purple")?.v,p=picks(q);A.v[q.k]=p.includes(v)?p.filter(x=>x!==v):v===pu?[...p,v]:[v,...p.filter(x=>x===pu)]}
-    else if(q.multi){const p=picks(q);A.v[q.k]=p.includes(v)?p.filter(x=>x!==v):[...p,v]}
-    else{A.v[q.k]=q.opt&&A.v[q.k]===v?null:v;delete A.o[q.k]}
-    all.filter(z=>z.on===q.k&&!vis(z)).forEach(z=>{delete A.v[z.k];delete A.o[z.k]})}
-  function value(q){// what goes to Watchtower, or null
+  const cur=()=>pages[A.page];
+  function tidy(k){act.forEach(b=>all.filter(z=>z.on===k&&!shows(z,b)).forEach(z=>{delete A.v[b][z.k];delete A.o[b][z.k]}))}
+  function set(q,bs,v){
+    const pu=q.o.find(o=>o.l==="Purple")?.v,off=bs.every(b=>picks(q,b).includes(v));
+    for(const b of bs){const V=A.v[b],p=picks(q,b),rest=p.filter(x=>x!==v);
+      if(q.k==="flag"&&q.many)V.flag=off?rest:v===pu?[...rest,v]:[v,...rest.filter(x=>x===pu)];// Purple can fly with one other flag
+      else if(q.multi)V[q.k]=off?rest:[...rest,v];
+      else{V[q.k]=q.opt&&off?null:v;delete A.o[b][q.k]}}
+    tidy(q.k)}
+  function value(q,b){// what goes to Watchtower, or null
     const i=q.it;
-    if(q.num){const n=Number(A.v[q.k]||0);return i.type==="number"?n:i.multiple?[String(n)]:String(n)}
-    if(q.area){const s=String(A.v[q.k]||"").trim();return s===""?null:i.type==="number"?Number(s):s}
-    const p=picks(q),t=typed(q);if(i.rec)return p.length?p.map(id=>({id})):null;
+    if(q.num){const n=Number(A.v[b][q.k]||0);return i.type==="number"?n:i.multiple?[String(n)]:String(n)}
+    if(q.area){const s=String(A.v[b][q.k]||"").trim();return s===""?null:i.type==="number"?Number(s):s}
+    const p=picks(q,b),t=typed(q,b);if(i.rec)return p.length?p.map(id=>({id})):null;
     if(i.type==="boolean")return p.length?p[0]:null;
     const l=t?[...p,t]:p;return!l.length?null:i.multiple?l:i.type==="number"?Number(l[0]):String(l[0])}
-  function payload(){
+  function payload(b){
     const by={},put=(i,v)=>{(by[i.fid]||=[]).push({itemId:i.id,value:v})},w=when();w.setSeconds(0,0);
     if(P.user&&A.user)put(P.user,[{id:A.user}]);P.dates.forEach(i=>put(i,w.toISOString()));
-    let lost="";
-    for(const q of all){if(!vis(q))continue;if(!q.it){lost=`Location: ${text(q)}`;continue}const v=value(q);v!==null&&put(q.it,v)}
-    // No Location question in the form: the beach still has to be in the report.
-    if(lost&&Q.note){const n=Q.note.it,l=by[n.fid]||=[],e=l.find(x=>x.itemId===n.id);e?e.value=`${lost}\n${e.value}`:l.push({itemId:n.id,value:lost})}
-    return{id:lg,form:form.id,key:key(),formName:form.name,summary:["loc","flag","irr"].map(k=>all.find(q=>q.k===k)).filter(Boolean).map(text).filter(Boolean).join(" · "),answers:form.fields.filter(x=>by[x.id]).map(x=>({fieldId:x.id,items:by[x.id]})),creationDateTime:w.toISOString()}}
+    const L=Q.loc,name=bn(b)+" Beach",o=L&&(L.o.find(o=>BE.find(x=>x[0]===b)[2].test(o.l))||(L.it.rec||L.it.options?.length&&!L.it.allowOther?null:{v:name}));
+    if(o)put(L.it,L.it.rec?[{id:o.v}]:L.it.multiple?[o.v]:o.v);
+    for(const q of all){if(!shows(q,b))continue;const v=value(q,b);v!==null&&put(q.it,v)}
+    // No place for this beach in the form's Location question: it still has to be in the report.
+    if(!o&&Q.note){const n=Q.note.it,l=by[n.fid]||=[],e=l.find(x=>x.itemId===n.id),s=`Location: ${name}`;e?e.value=`${s}\n${e.value}`:l.push({itemId:n.id,value:s})}
+    return{id:lg,form:form.id,key:A.key[b],beach:b,formName:form.name,summary:[name,...["flag","irr"].map(k=>Q[k]&&text(Q[k],b))].filter(Boolean).join(" · "),answers:form.fields.filter(x=>by[x.id]).map(x=>({fieldId:x.id,items:by[x.id]})),creationDateTime:w.toISOString()}}
   /* ---------- drawing ---------- */
-  const REP={id:"rep",t:"Name and date"},RV={id:"rv",t:"Review"},cur=()=>A.edit==="rep"?REP:A.page>=pages.length?RV:pages[A.page];
-  const ready=p=>p.id==="rv"?true:p.id==="rep"?(!P.user||!!A.user)&&(!P.dates.length||!A.when||!isNaN(new Date(A.when))):p.q.filter(vis).every(done);
   const ov=document.createElement("div");ov.className="mt-ov";
-  ov.innerHTML=`<div class="mt-d" role="dialog" aria-modal="true" aria-label="${esc(form.name)}"><div class="mt-h"><h2></h2><button type="button" class="mt-x" data-x aria-label="Close">${X}</button></div><div class="mt-p"><span></span><div><i></i></div></div><div class="mt-b"></div><p class="mt-e" role="alert" hidden></p><div class="mt-f"><button type="button" class="mt-bk" data-b aria-label="Back">${BACK}</button><button type="button" class="mt-nx" data-n></button></div></div>`;
+  ov.innerHTML=`<div class="mt-d" role="dialog" aria-modal="true" aria-label="${esc(form.name)}"><div class="mt-h"><h2 tabindex="-1"></h2><button type="button" class="mt-x" data-x aria-label="Close">${X}</button></div><div class="mt-p"><span></span><div><i></i></div></div><div class="mt-b"></div><p class="mt-e" role="alert" hidden></p><div class="mt-f"><button type="button" class="mt-bk" data-b aria-label="Back">${BACK}</button><button type="button" class="mt-nx" data-n></button></div></div>`;
   const $=s=>ov.querySelector(s),body=$(".mt-b");
-  const box=(q,o)=>{const on=picks(q).includes(o.v);return`<button type="button" class="${on?"on":""}" data-q="${q.k}" data-o="${q.o.indexOf(o)}" aria-pressed="${on}">${o.ic}<span>${esc(o.l)}</span></button>`};
+  const list=l=>l.length===3?"all 3 beaches":l.map(bn).join(" and ");
+  const raw=(q,b)=>JSON.stringify([picks(q,b),A.o[b][q.k]??null]),same=q=>{const l=on(q);return l.every(b=>raw(q,b)===raw(q,l[0]))},open=q=>on(q).length>1&&(A.split[q.k]||!same(q));
+  const at=(q,bs)=>`data-k="${q.k}" data-at="${bs.join(",")}"`;
+  /* the boxes of one question for these beaches; row = one beach's line in an opened question */
+  function boxes(q,bs,row){
+    const ot=bs.some(b=>A.o[b][q.k]!=null),nm=esc(q.t)+(row?", "+bn(bs[0]):""),inp=ot?`<input class="mt-in" maxlength="300" autocomplete="off" data-oth ${at(q,bs)} aria-label="${nm}: other" placeholder="Type it here" value="${esc(A.o[bs[0]][q.k]??"")}">`:"";
+    if(q.area)return`<textarea class="mt-in" maxlength="2000" data-area ${at(q,bs)} aria-label="${nm}" placeholder="Tap to type">${esc(A.v[bs[0]][q.k]||"")}</textarea>`;
+    if(q.list)return`<select class="mt-in" data-sel ${at(q,bs)} aria-label="${nm}"><option value="">Choose…</option>${q.o.map((o,i)=>`<option value="${i}"${picks(q,bs[0]).includes(o.v)?" selected":""}>${esc(o.l)}</option>`).join("")}</select>`;
+    const n=q.o.length+(q.other==="in"?1:0),cols=q.w&&n===5?q.w:`repeat(${q.cols||(n>5?3:n)},minmax(0,1fr))`;
+    return`<div class="mt-g ${q.big||""}${q.oc?" oc":""}" role="group" aria-label="${nm}" style="grid-template-columns:${cols}">${q.o.map((o,i)=>{const y=bs.every(b=>picks(q,b).includes(o.v));return`<button type="button" class="${y?"on":""}" data-p="${i}" ${at(q,bs)} aria-pressed="${y}">${o.ic}<span>${esc(o.l)}</span></button>`}).join("")}${q.other==="in"?`<button type="button" class="${ot?"on":""}" data-ob ${at(q,bs)} aria-pressed="${ot}">${PEN}<span>Other</span></button>`:""}</div>${q.other==="below"&&!ot?`<button type="button" class="mt-o" data-ob ${at(q,bs)}>Other</button>`:""}${inp}`}
   function card(q){
-    const ot=A.o[q.k]!=null,c=`mt-c ${q.c||(q.num?"gr":"")}${q.num?+A.v[q.k]?" ok":"":(q.opt?text(q):done(q))?" ok":""}${q.on?" sub":""}${!shown.has(q.k)&&q.on?" mt-in2":""}`,t=`<div class="mt-t" id="mt-${q.k}">${esc(q.t)}${q.hint?`<small>${q.hint}</small>`:""}${q.k==="sky"&&A.sky&&picks(q)[0]===A.sky?"<small>from today's forecast, tap to change</small>":""}</div>`;
-    if(q.num){const v=+A.v[q.k]||0;return`<div class="${c}"><div class="mt-s"><b id="mt-${q.k}">${q.t}</b><button type="button" class="mt-m${v>1000?" on":""}" data-more="${q.k}" aria-label="${q.t}: more than 1000">1000+</button><input class="mt-n" inputmode="numeric" autocomplete="off" maxlength="6" data-num="${q.k}" aria-label="${q.t}, number" value="${v}"></div><input type="range" class="mt-r" min="0" max="${STOP.length-1}" step="1" data-rng="${q.k}" aria-label="${q.t}" aria-valuetext="${v}" value="${near(v)}"><div class="mt-l" aria-hidden="true">${MARK.map(m=>`<span style="left:${STOP.indexOf(m)/(STOP.length-1)*100}%">${m}</span>`).join("")}</div></div>`}
-    if(q.area)return`<div class="${c}">${t}<textarea class="mt-in" maxlength="2000" data-area="${q.k}" aria-labelledby="mt-${q.k}" placeholder="Tap to type">${esc(A.v[q.k]||"")}</textarea></div>`;
-    if(q.list)return`<div class="${c}">${t}<select class="mt-in" data-sel="${q.k}" aria-labelledby="mt-${q.k}"><option value="">Choose…</option>${q.o.map((o,i)=>`<option value="${i}"${picks(q).includes(o.v)?" selected":""}>${esc(o.l)}</option>`).join("")}</select></div>`;
-    const n=q.o.length+(q.other==="in"?1:0),cols=q.w&&n===5?q.w:`repeat(${q.cols||(n>5?3:n)},minmax(0,1fr))`,inp=ot?`<input class="mt-in" maxlength="300" autocomplete="off" data-oth="${q.k}" aria-label="${esc(q.t)}: other" placeholder="Type it here" value="${esc(A.o[q.k])}">`:"";
-    return`<div class="${c}" role="group" aria-labelledby="mt-${q.k}">${t}<div class="mt-g ${q.big||""}${q.oc?" oc":""}" style="grid-template-columns:${cols}">${q.o.map(o=>box(q,o)).join("")}${q.other==="in"?`<button type="button" class="${ot?"on":""}" data-ob="${q.k}" aria-pressed="${ot}">${PEN}<span>Other</span></button>`:""}</div>${q.other==="below"&&!ot?`<button type="button" class="mt-o" data-ob="${q.k}">Other</button>`:""}${inp}</div>`}
+    const l=on(q),any=l.some(b=>text(q,b)),c=`mt-c ${q.c||"gr"}${q.num?l.some(b=>+A.v[b][q.k])?" ok":"":(q.opt?any:full(q))?" ok":""}${q.on?" sub":""}${!shown.has(q.k)&&q.on?" mt-in2":""}`;
+    if(q.num)return`<div class="${c}"><div class="mt-t">${esc(q.t)}</div>${act.map(b=>{const v=+A.v[b][q.k]||0;return`<div class="mq-n"><b>${bn(b)}</b><input type="range" class="mt-r" min="0" max="${STOP.length-1}" step="1" data-rng ${at(q,[b])} aria-label="${esc(q.t)}, ${bn(b)}" aria-valuetext="${v}" value="${near(v)}"><input class="mt-n" inputmode="numeric" autocomplete="off" maxlength="6" data-num ${at(q,[b])} aria-label="${esc(q.t)}, ${bn(b)}, number" value="${v}"></div>`}).join("")}</div>`;
+    const op=open(q),sky=q.k==="sky"&&l.every(b=>A.sky?.[b]&&picks(q,b)[0]===A.sky[b])?"from today's forecast":"",hint=[q.hint,sky].filter(Boolean).join(", ");
+    /* long choices need the full width, so there the beach's name goes above its boxes */
+    const wide=q.cols||q.area||q.list||q.other==="below"||q.o.length>5;
+    return`<div class="${c}"><div class="mt-t">${esc(q.t)}${hint?`<small>${hint}</small>`:""}${l.length>1?`<button type="button" class="mq-d" data-s="${q.k}" aria-expanded="${op}" aria-label="${esc(q.t)}: ${op?"same answer for all":"answer each beach on its own"}">${op?"Same for all":"Differs?"}</button>`:""}</div>${op?l.map(b=>`<div class="mq-r${wide?" w":""}"><b>${bn(b)}</b><div>${boxes(q,[b],true)}</div></div>`).join(""):`${boxes(q,l)}${act.length>1?`<p class="mq-a${any?" y":""}">${any?CHK:""}${l.length===act.length?`For ${list(l)}`:`${list(l)} only`}</p>`:""}`}</div>`}
+  const T=v=>v?new Date(v).toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit",timeZone:"America/New_York"}):"";
   function review(){
-    const sec=(t,h,to,r)=>`<section class="mt-v" style="--h:${h}"><h3>${t}<button type="button" data-go="${to}" aria-label="Change ${t}">Change</button></h3><dl>${r.map(([a,b,w])=>`<div${w?' class="w"':""}><dt>${esc(a)}</dt><dd>${esc(b||"None")}</dd></div>`).join("")}</dl></section>`,w=when();
-    const rep=[...P.user?[["Name",uok?who()||"Pick your name":"Loading…"]]:[],["Date",w.toLocaleString("en-US",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})]];
-    return sec("Report","#0b2346","rep",rep)+pages.map((p,i)=>{const g=[];p.q.filter(vis).forEach(q=>{const n=q.g||p.t;(g.find(x=>x.n===n)||(g.push({n,h:q.h||p.hue,q:[]}),g[g.length-1])).q.push(q)});
-      return g.map(x=>sec(x.n,x.h,i,x.q.map(q=>[p.id==="loc"?"Beach":q.t,text(q),q.area||q.multi]))).join("")}).join("")}
+    const w=when(),nm=P.user?users.find(u=>u.id===A.user)?.name||(uok?"Pick your name":"Loading…"):"";
+    return`<section class="mt-v" style="--h:#0b2346"><h3>Report<button type="button" data-rep aria-label="Change name and date">Change</button></h3><dl>${nm?`<div><dt>Name</dt><dd>${esc(nm)}</dd></div>`:""}<div><dt>Date</dt><dd>${w.toLocaleString("en-US",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})}</dd></div></dl></section>`+
+    BE.map(([b,n])=>{const s=A.sent[b],e=A.err[b],g=sending===b,h=`<div><b>${n} Beach</b><small>${s?`Sent to Watchtower${s.at?" "+T(s.at):""}${s.by&&s.by!==lg?" by "+esc(s.by):""}`:g?"Sending…":e?esc(e):[Q.flag&&`${text(Q.flag,b)} flag`,Q.hgt&&text(Q.hgt,b),Q.swim&&`${text(Q.swim,b)} swimmers`].filter(Boolean).map(esc).join(" · ")}</small></div>${s?`<em>${CHK}Complete</em>`:""}`;
+      if(s)return`<div class="mq-b dn">${h}</div>`;
+      return`<div class="mq-b${e&&!g?" bad":""}">${h}${e&&!g?`<button type="button" data-re="${b}"${sending?" disabled":""}>Try again</button>`:""}<details${A.det===b?" open":""} data-det="${b}"><summary>See all answers</summary>${pages.map((p,i)=>{const l=p.q.filter(q=>shows(q,b));return l.length?`<h4>${esc(p.t)}<button type="button" data-go="${i}" aria-label="Change ${esc(p.t)}"${sending?" disabled":""}>Change</button></h4><dl>${l.map(q=>`<div${q.area||q.multi?' class="w"':""}><dt>${esc(q.t)}</dt><dd>${esc(text(q,b))||"None"}</dd></div>`).join("")}</dl>`:""}).join("")}</details></div>`}).join("")}
+  const who=()=>`${P.user?`<div class="mt-c gr${A.user?" ok":""}"><div class="mt-t" id="mt-us">Name</div><select class="mt-in" data-us aria-labelledby="mt-us"><option value="">${uok?"Choose your name…":"Loading names…"}</option>${users.map(u=>`<option value="${esc(u.id)}"${u.id===A.user?" selected":""}>${esc(u.name)}</option>`).join("")}</select></div>`:""}<div class="mt-c gr ok"><div class="mt-t" id="mt-wh">Date and time</div><input type="datetime-local" class="mt-in" data-wh aria-labelledby="mt-wh" max="${local(new Date())}" value="${local(when())}"></div>`;
   function draw(top){
-    if(dead)return;const p=cur(),rv=p.id==="rv",f=document.activeElement,fk=body.contains(f)?["q","o","ob","go"].map(k=>f.dataset[k]!=null?`[data-${k}="${f.dataset[k]}"]`:"").join(""):"";
-    $(".mt-h h2").textContent=rv?"Check and send":form.name;$(".mt-p span").textContent=p.t;$(".mt-p i").style.width=(rv?100:p.id==="rep"?100:Math.round((A.page+1)/(pages.length+1)*100))+"%";
-    if(p.id==="loc"){const q=p.q[0];body.innerHTML=`<div class="mt-q" id="mt-loc">Which beach?</div>${q.o.map((o,i)=>{const on=picks(q).includes(o.v);return`<button type="button" class="mt-pill${on?" on":""}" data-q="loc" data-o="${i}" aria-pressed="${on}">${esc(o.l)}${on?OK:""}</button>`}).join("")}`}
-    else if(p.id==="rep")body.innerHTML=`${P.user?`<div class="mt-c gr${A.user?" ok":""}"><div class="mt-t" id="mt-us">Name</div><select class="mt-in" data-us aria-labelledby="mt-us"><option value="">${uok?"Choose your name…":"Loading names…"}</option>${users.map(u=>`<option value="${esc(u.id)}"${u.id===A.user?" selected":""}>${esc(u.name)}</option>`).join("")}</select></div>`:""}<div class="mt-c gr ok"><div class="mt-t" id="mt-wh">Date and time</div><input type="datetime-local" class="mt-in" data-wh aria-labelledby="mt-wh" max="${local(new Date())}" value="${local(when())}"></div>`;
-    else body.innerHTML=rv?review():p.q.filter(vis).map(card).join("");
-    body.querySelectorAll(".mt-r").forEach(fillBar);
-    if(top)body.scrollTop=0;else if(p.q){const nw=[...body.querySelectorAll(".mt-in2")].pop();nw&&nw.scrollIntoView({block:"nearest",behavior:matchMedia("(prefers-reduced-motion:reduce)").matches?"auto":"smooth"})}
-    shown=new Set((p.q||[]).filter(vis).map(q=>q.k));
-    if(fk)body.querySelector(fk)?.focus({preventScroll:true});foot()}
-  function foot(){const p=cur(),rv=p.id==="rv",n=$(".mt-nx"),ed=A.edit!=null;
-    $(".mt-bk").style.visibility=A.page===0&&!ed?"hidden":"";$(".mt-f").style.display=p.id==="loc"&&!ed&&!picks(p.q[0]).length?"none":"";
-    n.className="mt-nx"+(rv?" send":"");const h=rv?sending?"Sending…":`${TOWER}Send to Watchtower`:ed?"Done":`Next ${FWD}`;if(n._h!==h){n._h=h;n.innerHTML=h}n.disabled=sending||rv&&!uok||!ready(p);
-    const e=$(".mt-e");e.hidden=!err;e.textContent=err}
+    if(dead)return;const f=document.activeElement,fk=ov.contains(f)&&f!==ov?[...f.attributes].filter(a=>/^data-/.test(a.name)).map(a=>`[${a.name}="${a.value}"]`).join(""):"",y=body.scrollTop,tb=A.view==="tb",p=cur();
+    $(".mt-h h2").textContent=A.view==="rv"?"Check and send":A.view==="rep"?"Name and date":form.name;$(".mt-p span").textContent=tb?p.t:A.view==="rv"?"Review":"Report";$(".mt-p i").style.width=(tb?(A.page+1)/(pages.length+1)*100:100)+"%";
+    const l=tb?p.q.filter(vis):[];body.innerHTML=tb?l.map(card).join(""):A.view==="rv"?review():who();ov.querySelectorAll(".mt-r").forEach(fillBar);body.scrollTop=top?0:y;
+    /* a follow-up question that just appeared is brought into view */
+    if(!top){const nw=[...body.querySelectorAll(".mt-in2")].pop();nw&&nw.scrollIntoView({block:"nearest",behavior:matchMedia("(prefers-reduced-motion:reduce)").matches?"auto":"smooth"})}
+    shown=new Set(l.map(q=>q.k));if(fk)ov.querySelector(fk)?.focus({preventScroll:true});foot()}
+  function foot(){
+    const n=$(".mt-nx"),rv=A.view==="rv",k=act.filter(b=>!A.sent[b]).length;$(".mt-bk").style.display=A.view==="tb"&&(A.page===0||A.edit)?"none":"";
+    n.className="mt-nx"+(rv?" send":"");const h=rv?sending?"Sending…":!k?"All sent":`${TOWER}${k===3?"Send all 3 to Watchtower":k===1?`Send ${bn(act.find(b=>!A.sent[b]))} to Watchtower`:`Send ${k} to Watchtower`}`:A.view==="rep"||A.edit?"Done":`Next ${FWD}`;if(n._h!==h){n._h=h;n.innerHTML=h}
+    n.disabled=!!sending||rv&&(!uok||!k)||A.view==="tb"&&!ready(cur())||A.view==="rep"&&(P.user&&!A.user||A.when&&isNaN(new Date(A.when)));
+    $(".mt-x").disabled=!!sending;const e=$(".mt-e");e.hidden=!err;e.textContent=err}
   const fillBar=r=>{const k=r.value/r.max;r.style.setProperty("--p",`calc(17px + ${k} * (100% - 34px))`)};
-  const tint=(el,on)=>el.closest(".mt-c")?.classList.toggle("ok",on);
-  function go(n){err="";A.edit=null;A.page=Math.max(0,Math.min(pages.length,n));shown=new Set();if(A.page===pages.length){// the forecast only suggests; the review is where a missing name shows
-    }draw(true);$(".mt-h h2").setAttribute("tabindex","-1");$(".mt-h h2").focus({preventScroll:true})}
-  /* the sky from the hub's own weather, when it says something this form has a box for */
-  async function sky(){const q=Q.sky;if(!q||A.skyAt||done(q))return;A.skyAt=1;try{const b=/coquina/i.test(text(all.find(z=>z.k==="loc")))?"coquina":"manatee",r=await fetch("/public/conditions?beach="+b,{cache:"no-store",credentials:"omit"}),s=r.ok?(await r.json()).sky||"":"";
-    const l=/chance|isolated|scattered|likely/i.test(s)&&/rain|shower|storm/i.test(s)||/fog|haze|smoke/i.test(s)?"":/rain|shower|storm|drizzle/i.test(s)?"Rain":/partly|mostly (sunny|clear)/i.test(s)?"Partly Cloudy":/cloud|overcast/i.test(s)?"Overcast":/sunny|clear|fair/i.test(s)?"Clear":"",o=q.o.find(o=>o.l===l);
-    if(o&&!dead&&!done(q)&&A.o.sky==null){A.sky=A.v.sky=o.v;if(cur().id==="sky")draw()}}catch{}}
-  async function submit(){
-    if(sending)return;if(P.user&&!A.user){A.edit="rep";err="";return draw(true)}
-    const miss=pages.findIndex(p=>!ready(p));if(miss>=0){go(miss);err="Answer everything on this page first.";return foot()}
-    sending=true;err="";foot();
-    try{await send(payload());delete drafts[dk];toast(`Sent to Watchtower: ${form.name}`);sending=false;close(true)}
-    catch(e){sending=false;err=e?.message||"Couldn't send. Try again.";foot()}}
-  let t=0;
+  const tint=(el,q)=>{const l=on(q);el.closest(".mt-c").classList.toggle("ok",q.num?l.some(b=>+A.v[b][q.k]):q.opt?l.some(b=>text(q,b)):full(q))};
+  function view(v,i){err="";A.view=v;if(i!=null)A.page=i;shown=new Set(v==="tb"?cur().q.map(q=>q.k):[]);draw(true);$(".mt-h h2").focus({preventScroll:true})}
+  /* the sky from the hub's own weather, when it says something this form has a box for. Cortez uses Coquina's, the closer one. */
+  async function sky(){const q=Q.sky;if(!q||A.sky)return;A.sky={};const S={};
+    await Promise.all(["manatee","coquina"].map(async k=>{try{const r=await fetch("/public/conditions?beach="+k,{cache:"no-store",credentials:"omit"});S[k]=r.ok?(await r.json()).sky||"":""}catch{S[k]=""}}));if(dead)return;
+    for(const b of act){const s=S[b==="man"?"manatee":"coquina"],l=/chance|isolated|scattered|likely/i.test(s)&&/rain|shower|storm/i.test(s)||/fog|haze|smoke/i.test(s)?"":/rain|shower|storm|drizzle/i.test(s)?"Rain":/partly|mostly (sunny|clear)/i.test(s)?"Partly Cloudy":/cloud|overcast/i.test(s)?"Overcast":/sunny|clear|fair/i.test(s)?"Clear":"",o=q.o.find(o=>o.l===l);
+      if(o&&!done(q,b)&&A.o[b].sky==null)A.sky[b]=A.v[b].sky=o.v}
+    if(A.view==="tb"&&cur().q.includes(q))draw()}
+  /* one form per beach, one after another. Each keeps its own send key, so trying again can never make a second copy. */
+  async function submit(bs){
+    if(sending)return;if(P.user&&!A.user)return view("rep");
+    err="";for(const b of bs){sending=b;delete A.err[b];draw();try{await send(payload(b));A.sent[b]={at:Date.now(),by:lg};did=true}catch(e){A.err[b]=e?.message||"Couldn't send. Try again."}if(dead)return}
+    sending="";const no=act.filter(b=>!A.sent[b]);
+    if(no.length){err=act.length-no.length?`${list(no)} still ${no.length>1?"need":"needs"} to be sent. The others are in Watchtower.`:"Nothing was sent yet.";return draw()}
+    draw();delete drafts[dk];toast(act.length>1?`Sent to Watchtower: ${act.length} Mote reports`:`Sent to Watchtower: ${form.name}`);setTimeout(()=>close(),1200)}
   function click(e){
-    const b=e.target.closest("button");if(!b||b.disabled||sending)return;const x=b.dataset;
-    if("x" in x)return close(false);
-    if("b" in x){if(A.edit!=null)return go(pages.length);return go(A.page-1)}
-    if("n" in x){const p=cur();if(p.id==="rv")return void submit();navigator.vibrate?.(8);return go(A.edit!=null?pages.length:A.page+1)}
-    if("go" in x){if(x.go==="rep"){A.edit="rep";err="";return draw(true)}go(+x.go);A.edit=+x.go;return foot()}
-    if("more" in x){const i=body.querySelector(`[data-num="${x.more}"]`);i.focus();i.select();return}
-    if("ob" in x){const q=Q[x.ob];if(A.o[q.k]!=null){delete A.o[q.k];return draw()}A.o[q.k]="";if(!q.multi)delete A.v[q.k];draw();body.querySelector(`[data-oth="${q.k}"]`)?.focus();return}
-    if("q" in x){const q=all.find(z=>z.k===x.q);
-      if(q.k==="loc"){if(t)return;A.v.loc=q.o[+x.o].v;draw();navigator.vibrate?.(8);sky();t=setTimeout(()=>{t=0;if(!dead)go(A.edit!=null?pages.length:1)},260);return}
-      set(q,q.o[+x.o].v);navigator.vibrate?.(6);draw()}}
+    const b=e.target.closest("button");if(!b||b.disabled||sending)return;const x=b.dataset,q=x.k&&Q[x.k],bs=x.at?.split(",");
+    if("x" in x)return close();if("rep" in x)return view("rep");if("re" in x)return void submit([x.re]);
+    if("go" in x){A.edit=true;return view("tb",+x.go)}
+    if("b" in x){if(A.view==="rep")return view("rv");return view("tb",A.view==="rv"?pages.length-1:A.page-1)}
+    if("n" in x){if(A.view==="rv")return void submit(act.filter(b=>!A.sent[b]));navigator.vibrate?.(8);
+      if(A.view==="rep"||A.edit){const no=A.view==="tb"?pages.findIndex(p=>!ready(p)):-1;if(no>=0)return view("tb",no);A.edit=false;return view("rv")}
+      return A.page===pages.length-1?view("rv"):view("tb",A.page+1)}
+    if("s" in x){const q=Q[x.s],l=on(q);
+      if(open(q)){/* back to one answer: the first beach that has one gives it to the others */
+        A.split[q.k]=false;if(!same(q)){const f=l.find(b=>done(q,b)&&text(q,b))||l[0],v=A.v[f][q.k],o=A.o[f][q.k];l.forEach(b=>{if(v==null)delete A.v[b][q.k];else A.v[b][q.k]=Array.isArray(v)?[...v]:v;if(o==null)delete A.o[b][q.k];else A.o[b][q.k]=o});tidy(q.k)}}
+      else A.split[q.k]=true;return draw()}
+    if("ob" in x){if(bs.some(b=>A.o[b][q.k]!=null))bs.forEach(b=>delete A.o[b][q.k]);else bs.forEach(b=>{A.o[b][q.k]="";if(!q.multi)delete A.v[b][q.k]});if(bs.length===1)A.split[q.k]=true;tidy(q.k);draw();body.querySelector(`[data-oth][data-k="${x.k}"][data-at="${x.at}"]`)?.focus();return}
+    if("p" in x){if(bs.length===1&&on(q).length>1)A.split[q.k]=true;set(q,bs,q.o[+x.p].v);navigator.vibrate?.(6);draw()}}
   function input(e){
-    const el=e.target,x=el.dataset;
-    if("rng" in x){const v=STOP[+el.value];A.v[x.rng]=v;fillBar(el);el.setAttribute("aria-valuetext",v);const n=body.querySelector(`[data-num="${x.rng}"]`);n.value=v;body.querySelector(`[data-more="${x.rng}"]`).classList.remove("on");tint(el,v>0)}
-    else if("num" in x){el.value=el.value.replace(/\D/g,"");const v=+el.value||0;A.v[x.num]=v;const r=body.querySelector(`[data-rng="${x.num}"]`);r.value=near(v);r.setAttribute("aria-valuetext",v);fillBar(r);body.querySelector(`[data-more="${x.num}"]`).classList.toggle("on",v>1000);tint(el,v>0)}
-    else if("oth" in x){A.o[x.oth]=el.value;const q=Q[x.oth];tint(el,q.opt?!!text(q):done(q))}
-    else if("area" in x){A.v[x.area]=el.value;tint(el,!!el.value.trim())}
-    else if("sel" in x){const q=Q[x.sel];if(el.value==="")delete A.v[q.k];else A.v[q.k]=q.multi?[q.o[+el.value].v]:q.o[+el.value].v;tint(el,done(q))}
-    else if("us" in x){A.user=el.value;tint(el,!!A.user)}
+    const el=e.target,x=el.dataset,q=x.k&&Q[x.k],bs=x.at?.split(","),row=el.closest(".mq-n");
+    if("rng" in x){const v=STOP[+el.value];A.v[bs[0]][q.k]=v;fillBar(el);el.setAttribute("aria-valuetext",v);row.querySelector("[data-num]").value=v;tint(el,q)}
+    else if("num" in x){el.value=el.value.replace(/\D/g,"");const v=+el.value||0,r=row.querySelector("[data-rng]");A.v[bs[0]][q.k]=v;r.value=near(v);r.setAttribute("aria-valuetext",v);fillBar(r);tint(el,q)}
+    else if("oth" in x||"area" in x){bs.forEach(b=>{("oth" in x?A.o:A.v)[b][q.k]=el.value});if(bs.length===1&&on(q).length>1)A.split[q.k]=true;tint(el,q)}
+    else if("sel" in x){if(bs.length===1&&on(q).length>1)A.split[q.k]=true;bs.forEach(b=>{if(el.value==="")delete A.v[b][q.k];else A.v[b][q.k]=q.multi?[q.o[+el.value].v]:q.o[+el.value].v});return draw()}
+    else if("us" in x){A.user=el.value;el.closest(".mt-c").classList.toggle("ok",!!A.user);err=""}
     else if("wh" in x)A.when=el.value||null;
     foot()}
-  function close(sent){if(dead)return;dead=true;clearTimeout(t);ov.remove();document.documentElement.classList.remove("tor-lock");document.removeEventListener("keydown",keys,true);removeEventListener("hashchange",bye);closed(sent)}
-  const bye=()=>{if(!sending)close(false)};
+  function close(){if(dead)return;dead=true;ov.remove();document.documentElement.classList.remove("tor-lock");document.removeEventListener("keydown",keys,true);removeEventListener("hashchange",bye);closed(did)}
+  const bye=()=>{if(!sending)close()};
   function keys(e){
     if(e.key==="Escape"){e.stopPropagation();bye()}
     else if(e.key==="Enter"&&e.target.matches?.(".mt-ov input:not([type=range])")){e.preventDefault();e.target.blur()}
-    else if(e.key==="Tab"){const f=[...ov.querySelectorAll("button:not(:disabled),input,textarea,select")].filter(b=>b.offsetParent),i=f.indexOf(document.activeElement);if(i<0||e.shiftKey&&i===0||!e.shiftKey&&i===f.length-1){e.preventDefault();f[e.shiftKey?f.length-1:0]?.focus()}}}
-  ov.addEventListener("click",click);ov.addEventListener("input",input);ov.addEventListener("focusin",e=>{if(e.target.matches("[data-num]"))e.target.select()});ov.addEventListener("focusout",e=>{if(e.target.matches("[data-num]"))e.target.value=A.v[e.target.dataset.num]||0});
+    else if(e.key==="Tab"){const f=[...ov.querySelectorAll("button:not(:disabled),input,textarea,select,summary")].filter(b=>b.offsetParent),i=f.indexOf(document.activeElement);if(i<0||e.shiftKey&&i===0||!e.shiftKey&&i===f.length-1){e.preventDefault();f[e.shiftKey?f.length-1:0]?.focus()}}}
+  ov.addEventListener("click",click);ov.addEventListener("input",input);ov.addEventListener("focusin",e=>{if(e.target.matches("[data-num]"))e.target.select()});ov.addEventListener("focusout",e=>{const x=e.target.dataset;if(e.target.matches("[data-num]"))e.target.value=A.v[x.at][x.k]||0});
+  ov.addEventListener("toggle",e=>{const d=e.target.dataset?.det;if(d&&!dead)A.det=e.target.open?d:A.det===d?null:A.det},true);
   document.addEventListener("keydown",keys,true);addEventListener("hashchange",bye);
-  A.edit=null;if(A.page>pages.length)A.page=0;draw(true);document.body.append(ov);
+  if(A.view==="rep")A.view="rv";A.edit=false;if(A.page>=pages.length)A.page=0;{const no=pages.findIndex(p=>!ready(p));if(A.view==="rv"&&no>=0){A.view="tb";A.page=no}}A.err={};shown=new Set(cur().q.map(q=>q.k));draw(true);document.body.append(ov);sky();
   // the checklist closes right after this and lets go of the page scroll and the focus
   setTimeout(()=>{if(dead)return;document.documentElement.classList.add("tor-lock");$(".mt-x").focus({preventScroll:true})},60);
   return true};

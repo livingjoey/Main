@@ -26974,7 +26974,7 @@ async function wtSend(db2, formId, b, by, guard) {
   const prev = get(db2, "SELECT status, response_id FROM watchtower_sends WHERE key = ?", key);
   if (prev && prev.status === "sent") return { ok: true, already: true, responseId: prev.response_id };
   if (prev && (prev.status === "sending" || prev.status === "unknown")) throw new HttpErr(409, "This form was already sent once and Watchtower's answer is unclear. Check Watchtower before sending it again.");
-  const meta = Array.isArray(b.fleet) ? JSON.stringify({ fleet: b.fleet.slice(0, 20).map((x) => wtStr(x, 60)).filter(Boolean) }) : null;
+  const meta = Array.isArray(b.fleet) ? JSON.stringify({ fleet: b.fleet.slice(0, 20).map((x) => wtStr(x, 60)).filter(Boolean) }) : LT_BEACHES.some((x) => x[0] === b.beach) ? JSON.stringify({ beach: b.beach }) : null;
   run(db2, "INSERT OR REPLACE INTO watchtower_sends (key, form_id, form_name, sent_by, status, summary, body, attest, meta) VALUES (?, ?, ?, ?, 'sending', ?, ?, ?, ?)", key, formId, wtStr(b.formName, 300), String(by ?? ""), wtStr(b.summary, 300), payload, attest, meta);
   try {
     const d = await wtCall(`/v2/forms/${encodeURIComponent(formId)}/responses`, { method: "POST", body: out, timeout: 3e4 });
@@ -29542,9 +29542,29 @@ var LT_ITEMS = [["assign", "Update Assignments for the Day"], ["roster", "Daily 
 // Sending it, or doing it straight in Watchtower, checks the item. To link another item, add a line here.
 // report: the captain can open its answers from the weekly log, so they are kept when the form is read from Watchtower.
 var LT_FORMS = {
-  mote: { name: "M.O.T.E. - Conditions Report", re: /\bm\.?\s?o\.?\s?t\.?\s?e\b/i, report: true },
+  mote: { name: "M.O.T.E. - Conditions Report", re: /\bm\.?\s?o\.?\s?t\.?\s?e\b/i, report: true, beaches: true },
   ltlog: { name: "BP Leadership Daily Updates", re: /leadership/i }
 };
+// beaches (Joey 2026-12-24): one form for each of these every day; the item is checked when all of them are in.
+// Before this day one form checked the item, so older days in the weekly log keep their check.
+var LT_BEACHES = [["man", "Manatee Beach", /manatee/i], ["cor", "Cortez Beach", /cortez/i], ["coq", "Coquina Beach", /coquina/i]];
+var LT_BEACH_FROM = "2026-12-24";
+var ltBeachIn = (t) => { const l = LT_BEACHES.filter((b) => b[2].test(t)); return l.length === 1 ? l[0][0] : null; };
+// Which beach a form is for: what the hub noted when it sent it, else what the form says. A form done straight in
+// Watchtower is read by its Location answer first, then by the only beach it names. null = it doesn't say.
+function ltBeachOf(db2, row) {
+  const parse = (t) => { try { return JSON.parse(t ?? "null"); } catch { return null; } };
+  let answers;
+  if (row.src === "hub") {
+    const r = get(db2, "SELECT body, meta FROM watchtower_sends WHERE key = ?", row.key), b = parse(r?.meta)?.beach;
+    if (LT_BEACHES.some((x) => x[0] === b)) return b;
+    answers = parse(r?.body)?.answers;
+  } else answers = parse(get(db2, "SELECT answers FROM watchtower_responses WHERE id = ?", row.id)?.answers);
+  const items = (Array.isArray(answers) ? answers : []).flatMap((a) => (Array.isArray(a?.items) ? a.items : []).map((i) => ({ q: `${a.title ?? ""} ${i?.label ?? ""}`, a: JSON.stringify(i?.value ?? "") })));
+  for (const i of items) if (/location|beach|site/i.test(i.q)) { const b = ltBeachIn(i.a); if (b) return b; }
+  for (const i of items) { const m = /^\[?"Location: ([^"\\]*)/.exec(i.a), b = m && ltBeachIn(m[1]); if (b) return b; }
+  return ltBeachIn(items.map((i) => i.a).join(" "));
+}
 var ltFormMemo = /* @__PURE__ */ new Map();
 function ltForm(db2, item) {
   const L = Object.hasOwn(LT_FORMS, item) ? LT_FORMS[item] : null;
@@ -29573,17 +29593,27 @@ async function ltFormFind(db2, item) {
   if (!f) throw new HttpErr(404, `Couldn't find a form named "${LT_FORMS[item].name}" in Watchtower.`);
   return f;
 }
-// day -> item -> the first form sent for that day.
+// day -> item -> the first form sent for that day. For an item with a form per beach: the form that completed the set, and
+// day -> "parts" -> item -> the beaches that are in, while some are still missing.
 function ltSent(db2, from, to) {
-  const out = {};
+  const out = {}, days = {};
   for (const item of Object.keys(LT_FORMS)) {
     const f = ltForm(db2, item);
     if (!f) continue;
     for (const r of wtLogRows(db2, f.id, from)) {
       if (r.day > to || r.src === "hub" && !r.sent) continue;
       // A date-only answer in Watchtower has no real time (wtDayOf stores noon UTC for those).
-      (out[r.day] ??= {})[item] ??= { by: r.by || r.wtName || "Watchtower", at: r.src === "wt" && /T12:00:00\.000Z$/.test(r.at) ? null : r.at, src: r.src };
+      const c = { by: r.by || r.wtName || "Watchtower", at: r.src === "wt" && /T12:00:00\.000Z$/.test(r.at) ? null : r.at, src: r.src };
+      if (LT_FORMS[item].beaches) ((days[r.day] ??= {})[item] ??= []).push({ ...c, beach: ltBeachOf(db2, r) });
+      else (out[r.day] ??= {})[item] ??= c;
     }
+  }
+  for (const [day, items] of Object.entries(days)) for (const [item, list] of Object.entries(items)) {
+    // The first form of each beach. One that doesn't say its beach stands in for one of the missing ones.
+    const seen = new Set(), sets = list.filter((x) => !x.beach || !seen.has(x.beach) && seen.add(x.beach));
+    const o = out[day] ??= {}, need = day >= LT_BEACH_FROM ? LT_BEACHES.length : 1;
+    if (sets.length >= need) { const { beach, ...c } = sets[need - 1]; o[item] = c; }
+    else (o.parts ??= {})[item] = sets.map(({ beach, by, at, src }) => ({ beach, by, at, src }));
   }
   return out;
 }
@@ -29613,7 +29643,8 @@ async function ltReports(db2, item, day) {
       const text = vals.map((v) => v && typeof v === "object" ? v.name ?? v.label ?? names?.get(String(v.id)) ?? "" : v === true ? "Yes" : v === false ? "No" : isDate ? wtDayOf(v)?.at ?? String(v) : String(v)).filter(Boolean).join(", ");
       text && list.push({ q: wtStr(i.label || it?.q || a?.title || "", 200), a: wtStr(text, 4e3), ...isDate ? { date: true } : {} });
     }
-    out.push({ by: r.by || r.wtName || "Watchtower", at: r.src === "wt" && /T12:00:00\.000Z$/.test(r.at) ? null : r.at, src: r.src, answers: list });
+    const beach = LT_FORMS[item].beaches ? LT_BEACHES.find((b) => b[0] === ltBeachOf(db2, r))?.[1] : null;
+    out.push({ by: r.by || r.wtName || "Watchtower", at: r.src === "wt" && /T12:00:00\.000Z$/.test(r.at) ? null : r.at, src: r.src, ...beach ? { beach } : {}, answers: list });
   }
   return out;
 }
@@ -29741,15 +29772,16 @@ function ltDay(db2, day, sent = ltSent(db2, day, day)) {
     if (r.item === "*") done = { by: r.by, at: r.at };
     else items[r.item] = { by: r.by, at: r.at };
   }
-  Object.assign(items, sent[day]);
-  return { day, items, done };
+  const { parts = {}, ...full } = sent[day] ?? {};
+  Object.assign(items, full);
+  return { day, items, done, parts };
 }
 async function ltPublic(res, path, url, db2, req, method, gid) {
   ltTable(db2);
   const nc = { "cache-control": "no-store" };
   const me = pushIsSv(gid) ? gpPersonByLg(db2, gid) : null;
   if (!me) return json(res, 403, { error: "The LT Checklist is for supervisors only." }, nc);
-  const captain = me.captain === true, items = LT_ITEMS.map(([id, label]) => ({ id, label, form: Object.hasOwn(LT_FORMS, id), ...id === "roster" ? { call: true } : {}, ...LT_FORMS[id]?.report ? { report: true } : {} }));
+  const captain = me.captain === true, items = LT_ITEMS.map(([id, label]) => ({ id, label, form: Object.hasOwn(LT_FORMS, id), ...LT_FORMS[id]?.beaches ? { beaches: LT_BEACHES.map((b) => [b[0], b[1]]) } : {}, ...id === "roster" ? { call: true } : {}, ...LT_FORMS[id]?.report ? { report: true } : {} }));
   if (method === "GET") wtPullKick(db2);
   if (path === "/public/ltcheck/report") {
     if (!captain) return json(res, 403, { error: "Reports in the weekly log need Captain Privileges." }, nc);
