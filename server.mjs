@@ -29244,6 +29244,8 @@ function incEdit(db2, r, b, gid) {
   if (b.what != null && mpStr(b.what, 60)) set("what", r.what, mpStr(b.what, 60), "what = ?", mpStr(b.what, 60));
   if (b.place) { const p = incPlace(b.place); if (p.stand || p.loc) set("where", mpSeen(r), mpSeen(p), "stand = ?, loc = ?, lat = ?, lon = ?", p.stand, p.loc, p.lat, p.lon); }
   if (b.people != null) { const n = Math.round(Number(b.people)); if (n >= 0 && n <= 999) set("people", String(r.people ?? ""), String(n), "people = ?", n); }
+  const t = Date.parse(String(b.at ?? "")), hm = (x) => new Date(x).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/New_York" });
+  if (t > Date.now() - 864e5 && t <= Date.now() + 6e4) set("time", hm(r.at), hm(t), "at = ?", new Date(t).toISOString());
   let added = [];
   if (Array.isArray(b.res)) {
     const had = incInfo(r), i = incRes(db2, b, had);
