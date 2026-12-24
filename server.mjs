@@ -29719,12 +29719,28 @@ function leadStaff(db2, date) {
 // Call on (Joey 2026-12-22): what a supervisor reads to ECC, opened from the "Daily Roster (ECC)" item. Stands in service
 // (open with a guard on them), then squads and vessels with a crew, then Beach units (B units on today's schedule) by number.
 // The week's entries already hold today's moves. Guards sick all day are left out, and Sick / Out takes guards off their post.
+// Not in service (Joey 2026-12-24): `down` lists stands closed today, open with no guard or marked Out of Service in
+// Maintenance, then every Fleet unit that is out, in the shop or ready for pickup, with the reason given in Fleet.
 var CALL_DOWN = { out: "Out of service", shop: "In the shop", pickup: "Ready for pickup" };
+var CALL_TYPES = ["truck", "boat", "ski", "atv", "trailer"];
+var callNote = (v) => { const t = String(v ?? "").replace(/\s+/g, " ").trim(); return t.length > 90 ? `${t.slice(0, 89).trimEnd()}\u2026` : t; };
+var callNum = (a, b) => String(a).localeCompare(String(b), void 0, { numeric: true });
+// Why each unit is down: the reason typed when it was last moved to the status it has now.
+function callFleet(db2) {
+  let fleet = [];
+  try { fleet = wtFleetList(db2); } catch {}
+  const down = fleet.filter((x) => CALL_DOWN[x.status]).sort((a, b) => CALL_TYPES.indexOf(a.type) - CALL_TYPES.indexOf(b.type) || callNum(a.unit, b.unit));
+  const log = !down.length ? [] : all(db2, "SELECT data FROM app_docs WHERE collection = 'config' AND id LIKE 'fleetlog-%' AND data IS NOT NULL").flatMap((r) => Object.values(JSON.parse(r.data).entries ?? {})).filter((e) => e && Array.isArray(e.changes)).sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  return { fleet, down: down.map((x) => {
+    const e = log.find((l) => String(l.assetId) === x.id && l.changes.some((c) => c.f === "status"));
+    return { unit: x.unit, why: CALL_DOWN[x.status], note: e?.changes.some((c) => c.f === "status" && c.to === x.status) ? callNote(e.reason) : "" };
+  }) };
+}
 function callOn(db2) {
   const date = beachToday(), at = (/* @__PURE__ */ new Date()).toISOString();
   const docs = (c) => all(db2, "SELECT data FROM app_docs WHERE collection = ? AND data IS NOT NULL", c).map((r) => JSON.parse(r.data));
-  const w = readDoc(db2, "weeks", weekStartOf(date));
-  if (!w || w.status !== "published") return { date, at, published: false, stands: [], off: [], units: [], beach: [] };
+  const w = readDoc(db2, "weeks", weekStartOf(date)), { fleet, down } = callFleet(db2);
+  if (!w || w.status !== "published") return { date, at, published: false, stands: [], off: [], units: [], beach: [], down };
   const lgs = new Map(docs("personnel").map((p) => [String(p.id), String(p.lgNumber ?? "").toUpperCase()]));
   const dc = Object.values(w.dailyChanges ?? {}).filter((c) => c && c.date === date);
   const gone = new Set(dc.filter((c) => c.kind === "sick" && c.whole !== false).map((c) => String(c.personnelId)));
@@ -29738,13 +29754,17 @@ function callOn(db2) {
     const label = wtStr(a.displayName || a.short || a.code || "", 60), set = w.dayStatus?.[`${a.id}|${date}`];
     return { kind: a.kind, label, n: label.match(/(\d+)\s*$/)?.[1] ?? label, set, open: typeof set === "boolean" ? set : a.openByDefault !== false, names: [a.displayName, a.short, a.code], guards: [...new Set((Array.isArray(a.slots) ? a.slots : []).flatMap((sl) => onSlot.get(String(sl.id)) ?? []))] };
   });
-  const num = (a, b) => String(a).localeCompare(String(b), void 0, { numeric: true });
   // A guard on a stand puts it in service unless it was closed for today. Open with nobody on it is shown as a warning.
-  const all2 = posts.filter((a) => a.kind === "stand").sort((a, b) => num(a.n, b.n)), up = (a) => a.set !== false && (a.open || a.guards.length > 0);
+  const all2 = posts.filter((a) => a.kind === "stand").sort((a, b) => callNum(a.n, b.n)), up = (a) => a.set !== false && (a.open || a.guards.length > 0);
   const flat = (v) => String(v ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
-  let fleet = [];
-  try { fleet = wtFleetList(db2); } catch {}
-  const units = ["medical", "boat", "pwc"].flatMap((k) => posts.filter((a) => a.kind === k && a.guards.length).sort((a, b) => num(a.n, b.n))).map((a) => {
+  // A stand marked Out of Service in Maintenance is not in service even with a guard on it, so the guards are named.
+  const sd = readDoc(db2, "config", "stands") ?? {}, broken = (a) => sd.stands?.[a.n]?.status === "out";
+  const fixes = (a) => Object.values(sd.repairs ?? {}).filter((x) => x && x.text && !x.fixed && String(x.stand) === a.n).sort((x, y) => String(x.at).localeCompare(String(y.at))).map((x) => x.text).join("; ");
+  const downStands = all2.filter((a) => broken(a) || !up(a) || !a.guards.length).map((a) => ({
+    stand: a.n, why: broken(a) ? "Out of service" : up(a) ? "No guard" : "Closed today",
+    note: broken(a) ? [callNote(fixes(a)), up(a) && a.guards.length ? `${a.guards.join(", ")} assigned today` : ""].filter(Boolean).join(" \xB7 ") : ""
+  }));
+  const units = ["medical", "boat", "pwc"].flatMap((k) => posts.filter((a) => a.kind === k && a.guards.length).sort((a, b) => callNum(a.n, b.n))).map((a) => {
     const names = a.names.map(flat).filter(Boolean);
     return { label: a.label, guards: a.guards, warn: CALL_DOWN[fleet.find((x) => names.includes(flat(x.unit)))?.status] ?? "" };
   });
@@ -29754,8 +29774,9 @@ function callOn(db2) {
   for (const c of dc) if (c.kind === "extra" && !gone.has(String(c.personnelId))) add(lgs.get(String(c.personnelId)) ?? "", wtStr(c.where ?? "", 60) || "Extra");
   return {
     date, at, published: true,
-    stands: all2.filter(up).map((a) => ({ n: a.n, guards: a.guards })), off: all2.filter((a) => !up(a)).map((a) => a.n),
-    units, beach: [...beach].sort((a, b) => num(a[0], b[0])).map(([id, where]) => ({ n: id.slice(1), where }))
+    stands: all2.filter(up).map((a) => ({ n: a.n, guards: a.guards, ...broken(a) ? { out: true } : {} })), off: all2.filter((a) => !up(a)).map((a) => a.n),
+    units, beach: [...beach].sort((a, b) => callNum(a[0], b[0])).map(([id, where]) => ({ n: id.slice(1), where })),
+    down: [...downStands, ...down]
   };
 }
 var ltReady = /* @__PURE__ */ new WeakSet();
