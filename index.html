@@ -4522,7 +4522,7 @@ function woMissing(D0,wkNav){let ev=wtMp.data?.events,list=(ev??[]).filter(e=>wt
     ${!ev?wtMp.err?"":y`<section class="card wt-card muted">Loading the log…</section>`:y`<section class="card wo-card"><table class="wo-t wo-tv wo-mp"><thead><tr><th class="wo-gh">Reported</th><th class="wo-gh">Missing person</th><th class="wo-gh">Last seen</th><th class="wo-gh">Reported by</th><th>Status</th><th class="wo-gh">Closed by</th></tr></thead><tbody>
     ${list.length?list.map(e=>{let t=woD(e.day);return y`<tr class="${e.day===D0.today?"wo-tod":""}"><td class="wo-g"><b>${WO_DOWL[t.getDay()]}</b><small>${WO_MON[t.getMonth()]} ${t.getDate()}${wtMp.all?`, ${t.getFullYear()}`:""} · ${woMpT(e.at)}</small></td><td><button type="button" class="wo-mpb" data-ov="mpev" data-d="${e.id}" aria-label="See the full report: ${e.who}"><b>${woMpWho(e)}</b><small>${e.name||"No name given"}</small></button></td><td data-l="Last seen">${woMpSeen(e)}</td><td data-l="Reported by"><b>${e.by}</b> ${e.byName}</td><td>${woMpSt(e)}</td><td data-l="Closed by">${e.status==="closed"?y`<b>${e.closedBy}</b> ${e.closedName}<small>${woMpT(e.closedAt)} · open ${woMpDur(e)}</small>`:y`<span class="muted small">—</span>`}</td></tr>`}):y`<tr><td colspan="6" class="muted wo-empty">${wtMp.all?"No missing person has been reported yet.":"No missing person was reported this week."}</td></tr>`}</tbody></table></section>`}
     <div class="wo-leg"><span class="muted">Tap a person to see the full report and everything that happened. Only a supervisor can close an event, from the Missing Person card on their own schedule.</span></div>`}
-function woMpEvent(id){let e=wtMp.data?.events.find(x=>x.id===id);if(!e)return;let t=woD(e.day),up={report:"Reported",look:"Is looking",found:"Marked found",reopen:"Not found, keep searching",close:"Closed"},
+function woMpEvent(id){let e=wtMp.data?.events.find(x=>x.id===id);if(!e)return;let t=woD(e.day),up={report:"Reported",look:"Is looking",found:"Marked found",reopen:"Not found, keep searching",close:"Closed",photo:"Added a photo",photodel:"Removed the photo",photoend:"Photo deleted automatically"},
   f=(l,v)=>y`<div class="wo-mpd"><small>${l}</small><b>${v||"Not given"}</b></div>`;
   Ke(y`<div class="wo-pop"><div class="dl-h"><div><div class="dl-eb">Missing person · ${WO_DOWL[t.getDay()]}, ${WO_MON[t.getMonth()]} ${t.getDate()}, ${t.getFullYear()}</div><h2>${woMpWho(e)}</h2></div><button type="button" class="icon-btn" data-close aria-label="Close">${L("x",18)}</button></div>
     ${woMpSt(e)}<div class="wo-mpg">${f("Name",e.name)}${f("Swimmer",e.swim==="yes"?"Yes":e.swim==="no"?"No":"")}${f("Wearing",e.wearing)}${f("Last seen",woMpSeen(e))}${f("Special considerations",e.special)}${e.status==="closed"?f("Closing note",e.closeNote||"None"):""}</div>
@@ -10466,7 +10466,11 @@ setInterval(()=>{document.visibilityState==="visible"&&document.querySelector(".
 .mp-kp{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.mp-kp button{height:60px;border:1.5px solid #cfd8e3;border-radius:16px;background:#fff;font:700 24px Montserrat,sans-serif;padding:0;touch-action:manipulation}.mp-kp button:active{background:#fff0bd}.mp-kp .tx{font:700 15px 'Public Sans',sans-serif;background:#f3f6fa}
 .mp-toast{position:fixed;z-index:2200;left:50%;top:calc(12px + env(safe-area-inset-top));transform:translateX(-50%);width:min(420px,calc(100% - 20px));box-sizing:border-box;border-radius:18px;background:#fff;border:1.5px solid #e0a800;box-shadow:0 8px 30px rgba(9,22,42,.3);padding:12px 14px;font:500 14px/1.4 'Public Sans',system-ui,sans-serif;color:#0b2346}.mp-toast b{display:block;font-size:15px}
 @keyframes mpFade{from{opacity:0}}
-@media (max-height:740px){.mp-rep{padding:8px 12px 8px}.mp-rep .mp-hd{margin-bottom:7px}.mp-rep .mp-x{width:40px;height:40px}.mp-rep .mp-g,.mp-rep .mp-two{gap:6px}.mp-rep .mp-t{padding:7px 9px 8px}.mp-rep h4{margin-bottom:4px}.mp-rep .mp-st{gap:5px;margin-bottom:5px}.mp-rep .mp-st button,.mp-rep .mp-ch button,.mp-rep input,.mp-rep .mp-age{height:40px}.mp-rep .mp-cl button{min-height:54px;gap:1px}.mp-rep .mp-sl{margin-top:7px;height:54px}.mp-kp button{height:52px}.mp-rd{height:52px}}
+/* Photo of the missing person (Joey 2026-12-24) */
+.mp-ph{display:flex;gap:8px;align-items:center}.mp-ph>button{flex:1;min-width:0;height:44px;border:1.5px solid #cfd8e3;border-radius:12px;background:#fff;font-weight:700;font-size:14px;padding:0 6px;display:flex;align-items:center;justify-content:center;gap:7px;white-space:nowrap}.mp-ph>button:disabled{opacity:.6}.mp-ph img{flex:none;width:58px;height:58px;border-radius:12px;object-fit:cover;background:#e4eaf1}
+.mp-pic{display:block;width:100%;border:0;padding:0;border-radius:12px;overflow:hidden;background:#0b2346}.mp-pic img{display:block;width:100%;max-height:44vh;object-fit:contain}.mp-note{margin:7px 0 0;font-size:13px;line-height:1.35;color:#56627a}
+.mp-ov.pop.mp-big .mp-sh{max-width:900px;padding:10px;background:#0b2346;border-top-color:#0b2346}.mp-big img{display:block;width:100%;max-height:calc(100vh - 150px);object-fit:contain}.mp-big .mp-bt{background:#fff;color:#0b2346!important;margin-top:10px!important}
+@media (max-height:740px){.mp-rep .mp-ph>button{height:40px}.mp-rep .mp-ph img{width:48px;height:48px}.mp-rep{padding:8px 12px 8px}.mp-rep .mp-hd{margin-bottom:7px}.mp-rep .mp-x{width:40px;height:40px}.mp-rep .mp-g,.mp-rep .mp-two{gap:6px}.mp-rep .mp-t{padding:7px 9px 8px}.mp-rep h4{margin-bottom:4px}.mp-rep .mp-st{gap:5px;margin-bottom:5px}.mp-rep .mp-st button,.mp-rep .mp-ch button,.mp-rep input,.mp-rep .mp-age{height:40px}.mp-rep .mp-cl button{min-height:54px;gap:1px}.mp-rep .mp-sl{margin-top:7px;height:54px}.mp-kp button{height:52px}.mp-rd{height:52px}}
 /* Swipe right on the button: red "Report Incident" slides over it (--p 0..1) */
 .qa-idrow .mp-btn{--p:0;display:block;padding:0;touch-action:pan-y;user-select:none;-webkit-user-select:none}
 .qa-idrow .mp-btn:active{transform:none}
@@ -10599,24 +10603,24 @@ const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&
 const ls=k=>{try{return localStorage.getItem(k)||""}catch{return""}};
 const T=iso=>{const d=new Date(iso);return isNaN(+d)?"":d.toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit",timeZone:"America/New_York"})};
 const row=()=>{const r=document.querySelector(".qa .qa-idrow");return r&&!r.closest(".tl-page, .tl")?r:null};
-const S={lg:null,d:null,at:0,busy:null,f:null,inc:null,log:null,hint:false,sheet:null,pop:null,ev:null,sending:false,seen:new Set()};
+const S={lg:null,d:null,at:0,busy:null,f:null,inc:null,log:null,hint:false,sheet:null,pop:null,ev:null,sending:false,seen:new Set(),pic:null,pend:new Map()};
 function lgNow(){if(!/^#my\//.test(location.hash))return null;const b=document.querySelector(".qa .qa-idrow [data-lg]");if(b&&b.dataset.lg)return b.dataset.lg.toUpperCase();const m=location.hash.match(/^#my\/([A-Za-z]{0,3}\d{1,4})/);return m?m[1].toUpperCase():null}
-async function api(path,body){
-  const c=new AbortController(),t=setTimeout(()=>c.abort(),15e3);let r,o;
-  try{r=await fetch("/public/missing"+path,{method:body?"POST":"GET",cache:"no-store",credentials:"omit",signal:c.signal,headers:{"x-requested-with":"bps","content-type":"application/json","x-access-pin":ls("bps-quick-pin"),"x-guard-id":S.lg||""},body:body?JSON.stringify(body):void 0});o=await r.json().catch(()=>null)}
+async function api(path,body,ms=15e3){
+  const c=new AbortController(),t=setTimeout(()=>c.abort(),ms);let r,o;
+  try{r=await fetch("/public/missing"+path,{method:body?"POST":"GET",cache:"no-store",credentials:"omit",signal:c.signal,headers:{"x-requested-with":"bps","content-type":"application/json","x-access-pin":ls("bps-quick-pin"),"x-guard-id":S.lg||""},body:body?JSON.stringify(body):void 0});o=r.ok&&r.headers.get("content-type")==="image/jpeg"?await r.blob():await r.json().catch(()=>null)}
   catch{throw new Error("No connection.")}finally{clearTimeout(t)}
   if(!r.ok||!o)throw Object.assign(new Error(o?.error??"Couldn't reach the server."),{status:r.status});return o}
 function take(d,lg){
   if(S.lg!==lg)return;
-  S.d=d;S.at=Date.now();
+  S.d=d;S.at=Date.now();picTidy();
   for(const c of d.closed)if(S.seen.has(c.id)){S.seen.delete(c.id);if(c.closedBy!==d.me)toast(`Closed: ${c.who}, found`,`${c.closedBy} closed the event at ${T(c.closedAt)}. Stop searching.`)}
   for(const e of d.open)S.seen.add(e.id);
   paint();S.log?.();
   if(S.ev!=null&&!S.pop){const e=d.open.find(x=>x.id===S.ev);e?detail(e.id):shut()}
 }
 function refresh(){
-  const lg=lgNow();if(!lg||!ls("bps-quick-pin")){S.lg=null;S.d=null;paint();return Promise.resolve()}
-  if(S.lg!==lg){S.lg=lg;S.d=null;S.busy=null;S.seen.clear();S.f=null;S.inc=null}
+  const lg=lgNow();if(!lg||!ls("bps-quick-pin")){S.lg=null;S.d=null;S.pend.clear();picTidy();paint();return Promise.resolve()}
+  if(S.lg!==lg){S.lg=lg;S.d=null;S.busy=null;S.seen.clear();S.f=null;S.inc=null;S.pend.clear();picTidy()}
   if(S.busy)return S.busy;
   const at=S.at,p=S.busy=api("").then(d=>{if(S.at===at)take(d,lg)}).catch(()=>{if(S.at===at)S.at=Date.now()}).finally(()=>{if(S.busy===p)S.busy=null});return p}
 /* ---------- "Log your Incidents in Watchtower" (4:45 PM, every 5 min until Already Done) ---------- */
@@ -10627,7 +10631,7 @@ async function remindSay(act,el){if(S.sending)return;S.sending=true;const lg=S.l
 const counts=()=>`<p class="mp-ccs">${(S.d?.remind?.counts??[]).map(x=>`<span class="${x.c==="Missing Person"?"m":""}">${x.n} ${esc(x.c)}</span>`).join("")}</p>`;
 function remindPop(){const P=pop(`${hd(ALT,RM,S.d.remind.text,true)}${counts()}<button type="button" class="mp-bt" data-log>Open my Log</button>${RMB("mp-bt")}`);P.onclick=e=>{const b=e.target.closest("button");if(!b)return;"log" in b.dataset?(unpop(),logView()):"x" in b.dataset?unpop():remindSay(b.dataset.rm,P)};P.querySelector("[data-rm]").focus({preventScroll:true})}
 /* ---------- button + cards on My schedule ---------- */
-const line=e=>e.status==="found"?`By ${e.foundBy} at ${T(e.foundAt)}${e.foundWhere?`, ${e.foundWhere}`:""}. ${S.d.sup?"Needs a supervisor to confirm and close.":"Waiting for a supervisor to close it."}`:[e.wearing,e.swim==="no"?"Not a swimmer":e.swim==="yes"?"Swimmer":"",e.stand||e.loc?`Last seen ${[e.stand?`Stand ${e.stand}`:"",e.loc].filter(Boolean).join(", ")}, ${T(e.at)}`:`Reported ${T(e.at)}`].filter(Boolean).join(". ");
+const line=e=>e.status==="found"?`By ${e.foundBy} at ${T(e.foundAt)}${e.foundWhere?`, ${e.foundWhere}`:""}. ${S.d.sup?"Needs a supervisor to confirm and close.":"Waiting for a supervisor to close it."}`:[e.wearing,e.swim==="no"?"Not a swimmer":e.swim==="yes"?"Swimmer":"",e.stand||e.loc?`Last seen ${[e.stand?`Stand ${e.stand}`:"",e.loc].filter(Boolean).join(", ")}, ${T(e.at)}`:`Reported ${T(e.at)}`,e.photo?"Has a photo":""].filter(Boolean).join(". ");
 /* Incidents another guard added this one to, not answered yet. */
 const asked=()=>(S.d?.incs??[]).filter(x=>!x.answered);
 function paint(){
@@ -10683,6 +10687,32 @@ function slide(s,fire){const k=s.querySelector("button");let x0=null,m=0;const m
   k.onpointerup=()=>end(true);k.onpointercancel=()=>end(false);
   k.onkeydown=e=>{if(e.key==="Enter"&&!e.repeat&&!S.sending){e.preventDefault();fire()}}}
 const fail=(el,t)=>{let p=el.querySelector(".mp-err");if(!t)return p?.remove();if(!p){p=document.createElement("p");p.className="mp-err";p.setAttribute("role","alert");el.querySelector(".mp-sl,.mp-bt").before(p)}p.textContent=t};
+/* ---------- photo (Joey 2026-12-24) ----------
+   Shrunk on the phone first, which also drops the location a camera saves in the file. The alert never waits for it: the
+   report goes out, then the photo. The server deletes it when a supervisor closes the event; here it is only ever in memory. */
+const CAM=I('<path d="M4 8h3.500L9 5.500h6L16.500 8H20a1 1 0 0 1 1 1v9.500a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.500" r="3.500"/>',20),UPL=I('<rect x="3.500" y="4.500" width="17" height="15" rx="2"/><circle cx="8.500" cy="9.500" r="1.500"/><path d="M4 17l5-4.500 3.500 3 3-2.500 5 4"/>',20);
+const PICB=`<button type="button" data-cam="1">${CAM}Take a picture</button><button type="button" data-cam="0">${UPL}Upload</button>`,GONE="Deleted automatically when a supervisor closes the event.";
+async function shrink(file){const u=URL.createObjectURL(file);try{const im=new Image();im.src=u;await im.decode();const k=Math.min(1,1280/Math.max(im.naturalWidth,im.naturalHeight)),c=document.createElement("canvas");c.width=Math.max(1,Math.round(im.naturalWidth*k));c.height=Math.max(1,Math.round(im.naturalHeight*k));const x=c.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,c.width,c.height);x.drawImage(im,0,0,c.width,c.height);
+  let d;for(const q of[.82,.65,.45]){d=c.toDataURL("image/jpeg",q);if(d.length<95e4)break}return d}catch{throw new Error("That picture couldn’t be opened. Try another one.")}finally{URL.revokeObjectURL(u)}}
+function pickPic(cam,cb){const i=document.createElement("input");i.type="file";i.accept="image/*";if(cam)i.setAttribute("capture","environment");i.hidden=true;document.body.append(i);
+  i.onchange=async()=>{const f=i.files[0];i.remove();if(!f)return;try{cb(await shrink(f))}catch(er){toast("No photo added",er.message)}};i.oncancel=()=>i.remove();i.click()}
+/* S.pend: event id -> a photo not on the server yet {img, busy, err}. */
+async function sendPic(id,img){const p={img,busy:true,err:""},lg=S.lg;S.pend.set(id,p);redo(id);
+  try{const d=await api("/photo",{id,img},6e4);if(S.pend.get(id)===p)S.pend.delete(id);take(d,lg);if(S.lg===lg)toast("Photo added","Everyone on duty can see it in the event.")}
+  catch(er){if(S.lg!==lg||S.pend.get(id)!==p)return;if([400,403,404,409,413].includes(er.status)){S.pend.delete(id);S.at=0;refresh()}else{p.busy=false;p.err=er.message}
+    toast("The photo wasn’t sent",`${er.message} ${S.pend.has(id)?"The report itself went out. Open the event to try again.":""}`);redo(id)}}
+const redo=id=>{if(S.ev===id&&!S.pop)detail(id)};
+/* The one photo being looked at, as a blob address; let go as soon as the event is closed or has another photo. */
+function picTidy(){const p=S.pic;if(p&&!S.d?.open.some(e=>e.id===p.id&&e.photo?.v===p.v)){p.url&&URL.revokeObjectURL(p.url);S.pic=null;if(S.pop?.classList.contains("mp-big"))unpop()}}
+function picOf(e){const v=e.photo.v;if(S.pic?.id===e.id&&S.pic.v===v)return S.pic;if(S.pic?.url)URL.revokeObjectURL(S.pic.url);const p=S.pic={id:e.id,v,url:"",err:false};
+  api(`/photo?ev=${e.id}&v=${v}`,void 0,3e4).then(b=>{if(S.pic===p)p.url=URL.createObjectURL(b)},()=>{p.err=true}).then(()=>{if(S.pic===p)redo(e.id)});return p}
+function picBox(e){const w=S.pend.get(e.id),own=e.photo&&(S.d.sup||e.photo.by===S.d.me);let h;
+  if(w)h=`<div class="mp-ph"><img src="${w.img}" alt="Photo to send">${w.busy?"<span>Sending the photo…</span>":`<button type="button" data-a="pretry">Try again</button><button type="button" data-a="pdrop">Remove</button>`}</div>${w.err?`<p class="mp-note">Not sent. ${esc(w.err)}</p>`:""}`;
+  else if(e.photo){const p=picOf(e);h=`${p.url?`<button type="button" class="mp-pic" data-a="pbig" aria-label="See the photo larger"><img src="${p.url}" alt="Photo of the missing person"></button>`:p.err?`<div class="mp-ph"><button type="button" data-a="pload">Photo didn’t load. Try again</button></div>`:'<p class="mp-note">Loading the photo…</p>'}<p class="mp-note">Added by ${esc(e.photo.by)} at ${T(e.photo.at)}. ${GONE}</p>`}
+  else h=`<div class="mp-ph">${PICB}</div><p class="mp-note">${GONE}</p>`;
+  return`<div class="mp-t mp-w"><h4>Photo${!w&&own?' <button type="button" class="mp-lnk" data-a="pedit">Change</button>':""}</h4>${h}</div>`}
+function picEdit(id){const P=pop(`${hd(CAM,"Change the photo","The old one is deleted right away.",true)}<div class="mp-ph">${PICB}</div><button type="button" class="mp-bt o" data-del>Remove the photo</button>`);
+  P.onclick=e=>{const b=e.target.closest("button");if(!b)return;if(b.dataset.cam)pickPic(b.dataset.cam==="1",d=>{if(S.pop?.firstElementChild===P)unpop();sendPic(id,d)});else if("del" in b.dataset){b.disabled=true;send(P,"/photo",{id,remove:true}).then(()=>{b.disabled=false})}else unpop()}}
 /* ---------- quick alert ---------- */
 /* Joey 2026-12-24: incidents are locked as "Coming soon" for now. false opens the new window to everyone. */
 const INC_SOON=true,soon=()=>toast("Report Incident is coming soon","For now, enter incidents in Watchtower.");
@@ -10696,22 +10726,26 @@ function report(){
 <div class="mp-g"><div class="mp-t"><h4>Age</h4><button type="button" class="mp-age" data-age></button></div><div class="mp-t"><h4>Name</h4><input data-in="name" maxlength="80" autocomplete="off" aria-label="Name" placeholder="First and last" value="${esc(f.name)}"></div>
 <div class="mp-two"><div class="mp-t"><h4>Sex</h4><div class="mp-ch" data-pick="sex">${[["male","Male"],["female","Female"]].map(([v,l])=>`<button type="button" data-v="${v}" ${on(f.sex,v)}>${l}</button>`).join("")}</div></div><div class="mp-t"><h4>Swimmer</h4><div class="mp-ch" data-pick="swim">${[["yes","Yes"],["no","No"]].map(([v,l])=>`<button type="button" data-v="${v}" ${on(f.swim,v)}>${l}</button>`).join("")}</div></div></div>
 <div class="mp-t mp-w"><h4>Clothing <em>All optional</em></h4><div class="mp-cl"></div></div>
+<div class="mp-t mp-w"><h4>Photo <em>Optional</em></h4><div class="mp-ph" data-ph></div></div>
 <div class="mp-t mp-w"><h4>Last seen · Stand number</h4><div class="mp-st" data-pick="stand">${nums.map(n=>`<button type="button" data-v="${n}" aria-label="Stand ${n}" ${on(f.stand,n)}>${n}</button>`).join("")}</div><input data-in="loc" maxlength="120" autocomplete="off" aria-label="Other location" placeholder="Other location" value="${esc(f.loc)}"></div></div>
 ${slider("Slide to alert everyone on duty")}<button type="button" class="mp-alt" data-inc${INC_SOON?" disabled":""}>${INC_SOON?"Report an incident: coming soon":"Not a missing person? Report an incident"}</button>`,"Report a missing person");
   const sh=S.sheet.firstElementChild;sh.classList.add("mp-rep");
   const age=()=>{const a=sh.querySelector("[data-age]");a.textContent=f.age||"Tap";a.className="mp-age"+(f.age?" v":"")+(f.age==="Under 1"?" lg":"");a.setAttribute("aria-label",f.age?`Age ${f.age}, change`:"Age, not set")};
   const cl=()=>{sh.querySelector(".mp-cl").innerHTML=Object.entries(WEAR).map(([k,[n,i]])=>{const s=sum(f.wear[k]);return`<button type="button" data-k="${k}" class="${s?"has":""}">${i}<span>${n}</span>${s?`<small>${esc(s)}</small>`:""}</button>`}).join("")};
-  age();cl();
+  const ph=()=>{sh.querySelector("[data-ph]").innerHTML=f.pic?`<img src="${f.pic}" alt="Photo to send"><button type="button" data-cam="1">Retake</button><button type="button" data-cam="0">Upload</button><button type="button" data-nopic>Remove</button>`:PICB};
+  age();cl();ph();
   sh.oninput=e=>{const k=e.target.dataset.in;if(k)f[k]=e.target.value};
   sh.onclick=e=>{const b=e.target.closest("button");if(!b)return;const p=b.closest("[data-pick]");
     if("x" in b.dataset)return shut();
     if("inc" in b.dataset)return incident();
+    if(b.dataset.cam)return S.sending||pickPic(b.dataset.cam==="1",d=>{f.pic=d;if(sh.isConnected)ph()});
+    if("nopic" in b.dataset){if(!S.sending){f.pic="";ph()}return}
     if(p){const k=p.dataset.pick,v=k==="stand"?+b.dataset.v:b.dataset.v;f[k]=f[k]===v?k==="stand"?null:"":v;p.querySelectorAll("button").forEach(x=>{const o=String(f[k])===x.dataset.v;x.classList.toggle("on",o);x.setAttribute("aria-pressed",o)})}
     else if("age" in b.dataset)agePad(f,age);else if(b.dataset.k)wearPop(b.dataset.k,f,()=>{cl();sh.querySelector(`[data-k="${b.dataset.k}"]`)?.focus({preventScroll:true})})};
   slide(sh.querySelector(".mp-sl"),async()=>{
     S.sending=true;fail(sh);const s=sh.querySelector(".mp-sl"),t=s.querySelector("span"),lg=S.lg;s.classList.add("busy");t.textContent="Sending…";
-    try{const d=await api("/report",f);S.f=null;if(S.sheet?.firstElementChild===sh)shut();take(d,lg);const n=d.sent;
-      toast("Alert sent",n?`${n.people} ${n.people===1?"person":"people"} on duty, ${n.phones} with phone alerts on. Radio it in too.`:"Everyone on duty was already alerted.")}
+    try{const pic=f.pic,d=await api("/report",{...f,pic:void 0});S.f=null;if(S.sheet?.firstElementChild===sh)shut();take(d,lg);const n=d.sent;
+      toast("Alert sent",n?`${n.people} ${n.people===1?"person":"people"} on duty, ${n.phones} with phone alerts on. Radio it in too.`:"Everyone on duty was already alerted.");if(pic&&S.lg===lg)sendPic(d.id,pic)}
     catch(er){fail(sh,`Not sent. ${er.message} Radio it in, then slide again.`);s.classList.remove("busy");t.textContent="Slide to alert everyone on duty"}
     finally{S.sending=false}});
   sh.querySelector("[data-x]").focus({preventScroll:true});
@@ -10965,18 +10999,24 @@ function logView(from){
     else if(!busy){busy=x.k;draw();const lg=S.lg;try{const r=await api("/logmark",{k:x.k,on:!x.done});busy=null;take(r,lg);S.log===draw&&draw()}catch(er){busy=null;S.log===draw&&draw();toast("That didn’t save",`${er.message} Tap it again.`)}}};
   sh.querySelector("[data-x]").focus({preventScroll:true})}
 /* ---------- details, found, close ---------- */
-const UP={report:()=>"Reported",look:()=>"Is looking",found:t=>"Marked found"+(t?`, ${t}`:""),reopen:()=>"Not found, keep searching",close:t=>"Closed"+(t?`, ${t}`:""),note:t=>t};
+const UP={report:()=>"Reported",look:()=>"Is looking",found:t=>"Marked found"+(t?`, ${t}`:""),reopen:()=>"Not found, keep searching",close:t=>"Closed"+(t?`, ${t}`:""),photo:()=>"Added a photo",photodel:()=>"Removed the photo",note:t=>t};
 function detail(id){
   const e=S.d?.open.find(x=>x.id===id);if(!e)return shut();
   const f=e.status==="found",sup=S.d.sup,mine=e.updates.some(u=>u.kind==="look"&&u.by===S.d.me),box=(t,v,c="",s="")=>`<div class="mp-t ${c}"><h4>${t}</h4><div class="mp-v">${esc(v)}</div>${s?`<div class="mp-up">${esc(s)}</div>`:""}</div>`;
-  const h=`${hd(MAG,`Missing: ${e.who}`,`Reported by ${e.by} · ${T(e.at)}`,true)}<div class="mp-d2">${f?box("Marked found",`By ${e.foundBy} at ${T(e.foundAt)}`,"mp-w fd",(e.foundWhere?e.foundWhere+". ":"")+(sup?"Confirm it to close the event.":"Supervisors were notified. One of them has to close the event.")):""}${box("Wearing",e.wearing||"Not given","mp-w")}${box("Last seen",e.stand?`Stand ${e.stand}`:e.loc||"Not given","",e.stand?e.loc:"")}${box("Swimmer",e.swim==="yes"?"Yes":e.swim==="no"?"No":"Not given")}${e.name?box("Name",e.name,"mp-w"):""}${e.special?box("Special considerations",e.special,"mp-w sp"):""}<div class="mp-t mp-w"><h4>Updates <button type="button" class="mp-lnk" data-a="add">Add update</button></h4><div class="mp-up mp-ul">${e.updates.map(u=>`<div><b>${T(u.at)}</b> ${esc(u.by)} · ${esc((UP[u.kind]??UP.note)(u.text))}</div>`).join("")}</div></div></div>${sup?`<button type="button" class="mp-bt gr" data-a="close">Confirm found and close</button>`:f?"":`<button type="button" class="mp-bt gr" data-a="found">Mark as found</button>`}${f?sup?`<button type="button" class="mp-bt o" data-a="reopen">Not found, keep searching</button>`:"":`<button type="button" class="mp-bt o" data-a="look"${mine?" disabled":""}>${mine?"You’re looking":"I’m looking"}</button>`}`;
+  const h=`${hd(MAG,`Missing: ${e.who}`,`Reported by ${e.by} · ${T(e.at)}`,true)}<div class="mp-d2">${f?box("Marked found",`By ${e.foundBy} at ${T(e.foundAt)}`,"mp-w fd",(e.foundWhere?e.foundWhere+". ":"")+(sup?"Confirm it to close the event.":"Supervisors were notified. One of them has to close the event.")):""}${picBox(e)}${box("Wearing",e.wearing||"Not given","mp-w")}${box("Last seen",e.stand?`Stand ${e.stand}`:e.loc||"Not given","",e.stand?e.loc:"")}${box("Swimmer",e.swim==="yes"?"Yes":e.swim==="no"?"No":"Not given")}${e.name?box("Name",e.name,"mp-w"):""}${e.special?box("Special considerations",e.special,"mp-w sp"):""}<div class="mp-t mp-w"><h4>Updates <button type="button" class="mp-lnk" data-a="add">Add update</button></h4><div class="mp-up mp-ul">${e.updates.map(u=>`<div><b>${T(u.at)}</b> ${esc(u.by)} · ${esc((UP[u.kind]??UP.note)(u.text))}</div>`).join("")}</div></div></div>${sup?`<button type="button" class="mp-bt gr" data-a="close">Confirm found and close</button>`:f?"":`<button type="button" class="mp-bt gr" data-a="found">Mark as found</button>`}${f?sup?`<button type="button" class="mp-bt o" data-a="reopen">Not found, keep searching</button>`:"":`<button type="button" class="mp-bt o" data-a="look"${mine?" disabled":""}>${mine?"You’re looking":"I’m looking"}</button>`}`;
   if(S.sheet&&S.ev===id){if(S.sheet._h===h)return;const s=S.sheet.firstElementChild,y=s.scrollTop,a=document.activeElement?.dataset?.a;s.innerHTML=h;S.sheet._h=h;s.scrollTop=y;a&&s.querySelector(`[data-a="${a}"]`)?.focus({preventScroll:true});return}
   shut();S.back=document.activeElement;S.ev=id;S.sheet=layer("",h,"Missing person details");S.sheet._h=h;
   S.sheet.firstElementChild.onclick=ev=>{const b=ev.target.closest("button");if(!b)return;const a=b.dataset.a;if("x" in b.dataset)return shut();
     const cur=S.d?.open.find(x=>x.id===id);if(!cur)return shut();
-    if(a==="add")ask(id,"Add an update",cur.who,"Everyone searching can see it.","Update","Checked Stand 4, not here","Post update","/update","text",true);
+    if(b.dataset.cam)pickPic(b.dataset.cam==="1",d=>sendPic(id,d));
+    else if(a==="pretry"){const w=S.pend.get(id);w&&sendPic(id,w.img)}
+    else if(a==="pdrop"){S.pend.delete(id);detail(id)}
+    else if(a==="pload"){S.pic=null;detail(id)}
+    else if(a==="pedit")picEdit(id);
+    else if(a==="pbig"){if(S.pic?.url)pop(`<img src="${S.pic.url}" alt="Photo of the missing person"><button type="button" class="mp-bt" data-x>Close</button>`," mp-big","Photo").onclick=unpop}
+    else if(a==="add")ask(id,"Add an update",cur.who,"Everyone searching can see it.","Update","Checked Stand 4, not here","Post update","/update","text",true);
     else if(a==="found")ask(id,"Mark as found?",cur.who,"Supervisors will be notified. The event stays open until a supervisor closes it.","Where were they found? Optional","Stand or location","Yes, mark as found","/found","where");
-    else if(a==="close"){const P=pop(`${hd(MAG,"Close this event?",`${cur.who} · Closing as ${S.d.me}`,true)}<p class="mp-p">This ends the search and takes the alert off everyone’s screen.</p><h4>Closing note. Optional</h4><input maxlength="300" autocomplete="off" aria-label="Closing note" placeholder="Reunited with family at Stand 2">${slider("Slide to close the event")}`);
+    else if(a==="close"){const P=pop(`${hd(MAG,"Close this event?",`${cur.who} · Closing as ${S.d.me}`,true)}<p class="mp-p">This ends the search and takes the alert off everyone’s screen.${cur.photo?" The photo is deleted too.":""}</p><h4>Closing note. Optional</h4><input maxlength="300" autocomplete="off" aria-label="Closing note" placeholder="Reunited with family at Stand 2">${slider("Slide to close the event")}`);
       P.onclick=e=>{e.target.closest("[data-x]")&&unpop()};slide(P.querySelector(".mp-sl"),()=>send(P,"/close",{id,note:P.querySelector("input").value},()=>toast("Event closed","Everyone on duty was told to stop searching.")))}
     else if(a==="look"||a==="reopen"){b.disabled=true;send(S.sheet.firstElementChild,a==="look"?"/update":"/reopen",{id,look:a==="look"}).then(()=>{b.isConnected&&S.d?.open.find(x=>x.id===id)&&a!=="look"&&(b.disabled=false)})}};
   S.sheet.querySelector("[data-x]").focus({preventScroll:true})}
