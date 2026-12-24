@@ -25610,7 +25610,7 @@ var HOME_ICONS = {
   ...Object.fromEntries(["shoreline", "water", "dusk", "night", "poster", "reef"].map((t) => [`/icons/tv/${t}.webp`, [`tv/${t}.webp`, "image/webp"]]))
 };
 // Welcome-back logo reveal: the emblem cut into its parts (Joey, 2026-12-18).
-for (const n of ["oarA", "oarB", "ring", "center", "l0", "l1", "l2", "l3", "l4", "l5", "l6", "l7", "l8", "l9", "l10", "mask", "wreath"]) HOME_ICONS[`/emblem/${n}.webp`] = [`emblem/${n}.webp`, "image/webp"];
+for (const n of ["oarA", "oarB", "ring", "center", "l0", "l1", "l2", "l3", "l4", "l5", "l6", "l7", "l8", "l9", "l10", "mask", "wreath", "xmas"]) HOME_ICONS[`/emblem/${n}.webp`] = [`emblem/${n}.webp`, "image/webp"];
 // Beach conditions widget (guard viewer top bar): NWS + NOAA, fetched server-side, cached ~10 min.
 // Manatee Beach: NWS grid TBW 63,77; surf zone FLZ155 (Coastal Manatee); NOAA tides 8726243 (Anna Maria outside); water temp 8726384 (Port Manatee).
 var BWX = { srfOffice: "TBW", srfZone: "155", tideSta: "8726243", tempSta: "8726384", tz: "America/New_York" };

@@ -10,7 +10,7 @@ html,body{height:100%;background:#0b2f57;overflow:hidden}
 body{font-family:'Public Sans',Arial,sans-serif;color:#0b2346}
 body.idle{cursor:none}
 #stage{position:absolute;left:0;top:0;width:1920px;height:1080px;transform-origin:0 0;overflow:hidden;line-height:1.15;font-variant-numeric:tabular-nums}
-#bg,#fg,#bg>*,#fg>*{position:absolute}#bg,#fg{left:0;top:0;width:1920px;height:1080px}
+#em,#sn{position:absolute}#sn{left:0;top:0}#bg,#fg,#bg>*,#fg>*{position:absolute}#bg,#fg{left:0;top:0;width:1920px;height:1080px}
 h1,h2,.d{font-family:Montserrat,'Public Sans',Arial,sans-serif;font-weight:700;letter-spacing:-.01em}
 .sky{left:0;top:0;width:1920px;height:384px;background:linear-gradient(#5fb4ea,#bfe3f8 78%,#e4f3fb)}
 .sea{left:0;top:306px}.sand{left:0;top:384px;width:1920px;height:428px;background:#f6e7c8}
@@ -62,7 +62,7 @@ h1,.clk,.wx{color:var(--ink)}.p span{color:var(--nm)}.p i{color:var(--tag)}.none
 #stage.reef{--c-red:#ffaba3;--c-dark_blue:#a3bfff;--c-green:#8ff09b}
 #stage .c-red b{color:var(--c-red)}#stage .c-light_blue b{color:var(--c-light_blue)}#stage .c-green b{color:var(--c-green)}#stage .c-dark_blue b{color:var(--c-dark_blue)}#stage .c-white b{color:var(--c-white)}
 .td{right:60px;top:132px;font-size:29px;font-weight:600;white-space:nowrap;color:var(--ink)}.td span{margin-left:24px}.td .ps{opacity:.72}.td .nx{font-weight:700}
-</style></head><body><div id="stage"><div id="bg"></div><div id="fg"></div></div>
+</style></head><body><div id="stage"><div id="bg"></div><canvas id="sn" width="1920" height="812" hidden></canvas><div id="fg"></div><img id="em" alt="" hidden></div>
 <script>
 (function(){
 'use strict';
@@ -149,9 +149,39 @@ mark:function(n,on){var a=on?'#e0402c':'#8fa6ad',b=on?'#fff':'#c9d6d9';return mk
 /* The scene is drawn once and left alone while the roster in front of it changes. */
 var last='',lastBg='';
 function scene(){if(!S.d)return '';var T=TH[S.d.theme];return T?'<div class="sc">'+T.scene((S.d.stands||[]).length||11)+'</div>':'<div class="sky"></div>'+WAVE+'<div class="sand"></div>'}
-function draw(){var b=scene();if(b!==lastBg){lastBg=b;bg.innerHTML=b;st.className=S.d&&TH[S.d.theme]?S.d.theme:''}var h=view().replace(/(id="clk">)[^]*?<\/div>/,'$1</div>');if(h!==last){last=h;fg.innerHTML=h;fitText()}var c=document.getElementById('clk'),t=clock();if(c&&c.getAttribute('data-t')!==t){c.setAttribute('data-t',t);c.innerHTML=t}}
+function draw(){var b=scene();if(b!==lastBg){lastBg=b;bg.innerHTML=b;st.className=S.d&&TH[S.d.theme]?S.d.theme:''}var h=view().replace(/(id="clk">)[^]*?<\/div>/,'$1</div>');if(h!==last){last=h;fg.innerHTML=h;fitText()}var c=document.getElementById('clk'),t=clock();if(c&&c.getAttribute('data-t')!==t){c.setAttribute('data-t',t);c.innerHTML=t}emblem();snow()}
 /* A crew too tall for the sand (rare) steps down in size instead of running into the beach names. */
 function fitText(){[].forEach.call(st.querySelectorAll('.tw'),function(e){if(e.offsetHeight>546&&!/ m\d/.test(e.className))e.className+=' m4';[[' m4',' m6'],[' m6',' m9']].forEach(function(x){if(e.offsetHeight>546)e.className=e.className.replace(x[0],x[1])})})}
+/* Still Water: the Christmas emblem (Joey 2026-12-24) in the gap under Stand 6, as big as the names around it leave room
+   for. It may reach under Stands 5 and 7 when their crews are short, and stays off when there is no room at all. */
+var em=document.getElementById('em'),emAt='';
+function emblem(){var at='',tw=fg.querySelectorAll('.tw'),i=-1;
+if(S.d&&S.d.theme==='water'&&S.d.published)S.d.stands.forEach(function(s,k){if(s.n==='6')i=k});
+if(i>=0&&tw[i]){var R=640/588,end=function(k){return tw[k]?tw[k].offsetTop+tw[k].offsetHeight:0},W=tw[i].offsetWidth,own=736-end(i)-14,all=736-Math.max(end(i),end(i-1),end(i+1))-14;
+var h=Math.max(Math.min(all,290),Math.min(own,(W-8)/R));if(h>=110)at=[Math.round(tw[i].offsetLeft+W/2-h*R/2),Math.round(736-h),Math.round(h*R),Math.round(h)].join(',')}
+if(at===emAt)return;emAt=at;em.hidden=!at;if(at){var a=at.split(',');if(!em.getAttribute('src'))em.src='/emblem/xmas.webp';em.style.left=a[0]+'px';em.style.top=a[1]+'px';em.style.width=a[2]+'px';em.style.height=a[3]+'px'}}
+/* Still Water: the login page's snow (Joey 2026-12-24), behind the names and stopping at the bottom bar. Made for weak TV
+   players: each flake is a picture drawn once, only the spots that moved are redrawn, at most 30 times a second. A player that
+   still can't keep up gets half the flakes, and in the end none, so the roster always comes first. */
+var sn=document.getElementById('sn'),SN={on:false,F:[],Q:[],pic:null,gone:false};
+function flake(col,lw){var c=document.createElement('canvas'),x,i,a,s;c.width=c.height=64;x=c.getContext('2d');x.translate(32,32);x.strokeStyle=col;x.lineWidth=lw;x.lineCap='round';x.beginPath();
+for(i=0;i<6;i++){a=i*Math.PI/3;var X=Math.cos(a)*28,Y=Math.sin(a)*28;x.moveTo(0,0);x.lineTo(X,Y);for(s=-1;s<2;s+=2){x.moveTo(X*.58,Y*.58);x.lineTo(X*.58+Math.cos(a+s*.95)*9.5,Y*.58+Math.sin(a+s*.95)*9.5)}}x.stroke();return c}
+function snow(){var on=!!S.d&&S.d.theme==='water'&&!SN.gone;
+if(on)SN.Q=[].map.call(fg.querySelectorAll('h1,.wx,.td,.p,.none,.be,.msg'),function(e){var x=e.offsetLeft,y=e.offsetTop,o=e.offsetParent;if(o&&o!==fg){x+=o.offsetLeft;y+=o.offsetTop}return [x,y,x+e.offsetWidth,y+e.offsetHeight]});
+if(on===SN.on)return;SN.on=on;sn.hidden=!on;if(!on)return;
+if(!SN.pic)SN.pic=[flake('#fff',4),flake('#6f9cc4',4)];
+var R=rnd(102),i,z;SN.F=[];for(i=0;i<120;i++){z=Math.pow(R(),1.5);SN.F.push({x:R()*1960,y:R()*880,z:z,v:46+z*78+R()*18,sw:10+R()*34,f:.35+R()*.6,p:R()*6.28,r:5+z*13,rot:(R()-.5)*1.2})}
+var c=sn.getContext('2d'),t0=0,prev=0,sum=0,cnt=0,still=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;c.clearRect(0,0,1920,812);
+function step(now){if(!SN.on)return;if(!t0)t0=now;var gap=now-prev;if(gap<30&&prev){requestAnimationFrame(step);return}
+if(prev&&gap<1000){sum+=gap;if(++cnt===60){if(sum/60>85){if(SN.F.length<=30){SN.gone=true;SN.on=false;sn.hidden=true;return}SN.F.length=SN.F.length>>1;c.clearRect(0,0,1920,812)}sum=cnt=0}}prev=now;
+var t=(now-t0)/1e3,F=SN.F,Q=SN.Q,i,j,f,q,x,y,k,d;
+c.setTransform(1,0,0,1,0,0);for(i=0;i<F.length;i++){f=F[i];if(f.b)c.clearRect(f.b[0],f.b[1],f.b[2],f.b[2])}
+for(i=0;i<F.length;i++){f=F[i];x=(f.x+Math.sin(t*f.f+f.p)*f.sw+t*(6+f.z*14)+40)%1960-20;y=(f.y+f.v*t)%880-30;k=1;
+for(j=0;j<Q.length;j++){q=Q[j];d=Math.max(q[0]-x,x-q[2],q[1]-y,y-q[3])-f.r;if(d<16)k=Math.min(k,.3+.7*Math.max(0,d/16))}
+f.b=[Math.floor(x-f.r-2),Math.floor(y-f.r-2),Math.ceil(f.r*2+5)];d=f.p+t*f.rot;var s=f.r/28,cs=Math.cos(d)*s,si=Math.sin(d)*s;
+c.globalAlpha=k*(.5+f.z*.5);c.setTransform(cs,si,-si,cs,x,y);c.drawImage(SN.pic[y<330?0:1],-32,-32)}
+if(!still)requestAnimationFrame(step)}
+requestAnimationFrame(step)}
 function fit(){var k=Math.min(innerWidth/1920,innerHeight/1080);st.style.transform='translate('+(innerWidth-1920*k)/2+'px,'+(innerHeight-1080*k)/2+'px) scale('+k+')'}
 function start(){return fetch('/public/tv/start',{method:'POST',credentials:'same-origin',headers:{'x-requested-with':'bps','content-type':'application/json','x-tv-key':S.key},body:'{}'}).then(function(r){return r.json().then(function(o){
 if(!r.ok)throw new Error(o.error||'');S.err='';if(o.ok){S.code='';S.key='';return day()}S.code=o.code;S.key=o.key})})}
