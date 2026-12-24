@@ -8479,7 +8479,7 @@ html body .wt-bubbles .wt-taps button.wt-taprt{grid-column:1/-1;justify-self:cen
 @media (prefers-reduced-motion:reduce){.gp-wb.go::before,.gp-wb.go::after,.gp-wb.go .gp-em,.gp-wb.go .gp-em img[class],.gp-wb.go .gp-wbt,.gp-wb.go .gp-wbt span,.gp-wb.go .gp-shadow{animation:gpDawn .4s ease both}.gp-wb.go .gp-shine::after{animation:none}.gp-wb.go .gp-em img[class]{opacity:1}.gp-wb.out{animation:gpWbOut .3s ease forwards}}
 </style>
 <style id="xw-css">
-/* Christmas welcome (Joey, 2026-12-24): beach wreath for the life ring + settling snow, through Dec 30 2026.
+/* Christmas welcome (Joey, 2026-12-24): beach wreath for the life ring + settling snow, and snow on the login page, through Dec 30 2026.
    After that the original welcome plays by itself; #xw-css, #xw-js and /emblem/wreath.webp can then be deleted. */
 .gp-wb.xw{background:#c9c4aa}
 .gp-wb.xw::before,.gp-wb.xw::after{display:none}
@@ -8499,6 +8499,7 @@ html body .wt-bubbles .wt-taps button.wt-taprt{grid-column:1/-1;justify-self:cen
 .xw.go .wr-pop{animation:xwPop .45s cubic-bezier(.3,.6,.3,1) var(--d) both}
 .xw.go .wr-bow{animation:xwBow .7s cubic-bezier(.3,.6,.3,1) 2.15s both}
 .xw.go .wr-cap{animation:xwCap 1.5s ease-out var(--d) both}
+.ld-snow{position:fixed;left:0;top:0;z-index:1;pointer-events:none}
 @keyframes xwPop{0%{opacity:0;transform:scale(0)}60%{opacity:1;transform:scale(1.25)}100%{opacity:1;transform:none}}
 @keyframes xwBow{0%{opacity:0;transform:translateY(-220%) scale(.8)}45%{opacity:1;transform:translateY(0) scale(1.18,.8)}65%{transform:translateY(-14%) scale(.95,1.08)}100%{opacity:1;transform:none}}
 @keyframes xwCap{0%{opacity:0;transform:scaleY(.1)}30%{opacity:1}100%{opacity:1;transform:none}}
@@ -8549,6 +8550,23 @@ function start(ov){const cvs=[...ov.querySelectorAll(".xw-sn")],t0=performance.n
   const step=()=>{if(!ov.isConnected)return;if(ov.clientWidth!==W||ov.clientHeight!==H)lay();const still=calm();snow(cvs,W,H,F,still?4:(performance.now()-t0)/1000);requestAnimationFrame(step)};
   lay();step()}
 window.xmasWelcome={on,dress,start};
+// Login page (Joey, 2026-12-24): crystal flakes behind the form and cards, over the waves, through LAST_DAY.
+const T0=performance.now();
+function crystal(c,r){c.beginPath();for(let i=0;i<6;i++){const a=i*Math.PI/3,x=Math.cos(a),y=Math.sin(a);c.moveTo(0,0);c.lineTo(x*r,y*r);for(const s of[1,-1]){c.moveTo(x*r*.58,y*r*.58);c.lineTo(x*r*.58+Math.cos(a+s*.95)*r*.34,y*r*.58+Math.sin(a+s*.95)*r*.34)}}c.stroke()}
+function loginSnow(ld){const cv=document.createElement("canvas");cv.className="ld-snow";cv.setAttribute("aria-hidden","true");ld.append(cv);
+  const c=cv.getContext("2d");let W=0,H=0,F=[],drawn="";
+  // A keyboard or a browser bar that shrinks the page doesn't restart the snow.
+  const lay=()=>{H=innerWidth===W?Math.max(H,innerHeight):innerHeight;W=innerWidth;const d=Math.min(2,devicePixelRatio||1),q=rng(102),n=Math.round(Math.min(230,W*H/2700));cv.width=W*d;cv.height=H*d;cv.style.width=W+"px";cv.style.height=H+"px";c.setTransform(d,0,0,d,0,0);c.lineCap="round";F=[];
+    for(let i=0;i<n;i++){const z=q()**1.5;F.push({x:q(),y:q(),z,v:.05+z*.085+q()*.02,sw:6+q()*20,f:.35+q()*.6,p:q()*Math.PI*2,r:2+z*7.5,rot:(q()-.5)*1.2})}};
+  // Flakes vanish behind the logo (its picture has a white background) and dim behind text.
+  const quiet=()=>[[".ld-logo",0],[".ld-title",.3],[".ld-sub span",.3],[".ld-quick p",.3]].flatMap(([s,k])=>[...ld.querySelectorAll(s)].map(e=>[e.getBoundingClientRect(),k])).filter(([b])=>b.width);
+  const draw=t=>{const Q=quiet(),span=H+60;c.clearRect(0,0,W,H);for(const f of F){const fall=f.y*span+f.v*H*t*1.35,born=fall>=span?1:Math.min(1,Math.max(0,(t-.15-f.y*1.1)/.6));if(!born)continue;
+    const x=(f.x*W+Math.sin(t*f.f+f.p)*f.sw+t*(4+f.z*9)+W+40)%(W+40)-20,y=fall%span-30;let dim=1;for(const[b,k]of Q){const d=Math.max(b.left-x,x-b.right,b.top-y,y-b.bottom)-f.r;dim=Math.min(dim,k+(1-k)*Math.min(1,Math.max(0,d/16)))}if(!dim)continue;
+    c.globalAlpha=born*dim*(.5+f.z*.5);if(f.z>.22){c.save();c.translate(x,y);c.rotate(f.p+t*f.rot);c.strokeStyle=f.z>.6?"#6f9cc4":"#94b7d6";c.lineWidth=.9+f.z*.7;crystal(c,f.r);c.restore()}else{c.beginPath();c.arc(x,y,f.r,0,Math.PI*2);c.fillStyle="#a9c5de";c.fill()}}c.globalAlpha=1};
+  const step=()=>{if(!cv.isConnected)return;if(innerWidth!==W||innerHeight>H)lay();
+    if(calm()){const k=[W,H,scrollY,ld.scrollHeight].join();if(k!==drawn){drawn=k;draw(6)}}else{drawn="";draw((performance.now()-T0)/1000)}requestAnimationFrame(step)};
+  step()}
+if(on()){const look=()=>{const ld=document.getElementById("quick")?.closest(".ld");ld&&!ld.querySelector(".ld-snow")&&loginSnow(ld)};new MutationObserver(look).observe(document.body,{childList:true,subtree:true});look()}
 })();
 </script>
 <script>
