@@ -29224,9 +29224,9 @@ function mprLog(db2, gid) {
 var INC_AGENCY = ["MSO Marine", "MSO", "Code Enforcement", "Other", "Alpha 11", "Alpha 4", "EMS Other", "WMFD", "Other Fire"];
 var INC_LAWS = ["Coast Guard", "Longboat Key PD", "Bradenton Beach PD", "Holmes Beach PD"], INC_FIRES = ["Longboat Key", "North River"], INC_EMS = ["Bravo", "Alpha", "District Chief"];
 var INC_WHATS = { Contact: ["Providing Information", "Public Assist", "Unsafe Activity", "Beach Water Hazard", "Water Conditions", "Public Lecture"], Enforcement: ["Pets", "Fishing", "No Swim", "Jetty/Pier", "Hole", "Boat", "Alcohol", "Glass", "Drone", "On the dunes", "Tent or structure", "Fire or fireworks", "Litter", "Vehicle on beach", "Wildlife"], Medical: ["Cut or scrape", "Jellyfish sting", "Stingray", "Heat illness", "Sprain or fall"], Rescue: ["Rip current", "Tired swimmer", "Drop-off", "Board or kayak", "Boat"], Prevention: ["Moved swimmers", "Rip warning", "Weather warning", "Swim zone", "Marine life"], Other: ["Lost item", "Found item", "Facility issue", "Equipment"] };
-// How it ended, asked only for these types.
-var INC_ENDS = { Enforcement: ["Warned, complied", "Told to leave", "Refused", "Citation issued"] };
-var incEnd = (cat, v) => INC_ENDS[cat]?.includes(v) ? v : "";
+// The step after the violation, only for these types. Other is typed.
+var INC_ENDS = { Enforcement: ["Warning", "Multi-Warning", "Trespass", "PD Assist"] };
+var incEnd = (cat, v) => INC_ENDS[cat] ? mpStr(v, 60) : "";
 var INC_HOLD = 6500;
 var incInfo = (r) => { try { return JSON.parse(r.info || "{}"); } catch { return {}; } };
 // Who can be added today, with the guards behind each name. Chief is B1 and Captain B2; neither is on the schedule.
@@ -29251,7 +29251,7 @@ var incPeople = (n) => n == null ? "" : `${n} ${n === 1 ? "person" : "people"}`;
 function incText(db2, r) {
   const dot = (t) => t.filter(Boolean).map((x) => /[.!?]$/.test(x) ? x : `${x}.`).join(" "), names = incNames(incInfo(r));
   const parts = all(db2, "SELECT by, text FROM incident_parts WHERE incident = ? AND text != '' ORDER BY at", r.id);
-  return dot([r.what, r.people == null ? "" : `${incPeople(r.people)} involved`, r.ended, names.length ? `Also there: ${names.join(", ")}` : "", r.note, ...parts.map((p) => `${p.by}: ${p.text}`)]);
+  return dot([r.what, r.ended, r.people == null ? "" : `${incPeople(r.people)} involved`, names.length ? `Also there: ${names.join(", ")}` : "", r.note, ...parts.map((p) => `${p.by}: ${p.text}`)]);
 }
 // Something was added or changed after the submitter marked it as submitted in Watchtower.
 var incLate = (db2, id) => {
@@ -29295,7 +29295,7 @@ function incAlert(db2, r, guards, by) {
   const to = [...new Set(guards)].filter((g) => g !== by && g !== r.by);
   if (!to.length) return;
   const known = INC_WHATS[r.cat]?.includes(r.what) ? r.what : "", at = r.stand ? `Stand ${r.stand}` : r.lat != null ? "a map spot" : "";
-  const facts = [known, incPeople(r.people), r.ended].filter(Boolean).join(", ");
+  const facts = [known, INC_ENDS[r.cat]?.includes(r.ended) ? r.ended : "", incPeople(r.people)].filter(Boolean).join(", ");
   pushSend(db2, { type: "incident", guards: to, title: `${r.cat}${at ? ` at ${at}` : ""}`, body: `${by} added you. ${facts ? `${facts}. ` : ""}Tap to add a narrative or edit.`, url: `/?pa=incident&ev=${r.id}`, by, tag: `incident-${r.id}` }).catch((e) => console.warn("Incident alert failed:", e?.message ?? e));
 }
 // Alerts whose undo window is over. Also run every tick, so a restart in those seconds doesn't lose them.
@@ -29334,7 +29334,8 @@ function incEdit(db2, r, b, gid) {
     run(db2, "INSERT INTO incident_edits (incident, by, field, was, now) VALUES (?, ?, ?, ?, ?)", r.id, gid, field, was, now);
   };
   if (b.what != null && mpStr(b.what, 60)) set("what", r.what, mpStr(b.what, 60), "what = ?", mpStr(b.what, 60));
-  if (b.end != null && incEnd(b.cat ?? r.cat, b.end)) set("ended", r.ended, b.end, "ended = ?", b.end);
+  const end = incEnd(b.cat ?? r.cat, b.end);
+  if (end) set("ended", r.ended, end, "ended = ?", end);
   if (b.place) { const p = incPlace(b.place); if (p.stand || p.loc) set("where", mpSeen(r), mpSeen(p), "stand = ?, loc = ?, lat = ?, lon = ?", p.stand, p.loc, p.lat, p.lon); }
   if (b.people != null) { const n = Math.round(Number(b.people)); if (n >= 0 && n <= 999) set("people", String(r.people ?? ""), String(n), "people = ?", n); }
   const t = Date.parse(String(b.at ?? "")), hm = (x) => new Date(x).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/New_York" });

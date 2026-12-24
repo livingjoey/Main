@@ -10862,8 +10862,8 @@ function wearPop(k,f,done){const[n,i,tags]=WEAR[k],w=f.wear[k],a={col:w?.col||""
    The submitter is always on the report; units they add get an alert and can add their part or fix it. It is still a
    reminder for the submitter: Watchtower can't take incidents from the hub. */
 const IW={Contact:["#1e5f9b",["Providing Information","Public Assist","Unsafe Activity","Beach Water Hazard","Water Conditions","Public Lecture"]],
-/* Joey's list and order (2026-12-24). The next list is under "Other"; the last one asks how it ended. */
-Enforcement:["#0b2346",["Pets","Fishing","No Swim","Jetty/Pier","Hole","Boat"],["Alcohol","Glass","Drone","On the dunes","Tent or structure","Fire or fireworks","Litter","Vehicle on beach","Wildlife"],["Warned, complied","Told to leave","Refused","Citation issued"]],Medical:["#c8102e",["Cut or scrape","Jellyfish sting","Stingray","Heat illness","Sprain or fall"]],
+/* Joey's list and order (2026-12-24). The next list is under "Other"; the last one adds a step right after it: what happened. */
+Enforcement:["#0b2346",["Pets","Fishing","No Swim","Jetty/Pier","Hole","Boat"],["Alcohol","Glass","Drone","On the dunes","Tent or structure","Fire or fireworks","Litter","Vehicle on beach","Wildlife"],["Warning","Multi-Warning","Trespass","PD Assist"]],Medical:["#c8102e",["Cut or scrape","Jellyfish sting","Stingray","Heat illness","Sprain or fall"]],
 Rescue:["#b93a0c",["Rip current","Tired swimmer","Drop-off","Board or kayak","Boat"]],Prevention:["#0f6d66",["Moved swimmers","Rip warning","Weather warning","Swim zone","Marine life"]],
 Other:["#56627a",["Lost item","Found item","Facility issue","Equipment"]]};
 const ELSE="Something else",CHK='<path d="M5 12.5l4.700 4.700L19 7.500"/>',FP='<path d="M12 10a2 2 0 0 0-2 2c0 1.020-.1 2.510-.260 4M14 13.120c0 2.380 0 6.380-1 8.880M17.290 21.020c.120-.6.430-2.300.5-3.020M2 12a10 10 0 0 1 18-6M2 16h.01M21.800 16c.2-2 .131-5.354 0-6M5 19.500C5.500 18 6 15 6 12a6 6 0 0 1 .340-2M8.650 22c.210-.660.450-1.320.570-2M9 6.800a6 6 0 0 1 9 5.200v2"/>';
@@ -10896,12 +10896,14 @@ function fast(f,ed){
   const run=()=>{clearInterval(timer);const step=()=>{let more=false;B.querySelectorAll("[data-ty]").forEach(b=>{const o=ty[b.dataset.ty];if(!o)return;const n=still?o.v.length:Math.min(o.v.length,Math.floor((Date.now()-o.t)/28));if(b._n!==n){b._n=n;b.textContent=o.v.slice(0,n)}b.classList.toggle("iw-cr",n<o.v.length||b.classList.contains("live"));if(n<o.v.length)more=true});if(!more||!on())clearInterval(timer)};timer=setInterval(step,28);step()};
   const unitsText=()=>{const a=spell(f);return a.length?`${who()} + ${a.join(", ")}`:`${who()} only`};
   const PEN=I('<path d="M4 20l1-4.500L16.500 4a2.100 2.100 0 0 1 3 0l.5.5a2.100 2.100 0 0 1 0 3L8.500 19 4 20z"/>',17);
-  const ends=()=>IW[f.cat]?.[3];
-  const tips=now=>{const big=innerWidth>=700,A=[["Type",f.cat,"type"],["What happened",f.what,"what"],["Where",whereOf(f.place),"where"],["People involved",f.people==null?"":String(f.people),"people"],...ends()?[["How it ended",f.end,"end"]]:[],["Resources",now==="go"||now==="res"||f.res.length?unitsText():"","res"],["Time",T(f.at),"time"]];
+  const ends=()=>IW[f.cat]?.[3],whatL=()=>ends()?"Violation":"What happened";
+  /* The screen after the first list has its fingerprints on the left, so the finger zigzags. */
+  const lefty=()=>f.step===(ends()?"end":"where");
+  const tips=now=>{const big=innerWidth>=700,A=[["Type",f.cat,"type"],[whatL(),f.what,"what"],...ends()?[["What happened",f.end,"end"]]:[],["Where",whereOf(f.place),"where"],["People involved",f.people==null?"":String(f.people),"people"],["Resources",now==="go"||now==="res"||f.res.length?unitsText():"","res"],["Time",T(f.at),"time"]];
     const L=A.filter(a=>big||a[1]&&(a[2]!=="res"||f.res.length));Object.keys(ty).forEach(k=>{if(!L.some(a=>a[0]===k)&&k!=="strip"&&!k.startsWith("log"))delete ty[k]});
     return L.map(([l,v,s])=>{const cur=s===now,off=ret||!v||cur||s==="res"&&now!=="go";return`<button type="button" data-tip="${s}"${off?" disabled":""} class="${v&&!cur?"":cur?"cur":"no"}${v.length>17?" lng":""}" aria-label="${esc(off?`${l}: ${v||"not chosen yet"}`:`Change ${l}, ${v}`)}"><small>${l}${s==="time"&&!off?PEN:""}</small>${typed(l,cur&&s!=="res"?"Choosing now":v||"Not yet",cur?"live":"")}</button>`}).join("")};
   const fp=I(FP,33),op=(n,i,x="",sub="")=>`<button type="button" data-i="${i}" class="${x}"><span>${esc(n)}${sub?`<small>${esc(sub)}</small>`:""}</span>${x==="ar"?"":`<i>${fp}</i>`}</button>`;
-  const names=()=>f.step==="what"?[...IW[f.cat][1],...f.cat==="Contact"?[]:[f.cat==="Enforcement"?"Other":ELSE]]:f.step==="where"?["Use my location","Map","My Stand"]:f.step==="end"?ends():["Add Resources","Submit"];
+  const names=()=>f.step==="what"?[...IW[f.cat][1],...f.cat==="Contact"?[]:[f.cat==="Enforcement"?"Other":ELSE]]:f.step==="where"?["Use my location","Map","My Stand"]:f.step==="end"?[...ends(),"Other"]:["Add Resources","Submit"];
   const draw=()=>{if(!on())return;const s=f.step;f.t=Date.now();B.style.setProperty("--c",C());B.className="iw-b"+(/^(what|where|end|go)$/.test(s)?" iw-sw":"");
     if(s==="type"){const lt=ls("bp.incLook")==="light",n=S.d?.log?.length??0;
       B.innerHTML=`<div class="iw-h iw-tp"><h3>Incident type</h3><div class="iw-n"><div class="iw-lk" role="group" aria-label="Box style"><button type="button" data-look="color" aria-pressed="${!lt}">Color</button><button type="button" data-look="light" aria-pressed="${lt}">Light</button></div><button type="button" class="x" data-x aria-label="Close">✕</button></div></div><div class="iw-hp"><span>${HIP}</span><button type="button" data-log>My Log${n?` (${n})`:""}</button></div><div class="iw-ty${lt?" lt":""}">${Object.keys(IW).map(c=>`<div style="--k:${IW[c][0]}"><button type="button" class="i" data-sw="${c}" aria-label="${c}, swipe mode"><span>${I(INC[c],36)}</span></button><button type="button" class="g" data-cat="${c}">${c}<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button></div>`).join("")}</div>`;return}
@@ -10910,9 +10912,9 @@ function fast(f,ed){
     if(s==="pad")return pad();
     if(s==="people"){B.innerHTML=`${head("People involved?",true)}<div class="iw-m"><div class="iw-tl two">${tips(s)}</div><div class="iw-pp">${[0,1,2,3,4,5,6,7,8,9,10,"+"].map(n=>`<button type="button" data-n="${n}"${n==="+"?' aria-label="Another number"':""}>${n}</button>`).join("")}</div></div><div class="iw-ft">Tap a number</div>`;return run()}
     if(s==="res"){B.innerHTML=`${head("Add Resources",true)}${innerWidth<700?`<div class="iw-st"><small>${esc(line1())}</small>${typed("strip",strip())}</div>`:""}<div class="iw-m">${innerWidth>=700?`<div class="iw-tl">${tips(s)}</div>`:""}<div class="iw-rc"><div class="iw-rs">${groups()}</div><div class="iw-2">${ret?'<button type="button" class="one" data-ok>Done</button>':'<button type="button" data-narr>Add Narrative</button><button type="button" data-send>Submit</button>'}</div></div></div><div class="iw-ft">Tap to add. Double tap to remove.</div>`;return run()}
-    const L=names(),left=s==="where",my=f.st??S.d?.stand;
-    const subs=left?["GPS","Opens when you lift",my?`Stand ${my}`:"Pick a stand"]:s==="go"?[f.res.length?`${spell(f).length} added`:f.end==="Refused"?"MSO, Code Enforcement…":"Besides you, optional"]:[];
-    B.innerHTML=`<svg class="iw-tr" aria-hidden="true"><path/></svg>${head({what:"What happened?",where:"Where?",end:"How did it end?",go:"Slide to submit"}[s],true)}<div class="iw-m">${s==="what"&&innerWidth<700?"":`<div class="iw-tl${left?"":" r"}">${tips(s)}</div>`}<div class="iw-op${left?" l":""}" style="${s==="go"?"flex-grow:.62":""}">${L.map((n,i)=>op(n,i,s==="go"?["ar","go"][i]:"",subs[i])).join("")}</div></div><div class="iw-nd">${I(s==="what"?INC[f.cat]:CHK,46)}</div><div class="iw-ft">${s==="go"?"Slide to the fingerprint to submit, or tap":"Slide to a fingerprint to choose, or tap"}</div>`;
+    const L=names(),left=lefty(),my=f.st??S.d?.stand;
+    const subs=s==="where"?["GPS","Opens when you lift",my?`Stand ${my}`:"Pick a stand"]:s==="go"?[f.res.length?`${spell(f).length} added`:/^(Trespass|PD Assist)$/.test(f.end)?"MSO, Code Enforcement…":"Besides you, optional"]:[];
+    B.innerHTML=`<svg class="iw-tr" aria-hidden="true"><path/></svg>${head({what:ends()?"Violation":"What happened?",where:"Where?",end:"What happened?",go:"Slide to submit"}[s],true)}<div class="iw-m">${s==="what"&&innerWidth<700?"":`<div class="iw-tl${left?"":" r"}">${tips(s)}</div>`}<div class="iw-op${left?" l":""}" style="${s==="go"?"flex-grow:.62":s==="end"&&innerWidth<700?"flex-grow:1.6":""}">${L.map((n,i)=>op(n,i,s==="go"?["ar","go"][i]:"",subs[i])).join("")}</div></div><div class="iw-nd">${I(s==="what"?INC[f.cat]:CHK,46)}</div><div class="iw-ft">${s==="go"?"Slide to the fingerprint to submit, or tap":"Slide to a fingerprint to choose, or tap"}</div>`;
     const w=B.clientWidth,bb=B.getBoundingClientRect(),o=q(".iw-op").getBoundingClientRect(),pad0=w>=700?20:16,x=left?o.right-bb.left+(w>=700?64:50):w>=700?pad0+44:pad0+46;
     // Tablet: the options sit at the right of their column so the circle has room on the left.
     node=[x,Math.max(o.top-bb.top+44,Math.min(o.bottom-bb.top-44,node[1]))];const nd=q(".iw-nd");nd.style.left=node[0]+"px";nd.style.top=node[1]+"px";run();if(dg?.mv)paintDrag()};
@@ -10946,19 +10948,19 @@ function fast(f,ed){
   const vals=()=>({what:f.what,end:f.end,place:f.place,people:f.people,...pack()});
   const change=k=>{ret={s:f.step,keep:vals()};dg=null;to(k)};
   const finish=()=>{const s=ret.s;ret=null;dg=null;to(s)};
-  const after={what:"where",where:"people",map:"people",people:"go",pad:"go",end:"go"};
-  const next=pt=>{if(ret)return finish();const n=after[f.step];to(n==="go"&&f.step!=="end"&&ends()?"end":n,pt)};
+  const after={what:"where",where:"people",map:"people",people:"go",pad:"go",end:"where"};
+  const next=pt=>{if(ret)return finish();to(f.step==="what"&&ends()?"end":after[f.step],pt)};
   const choose=(i,pt)=>{const n=names()[i];if(n==null)return;navigator.vibrate?.(10);
-    if(f.step==="what"){if(i>=IW[f.cat][1].length){dg=null;clearDrag();return other()}f.what=n;return next(pt)}
-    if(f.step==="end"){f.end=n;return next(pt)}
+    if(f.step==="what"){if(i>=IW[f.cat][1].length){dg=null;clearDrag();return other("what")}f.what=n;return next(pt)}
+    if(f.step==="end"){if(i>=ends().length){dg=null;clearDrag();return other("end")}f.end=n;return next(pt)}
     if(f.step==="where"){dg=null;
       if(n==="Map")return to("map");
       if(n==="My Stand"){const st=f.st??S.d?.stand;if(!st){clearDrag();return standPop()}f.place={k:"stand",stand:st,loc:""};return next(pt)}
       return locate(pt)}
     if(i===0)return to("res");submit()};
-  /* A type's "Something else": a few typed words. */
-  const other=()=>{const more=IW[f.cat][2],P=pop(`<div class="t"><i>${I(INC[f.cat],24)}</i><div><h3>What happened?</h3><span>${more?"Tap one, or type a few words. No names.":"A few words. No names."}</span></div></div>${more?`<div class="o k2">${more.map(m=>`<button type="button" data-m="${m}" class="${f.what===m?"sel":""}">${m}</button>`).join("")}</div>`:""}<label><input type="text" maxlength="60" autocomplete="off" aria-label="What happened" placeholder="${more?"Or type it":""}" value="${esc([...IW[f.cat][1],...more??[]].includes(f.what)?"":f.what)}"></label><div class="iw-2"><button type="button" data-x>Cancel</button><button type="button" data-ok>Next</button></div>`," iw-a","What happened?"),i=P.querySelector("input");P.style.setProperty("--h",C());P.style.setProperty("--t","#eef2f6");
-    const ok=()=>{const v=i.value.replace(/\s+/g," ").trim();if(!v)return i.focus();unpop();f.what=v;next()};
+  /* The last choice in a list: a few typed words. k is the field it fills. */
+  const other=k=>{const more=k==="what"&&IW[f.cat][2],T=k==="what"&&ends()?"Violation":"What happened?",P=pop(`<div class="t"><i>${I(INC[f.cat],24)}</i><div><h3>${T}</h3><span>${more?"Tap one, or type a few words. No names.":"A few words. No names."}</span></div></div>${more?`<div class="o k2">${more.map(m=>`<button type="button" data-m="${m}" class="${f[k]===m?"sel":""}">${m}</button>`).join("")}</div>`:""}<label><input type="text" maxlength="60" autocomplete="off" aria-label="${T}" placeholder="${more?"Or type it":""}" value="${esc([...k==="what"?IW[f.cat][1]:ends(),...more||[]].includes(f[k])?"":f[k])}"></label><div class="iw-2"><button type="button" data-x>Cancel</button><button type="button" data-ok>Next</button></div>`," iw-a",T),i=P.querySelector("input");P.style.setProperty("--h",C());P.style.setProperty("--t","#eef2f6");
+    const ok=()=>{const v=i.value.replace(/\s+/g," ").trim();if(!v)return i.focus();unpop();f[k]=v;next()};
     P.onkeydown=e=>{if(e.key==="Enter"&&e.target===i){e.preventDefault();ok()}};P.onclick=e=>{const b=e.target.closest("button");if(!b)return;if(b.dataset.m){i.value=b.dataset.m;return ok()}"x" in b.dataset?unpop():ok()};more||i.focus()};
   const standPop=()=>{const g={stand:f.place?.stand??null,loc:f.place?.k==="stand"?f.place.loc:""};wherePop(g,()=>{if(!g.stand&&!g.loc)return;f.place={k:"stand",stand:g.stand,loc:g.loc};next()})};
   /* The phone finds the spot while the guard keeps going; if it can't, they come back to this screen. */
@@ -10975,7 +10977,7 @@ function fast(f,ed){
   const back=()=>{dg=null;if(f.step==="map")return to("where");if(f.step==="pad")return to("people");
     if(ret){Object.assign(f,ret.keep);return finish()}
     if(ed)return ed.back();
-    to({what:"type",where:"what",people:"where",end:"people",go:ends()?"end":"people",res:"go",note:"res"}[f.step])};
+    to({what:"type",end:"what",where:ends()?"end":"what",people:"where",go:"people",res:"go",note:"res"}[f.step])};
   /* ---------- number pad ---------- */
   const pad=()=>{let v="";B.innerHTML=`${head("How many people?",true)}<div class="iw-pd" aria-live="polite">0</div><div class="iw-ky">${["1","2","3","4","5","6","7","8","9","Clear","0","Delete"].map(k=>`<button type="button" data-k="${k}" class="${k.length>1?"w":""}">${k}</button>`).join("")}</div><button type="button" class="iw-go nv" data-pok disabled>Done</button>`;
     B._key=k=>{v=k==="Clear"?"":k==="Delete"?v.slice(0,-1):(v+k).replace(/^0+(?=\d)/,"").slice(0,3);q(".iw-pd").textContent=v||"0";q("[data-pok]").disabled=!v};B._ok=()=>{if(v){f.people=+v;next()}}};
@@ -10992,7 +10994,7 @@ function fast(f,ed){
     M.onpointerup=e=>{if(!d||e.pointerId!==d.id)return;const o=d;d=null;if(o.mv)return;const b=M.getBoundingClientRect();pin=[latOf(Y(c[0])-b.height/2+e.clientY-b.top),lonOf(X(c[1])-b.width/2+e.clientX-b.left)];navigator.vibrate?.(10);paintMap()};M.onpointercancel=()=>{d=null};
     B._zoom=n=>{z=Math.max(13,Math.min(18,z+n));if(pin)c=[...pin];have.forEach(i=>i.remove());have.clear();paintMap()};B._use=()=>{f.place={k:"map",lat:pin[0],lon:pin[1]};next()};paintMap()};
   /* ---------- narrative and "Add your part" ---------- */
-  const report=()=>{const x=ed?.inc,own=!x||x.by===me(),rows=[["What","what",f.what||"Not given"],["Where","where",(x&&JSON.stringify(f.place)===JSON.stringify(JSON.parse(ed.was)[1])?x.where:whereOf(f.place))||"Not given"],["Time","time",T(f.at)],["People","people",f.people==null?"Not given":String(f.people)],...ends()?[["Ended","end",f.end||"Not given"]]:[],["Units","res",[x?.by||me(),...spell(f)].join(", ")]];
+  const report=()=>{const x=ed?.inc,own=!x||x.by===me(),rows=[[ends()?"Violation":"What","what",f.what||"Not given"],...ends()?[["What","end",f.end||"Not given"]]:[],["Where","where",(x&&JSON.stringify(f.place)===JSON.stringify(JSON.parse(ed.was)[1])?x.where:whereOf(f.place))||"Not given"],["Time","time",T(f.at)],["People","people",f.people==null?"Not given":String(f.people)],["Units","res",[x?.by||me(),...spell(f)].join(", ")]];
     B.innerHTML=`<div class="iw-h"><div><h3 style="margin-top:8px">${own?"Narrative":"Add your part"}</h3></div><div class="iw-n"><button type="button" data-back>Back</button></div></div><div class="iw-lg"><div><b>${esc(f.cat)}</b><span>${own?"":`From ${esc(x.by)}`}</span></div>${rows.map(([l,k,v])=>`<button type="button" data-row="${k}" aria-label="Change ${l}, ${esc(v)}"><span>${l}</span>${typed("log"+k,v)}${PEN}</button>`).join("")}${(x?.parts??[]).map(p=>`<p><span>${esc(p.by)}</span><b>${esc(p.text)}</b></p>`).join("")}</div><textarea maxlength="2000" aria-label="Narrative" placeholder="What did you see and do?">${esc(f.note)}</textarea><div class="iw-wn">${HIP}</div><button type="button" class="iw-go${ed?" nv":""}" ${ed?"data-save":"data-send"}>${ed?own||f.note||x.answered?"Save":"Save, nothing to add":"Submit"}</button>`;
     q("textarea").oninput=e=>{f.note=e.target.value;const b=q("[data-save]");if(b&&!own)b.textContent=f.note.trim()||x.answered||dirty()?"Save":"Save, nothing to add"};run()};
   const pack=()=>({res:f.res,ems:f.ems,law:f.law,fire:f.fire}),dirty=()=>JSON.stringify([f.what,f.place,f.people,pack(),f.at,f.end])!==ed.was;
@@ -11017,7 +11019,7 @@ function fast(f,ed){
     }catch(er){S.sending=false;f.failed=true;on()?again(er.message):toast("Your incident wasn’t sent","Swipe Report Incident again to finish it.")}};
   /* ---------- swipe ---------- */
   const xy=e=>{const b=B.getBoundingClientRect();return[e.clientX-b.left,e.clientY-b.top]};
-  const at=e=>{for(const b of B.querySelectorAll("[data-i]")){const r=b.getBoundingClientRect();if(e.clientY>=r.top-3&&e.clientY<=r.bottom+3&&e.clientX>=r.left&&e.clientX<=r.right+(f.step==="where"?0:400)){const z=b.querySelector("i")?.getBoundingClientRect();return{i:+b.dataset.i,b,fp:!!z&&(f.step==="where"?e.clientX<=z.right:e.clientX>=z.left-2)}}if(f.step==="where"&&e.clientY>=r.top-3&&e.clientY<=r.bottom+3&&e.clientX<r.left)return{i:+b.dataset.i,b,fp:true}}return null};
+  const at=e=>{for(const b of B.querySelectorAll("[data-i]")){const r=b.getBoundingClientRect();if(e.clientY>=r.top-3&&e.clientY<=r.bottom+3&&e.clientX>=r.left&&e.clientX<=r.right+(lefty()?0:400)){const z=b.querySelector("i")?.getBoundingClientRect();return{i:+b.dataset.i,b,fp:!!z&&(lefty()?e.clientX<=z.right:e.clientX>=z.left-2)}}if(lefty()&&e.clientY>=r.top-3&&e.clientY<=r.bottom+3&&e.clientX<r.left)return{i:+b.dataset.i,b,fp:true}}return null};
   const paintDrag=()=>{const p=q(".iw-tr path");p&&dg&&p.setAttribute("d",`M${node[0]} ${node[1]}L${dg.p[0]} ${dg.p[1]}`)};
   const clearDrag=()=>{q(".iw-tr path")?.removeAttribute("d");B.querySelectorAll(".hv").forEach(b=>b.classList.remove("hv"))};
   const swipes=()=>/^(what|where|end|go)$/.test(f.step);
