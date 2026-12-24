@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<!-- TV view "Shoreline" (Joey 2026-12-24). Drawn at 1920x1080 and scaled to the screen. Kept to CSS and JS that TV browsers
+     from about 2018 (Chrome 56) understand: no flex gap, no inset, no ?. or ??. Server: /public/tv/start and /public/tv/day. -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>Beach Patrol TV</title><link rel="icon" href="/icon-192.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@600;700&family=Public+Sans:wght@400;500;600;700&display=swap">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:#0b2f57;overflow:hidden}
+body{font-family:'Public Sans',Arial,sans-serif;color:#0b2346}
+body.idle{cursor:none}
+#stage{position:absolute;left:0;top:0;width:1920px;height:1080px;transform-origin:0 0;overflow:hidden;line-height:1.15;font-variant-numeric:tabular-nums}
+#stage>*{position:absolute}
+h1,h2,.d{font-family:Montserrat,'Public Sans',Arial,sans-serif;font-weight:700;letter-spacing:-.01em}
+.sky{left:0;top:0;width:1920px;height:384px;background:linear-gradient(#5fb4ea,#bfe3f8 78%,#e4f3fb)}
+.sea{left:0;top:306px}.sand{left:0;top:384px;width:1920px;height:428px;background:#f6e7c8}
+h1{left:60px;top:42px;font-size:66px;line-height:1;white-space:nowrap}
+.clk{right:60px;top:44px;font-size:84px;line-height:.85;white-space:nowrap}.clk small{font-size:36px;margin-left:12px}
+.wx{left:60px;top:130px;font-size:32px;font-weight:600;white-space:nowrap}.wx span{margin-right:34px}
+.rip{right:472px;top:42px;height:58px;border-radius:12px;padding:0 20px;background:#d3202f;color:#fff;font:700 32px/58px Montserrat,Arial,sans-serif;white-space:nowrap}
+.rip svg{display:inline-block;vertical-align:-6px;margin-right:14px}.rip.moderate{background:#ffd34d;color:#0b2346}
+.tw{top:196px;text-align:center}.tw svg{display:block;margin:0 auto 14px}
+.p{line-height:1.08;margin-bottom:8px}.p b{display:block;font:700 32px/1.05 Montserrat,Arial,sans-serif;color:#0b57a4}
+.p span{display:block;font-size:29px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.p i{display:block;font-style:normal;font-size:24px;font-weight:600;color:#4b4f55}
+.p.s b{color:#8a4b00}
+.m4 .p{line-height:1;margin-bottom:5px}.m4 .p b{font-size:28px}.m4 .p span{font-size:26px}
+.m6 .p{line-height:1;margin-bottom:4px}.m6 .p b,.m6 .p span{font-size:24px;line-height:1.05}.m6 .p i{display:none}
+.m9 .p{margin-bottom:3px}.m9 .p b,.m9 .p span{display:inline;font-size:24px;line-height:1.1;letter-spacing:-.02em}.m9 .p{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.m9 .p i{display:none}
+.none{font-size:27px;color:#6a5d43;line-height:1.15}.none.o{color:#a51422;font-weight:700;font-size:25px;margin-bottom:6px}
+.be{top:748px;border-top:6px solid #0b57a4;padding-top:9px;text-align:center;font:700 29px/1 Montserrat,Arial,sans-serif;color:#0b3f79;white-space:nowrap}
+.msg{left:260px;width:1400px;top:520px;text-align:center;font-size:52px;font-weight:600}
+.bt{left:0;top:812px;width:1920px;height:268px;background:#0b2f57;color:#fff}
+.bt section{position:absolute;top:24px;height:212px;overflow:hidden}
+.bt h2{font-size:27px;line-height:32px;color:#9ed3ff;margin-bottom:8px;font-weight:600}.bt h2 small{font-size:24px;float:right}
+.ln{font-size:30px;height:42px;line-height:42px;white-space:nowrap;display:flex;justify-content:space-between}
+.ln>span:first-child{overflow:hidden;text-overflow:ellipsis;padding-right:24px;min-width:0}.ln>span:last-child{flex:none}
+.g{margin-left:18px}.g:first-child{margin-left:0}.g b{color:#9ed3ff;margin-right:9px}.g.s b{color:#ffcf5c}.g.n b{margin:0}
+.ln .oos{color:#ffb4ab;font-weight:600;font-size:27px}
+.tr1{font-size:44px;line-height:1.1;max-height:98px;overflow:hidden}.trs{font-size:29px;margin-top:8px;color:#dbe9f6;line-height:1.2;max-height:70px;overflow:hidden}
+.tr3{margin-bottom:12px}.tr3 b,.tr3 span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:32px;line-height:38px}.tr3 span{color:#dbe9f6;font-size:27px;line-height:32px}
+.lost{right:60px;top:122px;background:#a51422;color:#fff;border-radius:10px;padding:10px 20px;font-size:28px;font-weight:600;z-index:3}
+.code{left:0;top:0;width:1920px;height:1080px;background:#0b2f57;color:#fff;text-align:center;padding-top:300px}
+.code p{font-size:44px}.code .d{font-size:260px;line-height:1.25;letter-spacing:.12em;padding-left:.12em}.code small{font-size:34px;color:#c4d8ea}
+</style></head><body><div id="stage"></div>
+<script>
+(function(){
+'use strict';
+var st=document.getElementById('stage'),S={d:null,ok:0,code:'',key:'',err:'',pg:0},TZ='America/New_York',busy=false,ver='',wake=null;
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return '&#'+c.charCodeAt(0)+';'})}
+function sup(id){return /^B\d/.test(id)}
+function hm(t){var a=String(t||'').split(':'),h=+a[0];return a.length<2?'':(h%12||12)+':'+a[1]+(h<12?' AM':' PM')}
+function short(l){return l.replace(/^Squad\s+/i,'SQ').replace(/^Rescue Boat\s+/i,'RB').replace(/^Jet Ski\s+/i,'JS').replace(/^Ski\s+/i,'JS')}
+var WAVE='<svg class="sea" width="1920" height="80" viewBox="0 0 1920 80"><path d="M0 0h1920v62c-90 20-190-12-320 2s-210 14-330 0-230-10-340 4-220 8-330-4-200-8-300 4S90 62 0 74z" fill="#1687b8"/><path d="M0 74c90-12 190 6 300-6s190-16 300-4 220 16 330 4 220-18 340-4 200 14 330 0 230 18 320-2" fill="none" stroke="#fff" stroke-width="7"/></svg>';
+function tower(n,on){var w=on?'#ffffff':'#d9dfe4',r=on?'#e8402f':'#97a3ae',k=on?'#0b2346':'#5d6a76',b=on?'#b98a4c':'#a59a88';
+return '<svg width="150" height="196" viewBox="0 0 150 196"><g stroke="'+b+'" stroke-width="7" stroke-linecap="round"><path d="M36 124L24 190M114 124l12 66M30 160l88-24M120 160L32 136"/></g><path d="M10 48L75 8l65 40z" fill="'+r+'"/><rect x="24" y="48" width="102" height="66" fill="'+w+'"/><rect x="12" y="112" width="126" height="12" rx="3" fill="'+b+'"/><text x="75" y="101" text-anchor="middle" font-family="Montserrat,Arial" font-weight="700" font-size="58" letter-spacing="-2" fill="'+k+'">'+esc(n)+'</text></svg>'}
+function crew(l){return l.map(function(g){return '<span class="g'+(sup(g.id)?' s':'')+(l.length>1?' n':'')+'"><b>'+esc(g.id)+'</b>'+(l.length>1?'':esc(g.name))+'</span>'}).join('')}
+/* Lists longer than 4 lines take turns, so nobody is left off. A big crew is split over several lines. */
+function lines(l){var o=[];l.forEach(function(u){var g=u.guards.slice(),first=true;do{o.push({label:first?u.label+(u.start?', '+hm(u.start):''):'',guards:g.splice(0,!first?5:(u.label.length+(u.start?10:0))>14?2:3),out:u.out&&first});first=false}while(g.length)});return o}
+function list(title,l,left,w){if(!l.length)return '';var a=lines(l),n=Math.ceil(a.length/4),p=S.pg%n;
+return '<section style="left:'+left+'px;width:'+w+'px"><h2>'+(n>1?'<small>'+(p+1)+' of '+n+'</small>':'')+title+'</h2>'+a.slice(p*4,p*4+4).map(function(u){return '<div class="ln"><span>'+esc(u.label)+(u.out?' <span class="oos">Out of service</span>':'')+'</span><span>'+crew(u.guards)+'</span></div>'}).join('')+'</section>'}
+function training(l,left,w){var h='<section style="left:'+left+'px;width:'+w+'px"><h2>Training today</h2>',sub=function(t){return [hm(t.time),t.where].filter(Boolean).join(' at ')};
+if(!l.length)return h+'<div class="ln"><span>Nothing planned</span></div></section>';
+if(l.length===1){var t=l[0];return h+'<div class="d tr1">'+esc(t.title)+'</div><div class="trs">'+[sub(t),t.lead?'with '+t.lead:''].filter(Boolean).map(esc).join('<br>')+'</div></section>'}
+var n=Math.ceil(l.length/2),p=S.pg%n;return h.replace('<h2>','<h2>'+(n>1?'<small>'+(p+1)+' of '+n+'</small>':''))+l.slice(p*2,p*2+2).map(function(t){return '<div class="tr3"><b>'+esc(t.title)+'</b><span>'+esc([sub(t),t.lead].filter(Boolean).join(', '))+'</span></div>'}).join('')+'</section>'}
+function clock(){var p=new Date().toLocaleTimeString('en-US',{timeZone:TZ,hour:'numeric',minute:'2-digit'}).split(/\s/);return p[0]+'<small>'+(p[1]||'')+'</small>'}
+function today(){return new Date().toLocaleDateString('en-CA',{timeZone:TZ})}
+function dayName(d){return new Date(d+'T12:00:00Z').toLocaleDateString('en-US',{timeZone:'UTC',weekday:'long',month:'long',day:'numeric'})}
+function view(){
+if(!S.d)return '<div class="code">'+(S.code?'<p>In the hub, open <b>Settings</b>, then <b>TV</b>, and enter</p><div class="d">'+S.code+'</div><small>The code changes every 10 minutes.</small>':'<p style="margin-top:180px">'+esc(S.err||'Connecting…')+'</p>')+'</div>';
+var d=S.d,x=d.wx,h='<div class="sky"></div>'+WAVE+'<div class="sand"></div><h1>'+esc(dayName(d.date))+'</h1><div class="clk d" id="clk">'+clock()+'</div>';
+if(x){var a=[];if(x.air!=null)a.push(x.air+'°'+(x.hi!=null?', high '+x.hi+'°':''));if(x.wind&&x.wind.mph!=null)a.push('Wind '+x.wind.dir+' '+x.wind.mph+' mph');if(x.water!=null)a.push('Water '+x.water+'°');
+h+='<div class="wx">'+a.map(function(s){return '<span>'+esc(s)+'</span>'}).join('')+'</div>';
+if(x.rip==='high'||x.rip==='moderate'){var c=x.rip==='high'?'#fff':'#0b2346';h+='<div class="rip '+x.rip+'"><svg width="30" height="34" viewBox="0 0 30 34"><path d="M4 2v31" stroke="'+c+'" stroke-width="4" stroke-linecap="round"/><path d="M6 3h22l-6 7 6 8H6z" fill="'+c+'"/></svg>'+(x.rip==='high'?'High':'Moderate')+' rip risk</div>'}}
+if(!d.published)h+='<div class="msg">Today’s schedule isn’t published yet.</div>';
+else{var n=d.stands.length||1,W=1800/n,run=[];
+var tag=function(id,s){return d.units.filter(function(u){return u.guards.some(function(g){return g.id===id})}).map(function(u){return short(u.label)}).join(', ')};
+d.stands.forEach(function(s,i){var on=s.guards.length>0&&!s.out,c=s.guards.length;
+h+='<div class="tw'+(c>6?' m9':c>4?' m6':c>3||c>2&&s.out?' m4':'')+'" style="left:'+(60+i*W)+'px;width:'+W+'px">'+tower(s.n,on)+(s.out||!c?'<div class="none'+(s.out?' o':'')+'">'+(s.out?'Out of service':'Not in service')+'</div>':'')+s.guards.map(function(g){var t=tag(g.id);return '<div class="p'+(sup(g.id)?' s':'')+'"><b>'+esc(g.id)+'</b> <span>'+esc(g.name)+'</span>'+(t?'<i>+ '+esc(t)+'</i>':'')+'</div>'}).join('')+'</div>';
+var r=run[run.length-1];if(r&&r.b===s.beach)r.n++;else run.push({b:s.beach,i:i,n:1})});
+run.forEach(function(r){h+='<div class="be" style="left:'+(60+r.i*W+8)+'px;width:'+(r.n*W-16)+'px">'+esc(r.n<2?r.b.replace(' Beach',''):r.b)+'</div>'})}
+var two=d.other.length>0;
+h+='<div class="bt">'+(two?list('Squads and vessels',d.units,60,560)+list('Other assignments',d.other,690,540)+training(d.training,1310,550):list('Squads and vessels',d.units,60,760)+training(d.training,d.units.length?940:60,920))+'</div>';
+var late=Date.now()-S.ok>18e4||d.date!==today();
+if(late)h+='<div class="lost" role="status">No connection. Last updated '+esc(new Date(S.ok).toLocaleTimeString('en-US',{timeZone:TZ,hour:'numeric',minute:'2-digit'}))+(d.date!==today()?', '+esc(dayName(d.date)):'')+'</div>';
+return h}
+var last='';
+function draw(){var h=view().replace(/(id="clk">)[^]*?<\/div>/,'$1</div>');if(h!==last){last=h;st.innerHTML=h;fitText()}var c=document.getElementById('clk'),t=clock();if(c&&c.getAttribute('data-t')!==t){c.setAttribute('data-t',t);c.innerHTML=t}}
+/* A crew too tall for the sand (rare) steps down in size instead of running into the beach names. */
+function fitText(){[].forEach.call(st.querySelectorAll('.tw'),function(e){if(e.offsetHeight>546&&!/ m\d/.test(e.className))e.className+=' m4';[[' m4',' m6'],[' m6',' m9']].forEach(function(x){if(e.offsetHeight>546)e.className=e.className.replace(x[0],x[1])})})}
+function fit(){var k=Math.min(innerWidth/1920,innerHeight/1080);st.style.transform='translate('+(innerWidth-1920*k)/2+'px,'+(innerHeight-1080*k)/2+'px) scale('+k+')'}
+function start(){return fetch('/public/tv/start',{method:'POST',credentials:'same-origin',headers:{'x-requested-with':'bps','content-type':'application/json','x-tv-key':S.key},body:'{}'}).then(function(r){return r.json().then(function(o){
+if(!r.ok)throw new Error(o.error||'');S.err='';if(o.ok){S.code='';S.key='';return day()}S.code=o.code;S.key=o.key})})}
+function day(){return fetch('/public/tv/day',{credentials:'same-origin',cache:'no-store'}).then(function(r){
+if(r.status===401){S.d=null;return start()}
+if(!r.ok)throw new Error('');return r.json().then(function(o){if(ver&&o.v&&o.v!==ver){location.reload();return}ver=o.v||ver;S.d=o;S.ok=Date.now()})})}
+var due=0;
+function tick(){if(!busy&&Date.now()>=due){busy=true;var end=function(){busy=false;due=Date.now()+(S.d?15e3:3e3);draw()};
+(S.d?day():S.code?start():day()).then(end,function(e){S.err=e&&e.message&&!/fetch|network|load/i.test(e.message)?e.message:'Can’t reach the hub. Trying again…';if(!S.d&&S.code){S.code=''}end();if(!S.d)due=Date.now()+1e4})}
+draw()}
+function awake(){if(navigator.wakeLock&&!document.hidden)navigator.wakeLock.request('screen').then(function(w){wake=w},function(){})}
+document.addEventListener('visibilitychange',function(){if(!document.hidden){due=0;awake()}});
+st.addEventListener('click',function(){var e=document.documentElement;if(!document.fullscreenElement&&e.requestFullscreen){var p=e.requestFullscreen();if(p&&p.catch)p.catch(function(){})}});
+var h;function mv(){document.body.classList.remove('idle');clearTimeout(h);h=setTimeout(function(){document.body.classList.add('idle')},4e3)}
+addEventListener('mousemove',mv);mv();addEventListener('resize',fit);fit();awake();tick();setInterval(tick,1000);setInterval(function(){S.pg++},1e4);
+})();
+</script></body></html>

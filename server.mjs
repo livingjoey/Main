@@ -31063,6 +31063,176 @@ function roRoute(req, res, path, url, method, opts, conn) {
   }
 }
 
+// TV view (Joey 2026-12-24, "Shoreline"): /tv shows today's stands, units, other assignments and training on a television.
+// A TV opens /tv and shows a 4-digit code; an admin types it in Settings > TV once. After that the TV holds its own cookie
+// (only its hash is stored) that can read the day and nothing else, until an admin removes it. A device where an admin is
+// signed in connects by itself. Who is sick or out is never sent: anyone in the room can read a TV.
+var TV_COOKIE = "bps_tv", TV_CODE_MS = 10 * 6e4, TV_MAX = 20;
+var tvReady = /* @__PURE__ */ new WeakSet();
+var tvCodes = /* @__PURE__ */ new Map(); // code -> { key, ip, until, token }
+var tvHits = /* @__PURE__ */ new Map();
+var tvHash = (t) => createHashAi("sha256").update(String(t)).digest("hex");
+function tvTable(db2) {
+  if (tvReady.has(db2)) return;
+  db2.exec("CREATE TABLE IF NOT EXISTS tv_screens (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE, added_by TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')), seen_at TEXT)");
+  tvReady.add(db2);
+}
+function tvAdd(db2, by) {
+  tvTable(db2);
+  const names = new Set(all(db2, "SELECT name FROM tv_screens").map((r) => r.name));
+  if (names.size >= TV_MAX) throw new HttpErr(409, `${TV_MAX} TVs are connected already. Remove one first.`);
+  let n = 1;
+  while (names.has(`TV ${n}`)) n++;
+  const token = randomBytes3(32).toString("hex");
+  run(db2, "INSERT INTO tv_screens (name, token_hash, added_by) VALUES (?, ?, ?)", `TV ${n}`, tvHash(token), by);
+  return { token, name: `TV ${n}` };
+}
+function tvScreen(db2, req) {
+  const t = cookies(req)[TV_COOKIE] ?? "";
+  if (!/^[0-9a-f]{64}$/.test(t)) return null;
+  tvTable(db2);
+  return get(db2, "SELECT id, name FROM tv_screens WHERE token_hash = ?", tvHash(t)) ?? null;
+}
+function tvSweep() {
+  for (const [k, v] of tvCodes) if (v.until < Date.now()) tvCodes.delete(k);
+}
+var tvPageNow = null;
+function tvPage() {
+  const file = fileURLToPath(new URL("./tv.html", import.meta.url));
+  if (!existsSync2(file)) return null;
+  const st = statSync2(file), key = `${st.mtimeMs}|${st.size}`;
+  if (tvPageNow?.key === key) return tvPageNow;
+  const html = readFileSync2(file);
+  return tvPageNow = { key, html, v: createHashAi("sha256").update(html).digest("hex").slice(0, 16) };
+}
+var tvTraining = (db2) => { const l = readDoc(db2, "config", "tvtraining")?.items; return Array.isArray(l) ? l : []; };
+var tvByTime = (a, b) => a.date.localeCompare(b.date) || (a.time || "99").localeCompare(b.time || "99");
+function tvDay(db2) {
+  const co = callOn(db2), date = co.date, who = /* @__PURE__ */ new Map(), byId = /* @__PURE__ */ new Map();
+  const docs = (c) => all(db2, "SELECT data FROM app_docs WHERE collection = ? AND data IS NOT NULL", c).map((r) => JSON.parse(r.data));
+  for (const p of docs("personnel")) {
+    const lg = String(p.lgNumber ?? "").toUpperCase();
+    if (!lg) continue;
+    byId.set(String(p.id), lg);
+    if (p.active !== false || !who.has(lg)) who.set(lg, wtStr(p.name ?? "", 40));
+  }
+  const g = (lg) => ({ id: lg, name: who.get(lg) ?? "" });
+  const out = {
+    date, published: co.published, v: tvPage()?.v ?? "",
+    training: tvTraining(db2).filter((t) => t.date === date).sort(tvByTime).map((t) => roPick(t, ["title", "time", "where", "lead"])),
+    stands: [], units: [], other: []
+  };
+  if (!co.published) return out;
+  out.stands = [...co.stands.map((s) => ({ n: s.n, guards: s.guards.map(g), ...s.out ? { out: true } : {} })), ...co.off.map((n) => ({ n, guards: [] }))].sort((a, b) => callNum(a.n, b.n));
+  for (const s of out.stands) s.beach = AG_BEACH(Number(s.n));
+  out.units = co.units.map((u) => ({ label: u.label, guards: u.guards.map(g), ...u.warn ? { out: true } : {} }));
+  // Everything that isn't a stand, squad or vessel: events, day assignments, and guards working extra.
+  const w = readDoc(db2, "weeks", weekStartOf(date)), entries = Object.values(w?.entries ?? {}).filter((e) => e && e.date === date);
+  const dc = Object.values(w?.dailyChanges ?? {}).filter((c) => c && c.date === date);
+  const gone = new Set(dc.filter((c) => c.kind === "sick" && c.whole !== false).map((c) => String(c.personnelId)));
+  for (const a of docs("assignments").filter((a) => a.active !== false && a.kind !== "stand" && !CALL_KINDS.includes(a.kind) && (!a.dayOnly || a.dayOnly === date)).sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0))) {
+    const ids = new Set((Array.isArray(a.slots) ? a.slots : []).map((s) => String(s.id)));
+    const guards = [...new Set(entries.filter((e) => ids.has(String(e.slotId)) && !gone.has(String(e.personnelId))).map((e) => byId.get(String(e.personnelId))).filter(Boolean))];
+    const label = wtStr(a.displayName || a.short || a.code || "", 60), time = w.eventTimes?.[`${a.id}|${date}`]?.start;
+    if (!guards.length || !label) continue;
+    const start = /^\d\d:\d\d$/.test(time ?? "") ? time : "", same = out.other.find((o) => o.label.toLowerCase() === label.toLowerCase() && o.start === start);
+    if (same) same.guards.push(...guards.filter((x) => !same.guards.some((y) => y.id === x)).map(g));
+    else out.other.push({ label, start, guards: guards.map(g) });
+  }
+  const posted = new Set([...out.stands, ...out.units, ...out.other].flatMap((x) => x.guards.map((y) => y.id)));
+  const extra = [...new Set(dc.filter((c) => c.kind === "extra" && !gone.has(String(c.personnelId))).map((c) => byId.get(String(c.personnelId))).filter((lg) => lg && !posted.has(lg)))];
+  if (extra.length) out.other.push({ label: "Extra", start: "", guards: extra.map(g) });
+  return out;
+}
+var tvWx = (d) => d && ({
+  air: d.airNow ?? null, hi: d.hi ?? null, water: d.water?.f ?? null, wind: d.wind ? { dir: d.wind.dir ?? "", mph: d.wind.mph ?? null } : null,
+  rip: ["low", "moderate", "high"].includes(d.surfZone?.rip) ? d.surfZone.rip : ""
+});
+async function tvPublic(res, path, db2, req, method, admin, setCookie) {
+  const send = (code, o, h = {}) => json(res, code, o, { "cache-control": "no-store", ...h });
+  const ip = String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "").split(",").pop().trim(), now = Date.now(), hit = tvHits.get(ip);
+  if (hit && hit.until > now && hit.n >= 240) throw new HttpErr(429, "Too many requests. Wait a minute.");
+  tvHits.set(ip, hit && hit.until > now ? { n: hit.n + 1, until: hit.until } : { n: 1, until: now + 6e4 });
+  if (tvHits.size > 5e3) for (const [k, v] of tvHits) if (v.until < now) tvHits.delete(k);
+  if (path === "/public/tv/day" && method === "GET") {
+    const s = tvScreen(db2, req);
+    if (!s) return send(401, { error: "This TV isn't connected." });
+    run(db2, "UPDATE tv_screens SET seen_at = datetime('now') WHERE id = ? AND (seen_at IS NULL OR seen_at < datetime('now', '-1 minute'))", s.id);
+    const day = tvDay(db2);
+    // Weather never holds up the roster.
+    const wx = await Promise.race([bwxConditions("manatee").catch(() => null), new Promise((r) => { setTimeout(() => r(null), 3e3).unref(); })]);
+    return send(200, { ...day, wx: tvWx(wx) });
+  }
+  if (path === "/public/tv/start" && method === "POST") {
+    if (req.headers["x-requested-with"] !== "bps") throw new HttpErr(403, "Request refused.");
+    if (tvScreen(db2, req)) return send(200, { ok: true });
+    if (admin) return send(200, { ok: true }, { "set-cookie": setCookie(tvAdd(db2, String(admin.identifier ?? "")).token) });
+    tvSweep();
+    const key = String(req.headers["x-tv-key"] ?? "");
+    if (/^[0-9a-f]{32}$/.test(key)) {
+      for (const [code, c] of tvCodes) {
+        if (c.key !== key) continue;
+        if (!c.token) return send(200, { code, key });
+        tvCodes.delete(code);
+        return send(200, { ok: true }, { "set-cookie": setCookie(c.token) });
+      }
+    }
+    if (tvCodes.size >= 40 || [...tvCodes.values()].filter((c) => c.ip === ip).length >= 8) throw new HttpErr(429, "Too many TVs are waiting for a code. Try again in 10 minutes.");
+    let code;
+    do code = String(randomBytes3(4).readUInt32BE(0) % 9e3 + 1e3); while (tvCodes.has(code));
+    const fresh = randomBytes3(16).toString("hex");
+    tvCodes.set(code, { key: fresh, ip, until: now + TV_CODE_MS, token: null });
+    return send(200, { code, key: fresh });
+  }
+  return send(404, { error: "Not found." });
+}
+async function tvAdmin(res, path, db2, me, method, req) {
+  tvTable(db2);
+  const today = beachToday();
+  const state = () => ({
+    today,
+    screens: all(db2, "SELECT id, name, added_by, created_at, seen_at, (seen_at >= datetime('now', '-3 minutes')) AS live FROM tv_screens ORDER BY id").map((r) => ({ ...r, live: !!r.live })),
+    training: tvTraining(db2).filter((t) => t.date >= today).sort(tvByTime)
+  });
+  const done = (x = {}) => json(res, 200, { ...state(), ...x }, { "cache-control": "no-store" });
+  if (path === "/store/tv" && method === "GET") return done();
+  if (method !== "POST") throw new HttpErr(405, "Method not allowed.");
+  const b = await body(req);
+  if (path === "/store/tv/connect") {
+    tvSweep();
+    const c = tvCodes.get(String(b.code ?? "").trim());
+    if (!c || c.token) throw new HttpErr(404, "No TV is showing that code. Check the number on the TV and try again.");
+    const s = tvAdd(db2, String(me.identifier ?? ""));
+    c.token = s.token;
+    c.until = Date.now() + TV_CODE_MS;
+    return done({ added: s.name });
+  }
+  if (path === "/store/tv/remove") {
+    run(db2, "DELETE FROM tv_screens WHERE id = ?", Number(b.id) || 0);
+    return done();
+  }
+  if (path === "/store/tv/training") {
+    const s = (v, n) => String(v ?? "").trim().replace(/\s+/g, " ").slice(0, n);
+    const t = { id: s(b.id, 24), date: s(b.date, 10), title: s(b.title, 60), time: s(b.time, 5), where: s(b.where, 40), lead: s(b.lead, 40) };
+    if (!t.title) throw new HttpErr(400, "Enter what the training is.");
+    if (!/^\d{4}-\d\d-\d\d$/.test(t.date) || Number.isNaN(Date.parse(t.date)) || t.date < today) throw new HttpErr(400, "Pick today or a later day.");
+    if (t.time && !/^([01]\d|2[0-3]):[0-5]\d$/.test(t.time)) throw new HttpErr(400, "Check the time.");
+    tx(db2, () => {
+      const items = tvTraining(db2).filter((x) => x.date >= today), at = items.findIndex((x) => x.id === t.id);
+      if (t.id && at < 0) throw new HttpErr(404, "That training was removed. Add it again.");
+      const next = { ...t, id: t.id || randomBytes3(8).toString("hex"), by: String(me.identifier ?? "") };
+      if (at < 0 && items.length >= 100) throw new HttpErr(409, "That's a lot of trainings. Remove some first.");
+      if (items.filter((x) => x.date === t.date && x.id !== next.id).length >= 4) throw new HttpErr(409, "The TV fits 4 trainings a day.");
+      writeDoc(db2, "config", "tvtraining", { items: at < 0 ? [...items, next] : items.map((x, i) => i === at ? next : x) });
+    });
+    return done();
+  }
+  if (path === "/store/tv/training/remove") {
+    tx(db2, () => writeDoc(db2, "config", "tvtraining", { items: tvTraining(db2).filter((x) => x.date >= today && x.id !== String(b.id ?? "")) }));
+    return done();
+  }
+  throw new HttpErr(404, "Not found.");
+}
 function createHostedServer(db2, opts) {
   let roDb = null;
   const roConn = () => {
@@ -31147,6 +31317,14 @@ function createHostedServer(db2, opts) {
       res.end(page.html);
       return;
     }
+    if (method === "GET" && (path === "/tv" || path === "/tv/")) {
+      const page = tvPage();
+      if (!page) return json(res, 404, { error: "Not found." });
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache", "content-security-policy": PAGE_CSP });
+      res.end(page.html);
+      return;
+    }
+    if (path.startsWith("/public/tv/")) return tvPublic(res, path, db2, req, method, currentAdmin(req), (t) => `${TV_COOKIE}=${t}; Path=/public/tv; HttpOnly; SameSite=Strict; Max-Age=34560000${opts.secureCookies ? "; Secure" : ""}`);
     if (path.startsWith("/api/") && opts.api) {
       opts.api.emit("request", req, res);
       return;
@@ -31442,6 +31620,7 @@ function createHostedServer(db2, opts) {
     if (path === "/store/medtrain" || path.startsWith("/store/medtrain/")) return mtrAdmin(res, path, url, db2, me, method, req);
     if (path === "/store/gear" || path.startsWith("/store/gear/")) return giAdmin(res, path, url, db2, me, method, req);
     if (path === "/store/tor" || path.startsWith("/store/tor/")) return torAdmin(res, path, url, db2, me, method, req);
+    if (path === "/store/tv" || path.startsWith("/store/tv/")) return tvAdmin(res, path, db2, me, method, req);
     if (path.startsWith("/store/push/")) return pushAdmin(res, path, url, db2, me, method, req);
     if (path === "/store/archive" || path.startsWith("/store/archive/")) return arRoute(res, path, url, db2, me, method);
     if (path === "/store/snapshot" && method === "GET") {
