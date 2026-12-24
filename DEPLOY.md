@@ -91,6 +91,11 @@ A layout saves which stands and units are open and how many guards each one uses
 - **Short-staffed day:** click **Stands** under that day to close stands or lower guard counts for that day only. **Save as layout…** keeps that setup for next time.
 - **Auto-Fill:** it always skips closed stands and slots a layout doesn't use.
 
+**TV view**
+
+Open `https://<your-address>/tv` in a TV's web browser, then type the code it shows under **Settings → TV**. The TV keeps itself up to date.
+Remove a TV on the same page. **Training on the TV** is typed in there too.
+
 **Updating the app**
 
 If you get new files, upload them to the same GitHub repository the same way, replacing the old ones. Render redeploys automatically.
