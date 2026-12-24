@@ -12446,7 +12446,7 @@ html[data-gth~=water]{--g-bg:#e9ebe4;--g-card:#fbfbf6;--g-ink:#232c2f;--g-mut:#5
 [data-gth~=water] .ld.qa .qa-adm:not(.on),[data-gth~=water] :is(.gth-logs .dl-h,.gthf .wt-fh) [data-close]{background:rgba(255,253,242,.72)}
 [data-gth~=water] .ld.qa .qa-idlog .qa-iddot{background:#c33a29;color:#fff}
 [data-gth~=water] .ld.qa .qa-day.is-today,[data-gth~=water] .ld.qa .wd-you:not(.off){box-shadow:inset 4px 0 0 var(--g-c2)}
-/* green Christmas lights along the top of today's row (My Week) and the "You today" card (Whole day); guard() adds the .gth-lts strip */
+/* green Christmas lights along the top of the "This week" bar, today's row (My Week) and the "You today" card (Whole day); guard() adds the .gth-lts strip */
 .gth-lts{display:none}
 [data-gth~=water] .ld.qa .gth-lts{display:block;position:absolute;top:0;left:4px;right:0;height:24px;pointer-events:none;background:var(--g-lt0) 0 0/80px 24px round}
 .gth-lts::before,.gth-lts::after{content:"";position:absolute;inset:0;background:var(--g-lt1) 0 0/80px 24px round;animation:gth-lts 2.8s ease-in-out infinite alternate}
@@ -12454,6 +12454,7 @@ html[data-gth~=water]{--g-bg:#e9ebe4;--g-card:#fbfbf6;--g-ink:#232c2f;--g-mut:#5
 @keyframes gth-lts{0%,25%{opacity:1}100%{opacity:.25}}
 @media (prefers-reduced-motion:reduce){.gth-lts::before,.gth-lts::after{animation:none}}
 [data-gth~=water] .ld.qa .qa-day.is-today{padding-top:27px}[data-gth~=water] .ld.qa .wd-you{position:relative;overflow:hidden;padding-top:30px}
+[data-gth~=water] .ld.qa .qa-week:has(>.current){position:relative;overflow:hidden;margin:16px 12px 10px;padding:28px 14px 9px;background:var(--g-card);border-radius:16px;box-shadow:0 1px 3px rgba(40,50,70,.13)}[data-gth~=water] .ld.qa .qa-week>.gth-lts{left:0}
 [data-gth~=water] .gth-logs .dl-h{padding:70px 14px 74px}[data-gth~=water] .gth-logs .dl-h::before{height:100%}[data-gth~=water] .gth-logs .dl-h h2{margin-top:0}[data-gth~=water] .dialog.gth-logs .gth-bdg{top:44px}
 [data-gth~=water] .dialog.gthf .wt-fh,[data-gth~=water] .dialog.gthf .wt-fh.wt-fh-mark,[data-gth~=water] .dialog.gthf form.wt-clean .wt-fh,[data-gth~=water] .dialog.gthf form.wt-lt .wt-fh{padding:58px 14px 0;height:190px;min-height:0}
 [data-gth~=water] .dialog.gthf .wt-fh::before{height:100%}[data-gth~=water] .dialog.gthf .wt-fh>div{position:relative;z-index:1}[data-gth~=water] .gthf .wt-fh .gth-bdg{top:20px}[data-gth~=water] .gthf .wt-fh .wt-sqmark{display:none}
@@ -12530,7 +12531,7 @@ function guard(inn,p){
   let h=esc(lg);
   if(p==="my"){let tot=$(".qa-total strong",inn)?.textContent.trim();if(tot)h=`<b>${esc(tot)}</b>${$(".qa-range.current",inn)?" this week":""}, ${esc(lg)}`}
   text(sub,h);
-  $$(".qa-day.is-today,.wd-you",inn).forEach(d=>{if($(":scope>.gth-lts",d))return;let l=document.createElement("span");l.className="gth-lts";l.setAttribute("aria-hidden","true");d.append(l)});
+  $$(".qa-week:has(>.current),.qa-day.is-today,.wd-you",inn).forEach(d=>{if($(":scope>.gth-lts",d))return;let l=document.createElement("span");l.className="gth-lts";l.setAttribute("aria-hidden","true");d.append(l)});
   $$(".qa-day",inn).forEach(d=>{if(d.dataset.n)return;let dn=$(".qa-dn",d),dd=$(".qa-dd",d);if(!dn||!dd)return;
     dn.dataset.g=cap(dn.textContent.trim());dd.dataset.g=dd.textContent.trim().split("/").pop();
     let w=$(".qa-where",d)?.textContent.trim(),u=$(".qa-units",d)?.textContent||"",x=w||u,away=$(".qa-pill.away",d);
