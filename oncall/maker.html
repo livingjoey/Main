@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Scenario maker</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400..800&display=swap">
+<link rel="stylesheet" href="maker.css"></head><body>
+<p id="wait" role="status">Opening the scenario maker…</p>
+<header id="bar" hidden><div class="ttl"><small>Medical Training, Scenarios</small><h1 id="name"></h1><p id="who"></p></div>
+<div class="acts"><button id="undo">Undo</button><button id="refb" aria-pressed="false">Protocols</button><button id="ready"></button><button id="test">Test drive</button><button id="save" class="go">Save</button><button id="shut">Close</button></div></header>
+<nav id="nav" class="scroll" aria-label="Scenario sections" hidden></nav>
+<div id="body" hidden><main id="main"></main><aside id="side" aria-label="Details" hidden></aside></div>
+<dialog id="dlg"></dialog><div id="msg" role="status" hidden></div>
+<section id="play" hidden><div><b>Test drive</b><span>Nothing is saved to anyone's score.</span><button id="stop">Back to the maker</button></div></section>
+<script src="maker.js"></script></body></html>

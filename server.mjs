@@ -30017,6 +30017,8 @@ CREATE TABLE IF NOT EXISTS medtrain_items (id INTEGER PRIMARY KEY AUTOINCREMENT,
 CREATE TABLE IF NOT EXISTS medtrain_assigns (item INTEGER NOT NULL, pid TEXT NOT NULL, due TEXT, since_try INTEGER NOT NULL DEFAULT 0, off INTEGER NOT NULL DEFAULT 0, by TEXT, at TEXT NOT NULL, PRIMARY KEY (item, pid));
 CREATE TABLE IF NOT EXISTS medtrain_tries (id INTEGER PRIMARY KEY AUTOINCREMENT, item INTEGER NOT NULL, pid TEXT NOT NULL, passed INTEGER NOT NULL, score INTEGER, detail TEXT NOT NULL, instructor TEXT, note TEXT, by TEXT, day TEXT NOT NULL, at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS medtrain_tries_ip ON medtrain_tries (item, pid);`);
+  // level: '' = BLS (EMT), 'als' = paramedic. Only calls with paramedic steps can be assigned at ALS.
+  for (const t of ["medtrain_assigns", "medtrain_tries"]) if (!all(db2, `PRAGMA table_info(${t})`).some((c) => c.name === "level")) db2.exec(`ALTER TABLE ${t} ADD COLUMN level TEXT NOT NULL DEFAULT ''`);
   mtrReady.add(db2);
 }
 // On Call (Joey 2026-12-25, "call by call"): the 3D call game in /oncall/. Each call is a scenario item with body.game,
@@ -30030,14 +30032,17 @@ var OC_CALLS = {
   atv: { name: "On Call: ATV beach call", scene: "You are on ATV patrol from the tower you pick. A call comes in from a stand nearby.", steps: ["Pick your tower and patrol the sand", "Answer ECC and ask for EMS on the way", "Ride slowly near people on the sand", "Treat her and give EMS a clear report"] }
 };
 var ocOn = (db2) => readDoc(db2, "config", "oncall")?.enabled === true;
+// The "On Call" subcategory, made when it is first needed.
+function ocSub(db2) {
+  return get(db2, "SELECT id FROM medtrain_subs WHERE kind = 'scenario' AND name = 'On Call' COLLATE NOCASE")?.id ?? run(db2, "INSERT INTO medtrain_subs (kind, name, pos) VALUES ('scenario', 'On Call', (SELECT COALESCE(MAX(pos), 0) + 1 FROM medtrain_subs))").lastId;
+}
 function ocSeed(db2, who, now) {
   const have = new Set(all(db2, "SELECT body FROM medtrain_items WHERE kind = 'scenario'").map((r) => JSON.parse(r.body).game).filter(Boolean)), add = Object.keys(OC_CALLS).filter((g) => !have.has(g));
   if (!add.length) return;
-  let sid = get(db2, "SELECT id FROM medtrain_subs WHERE kind = 'scenario' AND name = 'On Call' COLLATE NOCASE")?.id;
-  if (!sid) sid = run(db2, "INSERT INTO medtrain_subs (kind, name, pos) VALUES ('scenario', 'On Call', (SELECT COALESCE(MAX(pos), 0) + 1 FROM medtrain_subs))").lastId;
+  const sid = ocSub(db2);
   for (const g of add) run(db2, "INSERT INTO medtrain_items (kind, sub, name, body, updated_by, updated_at) VALUES ('scenario', ?, ?, ?, ?, ?)", sid, OC_CALLS[g].name, JSON.stringify({ scene: OC_CALLS[g].scene, steps: OC_CALLS[g].steps, game: g }), who, now);
 }
-var OC_FILES = { "": "text/html; charset=utf-8", "index.html": "text/html; charset=utf-8", "three.min.js": "text/javascript; charset=utf-8", "map.js": "text/javascript; charset=utf-8", "world.js": "text/javascript; charset=utf-8", "calls.js": "text/javascript; charset=utf-8", "cab.js": "text/javascript; charset=utf-8", "game.js": "text/javascript; charset=utf-8" };
+var OC_FILES = { "": "text/html; charset=utf-8", "index.html": "text/html; charset=utf-8", "three.min.js": "text/javascript; charset=utf-8", "map.js": "text/javascript; charset=utf-8", "world.js": "text/javascript; charset=utf-8", "calls.js": "text/javascript; charset=utf-8", "made.js": "text/javascript; charset=utf-8", "maker.html": "text/html; charset=utf-8", "maker.css": "text/css; charset=utf-8", "maker.js": "text/javascript; charset=utf-8", "cab.js": "text/javascript; charset=utf-8", "game.js": "text/javascript; charset=utf-8" };
 var ocSeen = /* @__PURE__ */ new Map();
 function ocFile(req, res, name) {
   const full = Object.hasOwn(OC_FILES, name) ? fileURLToPath(new URL(`./oncall/${name || "index.html"}`, import.meta.url)) : "";
@@ -30050,6 +30055,70 @@ function ocFile(req, res, name) {
   if (String(req.headers["if-none-match"] ?? "").split(",").some((t) => t.trim().replace(/^W\//, "") === f.tag)) { res.writeHead(304, head); return res.end(); }
   res.writeHead(200, { "content-type": OC_FILES[name], ...head });
   res.end(f.data);
+}
+// Scenario maker (Joey 2026-12-25): a call built in oncall/maker.html, saved as a scenario item with body.game = "made" and the call in
+// body.call. ocCall keeps only the fields the maker and oncall/made.js know. ocGaps lists what is still missing; a call with gaps is a draft
+// and can't be assigned. Protocol charts (oncall/charts/) are a reference for whoever writes the call, for signed-in admins only.
+var OCM = {
+  units: ["ems", "fire", "sq", "mso", "marine"], bags: ["air", "aed", "board", "can", "hot"], groups: ["abc", "vitals", "sample", "opqrst", "head"], resp: ["Alert", "Verbal", "Pain", "Unresponsive"],
+  vit: ["Pulse", "Breathing", "BP", "Oxygen", "Skin", "Sugar", "Pupils"], abc: ["air", "brea", "lungs", "circ"], sample: ["S", "A", "M", "P", "L", "E"], opqrst: ["O", "P", "Q", "R", "S", "T"],
+  dcap: ["Deformities", "Contusions", "Abrasions", "Punctures", "Burns", "Tenderness", "Lacerations", "Swelling"], parts: ["head", "neck", "chest", "belly", "pelvis", "arms", "legs", "back"],
+  als: ["bleed", "air", "resp", "pain", "chest", "alert"], items: ["nrbA", "canA", "bvmA", "nrbP", "canP", "bvmP", "nrbI", "canI", "bvmI", "opa", "npa", "pads", "pedi", "press", "hemo", "dress", "pad4", "cold", "sugar", "blank"],
+  checks: ["ems", "abc", "vitals", "sample", "opqrst", "head", "imp", "lungs", "sa_A", "sa_M", "bp", "ox"]
+};
+function ocCall(c) {
+  if (!c || typeof c !== "object" || Array.isArray(c)) throw new HttpErr(400, "That call couldn't be read.");
+  const t = (v, n = 200) => mtrTxt(v, n), num = (v, lo, hi, d) => { const n = Math.round(Number(v)); return v !== "" && v != null && Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; }, pick = (v, l, d) => l.includes(v) ? v : d, some = (v, l) => l.filter((x) => Array.isArray(v) && v.includes(x));
+  const map = (v, keys, n) => Object.fromEntries(keys.map((k) => [k, t(v?.[k], n)])), ids = new Set();
+  const id = (v) => { const s = String(v ?? ""); if (!/^[a-z]\d[a-z0-9]{0,12}$/.test(s) || ids.has(s)) throw new HttpErr(400, "That call couldn't be read. Reload the page and try again."); ids.add(s); return s; };
+  const moved = (v) => { const o = { ...map(v, [...OCM.vit, ...OCM.abc], 200), Resp: pick(v?.Resp, OCM.resp, "") }; return Object.fromEntries(Object.entries(o).filter((x) => x[1])); };
+  const steps = (l, deep) => (Array.isArray(l) ? l : []).map((b) => {
+    if (ids.size > 150 || deep > 6) throw new HttpErr(400, "That call has too many steps.");
+    const o = { id: id(b?.id), k: b.k, ref: t(b.ref, 12), ...b.lv === "P" ? { lv: "P" } : {} }, grade = () => ({ skip: pick(b.skip, ["wait", "points", "none"], "points"), first: b.first === true, pts: num(b.pts, 0, 100, 0), why: t(b.why, 300), hint: t(b.hint, 200) });
+    if (b.k === "do") return { ...o, g: pick(b.g, OCM.groups, "abc"), ...grade() };
+    if (b.k === "treat") { const set = b.set && typeof b.set === "object" ? moved(b.set) : null; return { ...o, t: t(b.t, 120), r: t(b.r, 300), bag: pick(b.bag, OCM.bags, ""), item: pick(b.item, OCM.items, ""), game: b.game === true, ...grade(), ...set ? { set } : {} }; }
+    if (b.k === "ask") return { ...o, q: t(b.q, 160), clueY: t(b.clueY), clueN: t(b.clueN), ans: pick(b.ans, ["yes", "no", "random"], "yes"), pts: num(b.pts, 0, 100, 0), crit: b.crit === true, why: t(b.why, 300), yes: steps(b.yes, deep + 1), no: steps(b.no, deep + 1) };
+    if (b.k === "change") return { ...o, when: pick(b.when, ["flow", "late"], "flow"), after: num(b.after, 1, 600, 5), say: t(b.say, 300), note: t(b.note, 300), set: moved(b.set) };
+    if (b.k === "end") return { ...o, t: t(b.t, 120) };
+    throw new HttpErr(400, "That call couldn't be read. Reload the page and try again.");
+  });
+  const fit = (v, lo, hi, a, z) => { const x = num(v?.[0], lo, hi, a), y2 = num(v?.[1], lo, hi, z); return [Math.min(x, y2), Math.max(x, y2)]; }, need = some(c.need, OCM.units), pad = (l, n) => Array.from({ length: n }, (_, i) => t(l?.[i], 160));
+  const flow = steps(c.flow, 0);
+  if ((Array.isArray(c.fails) ? c.fails : []).length > 40) throw new HttpErr(400, "Up to 40 critical failure rules in one call.");
+  return {
+    level: pick(c.level, ["Easy", "Medium", "Hard"], "Medium"), unit: pick(c.unit, ["truck", "utv"], "truck"), stand: num(c.stand, 1, 11, 8), complaint: t(c.complaint), tone: t(c.tone, 400), update: t(c.update, 300), hazards: t(c.hazards, 300),
+    need, fine: some(c.fine, OCM.units).filter((u) => !need.includes(u)), bags: some(c.bags, OCM.bags).slice(0, 3), als: some(c.als, OCM.als), fit: { npa: fit(c.fit?.npa, 14, 36, 28, 32), opa: fit(c.fit?.opa, 6, 12, 10, 10) },
+    sex: pick(c.sex, ["Man", "Woman"], "Man"), age: num(c.age, 0, 120, 0), weight: num(c.weight, 0, 900, 0), pose: pick(c.pose, ["Sitting up", "Lying down"], "Sitting up"), impression: t(c.impression, 300), arrive: t(c.arrive, 300), other: t(c.other, 60), resp: pick(c.resp, OCM.resp, "Alert"),
+    abc: map(c.abc, OCM.abc), vit: map(c.vit, OCM.vit, 60), sample: map(c.sample, OCM.sample, 300), opqrst: map(c.opqrst, OCM.opqrst, 300),
+    body: Object.fromEntries(OCM.parts.map((k) => [k, { f: some(c.body?.[k]?.f, OCM.dcap), t: t(c.body?.[k]?.t, 300) }]).filter(([, v]) => v.f.length || v.t)), flow,
+    fails: (Array.isArray(c.fails) ? c.fails : []).map((f) => ({ id: id(f?.id), ...f.lv === "P" ? { lv: "P" } : {}, k: pick(f.k, ["do", "miss", "late", "order"], "do"), t: t(f.t, 160), r: t(f.r, 300), done: t(f.done, 160), a: t(f.a, 16), b: t(f.b, 16), secs: num(f.secs, 1, 3600, 60), why: t(f.why, 300), pts: num(f.pts, 0, 100, 0), crit: f.crit === true })),
+    facts: pad(c.facts, 5), noise: pad(c.noise, 3)
+  };
+}
+// Red and green rule (Joey 2026-12-25), for every protocol: red (E) steps are for EMTs, green (P) steps for paramedics. A step or rule with
+// lv "P" is ALS only; the rest is for everyone. A call with any lv "P" step has both levels, and whoever assigns it picks one per guard.
+// The same list as problems() in oncall/maker.js, which words it for the person writing the call.
+function ocBlocks(l, bls) {
+  return l.filter((b) => !(bls && b.lv)).flatMap((b) => b.k === "ask" ? [b, ...ocBlocks(b.yes, bls), ...ocBlocks(b.no, bls)] : [b]);
+}
+function ocGaps(c) {
+  const all2 = ocBlocks(c.flow), bls = ocBlocks(c.flow, true);
+  const treat = all2.filter((b) => b.k === "treat"), known = new Set([...OCM.checks, ...treat.map((b) => b.id)]);
+  return [!c.complaint, !c.update, !c.age, !c.weight, !c.impression, !c.arrive, !c.vit.Pulse || !c.vit.Breathing || !c.vit.BP || !c.vit.Oxygen, !bls.some((b) => b.k === "treat"), ...treat.map((b) => !b.t), ...all2.filter((b) => b.k === "ask").map((b) => !b.q || !b.clueY && b.ans !== "no" || !b.clueN && b.ans !== "yes"),
+    ...c.fails.map((f) => !f.t || f.k !== "do" && !known.has(f.a) || f.k === "order" && !known.has(f.b)), c.facts.some((f) => !f)].filter(Boolean).length;
+}
+var OC_STEPS = ["Answer ECC and ask for EMS on the way", "Drive safely with lights and siren", "Assess, treat, and check again when the patient changes", "Give EMS a clear report"];
+var ocBeach = (n) => n === 1 ? "Manatee Beach" : n < 5 ? "Cortez Beach" : "Coquina Beach";
+function ocMade(call) {
+  const sex = call.age < 18 ? call.sex === "Man" ? "Boy" : "Girl" : call.sex;
+  return { scene: `${ocBeach(call.stand)}, Stand ${call.stand}. ${sex}, ${call.age}${call.complaint ? `, ${call.complaint}` : ""}.`, steps: OC_STEPS, game: "made", gaps: ocGaps(call), both: ocBlocks(call.flow).some((b) => b.lv), call };
+}
+var OC_CHARTS = /^\/store\/medtrain\/charts(?:\/([a-z0-9-]{1,60}\.png))?$/;
+function ocChart(res, name) {
+  const full = fileURLToPath(new URL(`./oncall/charts/${name || "charts.json"}`, import.meta.url));
+  if (!existsSync2(full)) throw new HttpErr(404, "That chart isn't here anymore.");
+  res.writeHead(200, { "content-type": name ? "image/png" : "application/json; charset=utf-8", "cache-control": "private, no-cache", "x-content-type-options": "nosniff" });
+  res.end(readFileSync2(full));
 }
 var mtrTxt = (v, n) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, n);
 var mtrLong = (v, n) => String(v ?? "").replace(/\r\n?/g, "\n").trim().slice(0, n);
@@ -30065,12 +30134,12 @@ function mtrItem(db2, id, kind) {
 }
 // Where each assignment stands: passed once any counted try passed; score = best counted score.
 function mtrStand(db2, where = "", ...args) {
-  return all(db2, `SELECT a.item, a.pid, a.due, a.by, a.at, COUNT(t.id) AS tries, MAX(t.passed) AS passed, MAX(t.score) AS score, MAX(t.id) AS last
+  return all(db2, `SELECT a.item, a.pid, a.due, a.by, a.at, a.level, COUNT(t.id) AS tries, MAX(t.passed) AS passed, MAX(t.score) AS score, MAX(t.id) AS last
     FROM medtrain_assigns a JOIN medtrain_items i ON i.id = a.item AND i.off = 0
     LEFT JOIN medtrain_tries t ON t.item = a.item AND t.pid = a.pid AND t.id > a.since_try
     WHERE a.off = 0 ${where} GROUP BY a.item, a.pid`, ...args).map((a) => {
     const t = a.last ? get(db2, "SELECT day, instructor FROM medtrain_tries WHERE id = ?", a.last) : null;
-    return { item: a.item, pid: a.pid, due: a.due || null, by: a.by, tries: a.tries, state: !a.tries ? "no" : a.passed ? "ok" : "redo", score: a.score ?? null, day: t?.day ?? null, instructor: t?.instructor ?? null };
+    return { item: a.item, pid: a.pid, due: a.due || null, by: a.by, level: a.level, tries: a.tries, state: !a.tries ? "no" : a.passed ? "ok" : "redo", score: a.score ?? null, day: t?.day ?? null, instructor: t?.instructor ?? null };
   });
 }
 function mtrBody(kind, b) {
@@ -30134,8 +30203,10 @@ async function mtrAdmin(res, path, url, db2, me, method, req) {
       const item = Number(url.searchParams.get("item")) || 0, pid = String(url.searchParams.get("pid") ?? "");
       if (!mtrGuards(db2).some((p) => gpKey(p) === pid)) throw new HttpErr(404, "That guard isn't in Personnel anymore.");
       const since = get(db2, "SELECT since_try FROM medtrain_assigns WHERE item = ? AND pid = ?", item, pid)?.since_try ?? 0;
-      return json(res, 200, { tries: all(db2, "SELECT * FROM medtrain_tries WHERE item = ? AND pid = ? ORDER BY id DESC LIMIT 100", item, pid).map((t) => ({ id: t.id, passed: !!t.passed, score: t.score, detail: JSON.parse(t.detail), instructor: t.instructor, note: /^run /.test(t.note ?? "") ? null : t.note, by: t.by, day: t.day, old: t.id <= since })) }, nc);
+      return json(res, 200, { tries: all(db2, "SELECT * FROM medtrain_tries WHERE item = ? AND pid = ? ORDER BY id DESC LIMIT 100", item, pid).map((t) => ({ id: t.id, passed: !!t.passed, score: t.score, detail: JSON.parse(t.detail), instructor: t.instructor, note: /^run /.test(t.note ?? "") ? null : t.note, by: t.by, day: t.day, level: t.level, old: t.id <= since })) }, nc);
     }
+    const chart = OC_CHARTS.exec(path);
+    if (chart) return ocChart(res, chart[1]);
     throw new HttpErr(404, "Not found.");
   }
   if (method !== "POST") throw new HttpErr(405, "Method not allowed.");
@@ -30178,6 +30249,23 @@ async function mtrAdmin(res, path, url, db2, me, method, req) {
     else id = run(db2, "INSERT INTO medtrain_items (kind, sub, name, body, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, ?)", kind, sid?.id ?? null, name, doc, who, now).lastId;
     return out({ saved: id });
   }
+  if (path === "/store/medtrain/call") {
+    // A call from the scenario maker: new without an id, else a new version of that one.
+    const old = b.id ? mtrItem(db2, b.id, "scenario") : null, name = mtrTxt(b.name, 80);
+    if (old && old.game !== "made") throw new HttpErr(400, "Only calls made in the scenario maker can be changed there.");
+    if (!name) throw new HttpErr(400, "Type a name for the scenario.");
+    if (old && Number(b.rev) !== old.rev) throw new HttpErr(409, `${old.by} changed this scenario while you were editing. Save yours as a copy, or close it and open it again to see their version.`);
+    const doc = ocMade(ocCall(b.call)), sid = b.sub ? sub(b.sub) : null;
+    if (sid && sid.kind !== "scenario") throw new HttpErr(400, "Pick a subcategory from the list.");
+    if (old && doc.gaps && get(db2, "SELECT 1 AS x FROM medtrain_assigns WHERE item = ? AND off = 0", old.id)) throw new HttpErr(409, "Guards have this scenario, so it can't be saved unfinished. Finish it first, or save it as a copy.");
+    let saved = old?.id;
+    tx(db2, () => {
+      const s = sid?.id ?? (b.sub === void 0 ? ocSub(db2) : null);
+      if (old) run(db2, "UPDATE medtrain_items SET sub = ?, name = ?, body = ?, rev = rev + 1, updated_by = ?, updated_at = ? WHERE id = ?", s, name, JSON.stringify(doc), who, now, old.id);
+      else saved = run(db2, "INSERT INTO medtrain_items (kind, sub, name, body, updated_by, updated_at) VALUES ('scenario', ?, ?, ?, ?, ?)", s, name, JSON.stringify(doc), who, now).lastId;
+    });
+    return out({ saved });
+  }
   if (path === "/store/medtrain/item/off") {
     const r = get(db2, "SELECT id FROM medtrain_items WHERE id = ?", Number(b.id) || 0);
     if (!r) throw new HttpErr(404, "That one isn't in the library anymore. Reload the page.");
@@ -30187,13 +30275,19 @@ async function mtrAdmin(res, path, url, db2, me, method, req) {
   if (path === "/store/medtrain/assign") {
     // add = guards to assign (or keep, with this due date); remove = guards to take off. Results are kept if they're assigned again.
     const it = mtrItem(db2, b.item), ok = new Set(mtrGuards(db2).map((p) => gpKey(p))), ids = (v) => [...new Set((Array.isArray(v) ? v : []).map(String))].slice(0, 500);
-    const add = ids(b.add), remove = ids(b.remove), due = String(b.due ?? "");
+    const add = ids(b.add), remove = ids(b.remove), als = new Set(it.both ? ids(b.als) : []), due = String(b.due ?? "");
     if (due && (!/^20\d\d-\d\d-\d\d$/.test(due) || Number.isNaN(Date.parse(due)) || new Date(due).toISOString().slice(0, 10) !== due)) throw new HttpErr(400, "Pick a full due date, or leave it empty.");
     if (!add.length && !remove.length) throw new HttpErr(400, "Pick at least one guard.");
+    if (add.length && it.gaps) throw new HttpErr(409, "This scenario is still a draft. Finish it in the scenario maker first.");
     if (add.some((p) => !ok.has(p))) throw new HttpErr(409, "One of those guards isn't active in Personnel anymore. Reload the page.");
     tx(db2, () => {
       for (const p of remove) run(db2, "UPDATE medtrain_assigns SET off = 1 WHERE item = ? AND pid = ?", it.id, p);
-      for (const p of add) run(db2, "INSERT INTO medtrain_assigns (item, pid, due, by, at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (item, pid) DO UPDATE SET due = excluded.due, off = 0, by = excluded.by, at = excluded.at", it.id, p, due || null, who, now);
+      for (const p of add) {
+        // BLS and ALS runs are scored on different steps, so a new level starts the guard over.
+        const level = als.has(p) ? "als" : "", old = get(db2, "SELECT level FROM medtrain_assigns WHERE item = ? AND pid = ?", it.id, p);
+        run(db2, "INSERT INTO medtrain_assigns (item, pid, due, by, at, level) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (item, pid) DO UPDATE SET due = excluded.due, off = 0, by = excluded.by, at = excluded.at, level = excluded.level", it.id, p, due || null, who, now, level);
+        if (old && old.level !== level) run(db2, "UPDATE medtrain_assigns SET since_try = (SELECT COALESCE(MAX(id), 0) FROM medtrain_tries) WHERE item = ? AND pid = ?", it.id, p);
+      }
     });
     return out();
   }
@@ -30222,7 +30316,7 @@ async function mtrPublic(res, path, db2, req, method, gid) {
     const subs = new Map(all(db2, "SELECT id, name FROM medtrain_subs").map((r) => [r.id, r.name]));
     const items = (mtrIsB(me) ? [] : mtrStand(db2, "AND a.pid = ?", pid)).map((a) => {
       const it = mtrItem(db2, a.item), st = { id: it.id, kind: it.kind, rev: it.rev, name: it.name, sub: subs.get(it.sub) ?? "", due: a.due, state: a.state, score: a.score, tries: a.tries, day: a.day, instructor: a.instructor };
-      return it.kind === "quiz" ? { ...st, pass: it.pass, questions: it.questions.map((q) => ({ q: q.q, answers: q.answers })) } : { ...st, scene: it.scene, steps: it.steps, ...it.game ? { game: it.game, pass: OC_PASS } : {} };
+      return it.kind === "quiz" ? { ...st, pass: it.pass, questions: it.questions.map((q) => ({ q: q.q, answers: q.answers })) } : { ...st, scene: it.scene, steps: it.steps, ...it.game ? { game: it.game, pass: OC_PASS } : {}, ...it.game === "made" ? { call: { ...it.call, name: it.name }, both: it.both, level: it.both ? a.level : "" } : {} };
     }).filter((x) => !x.game || ocOn(db2)).sort((x, y2) => (x.due ?? "9999").localeCompare(y2.due ?? "9999") || x.name.localeCompare(y2.name));
     return { today: beachToday(), items };
   };
@@ -30244,12 +30338,13 @@ async function mtrPublic(res, path, db2, req, method, gid) {
     const it = mtrItem(db2, b.item, "scenario");
     if (!it.game) throw new HttpErr(400, "That scenario isn't a game.");
     if (!ocOn(db2)) throw new HttpErr(409, "On Call was turned off. This run wasn't saved.");
-    mtrAssigned(db2, it.id, pid);
+    const asg = mtrAssigned(db2, it.id, pid), level = it.both ? asg.level : "";
+    if ((b.level === "als" ? "als" : "") !== level) throw new HttpErr(409, "Your level for this call was changed while you played, so this run wasn't saved. Close it and open the call again.");
     const score = b.score, key = String(b.key ?? "");
     if (!Number.isInteger(score) || score < 0 || score > 100 || !/^[a-z0-9-]{8,40}$/.test(key)) throw new HttpErr(400, "That run couldn't be read.");
     const detail = (Array.isArray(b.marks) ? b.marks : []).slice(0, 80).map((m) => ({ s: mtrTxt(m?.s, 160), ok: m?.ok === true })).filter((m) => m.s);
     // key = one finished run, so "Try saving again" never saves it twice.
-    if (!get(db2, "SELECT id FROM medtrain_tries WHERE item = ? AND pid = ? AND note = ?", it.id, pid, `run ${key}`)) run(db2, "INSERT INTO medtrain_tries (item, pid, passed, score, detail, note, by, day, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", it.id, pid, score >= OC_PASS ? 1 : 0, score, JSON.stringify(detail), `run ${key}`, gid, beachToday(), (/* @__PURE__ */ new Date()).toISOString());
+    if (!get(db2, "SELECT id FROM medtrain_tries WHERE item = ? AND pid = ? AND note = ?", it.id, pid, `run ${key}`)) run(db2, "INSERT INTO medtrain_tries (item, pid, passed, score, detail, note, by, day, at, level) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", it.id, pid, score >= OC_PASS ? 1 : 0, score, JSON.stringify(detail), `run ${key}`, gid, beachToday(), (/* @__PURE__ */ new Date()).toISOString(), level);
     return json(res, 200, mine(), nc);
   }
   if (path === "/public/training/medical/signoff") {
@@ -30719,8 +30814,8 @@ function arCollect(db2, from, to) {
   const mtSub = new Map(arTry(() => all(db2, "SELECT id, name FROM medtrain_subs"), []).map((r) => [r.id, r.name]));
   const mtItems = arTry(() => all(db2, "SELECT * FROM medtrain_items ORDER BY kind, id").map(mtrRow), []), mtBy = new Map(mtItems.map((x) => [x.id, x]));
   const mtWho = new Map(people.map((p) => [gpKey(p), p]));
-  D.medicalResults = arTry(() => all(db2, "SELECT * FROM medtrain_tries WHERE day >= ? AND day <= ? ORDER BY id", from, to), []).map((r) => { const it = mtBy.get(r.item), p = mtWho.get(r.pid); return { date: r.day, at: arStr(r.at), guard: arStr(p?.lgNumber), name: arStr(p?.name), type: arStr(it?.kind), subcategory: arStr(mtSub.get(it?.sub)), title: arStr(it?.name), result: r.passed ? "Passed" : "Redo", score: r.score ?? "", instructor: arStr(r.instructor), note: arStr(/^run /.test(r.note ?? "") ? "" : r.note), missed: JSON.parse(r.detail).filter((x) => !x.ok).map((x) => x.q ?? x.s).join("; ") }; });
-  D.medicalLibrary = mtItems.map((x) => ({ type: x.kind, subcategory: arStr(mtSub.get(x.sub)), title: x.name, inLibrary: x.off ? "no" : "yes", passMark: x.pass ?? "", scene: arStr(x.scene), content: x.kind === "quiz" ? x.questions.map((q, i) => `${i + 1}. ${q.q} [${q.answers.map((a, k) => k === q.right ? `*${a}` : a).join(" | ")}]`).join("\n") : x.steps.map((t, i) => `${i + 1}. ${t}`).join("\n") }));
+  D.medicalResults = arTry(() => all(db2, "SELECT * FROM medtrain_tries WHERE day >= ? AND day <= ? ORDER BY id", from, to), []).map((r) => { const it = mtBy.get(r.item), p = mtWho.get(r.pid); return { date: r.day, at: arStr(r.at), guard: arStr(p?.lgNumber), name: arStr(p?.name), type: arStr(it?.kind), subcategory: arStr(mtSub.get(it?.sub)), title: arStr(it?.name) + (r.level ? " (ALS)" : ""), result: r.passed ? "Passed" : "Redo", score: r.score ?? "", instructor: arStr(r.instructor), note: arStr(/^run /.test(r.note ?? "") ? "" : r.note), missed: JSON.parse(r.detail).filter((x) => !x.ok).map((x) => x.q ?? x.s).join("; ") }; });
+  D.medicalLibrary = mtItems.map((x) => ({ type: x.kind, subcategory: arStr(mtSub.get(x.sub)), title: x.name, inLibrary: x.off ? "no" : "yes", passMark: x.pass ?? "", scene: arStr(x.scene), content: x.kind === "quiz" ? x.questions.map((q, i) => `${i + 1}. ${q.q} [${q.answers.map((a, k) => k === q.right ? `*${a}` : a).join(" | ")}]`).join("\n") : x.steps.map((t, i) => `${i + 1}. ${t}`).join("\n") + (x.call ? `\nCall: ${JSON.stringify(x.call)}` : "") }));
   // Push alerts
   const plog = arTry(() => all(db2, "SELECT id, at, day, type, title, body, url, by FROM push_log WHERE day >= ? AND day <= ? ORDER BY id", from, to), []);
   const deliv = plog.length ? arTry(() => all(db2, `SELECT log_id, guard, status, opened_at FROM push_deliv WHERE log_id IN (${plog.map(() => "?").join(",")})`, ...plog.map((r) => r.id)), []) : [];

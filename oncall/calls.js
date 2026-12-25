@@ -31,7 +31,7 @@ const lot = (n, inland, along) => W.beach(n, -inland, along), curb = (x, z, sout
 // Which beach a stand is on, for the tower list and the radio.
 const beachOf = n => n === 1 ? 'Manatee Beach' : n < 5 ? 'Cortez Beach' : 'Coquina Beach';
 // Airway sizing: hold it to the face, and only a size that fits goes in. Each call sets its own patient's smallest and biggest fit in "fit".
-const sizeUp = (s, id, how, fits) => { const [kind, n] = id.split('-'), [lo, hi] = s.call.fit[kind]; return Object.keys(s.used).some(k => k.startsWith(kind + '-')) ? ['He already has one in.'] : +n < lo ? [`Too short, measured from the ${how}. Try a bigger one.`] : +n > hi ? [`Too long, measured from the ${how}. Try a smaller one.`] : fits; };
+const sizeUp = (s, id, how, fits) => { const [kind, n] = id.split('-'), [lo, hi] = s.call.fit[kind]; return Object.keys(s.used).some(k => k.startsWith(kind + '-')) ? ['One is already in.'] : +n < lo ? [`Too short, measured from the ${how}. Try a bigger one.`] : +n > hi ? [`Too long, measured from the ${how}. Try a smaller one.`] : fits; };
 // How many NPAs are in, and whether the airway is ready for 30 to 2 breaths: an OPA, or an NPA on both sides (Joey's cardiac arrest chart, Dec 25).
 const npas = s => Object.keys(s.used).filter(k => k.startsWith('npa-')).length, airwayIn = s => npas(s) > 1 || Object.keys(s.used).some(k => k.startsWith('opa-'));
 const CALLS = {
