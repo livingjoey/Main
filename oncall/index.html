@@ -83,6 +83,7 @@ body[data-sheet] #dock,body[data-sheet] #spots{visibility:hidden}body[data-mode=
 /* The truck's own tablet shows the street, so keep the right side clear for it. */
 @media(min-width:760px) and (orientation:landscape){body[data-cab] #where{display:none}body[data-cab] #speed{right:auto;bottom:auto;left:50%;top:calc(16px + var(--t));transform:translateX(-50%)}body[data-cab] #strip{width:112px}}
 @media(max-height:559px) and (orientation:landscape){#view{top:calc(84px + var(--t))}body[data-cab] #hint{top:calc(70px + var(--t));bottom:auto;left:50%;transform:translateX(-50%);max-width:44%}}
+#cards .wide{grid-column:1/-1!important}
 </style></head><body data-mode="menu">
 <canvas id="c"></canvas>
 <div id="top"><div id="ob"><div id="goal"></div><div id="sub"></div></div><button id="mute">Sound on</button><button id="quit">Leave</button></div>
