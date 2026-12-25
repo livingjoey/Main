@@ -30037,7 +30037,7 @@ function ocSeed(db2, who, now) {
   if (!sid) sid = run(db2, "INSERT INTO medtrain_subs (kind, name, pos) VALUES ('scenario', 'On Call', (SELECT COALESCE(MAX(pos), 0) + 1 FROM medtrain_subs))").lastId;
   for (const g of add) run(db2, "INSERT INTO medtrain_items (kind, sub, name, body, updated_by, updated_at) VALUES ('scenario', ?, ?, ?, ?, ?)", sid, OC_CALLS[g].name, JSON.stringify({ scene: OC_CALLS[g].scene, steps: OC_CALLS[g].steps, game: g }), who, now);
 }
-var OC_FILES = { "": "text/html; charset=utf-8", "index.html": "text/html; charset=utf-8", "three.min.js": "text/javascript; charset=utf-8", "map.js": "text/javascript; charset=utf-8", "world.js": "text/javascript; charset=utf-8", "calls.js": "text/javascript; charset=utf-8", "game.js": "text/javascript; charset=utf-8" };
+var OC_FILES = { "": "text/html; charset=utf-8", "index.html": "text/html; charset=utf-8", "three.min.js": "text/javascript; charset=utf-8", "map.js": "text/javascript; charset=utf-8", "world.js": "text/javascript; charset=utf-8", "calls.js": "text/javascript; charset=utf-8", "cab.js": "text/javascript; charset=utf-8", "game.js": "text/javascript; charset=utf-8" };
 var ocSeen = /* @__PURE__ */ new Map();
 function ocFile(req, res, name) {
   const full = Object.hasOwn(OC_FILES, name) ? fileURLToPath(new URL(`./oncall/${name || "index.html"}`, import.meta.url)) : "";
