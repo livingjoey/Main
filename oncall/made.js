@@ -1,11 +1,18 @@
-// Calls made in the scenario maker (maker.html). The hub hands one over in the frame's name as {sc: the call, skip: 1 to skip the drive, level: 'als' for a paramedic};
+// Calls made in the scenario maker (maker.html). The hub hands one over in the frame's name as {sc: the call, skip: 1 to skip the drive, level: 'als' for a paramedic,
+// sev: 'mild', 'moderate' or 'severe' for one version of the patient, else a different one each run};
 // this turns that plain data into CALLS.made, which the game runs like any other call.
 // The patient has one true state. Treatments and changes move it; the guard only sees what they last checked.
 const MADE = new URLSearchParams(location.search).get('call') === 'made' ? (() => { try { return JSON.parse(self.name); } catch { return null; } })() : null;
-if (MADE?.sc) {
-  const d = MADE.sc, he = d.sex === 'Woman' ? 'she' : 'he', him = he === 'she' ? 'her' : 'him', He = he === 'she' ? 'She' : 'He';
+const rollMade = () => {
+  const d = JSON.parse(JSON.stringify(MADE.sc)), he = d.sex === 'Woman' ? 'she' : 'he', him = he === 'she' ? 'her' : 'him', He = he === 'she' ? 'She' : 'He';
   // Red and green rule (Joey, Dec 25): a step marked lv 'P' is for paramedics. A BLS (EMT) run leaves it out, with anything under it and any rule about it.
-  if (MADE.level !== 'als') { const cut = new Set(), drop = l => l.forEach(b => { cut.add(b.id); if (b.k === 'ask') { drop(b.yes); drop(b.no); } }), keep = l => l.filter(b => b.lv === 'P' ? (drop([b]), false) : (b.k === 'ask' && (b.yes = keep(b.yes), b.no = keep(b.no)), true)); d.flow = keep(d.flow); d.fails = d.fails.filter(f => f.lv !== 'P' && !cut.has(f.a) && !cut.has(f.b)); }
+  const cut = (gone, left = []) => { const ids = new Set(), drop = l => l.forEach(b => { ids.add(b.id); left.push(b); if (b.k === 'ask') { drop(b.yes); drop(b.no); } }), keep = l => l.filter(b => gone(b) ? (drop([b]), false) : (b.k === 'ask' && (b.yes = keep(b.yes), b.no = keep(b.no)), true)); d.flow = keep(d.flow); d.fails = d.fails.filter(f => !gone(f) && !ids.has(f.a) && !ids.has(f.b)); return left; };
+  if (MADE.level !== 'als') cut(b => b.lv === 'P');
+  // Mild, moderate, severe (Joey, Dec 25: "require the right treatment"): one version per run. d.vary holds what differs for it. A treatment that is
+  // only right for another version stays on the list, and giving it costs points or fails the call (off).
+  const SEV = d.sevs?.length ? d.sevs.includes(MADE.sev) ? MADE.sev : d.sevs[Math.floor(Math.random() * d.sevs.length)] : '', V = d.vary?.[SEV];
+  if (V) { for (const k of ['impression', 'arrive', 'resp']) if (V[k]) d[k] = V[k]; for (const k of ['vit', 'abc', 'sample']) for (const [n, v] of Object.entries(V[k] || {})) if (v) d[k][n] = v; if (V.als) d.als = V.als; d.facts = d.facts.map((f, i) => V.facts?.[i] || f); }
+  const notNow = SEV ? cut(b => b.sev?.length && !b.sev.includes(SEV)).filter(b => b.k === 'treat') : [];
   const all = [], walkAll = l => l.forEach(b => { all.push(b); if (b.k === 'ask') { walkAll(b.yes); walkAll(b.no); } }); walkAll(d.flow);
   const now = { ...d.vit, ...d.abc, Resp: d.resp }, last = {}, ans = {}, fired = {}, late = {}; let tMove = 0, tTreat = 0, busyFlow = false;
   const noun = +d.age < 18 ? he === 'she' ? 'Girl' : 'Boy' : d.sex, kid = +d.age < 12, baby = +d.age < 1;
@@ -38,9 +45,10 @@ if (MADE?.sc) {
     { head: 'SAMPLE', tab: 2 }, ...SQ.map(([k, t]) => talk('sa_' + k, t, d.sample[k])),
     { head: 'OPQRST', tab: 2 }, ...OQ.map(([k, t]) => talk('op_' + k, t, d.opqrst[k]))];
   const treat = all.filter(b => b.k === 'treat'), cprB = treat.find(b => b.game), actId = b => b === cprB ? 'cpr' : b.id;
-  const trap = d.fails.filter(f => f.k === 'do');
+  const trap = d.fails.filter(f => f.k === 'do'), listed = new Set(treat.map(b => b.t.trim().toLowerCase())), wrongs = notNow.filter(b => { const t = b.t.trim().toLowerCase(); return t && !listed.has(t) && listed.add(t); });
   const deed = treat.map(b => ({ id: actId(b), tab: 3, t: b.t, s: b.secs || 2, bag: b.bag || undefined, game: b === cprB ? 'cpr' : b.item === 'pads' || b.item === 'pedi' ? 'pads' : undefined, get r() { return b.r || 'Done.'; }, if: () => reach.has(b.id), get no() { return off.has(b.id) ? 'That does not fit this patient.' : `Not right now. Look at what ${he} needs first.`; } }))
-    .concat(trap.map(f => ({ id: f.id, tab: 3, t: f.t, s: 2, r: f.r || 'That did not help.', bad: [f.done || 'Did this: ' + f.t.toLowerCase(), f.why, f.pts, f.crit ? 1 : 0] })));
+    .concat(trap.map(f => ({ id: f.id, tab: 3, t: f.t, s: 2, r: f.r || 'That did not help.', bad: [f.done || 'Did this: ' + f.t.toLowerCase(), f.why, f.pts, f.crit ? 1 : 0] })))
+    .concat(wrongs.map(b => ({ id: b.id, tab: 3, t: b.t, s: 2, bag: b.bag || undefined, r: `Done, but it is not the right treatment for ${him} right now.`, bad: b.off === 'none' ? undefined : ['Wrong treatment for this patient: ' + b.t, `This was the ${SEV} version.${b.sev?.length ? ` That one is for ${b.sev.join(' or ')}.` : ''}`, +b.pts || 10, b.off === 'pts' ? 0 : 1] })));
   deed.sort((a, b) => a.t.localeCompare(b.t)); // alphabetical, so the order gives nothing away
   /* the right order: where the guard is, what is waiting */
   const GROUP = { abc: ['resp', 'air', 'brea', 'circ'], vitals: ['bp', 'ox'], sample: SQ.map(q => 'sa_' + q[0]), opqrst: OQ.map(q => 'op_' + q[0]), head: HT.map(q => 'ht_' + q[0]) };
@@ -63,7 +71,7 @@ if (MADE?.sc) {
   const n = d.stand, place = beachOf(n) + ', Stand ' + n, utv = d.unit === 'utv', U = utv ? 'UTV 4' : 'Squad 4', who = `${noun.toLowerCase()}, ${d.age}`, st = W.stands;
   const spotAt = utv ? W.beach(n, 18, n > 1 && n < 5 ? 14 : 6) : n === 1 ? lot(1, 24, -34) : lot(n, 7, 10), ptAt = utv ? { x: spotAt.x - 9, z: spotAt.z + 3 } : n === 1 ? lot(1, 12, -22) : lot(n, -9, 12);
   const m = n > 1 && beachOf(n - 1) === beachOf(n) ? n - 1 : n < 11 && beachOf(n + 1) === beachOf(n) ? n + 1 : n, far = [900, -900, 600, -600, 300].map(z => { const q = W.road(spotAt.x, spotAt.z + z, 14, e => e.big); return q && curb(q.x, q.z, z < 0, 'the street near Stand ' + n); }).find(Boolean);
-  const c = CALLS.made = { made: 1, skip: !!MADE.skip, clock: 645, fit: { npa: [+d.fit.npa[0], +d.fit.npa[1]], opa: [+d.fit.opa[0], +d.fit.opa[1]] }, name: d.name, place, blurb: d.complaint, level: d.level, atv: utv, unit: U, who: { shirt: d.sex === 'Woman' ? '#f07fa0' : '#1f7fbf', lying: d.pose === 'Lying down' },
+  const c = CALLS.made = { made: 1, sev: SEV, skip: !!MADE.skip, clock: 645, fit: { npa: [+d.fit.npa[0], +d.fit.npa[1]], opa: [+d.fit.opa[0], +d.fit.opa[1]] }, name: d.name, place, blurb: d.complaint, level: d.level, atv: utv, unit: U, who: { shirt: d.sex === 'Woman' ? '#f07fa0' : '#1f7fbf', lying: d.pose === 'Lying down' },
     start: MADE.skip ? { ...spotAt, h: 0, at: 'Stand ' + n } : utv ? { ...W.beach(m, 9, 4), h: Math.atan2(st[m - 1].out[1], -st[m - 1].out[0]) + (m === 11 ? Math.PI : 0), at: 'Stand ' + m } : far, spot: { ...spotAt, r: utv ? 6 : 8 }, pt: ptAt,
     tone: d.tone || `${U}, respond to ${place}. ${noun}, ${d.age}, ${d.complaint}.`,
     reply: [[`${U} copies. ${place}, ${who}, ${d.complaint}. Responding.`, 2], [`${U} en route.`, 1], [`${U} copies. ${beachOf(n === 1 ? 9 : 1)}, Stand ${n === 1 ? 9 : 1}, ${d.complaint}, responding.`, 0]],
@@ -102,4 +110,5 @@ if (MADE?.sc) {
   kit.lube = () => down() ? ['Lubricant is ready for the NPA.', 0, 0, 1] : [back];
   for (const b of treat) if (b.item) { const was = kit[b.item], sized = b.item === 'opa' || b.item === 'npa', other = (s, id) => typeof was === 'function' ? was(s, id) : was ?? [back];
     kit[b.item] = (s, id) => !reach.has(b.id) || last[actId(b)] !== undefined && b.item !== 'bvmA' ? other(s, id) : sized ? sizeUp(s, id, b.item === 'opa' ? 'corner of the mouth to the jaw' : 'nostril to the earlobe', actId(b)) : actId(b); }
-}
+};
+if (MADE?.sc) rollMade();
