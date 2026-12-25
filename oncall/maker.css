@@ -40,3 +40,5 @@ dialog{border:0;border-radius:18px;background:var(--bg);color:var(--ink);padding
 #wait{padding:40px 20px;color:var(--mu)}
 .lv{display:inline-grid;place-items:center;min-width:22px;height:22px;margin-right:8px;border-radius:5px;color:#fff;font-size:13px;font-weight:800;flex:none}.lv.p{background:#17692b}.lv.e{background:#c8201c}.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .nd>.lv{align-self:center;margin:0 0 0 12px}
+.vs.wide .name{position:sticky;left:0;background:var(--bg);z-index:1}.nd.dim{opacity:.35}.sv{color:var(--ac);font-weight:700}.vs .name{min-width:150px;font-size:15px}.vs th:not(.name){min-width:96px}.vs td input[type=checkbox]{width:26px;height:26px;display:block}.vs select{min-width:150px}.vs small{color:var(--mu);font-size:14px}.vs.wide td{min-width:200px}.ln{border:0;background:none;padding:0;text-align:left;font-weight:650;min-height:44px}.ln:hover{text-decoration:underline}
+@media(max-width:640px){.vs .name{min-width:128px;max-width:150px;font-size:14px}.vs th:not(.name){min-width:78px}.vs.wide td{min-width:180px}}
