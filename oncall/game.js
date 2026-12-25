@@ -3,8 +3,9 @@ const $ = i => document.getElementById(i), V = THREE, { GX, MAN, COR } = W, MPH 
 const LIMIT = 35, OVER = 10, SAND = 10, SLOW = 15; // sample limits, mph: Gulf Drive, how far over on a call, sand, rolling through a red
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), clamp = (v, a, b) => Math.min(b, Math.max(a, v)), ease = (a, b, k, dt) => a + (b - a) * (1 - Math.exp(-k * dt));
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const hasTouch = matchMedia('(pointer: coarse)').matches, calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-let T = 0, run = 0, S = null, mode = 'menu', waits = [], paused = false, best = {};
+// Any touch screen gets the stick, also a tablet with a keyboard or trackpad attached.
+const hasTouch = navigator.maxTouchPoints > 0 || matchMedia('(any-pointer: coarse)').matches, calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let snapCam = true, T = 0, run = 0, S = null, mode = 'menu', waits = [], paused = false, best = {};
 try { best = JSON.parse(localStorage.getItem('bp-oncall') || '{}'); } catch {}
 
 // Opened from the hub: ?call=<id>&hub=play saves the score there, hub=try is an admin having a look.
@@ -15,8 +16,10 @@ if (HUB) addEventListener('message', e => { if (e.origin !== location.origin || 
 const canvas = $('c'), ren = new V.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 ren.shadowMap.enabled = true; ren.shadowMap.type = V.PCFSoftShadowMap; ren.toneMapping = V.NoToneMapping;
 const cam = new V.PerspectiveCamera(38, 1, 1, 700), look = new V.Vector3(4, 0, 90), eye = new V.Vector3(4, 60, 120);
-const size = () => { const w = innerWidth, h = innerHeight; ren.setPixelRatio(Math.min(devicePixelRatio || 1, hasTouch ? 1.75 : 2)); ren.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); };
-addEventListener('resize', size); size();
+const size = () => { const w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight; ren.setPixelRatio(Math.min(devicePixelRatio || 1, hasTouch ? 1.75 : 2)); ren.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); snapCam = true; };
+document.body.classList.toggle('touch', hasTouch);
+// Turning the tablet mid-call: iPads can report the new size late, so follow the canvas itself.
+new ResizeObserver(() => size()).observe(canvas); size();
 
 /* sound */
 let AC, master, wail, wailG, eng, engG, mute = false;
@@ -57,9 +60,11 @@ const key = {}; const stick = { on: 0, x: 0, y: 0 };
 addEventListener('keydown', e => { if (e.repeat) return; key[e.key.toLowerCase()] = 1; if (/^(arrow|\s)/i.test(e.key) && mode !== 'menu') e.preventDefault(); if (mode === 'drive') { if (e.key === 'l') $('lights').click(); if (e.key === 'k') $('siren').click(); } if (e.key === ' ' && cpr) tap(); });
 addEventListener('keyup', e => key[e.key.toLowerCase()] = 0); addEventListener('blur', () => { for (const k in key) key[k] = 0; stick.on = stick.x = stick.y = 0; });
 const pad = $('pad'), knob = $('knob');
-{ let id = null, cx, cy; const mv = e => { let x = (e.clientX - cx) / 52, y = (e.clientY - cy) / 52; const m = Math.hypot(x, y); if (m > 1) { x /= m; y /= m; } stick.x = x; stick.y = y; knob.style.transform = `translate(${x * 42}px,${y * 42}px)`; };
-  pad.addEventListener('pointerdown', e => { if (id !== null) return; audio(); id = e.pointerId; pad.setPointerCapture(id); const r = $('ring').getBoundingClientRect(); cx = r.left + r.width / 2; cy = r.top + r.height / 2; stick.on = 1; mv(e); e.preventDefault(); });
-  pad.addEventListener('pointermove', e => e.pointerId === id && mv(e)); for (const n of ['pointerup', 'pointercancel']) pad.addEventListener(n, e => { if (e.pointerId !== id) return; id = null; stick.on = stick.x = stick.y = 0; knob.style.transform = ''; }); }
+{ let id = null, cx, cy, d; const mv = e => { let x = (e.clientX - cx) / (d * .41), y = (e.clientY - cy) / (d * .41); const m = Math.hypot(x, y); if (m > 1) { x /= m; y /= m; } stick.x = x; stick.y = y; knob.style.transform = `translate(${x * d * .33}px,${y * d * .33}px)`; };
+  const drop = () => { id = null; stick.on = stick.x = stick.y = 0; knob.style.transform = ''; };
+  addEventListener('resize', drop); // the ring moves when the tablet is turned
+  pad.addEventListener('pointerdown', e => { if (id !== null) return; audio(); id = e.pointerId; pad.setPointerCapture(id); const r = $('ring').getBoundingClientRect(); d = r.width; cx = r.left + d / 2; cy = r.top + r.height / 2; stick.on = 1; mv(e); e.preventDefault(); });
+  pad.addEventListener('pointermove', e => e.pointerId === id && mv(e)); for (const n of ['pointerup', 'pointercancel']) pad.addEventListener(n, e => { if (e.pointerId === id) drop(); }); }
 let braking = false; for (const [n, v] of [['pointerdown', true], ['pointerup', false], ['pointercancel', false], ['pointerleave', false]]) $('brake').addEventListener(n, () => braking = v);
 const tog = (b, k) => $(b).onclick = () => { audio(); P[k] = !P[k]; if (k === 'siren' && P.siren) P.lights = true; if (k === 'lights' && !P.lights) P.siren = false; paint(); };
 const paint = () => { $('lights').setAttribute('aria-pressed', P.lights); $('siren').setAttribute('aria-pressed', P.siren); }; tog('lights', 'lights'); tog('siren', 'siren');
@@ -162,15 +167,15 @@ async function play(id, roam) {
   paused = true; await say('ECC', c.update); const ids = Object.keys(UNITS), got = (await pickMany('What do you need?', 'The road is on hold while your partner works the radio.', ids.map(i => [UNITS[i].name]), 'Send request')).map(i => ids[i]); paused = false; request(got); S.asked = got;
   say('You', got.length ? `Squad 4, send ${got.map(i => UNITS[i].short).join(' and ')}.` : 'Squad 4, nothing more for now.');
   if (got.includes('ems')) mark('radio', true, 'Asked for EMS on the way'); else mark('radio', false, 'Did not ask for EMS on the way', 'EMS takes time to cross the bridge. Ask as soon as you know it is serious.', 25);
-  await until(() => Math.hypot(P.x - c.spot.x, P.z - c.spot.z) < c.spot.r && Math.abs(P.v) < .8); P.v = 0; P.siren = false; paint(); S.phase = 'park'; S.drove = T - S.go; mode = 'hold'; document.body.dataset.mode = 'hold'; S.to = null;
+  await until(() => Math.hypot(P.x - c.spot.x, P.z - c.spot.z) < c.spot.r && Math.abs(P.v) < .8); P.v = 0; P.siren = false; paint(); S.phase = 'park'; $('hint').hidden = true; S.drove = T - S.go; mode = 'hold'; document.body.dataset.mode = 'hold'; S.to = null;
   if (S.d.road) S.d.code / S.d.road > .8 ? mark('drive', true, 'Lights and siren the whole way') : mark('drive', false, 'Drove part of the way without lights and siren', 'Without both, you have no right of way and drivers will not pull over.', 20);
   if (!S.seen.fast) mark('drive', true, 'Kept a safe speed'); if (S.d.touchedSand && !S.seen.sand) mark('drive', true, 'Took it slow on the sand');
   const tell = shuffle([['Squad 4 on scene, ' + c.place + '. I have one patient.', 1], ['We are here.', 0]]); goal('You are on scene', 'Tell ECC'); const o = tell[await pickOne('Tell ECC you are here', tell.map(x => x[0]))]; say('You', o[0]); mark('radio', !!o[1], o[1] ? 'Gave a clear on scene report' : 'On scene report was unclear', o[1] ? '' : 'Say who you are, where you are and what you see.', 10);
   const bk = Object.keys(BAGS), take = (await pickMany('What do you carry in?', 'You have two hands and a shoulder: pick up to 3.', bk.map(k => BAGS[k]), 'Carry these', 3)).map(i => bk[i]); S.bags = new Set(take);
   const miss = c.bags.filter(b => !take.includes(b)); miss.length ? mark('care', false, 'Left the ' + miss.map(b => BAGS[b][0]).join(' and ') + ' in the truck', 'You had to send someone back for it.', 10 * miss.length) : mark('care', true, 'Brought the right kits');
-  S.phase = 'walk'; mode = 'walk'; document.body.dataset.mode = 'walk'; me.visible = true; kneel(me, false); me.position.set(P.x - 2.2, 0, P.z); S.to = { x: c.pt.x + 1.6, z: c.pt.z, r: 1.6 }; goal('Get to the patient', 'Kits on your shoulder'); 
+  S.phase = 'walk'; mode = 'walk'; document.body.dataset.mode = 'walk'; me.visible = true; kneel(me, false); me.position.set(P.x - 2.2, 0, P.z); S.to = { x: c.pt.x + 1.6, z: c.pt.z, r: 1.6 }; goal('Get to the patient', 'Kits on your shoulder'); $('hint').hidden = false; $('hint').textContent = hasTouch ? 'Drag the stick to walk to the ring' : 'Arrow keys or WASD to walk to the ring';
   await until(() => Math.hypot(me.position.x - c.pt.x, me.position.z - c.pt.z) < 2.7);
-  S.phase = 'care'; mode = 'care'; document.body.dataset.mode = 'care'; S.to = null; S.care = T; me.position.set(c.pt.x + 1.25, 0, c.pt.z + (c.who.lying ? -.2 : .9)); me.rotation.y = c.who.lying ? -Math.PI / 2 : -2.4; kneel(me, true); goal(c.title, 'Size up, check, ask, treat'); $('care').hidden = false; tab = 0; care(); say(...c.arrive.split(': '));
+  $('hint').hidden = true; S.phase = 'care'; mode = 'care'; document.body.dataset.mode = 'care'; S.to = null; S.care = T; me.position.set(c.pt.x + 1.25, 0, c.pt.z + (c.who.lying ? -.2 : .9)); me.rotation.y = c.who.lying ? -Math.PI / 2 : -2.4; kneel(me, true); goal(c.title, 'Size up, check, ask, treat'); $('care').hidden = false; tab = 0; care(); say(...c.arrive.split(': '));
   let told = false; until(() => T > S.care + 45 && !S.req.ems).then(() => say('ECC', 'Squad 4, do you need EMS?'));
   await until(() => c.ready(S) && S.emsHere && !busy && T > (S.readyT ??= T) + 2);
   $('care').hidden = true; goal('EMS is with you', 'Give your report'); await say('Medic', 'Hey, what do you have?');
@@ -219,12 +224,12 @@ async function roam() { clearCall(); audio(); mode = 'drive'; document.body.data
 $('quit').onclick = menu;
 
 /* camera and frame */
-let snapCam = true; const tgt = new V.Vector3(), want = new V.Vector3();
-function camera(dt) { const tall = cam.aspect < 1, k = tall ? 1.3 : 1; let hgt, back;
+const tgt = new V.Vector3(), want = new V.Vector3();
+function camera(dt) { const tall = cam.aspect < 1, k = tall ? 1.3 : hasTouch ? 1.18 : 1; let hgt, back;
   if (mode === 'menu') { const a = calm ? 0 : Math.sin(T * .06) * 40; tgt.set(tall ? -20 : -24, 0, 134 + a + (tall ? 12 : 0)); hgt = tall ? 62 : 46; back = tall ? 40 : 34; }
-  else if (mode === 'care' || mode === 'end') { tgt.set(S.call.pt.x + .3, 0, S.call.pt.z + (tall ? 2.5 : 1.2)); if (!tall) tgt.x += 4.4; hgt = 11.5 * (tall ? 1.15 : 1); back = 8.5; }
+  else if (mode === 'care' || mode === 'end') { tgt.set(S.call.pt.x + .3, 0, S.call.pt.z + (tall ? 2.5 : -.4)); hgt = tall ? 13.2 : 10.4; back = tall ? 8.5 : 7.7; if (!tall) { const pw = $('care').offsetWidth || $('sheet').offsetWidth || 440, d = Math.hypot(hgt, back); tgt.x += (pw + 20) / innerWidth * d * Math.tan(cam.fov * Math.PI / 360) * cam.aspect - .5; } }
   else if (mode === 'walk' || mode === 'hold') { const o = mode === 'walk' ? me.position : sq.position; tgt.set(o.x - (mode === 'hold' && !tall ? 2 : 0), 0, o.z + (tall ? 3 : 1.5)); hgt = 25 * k; back = 14; }
-  else { const a = clamp(P.v, 0, 27) * .62; tgt.set(P.x + Math.sin(P.h) * a * .6 + (tall ? 0 : 0), 0, P.z + Math.cos(P.h) * a * (tall ? 1.05 : .75) + (tall ? 3 : 2)); hgt = (34 + Math.abs(P.v) * .75) * k; back = hgt * .5; }
+  else { const a = clamp(P.v, 0, 27) * .62; tgt.set(P.x + Math.sin(P.h) * a * .6 + (tall ? 0 : 0), 0, P.z + Math.cos(P.h) * a * (tall ? 1.05 : .95) + (tall ? 3 : 2)); hgt = (34 + Math.abs(P.v) * .75) * k; back = hgt * .5; }
   if (freeze) { look.copy(freeze.look); eye.copy(freeze.eye); } else { want.set(tgt.x, hgt, tgt.z + back); const q = snapCam ? 99 : mode === 'drive' ? 3.2 : 2.6; look.set(ease(look.x, tgt.x, q, dt), 0, ease(look.z, tgt.z, q, dt)); eye.set(ease(eye.x, want.x, q, dt), ease(eye.y, want.y, q * .8, dt), ease(eye.z, want.z, q, dt)); snapCam = false; }
   cam.position.copy(eye); if (shake > 0) { shake -= dt; if (!calm) { cam.position.x += Math.sin(T * 70) * shake * .6; cam.position.z += Math.cos(T * 61) * shake * .6; } } cam.up.set(0, 1, 0); cam.lookAt(look); W.sun.position.set(look.x - 46, 92, look.z + 34); W.sun.target.position.copy(look); }
 let freeze = null;
