@@ -3,8 +3,22 @@
 const UNITS = {
   ems: { name: 'EMS (Alpha 11)', short: 'Alpha 11', kind: 'ems', eta: 85 }, fire: { name: 'West Manatee Fire', short: 'West Manatee', kind: 'fire', eta: 70 },
   sq: { name: 'Squad 11', short: 'Squad 11', kind: 'sq', eta: 60 }, mso: { name: 'Sheriff (MSO)', short: 'MSO', kind: 'law', eta: 65 }, marine: { name: 'MSO Marine', short: 'MSO Marine', eta: 95 } };
-const BAGS = { air: ['Airway Kit', 'Oxygen, bag-mask'], aed: ['Trauma/AED Kit', 'AED, BP cuff, aspirin'], board: ['Backboard', 'Collar, straps'], can: ['Rescue tube', 'For the water'], hot: ['Hot water jug', 'For stings'] };
-const TABS = ['Size up', 'Check', 'Ask', 'Treat', 'Radio'];
+const BAGS = { air: ['Airway Kit', 'Oxygen, BVMs, masks'], aed: ['Trauma/AED Kit', 'AED, BP cuff, aspirin'], board: ['Backboard', 'Collar, straps'], can: ['Rescue tube', 'For the water'], hot: ['Hot water jug', 'For stings'], rack: ['Rescue board', 'From the roof rack, for the water'] };
+const TABS = ['Size up', 'Check', 'Ask', 'Treat', 'Radio', 'Kit'];
+// What is in the Trauma/AED Kit, by compartment, from Joey's kit check demo. Each item: id, name, how many, where it sits, 1 if it gets used up.
+// 2 at the end means it stays on this patient all call and gets replaced after. NPA, OPA and lubricant sizes are still to come.
+const KIT = [
+  { n: 'Red pack', s: 'In the lid', c: '#d3283a', items: [['cuff', 'BP cuff', 1, 'Green pouch'], ['cold', 'Small cold pack', 2, 'Orange pouch', 1], ['steth', 'Orange stethoscope', 1, 'Black pouch'], ['gluc', 'Glucometer', 1, 'Black pouch'], ['ox', 'Pulse oximeter', 1, 'Black pouch'], ['sugar', 'Oral glucose', 1, 'Black pouch', 1], ['pad4', 'Gauze pad 4x4', 1, 'Blue pouch', 1], ['band', 'Band-Aids', 6, 'Yellow pouch', 1], ['rollL', 'Large gauze roll', 2, 'Red pouch', 1], ['rollS', 'Small gauze roll', 1, 'Red pouch', 1], ['rollP', 'Packaged roll gauze', 2, 'Red pouch', 1], ['tape', 'Medical tape', 1, 'Red pouch'], ['ace', 'Elastic bandage', 1, 'Red pouch', 1]] },
+  { n: 'AED', s: 'Zoll AED Plus', c: '#a8bf18', items: [['green', 'Green check in the window', 1, 'Look before you use it'], ['pads', 'Adult pads', 1, 'In the AED', 1], ['batt', 'Batteries', 1, 'In the AED'], ['pedi', 'Pediatric pads', 1, 'In the AED', 1], ['razor', 'Razor', 1, 'In the AED', 1]] },
+  { n: 'Flip pocket', s: 'Opens to the right', c: '#22262e', items: [['dress', 'Trauma dressing 10x30', 1, 'On the front', 1], ['press', 'Pressure bandage', 2, 'Inside', 1], ['glove', 'Gloves, pairs', 4, 'Inside', 1], ['hemo', 'Hemostatic gauze', 1, 'Inside', 1]] },
+  { n: 'Underneath', s: 'Under the AED and pocket', c: '#e8552f', items: [['cuffA', 'Adult BP cuff', 1, ''], ['pkt', 'Clear sealed packet', 1, ''], ['card', 'Patient transfer card', 1, '', 1], ['blank', 'Emergency blanket', 2, '', 1]] },
+  { bag: 'air', n: 'Oxygen tank', s: 'Top row', c: '#17794c', items: [['tank', 'Oxygen tank', 1, ''], ['reg', 'Regulator and gauge', 1, 'On the tank'], ['glove2', 'Gloves', 1, 'By the regulator', 1]] },
+  { bag: 'air', n: 'BVMs', s: 'Middle row', c: '#2563c9', items: [['bvmA', 'Adult BVM', 1, 'Left', 2], ['bvmP', 'Pedi BVM', 1, 'Middle', 2], ['bvmI', 'Infant BVM', 1, 'Right', 2], ['wrap', 'Survival wrap', 1, 'Beside the infant BVM', 1]] },
+  { bag: 'air', n: 'Masks', s: 'Bottom left', c: '#1fa79c', items: [['nrbA', 'Adult NRB', 1, 'Left slot', 2], ['canA', 'Adult cannula', 1, 'Left slot', 2], ['nrbP', 'Pedi NRB', 1, 'Middle slot', 2], ['canP', 'Pedi cannula', 1, 'Middle slot', 2], ['nrbI', 'Infant NRB', 1, 'Right slot', 2], ['canI', 'Infant cannula', 1, 'Right slot', 2]] },
+  { bag: 'air', n: 'NPAs, OPAs', s: 'Bottom right', c: '#c8762a', items: [['npa', 'NPA', 1, '', 2], ['opa', 'OPA', 1, '', 2], ['lube', 'Lubricant', 1, 'For the NPA', 1]] }];
+// Items that do a step the call already has. In a call's "kit" list, a fourth value of 1 means the item is used up. Anything a call adds in its own "kit" list wins: a step id, or what you find (first with no pulse, second once it is back).
+const KITDO = { glove: 'ppe', glove2: 'ppe', nrbA: 'o2', cuff: 'BP', cuffA: 'BP', ox: 'Oxygen' };
+const KIDS = 'That size is for a child. This patient is an adult.', KITSAY = { tank: 'The tank is on and flowing.', reg: 'The gauge shows plenty of oxygen.', bvmA: 'Awake and breathing alone. The BVM stays close.', bvmP: KIDS, bvmI: KIDS, nrbP: KIDS, nrbI: KIDS, canP: KIDS, canI: KIDS, canA: 'This patient needs more oxygen than a cannula gives. Use the NRB.', npa: 'Awake and talking. The airway is open, so no NPA.', opa: 'An awake patient will gag on an OPA.', lube: 'That goes on an NPA. This patient does not need one.', green: 'Green check in the window. The AED is ready.', batt: 'Batteries are in and the check is green.', pads: 'Awake with a pulse. The pads stay sealed and the AED stays close.', pedi: 'Those are for children. This patient is an adult.', card: 'Vitals and times are on the card for EMS.', sugar: s => s.used.gluc ? 'Blood sugar is not low. The glucose goes back.' : 'Check the blood sugar before you give any.' };
 const SIZE = [
   { id: 'ppe', tab: 0, t: 'Put on gloves and eye protection', s: 1, r: 'Gloves and eye protection on.' },
   { id: 'npt', tab: 0, t: 'How many patients?', s: 1, r: 'One patient.' }];
@@ -15,7 +29,7 @@ const beachOf = n => n === 1 ? 'Manatee Beach' : n < 5 ? 'Cortez Beach' : 'Coqui
 const CALLS = {
   drown: {
     name: 'Man out of the water', place: 'Coquina Beach, Stand 8', blurb: 'Not breathing. Red lights, one careless walker and soft sand on the way.', level: 'Hard',
-    start: curb(143, 659, true, 'Cortez Beach'), spot: { ...lot(8, 12, 10), r: 7 }, pt: lot(8, -12, 12),
+    start: curb(143, 659, true, 'Cortez Beach'), spot: { ...lot(8, 7, 10), r: 7 }, pt: lot(8, -17, 12),
     tone: 'Squad 4, respond to Coquina Beach, Stand 8. Caller reports a man pulled from the water, not breathing.',
     reply: [['Squad 4 copies. Coquina Beach, Stand 8, man out of the water, not breathing. Responding from Cortez Beach.', 2], ['Squad 4 en route.', 1], ['Squad 4 copies. Cortez Beach, Stand 4, responding.', 0]],
     ack: 'Squad 4, copy. Time out fourteen twelve.', fix: 'Squad 4, negative. Coquina Beach, Stand 8. Eight.',
@@ -30,10 +44,11 @@ const CALLS = {
       { id: 'bp', tab: 1, t: 'Take a blood pressure', s: 6, r: 'No reading. With no pulse there is nothing to measure.', bad: ['Took a blood pressure during cardiac arrest', 'It cost six seconds without CPR. Save it for after the pulse is back.', 8], r2: 'BP 102 over 64.', set2: { BP: '102/64' } },
       { id: 'hx', tab: 2, t: 'Ask his wife about his health', s: 2, r: 'He is 54, takes a blood pressure pill, no allergies. Under for about three minutes.' },
       { id: 'side', tab: 3, t: 'Roll him to drain the water', s: 5, r: 'A little water runs out. Nothing changes.', bad: ['Tried to drain water', 'Draining the lungs does not work and delays breaths and CPR.', 15] },
-      { id: 'breaths', tab: 3, t: 'Give 2 breaths, bag-mask and oxygen', bag: 'air', s: 3, r: 'Chest rises twice. Oxygen is flowing.' },
+      { id: 'breaths', tab: 3, t: 'Give 2 breaths, BVM and oxygen', bag: 'air', s: 3, r: 'Chest rises twice. Oxygen is flowing.' },
       { id: 'cpr', tab: 3, t: 'Start CPR', game: 'cpr', r: 'One round done. Stand 8 guard takes over compressions.' },
       { id: 'aed', tab: 3, t: 'Put on the AED', bag: 'aed', s: 4, r: 'AED: No shock advised. Continue CPR.' },
       { id: 'support', tab: 3, t: 'Keep helping him breathe', bag: 'air', s: 2, r: 'You match his breaths with the bag. His color is better.', if: s => s.back, no: 'He has no pulse. He needs CPR.' }],
+    kit: { bvmA: s => s.back ? 'support' : 'breaths', nrbA: ['He is not breathing. A mask alone does nothing. Use the BVM.', 'He is breathing too slowly for a mask alone. Keep using the BVM.'], canA: ['He is not breathing. Use the BVM.', 'He is breathing too slowly for a cannula. Keep using the BVM.'], opa: ['Sized and in. It keeps his tongue out of the way.', 'Watch him closely. Take it out if he gags.', 0, 1], npa: ['Sized, lubricated and in.', 'It is in and his airway is open.', 0, 1], lube: ['On the NPA.', 'On the NPA.', 0, 1], cuff: 'bp', cuffA: 'bp', pads: 'aed', razor: ['His chest is bare. The pads will stick without it.'], ox: ['No reading. With no pulse there is nothing to measure.', 'Oxygen 94 percent with the bag-mask.', { Oxygen: '94%' }], steth: ['No breath sounds.', 'Slow breaths, wet on both sides.'], gluc: ['That can wait. He has no pulse.', 'Blood sugar 126.'], sugar: ['He is not awake. Nothing goes in his mouth.'] },
     back: s => s.done.aed && s.done.cpr && s.done.breaths, backAfter: 7, backSay: 'Partner: Two minutes of CPR done. Check him again.',
     next: s => !s.done.ppe ? 'Gloves first.' : !s.done.safe ? 'Look around. Is it safe here?' : !s.done.avpu ? 'See if he responds.' : !s.done.abc ? 'Airway, breathing, pulse.' : !s.done.breaths ? 'He drowned, so he needs air. Two breaths with oxygen.' : !s.done.cpr ? 'No pulse. Start CPR.' : !s.done.aed ? 'Get the AED on him.' : !s.back ? 'Keep CPR going a little longer.' : !s.recheck ? 'Check his breathing and pulse again.' : !s.done.support ? 'Keep helping him breathe.' : !s.req.ems ? 'We still need EMS. Use the radio.' : 'Nice work. Watch him until EMS gets here.',
     ready: s => s.recheck && s.done.support,
@@ -42,7 +57,7 @@ const CALLS = {
     report: [['54 year old man, under water about three minutes', 1], ['No pulse and no breathing when we got there', 1], ['Breaths with oxygen, CPR, AED gave no shock', 1], ['Pulse is back, 88, breathing about 8', 1], ['Blood pressure pill, no allergies', 1], ['The beach was busy today', 0], ['He probably had a heart attack', 0], ['He is fine now', 0]] },
   chest: {
     name: 'Chest pain at the cafe', place: 'Manatee Beach, Stand 1', blurb: 'Awake and scared. Ask the right questions and watch for two traps.', level: 'Medium',
-    start: curb(-530, -1600, false, 'Gulf Drive, by 27th Street'), spot: { ...lot(1, 14, 14), r: 8 }, pt: lot(1, -4, 14),
+    start: curb(-530, -1600, false, 'Gulf Drive, by 27th Street'), spot: { ...lot(1, 24, -34), r: 8 }, pt: lot(1, 12, -22),
     tone: 'Squad 4, respond to Manatee Beach, near Stand 1. Woman, sixty two, chest pain, awake and breathing.',
     reply: [['Squad 4 copies. Manatee Beach near Stand 1, 62 year old woman, chest pain. Responding from 27th Street.', 2], ['Squad 4 copies the call.', 1], ['Squad 4 copies. Cortez Beach, Stand 1, chest pain, responding.', 0]],
     ack: 'Squad 4, copy. Time out fifteen forty.', fix: 'Squad 4, negative. Manatee Beach, near Stand 1.',
@@ -64,6 +79,7 @@ const CALLS = {
       { id: 'nitro', tab: 3, t: 'Help her take her nitroglycerin', s: 2, r: 'She gets dizzy. BP drops to 74 over 40. You lay her back.', set: { BP: '74/40' }, bad: ['Gave nitroglycerin with a low blood pressure', 'Her top number was 92. Nitroglycerin drops it further.', 30, 1] },
       { id: 'walk', tab: 3, t: 'Walk her to the truck', s: 3, r: 'Three steps in she nearly faints. You sit her back down.', bad: ['Made a chest pain patient walk', 'Walking makes the heart work harder. Bring the help to her.', 25, 1] },
       { id: 'aed', tab: 3, t: 'Keep the AED beside her', bag: 'aed', s: 1, r: 'AED is open and next to her, just in case.' }],
+    kit: { green: 'aed', steth: ['Clear on both sides.'], gluc: ['Blood sugar 118.'] },
     next: s => !s.done.ppe ? 'Gloves first.' : !s.done.safe ? 'Look around. Is it safe here?' : !s.done.avpu ? 'Talk to her first.' : !s.done.abc ? 'Airway, breathing, pulse, skin.' : !s.done.bp ? 'Get a blood pressure and an oxygen level.' : !s.done.o2 ? 'Her oxygen is low.' : !s.done.pos ? 'Keep her still and comfortable.' : !s.done.allergy ? 'Ask about allergies before you give anything.' : !s.done.asa ? 'Aspirin, since she can have it.' : !s.done.hx ? 'Ask about her health history.' : !s.done.onset ? 'EMS will want to know when it started.' : !s.req.ems ? 'We still need EMS. Use the radio.' : 'Nice work. Watch her until EMS gets here.',
     ready: s => s.done.abc && s.done.bp && s.done.o2 && s.done.asa && s.done.hx && s.done.onset,
     order: [['allergy', 'asa', 'Asked about allergies before aspirin', 'Some people cannot take it. Always ask first.', 25, 1], ['abc', 'hx', 'Checked airway, breathing and pulse before the long questions', 'Anything that can kill her quickly gets checked first.', 10]],
@@ -98,6 +114,7 @@ const CALLS = {
       { id: 'again', tab: 3, t: 'Check his breathing again', s: 2, r: 'Breathing 22, still a wet cough. He needs to be watched.', set: { Breathing: '22, wet' } },
       { id: 'drink', tab: 3, t: 'Have him drink a bottle of water', s: 3, r: 'He coughs it back up and his breathing gets worse for a minute.', bad: ['Gave a drink to a man who is coughing up water', 'He could choke or vomit. Nothing by mouth until EMS has seen him.', 12] },
       { id: 'home', tab: 3, t: 'He feels better, let him go', s: 2, r: 'He stands, coughs hard and has to sit back down.', bad: ['Tried to let a near-drowning patient leave', 'Anyone who breathed in water and is still coughing can get worse for hours. EMS has to see him.', 30, 1] }],
+    kit: { blank: 'warm', wrap: 'warm', steth: ['Wet crackles on both sides.'], gluc: ['Blood sugar 104.'] },
     next: s => !s.done.ppe ? 'Gloves first.' : !s.done.safe ? 'Look around. Is it safe here?' : !s.done.avpu ? 'Talk to him first.' : !s.done.abc ? 'Airway, breathing, pulse, skin.' : !s.done.bp ? 'Get a blood pressure and an oxygen level.' : !s.done.o2 ? 'His oxygen is low.' : !s.done.pos ? 'Let him sit up.' : !s.done.under ? 'Ask if he went under.' : !s.done.warm ? 'He is wet and cold.' : !s.done.hx ? 'Ask about his health history.' : !s.done.again ? 'Check his breathing again. It can change.' : !s.req.ems ? 'We still need EMS. Use the radio.' : 'Nice work. Watch him until EMS gets here.',
     ready: s => s.done.abc && s.done.bp && s.done.o2 && s.done.under && s.done.hx && s.done.again,
     order: [['abc', 'hx', 'Checked airway, breathing and pulse before the long questions', 'Anything that can kill him quickly gets checked first.', 10], ['o2', 'warm', 'Oxygen before blankets', 'Low oxygen is the bigger danger.', 6]],
@@ -105,11 +122,11 @@ const CALLS = {
     report: [['35 year old man, kayak rolled, 40 minutes in the water', 1], ['Went under once and breathed in water', 1], ['Oxygen was 89 percent, 95 now on oxygen', 1], ['Breathing 22 with a wet cough, pulse 112', 1], ['Asthma as a child, no medicines, no allergies', 1], ['He is fine, just tired', 0], ['The kayak is orange', 0], ['He probably drank too much', 0]] },
   // {P} is the full place and {S} the short one, filled in once you pick your tower.
   atv: {
-    name: 'ATV beach call', place: 'Pick your tower', blurb: 'Start at any stand, patrol the sand on the ATV, then ride to a sting that turns serious.', level: 'Medium', atv: true, unit: 'ATV 4',
-    tone: 'ATV 4, respond to {P}. Woman stung by a stingray, foot injury, awake.',
-    reply: [['ATV 4 copies. {P}, woman with a stingray sting, awake. Responding on the sand.', 2], ['ATV 4 on the way.', 1], ['ATV 4 copies. Jellyfish sting at the Rod and Reel Pier, responding.', 0]],
-    ack: 'ATV 4, copy. Time out fifteen ten.', fix: 'ATV 4, negative. Stingray sting, {P}.',
-    update: 'ATV 4, update. Caller says her lips are swelling and she feels faint. What do you need?', need: ['ems'], fine: ['sq', 'fire'],
+    name: 'UTV beach call', place: 'Pick your tower', blurb: 'Start at any stand, patrol the sand in the UTV, then drive to a sting that turns serious.', level: 'Medium', atv: true, unit: 'UTV 4',
+    tone: 'UTV 4, respond to {P}. Woman stung by a stingray, foot injury, awake.',
+    reply: [['UTV 4 copies. {P}, woman with a stingray sting, awake. Responding on the sand.', 2], ['UTV 4 on the way.', 1], ['UTV 4 copies. Jellyfish sting at the Rod and Reel Pier, responding.', 0]],
+    ack: 'UTV 4, copy. Time out fifteen ten.', fix: 'UTV 4, negative. Stingray sting, {P}.',
+    update: 'UTV 4, update. Caller says her lips are swelling and she feels faint. What do you need?', need: ['ems'], fine: ['sq', 'fire'],
     bags: ['air', 'aed', 'hot'], arrive: 'Patient: My foot is on fire, and my throat feels tight.',
     who: { shirt: '#2fae8f', lying: false }, title: 'Woman, 28, stung on the foot',
     acts: [
@@ -125,12 +142,14 @@ const CALLS = {
       { id: 'o2', tab: 3, t: 'Give oxygen', bag: 'air', s: 2, r: 'Oxygen on. Her level climbs to 97 percent.', set: { Oxygen: '97%' } },
       { id: 'pos', tab: 3, t: 'Keep her resting, no standing up', s: 1.5, r: 'She stays put and breathes easier.' },
       { id: 'hot', tab: 3, t: 'Put the foot in hot water, as hot as she can stand', bag: 'hot', s: 3, r: 'You test the water first. The pain starts to drop.' },
+      { id: 'cover', tab: 3, t: 'Cover the cut with gauze and tape', bag: 'aed', s: 3, r: 'Clean gauze over the cut, taped down. The oozing stops.', if: s => s.done.foot && s.done.hot, no: 'Look at the wound and get it in hot water first. Then cover it.' },
       { id: 'ice', tab: 3, t: 'Put ice on the foot', s: 2, r: 'The pain gets worse.', bad: ['Put ice on a stingray sting', 'Heat eases stingray pain. Cold does not.', 8] },
       { id: 'cut', tab: 3, t: 'Squeeze the wound to get the venom out', s: 3, r: 'She yells, and it bleeds more.', bad: ['Squeezed the wound', 'It does not remove venom and makes the wound worse.', 12] },
       { id: 'walk', tab: 3, t: 'Walk her up to the parking lot', s: 3, r: 'She nearly passes out. You sit her back down.', bad: ['Made a patient with a severe reaction walk', 'Standing up can drop her blood pressure fast. Bring the help to her.', 25, 1] }],
+    kit: { cold: 'ice', pad4: 'cover', rollS: 'cover', rollP: 'cover', steth: [s => s.done.epi ? 'Only a soft wheeze now.' : 'Wheezing on both sides.'], gluc: ['Blood sugar 98.'] },
     next: s => !s.done.ppe ? 'Gloves first.' : !s.done.safe ? 'Look around. Is it safe here?' : !s.done.avpu ? 'Talk to her first.' : !s.done.abc ? 'Airway, breathing, pulse, skin.' : !s.done.allergy ? 'Swollen lips and hives. Ask about allergies.' : !s.done.epi ? 'This is a severe reaction. She has her own EpiPen.' : !s.done.o2 ? 'Get her on oxygen.' : !s.done.bp ? 'Get a blood pressure and an oxygen level.' : !s.done.pos ? 'Keep her down and resting.' : !s.done.foot ? 'Now look at the foot.' : !s.done.hot ? 'Hot water for the pain.' : !s.done.when ? 'Ask when it happened.' : !s.req.ems ? 'We still need EMS. Use the radio.' : 'Nice work. Watch her breathing until EMS gets here.',
     ready: s => s.done.abc && s.done.epi && s.done.o2 && s.done.bp && s.done.hot,
     order: [['abc', 'foot', 'Checked her breathing before the foot', 'The foot hurts, but the airway is what can kill her.', 12], ['epi', 'hot', 'EpiPen before hot water', 'Treat the severe reaction first, then the pain.', 20, 1], ['allergy', 'epi', 'Asked about allergies before the EpiPen', 'Make sure it is hers and that she has used one before.', 6]],
     must: [['avpu', 'Checked if she was alert', 'It tells you how much time you have.', 6], ['foot', 'Looked at the wound', 'You need to know if a barb is still in it.', 6], ['pos', 'Kept her resting', 'Standing can drop her blood pressure.', 8], ['when', 'Asked when it happened', 'EMS will want the time.', 5]],
-    report: [['28 year old woman, stingray sting on the foot, 10 minutes ago', 1], ['Lips swelling, hives and wheezing', 1], ['BP 94/60, oxygen was 91 percent', 1], ['Her own EpiPen used, oxygen on', 1], ['Allergic to bee stings, no other history', 1], ['She stepped on a shell', 0], ['It only hurts a little', 0], ['She can walk to the truck', 0]] }
+    report: [['28 year old woman, stingray sting on the foot, 10 minutes ago', 1], ['Lips swelling, hives and wheezing', 1], ['BP 94/60, oxygen was 91 percent', 1], ['Her own EpiPen used, oxygen on', 1], ['Allergic to bee stings, no other history', 1], ['She stepped on a shell', 0], ['It only hurts a little', 0], ['She can walk to the UTV', 0]] }
 };
