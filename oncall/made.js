@@ -39,7 +39,7 @@ if (MADE?.sc) {
     { head: 'OPQRST', tab: 2 }, ...OQ.map(([k, t]) => talk('op_' + k, t, d.opqrst[k]))];
   const treat = all.filter(b => b.k === 'treat'), cprB = treat.find(b => b.game), actId = b => b === cprB ? 'cpr' : b.id;
   const trap = d.fails.filter(f => f.k === 'do');
-  const deed = treat.map(b => ({ id: actId(b), tab: 3, t: b.t, s: b.secs || 2, bag: b.bag || undefined, game: b === cprB ? 'cpr' : undefined, get r() { return b.r || 'Done.'; }, if: () => reach.has(b.id), get no() { return off.has(b.id) ? 'That does not fit this patient.' : `Not right now. Look at what ${he} needs first.`; } }))
+  const deed = treat.map(b => ({ id: actId(b), tab: 3, t: b.t, s: b.secs || 2, bag: b.bag || undefined, game: b === cprB ? 'cpr' : b.item === 'pads' || b.item === 'pedi' ? 'pads' : undefined, get r() { return b.r || 'Done.'; }, if: () => reach.has(b.id), get no() { return off.has(b.id) ? 'That does not fit this patient.' : `Not right now. Look at what ${he} needs first.`; } }))
     .concat(trap.map(f => ({ id: f.id, tab: 3, t: f.t, s: 2, r: f.r || 'That did not help.', bad: [f.done || 'Did this: ' + f.t.toLowerCase(), f.why, f.pts, f.crit ? 1 : 0] })));
   deed.sort((a, b) => a.t.localeCompare(b.t)); // alphabetical, so the order gives nothing away
   /* the right order: where the guard is, what is waiting */
@@ -95,7 +95,7 @@ if (MADE?.sc) {
   const firsts = {}, begin0 = c.begin; c.begin = () => { for (const k in firsts) delete firsts[k]; treat.forEach(b => delete b.moved); begin0(); };
   /* the kits: checks and treatments first, then what an item does on this patient */
   const back = 'Not needed right now. Back in the kit.', wrong = kid ? 'That is an adult size.' : 'That size is for a child.', kit = c.kit = { cuff: 'bp', cuffA: 'bp', ox: 'ox', gluc: 'gluc', steth: 'lungs', nrbA: [back], sugar: [back], blank: [`A blanket is over ${him}.`], wrap: [`A blanket is over ${him}.`] };
-  const size = { bvmA: !kid, nrbA: !kid, canA: !kid, pads: !kid, bvmP: kid && !baby, nrbP: kid && !baby, canP: kid && !baby, pedi: kid, bvmI: baby, nrbI: baby, canI: baby };
+  const size = { bvmA: !kid, nrbA: !kid, canA: !kid, pads: +d.age >= 8, bvmP: kid && !baby, nrbP: kid && !baby, canP: kid && !baby, pedi: +d.age < 8, /* the AED page: pediatric pads under 8 */ bvmI: baby, nrbI: baby, canI: baby };
   for (const id in size) kit[id] = () => [!size[id] ? wrong : down() ? back : id.startsWith('bvm') ? 'Awake and breathing alone. The BVM stays close.' : id === 'pads' || id === 'pedi' ? 'Awake with a pulse. The pads stay sealed.' : back];
   kit.opa = (s, id) => down() ? sizeUp(s, id, `corner of the mouth to the jaw`, [`It fits and it is in. It keeps the tongue out of the way.`, 0, 0, 1]) : ['An awake patient will gag on an OPA.'];
   kit.npa = (s, id) => down() ? sizeUp(s, id, `nostril to the earlobe`, s.used.lube ? ['It fits and it is in. The airway stays open.', 0, 0, 1] : ['Good size. Put lubricant on it first.']) : ['Awake and talking. The airway is open, so no NPA.'];
