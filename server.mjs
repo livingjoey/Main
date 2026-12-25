@@ -22049,7 +22049,8 @@ function loadConfig(env = process.env) {
     dbPath: env.DB_PATH ?? "./data/beach-patrol.db",
     authSecret,
     corsOrigin: env.CORS_ORIGIN ?? "",
-    tokenTtlHours: Number(env.TOKEN_TTL_HOURS ?? 12)
+    // Admins stay signed in for 2 weeks (Joey 2026-12-25)
+    tokenTtlHours: Number(env.TOKEN_TTL_HOURS ?? 336)
   };
 }
 
@@ -31450,16 +31451,18 @@ function createHostedServer(db2, opts) {
   const lookups = /* @__PURE__ */ new Map();
   const pinFails = /* @__PURE__ */ new Map();
   const sessionCookie = (value, maxAge) => `${COOKIE}=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${opts.secureCookies ? "; Secure" : ""}`;
+  // A sign-in is tied to the password it was made with, so changing the password ends it on every device (Joey 2026-12-25).
+  const pwMark = (a) => createHmac("sha256", opts.authSecret).update(`pw|${a.hash}`).digest("base64url").slice(0, 22);
   function currentAdmin(req) {
     const token = cookies(req)[COOKIE];
     const payload = token ? verifyToken(token, opts.authSecret) : null;
     if (!payload) return null;
     const a = readDoc(db2, "admins", String(payload.sub));
-    return a && a.active ? { ...a, id: String(payload.sub) } : null;
+    return a && a.active && payload.pw === pwMark(a) ? { ...a, id: String(payload.sub) } : null;
   }
   const adminInfo = (a) => ({ id: a.id, identifier: a.identifier, displayName: a.displayName, canOverride: !!a.canOverride });
   const setupNeeded = () => liveAdmins(db2).length === 0;
-  const startSession = (adminId) => sessionCookie(signToken({ sub: Number(adminId) }, opts.authSecret, opts.tokenTtlHours), Math.round(opts.tokenTtlHours * 3600));
+  const startSession = (adminId) => sessionCookie(signToken({ sub: Number(adminId), pw: pwMark(readDoc(db2, "admins", String(adminId))) }, opts.authSecret, opts.tokenTtlHours), Math.round(opts.tokenTtlHours * 3600));
   async function handle(req, res) {
     const url = new URL(req.url ?? "/", "http://localhost");
     const path = url.pathname;
@@ -31956,7 +31959,9 @@ function createHostedServer(db2, opts) {
       }
       return writeDoc(db2, col, id, next);
     });
-    return json(res, 200, { seq: out });
+    // Your own new password: this device gets a fresh sign-in so the page can log the change, then the page signs out.
+    const ownPw = col === "admins" && id === me.id && pwMark(readDoc(db2, col, id)) !== pwMark(me);
+    return json(res, 200, { seq: out }, ownPw ? { "set-cookie": startSession(id) } : {});
   }
   return createServer2((req, res) => {
     handle(req, res).catch((err) => {
