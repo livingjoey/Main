@@ -15,7 +15,7 @@ const beachOf = n => n === 1 ? 'Manatee Beach' : n < 5 ? 'Cortez Beach' : 'Coqui
 const CALLS = {
   drown: {
     name: 'Man out of the water', place: 'Coquina Beach, Stand 8', blurb: 'Not breathing. Red lights, one careless walker and soft sand on the way.', level: 'Hard',
-    start: curb(143, 659, true, 'Cortez Beach'), spot: { ...lot(8, 12, 10), r: 7 }, pt: lot(8, -12, 12),
+    start: curb(143, 659, true, 'Cortez Beach'), spot: { ...lot(8, 7, 10), r: 7 }, pt: lot(8, -17, 12),
     tone: 'Squad 4, respond to Coquina Beach, Stand 8. Caller reports a man pulled from the water, not breathing.',
     reply: [['Squad 4 copies. Coquina Beach, Stand 8, man out of the water, not breathing. Responding from Cortez Beach.', 2], ['Squad 4 en route.', 1], ['Squad 4 copies. Cortez Beach, Stand 4, responding.', 0]],
     ack: 'Squad 4, copy. Time out fourteen twelve.', fix: 'Squad 4, negative. Coquina Beach, Stand 8. Eight.',
@@ -42,7 +42,7 @@ const CALLS = {
     report: [['54 year old man, under water about three minutes', 1], ['No pulse and no breathing when we got there', 1], ['Breaths with oxygen, CPR, AED gave no shock', 1], ['Pulse is back, 88, breathing about 8', 1], ['Blood pressure pill, no allergies', 1], ['The beach was busy today', 0], ['He probably had a heart attack', 0], ['He is fine now', 0]] },
   chest: {
     name: 'Chest pain at the cafe', place: 'Manatee Beach, Stand 1', blurb: 'Awake and scared. Ask the right questions and watch for two traps.', level: 'Medium',
-    start: curb(-530, -1600, false, 'Gulf Drive, by 27th Street'), spot: { ...lot(1, 14, 14), r: 8 }, pt: lot(1, -4, 14),
+    start: curb(-530, -1600, false, 'Gulf Drive, by 27th Street'), spot: { ...lot(1, 30, -21), r: 8 }, pt: lot(1, 12, -22),
     tone: 'Squad 4, respond to Manatee Beach, near Stand 1. Woman, sixty two, chest pain, awake and breathing.',
     reply: [['Squad 4 copies. Manatee Beach near Stand 1, 62 year old woman, chest pain. Responding from 27th Street.', 2], ['Squad 4 copies the call.', 1], ['Squad 4 copies. Cortez Beach, Stand 1, chest pain, responding.', 0]],
     ack: 'Squad 4, copy. Time out fifteen forty.', fix: 'Squad 4, negative. Manatee Beach, near Stand 1.',
