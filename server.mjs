@@ -29963,17 +29963,28 @@ function torWork(db2, person, from, to) {
   }
   return out;
 }
-// How many other active guards have approved time off (not OT / swap-in) on each day. Counts only, never names.
-function torOffCounts(db2, from, to, skipPid) {
+// Which active guards have approved time off (not OT / swap-in) on each day, as personnel ids.
+function torOffSets(db2, from, to) {
   const people = new Map(torDocs(db2, "personnel").filter((p) => p.active !== false).map((p) => [String(p.id), p]));
   const sets = {};
   for (const t of torDocs(db2, "timeoff")) {
-    if (!torAbsent(t) || !people.has(String(t.personnelId)) || String(t.personnelId) === String(skipPid)) continue;
+    if (!torAbsent(t) || !people.has(String(t.personnelId))) continue;
     const s = String(t.startDate ?? ""), e = String(t.endDate ?? "");
     if (e < from || s > to) continue;
     for (const d of torDates(s < from ? from : s, e > to ? to : e)) (sets[d] ??= /* @__PURE__ */ new Set()).add(String(t.personnelId));
   }
-  return Object.fromEntries(Object.entries(sets).map(([d, s]) => [d, s.size]));
+  return { people, sets };
+}
+// off = how many OTHER guards are off (request form). who = their numbers, the viewer included, for the view-only
+// Time off calendar (Joey 2026-12-25). Never the type, note or a pending request.
+function torOff(db2, from, to, pid) {
+  const { people, sets } = torOffSets(db2, from, to), off = {}, who = {};
+  for (const [d, s] of Object.entries(sets)) {
+    const n = s.size - (s.has(String(pid)) ? 1 : 0);
+    if (n) off[d] = n;
+    who[d] = [...s].map((id) => String(people.get(id).lgNumber ?? "").toUpperCase()).filter(Boolean).sort((a, b) => a.localeCompare(b, void 0, { numeric: true }));
+  }
+  return { off, who };
 }
 function torRow(db2, r, toffIds) {
   const removed = r.status === "approved" && r.toff_id && toffIds && !toffIds.has(String(r.toff_id));
@@ -29993,7 +30004,7 @@ async function torPublic(res, path, url, db2, req, method, gid) {
   if (path === "/public/tor" && method === "GET") {
     let from = torIso(url.searchParams.get("from")) ?? `${today.slice(0, 8)}01`, to = torIso(url.searchParams.get("to")) ?? addDays(from, 41);
     if (to < from || torSpan(from, to) > 62) to = addDays(from, 41);
-    return json(res, 200, { today, types: TOR_TYPES, mine: mine(), off: torOffCounts(db2, from, to, person.id), work: torWork(db2, person, from, to), from, to }, nc);
+    return json(res, 200, { today, types: TOR_TYPES, mine: mine(), ...torOff(db2, from, to, person.id), work: torWork(db2, person, from, to), from, to }, nc);
   }
   if (method !== "POST") throw new HttpErr(405, "Method not allowed.");
   const b = await body(req);
