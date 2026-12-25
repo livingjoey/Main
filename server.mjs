@@ -30026,7 +30026,8 @@ var OC_PASS = 80;
 var OC_CALLS = {
   drown: { name: "On Call: Man out of the water", scene: "A man was pulled from the water at Coquina Beach, Stand 8. He is not breathing.", steps: ["Answer ECC and ask for EMS on the way", "Drive safely with lights and siren", "Give breaths and CPR before the AED", "Give EMS a clear report"] },
   chest: { name: "On Call: Chest pain at the cafe", scene: "A 62 year old woman has chest pain at Manatee Beach, near Stand 1. She is awake.", steps: ["Answer ECC and ask for EMS on the way", "Drive safely with lights and siren", "Check vital signs and ask about allergies before treating", "Give EMS a clear report"] },
-  gulf: { name: "On Call: Kayak over in the Gulf", scene: "A kayak rolled over one mile off Coquina Beach, Stand 8. One man is in the water.", steps: ["Answer ECC and ask for EMS on the way", "Ride the jet ski slowly near swimmers", "Bring him in safely on the sled", "Treat him on the beach and give EMS a clear report"] }
+  gulf: { name: "On Call: Kayak over in the Gulf", scene: "A kayak rolled over one mile off Coquina Beach, Stand 8. One man is in the water.", steps: ["Answer ECC and ask for EMS on the way", "Ride the jet ski slowly near swimmers", "Bring him in safely on the sled", "Treat him on the beach and give EMS a clear report"] },
+  atv: { name: "On Call: ATV beach call", scene: "You are on ATV patrol from the tower you pick. A call comes in from a stand nearby.", steps: ["Pick your tower and patrol the sand", "Answer ECC and ask for EMS on the way", "Ride slowly near people on the sand", "Treat her and give EMS a clear report"] }
 };
 var ocOn = (db2) => readDoc(db2, "config", "oncall")?.enabled === true;
 function ocSeed(db2, who, now) {
