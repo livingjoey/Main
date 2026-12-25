@@ -27994,6 +27994,7 @@ function logReport(db2, pid, me) {
   const weeks = new Map(docs("weeks").filter((w) => w.status === "published").map((w) => [w._id, w]));
   const toff = docs("timeoff").filter((t) => String(t.personnelId) === String(pid));
   const disp = new Map(wtDisputes(db2, "2000-01-01", "9999-12-31").filter((d) => d.lg === lg).map((d) => [`${d.day}|${d.kind}`, d.text]));
+  const skips = new Map(skSkips(db2, "2000-01-01", "9999-12-31", pid).map((r) => [`${r.day}|${r.kind}`, { by: r.by, at: r.at }]));
   let first = [...logs.keys()].filter((d) => d <= today).sort()[0] ?? today;
   for (const w of weeks.values()) for (const e of [...Object.values(w.entries ?? {}), ...Object.values(w.dailyChanges ?? {})]) if (isMe(e) && e.date && e.date < first) first = e.date;
   const days = [];
@@ -28018,14 +28019,16 @@ function logReport(db2, pid, me) {
       kinds = [["checkout", squad && sq], ["stand", stand && st], ["training", true]].filter(([, yes]) => yes).map(([k]) => k);
       for (const [k, yes] of [["checkout", squad && sq], ["stand", stand && st], ["training", true]]) {
         if (!yes || L[k] || !lsDayOn(LS, k, d)) continue;
-        if (disp.has(`${d}|${k}`)) need[k] = "disputed";
+        if (skips.has(`${d}|${k}`)) need[k] = "skipped";
+        else if (disp.has(`${d}|${k}`)) need[k] = "disputed";
         else if (d === today) need[k] = now >= LS[k].overdue ? "missed" : "due";
         else if (d >= WT_MISSED_FROM) need[k] = "missed";
       }
     }
     if (s === "none" && !Object.keys(L).length) continue;
+    const skip = Object.fromEntries(SK_KINDS.filter((k) => skips.has(`${d}|${k}`)).map((k) => [k, skips.get(`${d}|${k}`)]));
     const posts = (mine.length ? mine : asgOf(offEntries(w, d, pid))).map((a) => wtStr(a.short || a.displayName || a.code, 60));
-    days.push({ d, s, ...why ? { why } : {}, ...posts.length ? { posts } : {}, ...Object.keys(L).length ? { logs: L } : {}, ...Object.keys(need).length ? { need } : {}, ...kinds.length ? { kinds } : {} });
+    days.push({ d, s, ...why ? { why } : {}, ...posts.length ? { posts } : {}, ...Object.keys(L).length ? { logs: L } : {}, ...Object.keys(need).length ? { need } : {}, ...kinds.length ? { kinds } : {}, ...Object.keys(skip).length ? { skip } : {} });
   }
   return { pid: String(pid), lg, today, first, missedFrom: WT_MISSED_FROM, detail, others, days };
 }
@@ -28040,18 +28043,46 @@ function logReport(db2, pid, me) {
 // The first missed shift of a calendar month is free (Joey); a second one that month starts the streak over.
 // Which logs were switched on is saved with each day, so a later Log schedule change never rewrites the past, and a
 // past day that counted keeps counting. A missed day is looked at again each time, so back-logging it repairs the streak.
+// Admins can skip a due log for one guard on one day (Joey 2026-12-25, table log_streak_skips): the streak then works as if
+// that log had not been due. The rest of the day's logs still count, and a day with nothing else due leaves the streak alone.
+// It is only for the streak: the guard's due list, reminders and alerts stay as they are, and a skipped log that is sent counts.
 var SK_KINDS = ["checkout", "stand", "training"];
 var skReady = /* @__PURE__ */ new WeakSet();
 function skTable(db2) {
   if (skReady.has(db2)) return;
   db2.exec("CREATE TABLE IF NOT EXISTS log_streak_days (person TEXT NOT NULL, day TEXT NOT NULL, guard TEXT NOT NULL, status TEXT NOT NULL, rule TEXT NOT NULL, due TEXT NOT NULL, sent TEXT NOT NULL, streak INTEGER NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')), shown_at TEXT, PRIMARY KEY (person, day))");
   db2.exec("CREATE TABLE IF NOT EXISTS log_streaks (person TEXT PRIMARY KEY, guard TEXT NOT NULL, current INTEGER NOT NULL, best INTEGER NOT NULL, best_day TEXT NOT NULL DEFAULT '', shifts INTEGER NOT NULL, synced_day TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT (datetime('now')))");
+  db2.exec("CREATE TABLE IF NOT EXISTS log_streak_skips (person TEXT NOT NULL, day TEXT NOT NULL, kind TEXT NOT NULL, by TEXT NOT NULL, at TEXT NOT NULL DEFAULT (datetime('now')), PRIMARY KEY (person, day, kind))");
   skReady.add(db2);
 }
+function skSkips(db2, from, to, pid = null) {
+  skTable(db2);
+  const q = "SELECT person, day, kind, by, at FROM log_streak_skips WHERE day >= ? AND day <= ?";
+  const rows = pid == null ? all(db2, q, from, to) : all(db2, `${q} AND person = ?`, from, to, String(pid));
+  return rows.map((r) => ({ person: r.person, day: r.day, kind: r.kind, by: r.by, at: String(r.at).replace(" ", "T") + "Z" }));
+}
+// Skip (on) or bring back one due log of one guard and day; answers with the guard's new Log Report.
+function skSkipSet(db2, me, b) {
+  const pid = String(b?.pid ?? "").slice(0, 80), day = String(b?.day ?? ""), kind = String(b?.kind ?? ""), on = b?.on === true;
+  if (!pid || !/^\d{4}-\d{2}-\d{2}$/.test(day) || !SK_KINDS.includes(kind)) throw new HttpErr(400, "Pick a guard, a day and a log.");
+  skTable(db2);
+  if (on) {
+    const need = logReport(db2, pid, me).days.find((r) => r.d === day)?.need?.[kind];
+    if (day < WT_MISSED_FROM || !need) throw new HttpErr(409, "That log isn't missing for this guard on that day anymore.");
+    run(db2, "INSERT OR IGNORE INTO log_streak_skips (person, day, kind, by) VALUES (?, ?, ?, ?)", pid, day, kind, wtStr(me?.identifier ?? "", 40));
+  } else if (run(db2, "DELETE FROM log_streak_skips WHERE person = ? AND day = ? AND kind = ?", pid, day, kind).changes > 0) {
+    // A day that only counted because of the skip has to be worked out again, and so does a best streak it was part of.
+    const d = get(db2, "SELECT status, sent FROM log_streak_days WHERE person = ? AND day = ?", pid, day);
+    if (d && d.status === "done" && !JSON.parse(d.sent).includes(kind)) run(db2, "UPDATE log_streak_days SET status = 'open' WHERE person = ? AND day = ?", pid, day);
+    run(db2, "UPDATE log_streaks SET best = 0, best_day = '' WHERE person = ? AND best_day >= ?", pid, day);
+  }
+  const rep = logReport(db2, pid, me);
+  return { ...rep, streak: skSync(db2, pid, rep) };
+}
 // After a stand change the new post's log is due again, which only the due list knows about.
-function skTodayOpen(db2, lg) {
+function skTodayOpen(db2, lg, skip = {}) {
   const t = wtGuardToday(db2, lg);
-  return !!(t.squad && t.formId && t.on && !t.done || t.stand && t.stand.need && t.stand.on && !t.stand.done);
+  return !!(!skip.checkout && t.squad && t.formId && t.on && !t.done || !skip.stand && t.stand && t.stand.need && t.stand.on && !t.stand.done);
 }
 // Works out one guard's streak from their whole Log Report and saves it.
 function skSync(db2, pid, rep = logReport(db2, pid, null)) {
@@ -28067,10 +28098,11 @@ function skSync(db2, pid, rep = logReport(db2, pid, null)) {
     const rule = old && d < today ? JSON.parse(old.rule) : SK_KINDS.filter((k) => lsDayOn(LS, k, d) && (k !== "training" || trainOn));
     let due = r?.s === "work" ? (r.kinds ?? []).filter((k) => rule.includes(k)) : [];
     let sent = SK_KINDS.filter((k) => r?.logs?.[k]), status;
+    due = due.filter((k) => sent.includes(k) || !r.skip?.[k]);
     const left = due.filter((k) => !sent.includes(k));
     if (old && old.status === "done" && d < today) { status = "done"; due = JSON.parse(old.due); sent = JSON.parse(old.sent); }
     else if (!due.length) status = "skip";
-    else if (d === today && (left.length || skTodayOpen(db2, rep.lg))) status = "open";
+    else if (d === today && (left.length || skTodayOpen(db2, rep.lg, r.skip))) status = "open";
     else if (!left.length) status = "done";
     else if (left.every((k) => r.need?.[k] === "disputed")) status = "skip";
     else status = freeUsed.has(d.slice(0, 7)) ? "missed" : "free";
@@ -28282,7 +28314,7 @@ function wtOverview(db2, weekQ) {
   const guards = people.map((p) => {
     const lg = String(p.lgNumber).toUpperCase();
     return {
-      lg, name: String(p.name ?? ""),
+      pid: gpKey(p), lg, name: String(p.name ?? ""),
       days: days.map((date) => {
         const mine = entries.filter((e) => e.personnelId === p.id && e.date === date).map((e) => slotAsg.get(e.slotId)).filter(Boolean);
         const asg = [...new Map(mine.map((a) => [a.id, { label: String(a.short || a.displayName || a.code || ""), kind: String(a.kind ?? "") }])).values()];
@@ -28302,7 +28334,7 @@ function wtOverview(db2, weekQ) {
     working: entries.filter((e) => e.date === date).reduce((s, e) => s.add(e.personnelId), new Set()).size,
     logs: cRows.filter((r) => r.day === date).map((r) => ({ by: r.by, name: wtStr(nameOf.get(r.by) || r.wtName || "", 80), at: r.at, src: r.src }))
   }));
-  return { disputes: wtDisputes(db2, days[0], days[6]), weekStart: ws, today, days, published, built: { checkout: !!form, stand: !!sForm, training: true, clean: !!cForm }, cleanHour: Number(LS.clean.opens.slice(0, 2)), sched: LS, guards, clean };
+  return { disputes: wtDisputes(db2, days[0], days[6]), skips: skSkips(db2, days[0], days[6]), missedFrom: WT_MISSED_FROM, weekStart: ws, today, days, published, built: { checkout: !!form, stand: !!sForm, training: true, clean: !!cForm }, cleanHour: Number(LS.clean.opens.slice(0, 2)), sched: LS, guards, clean };
 }
 async function watchtowerRoute(res, path, ctx = {}) {
   const { db2, me, req, method = "GET" } = ctx;
@@ -28332,6 +28364,7 @@ async function watchtowerRoute(res, path, ctx = {}) {
     try { streak = skSync(db2, pid, rep); } catch (e) { console.warn("Log streak:", e?.message ?? e); }
     return json(res, 200, { ...rep, streak }, { "cache-control": "no-store" });
   }
+  if (path === "/store/watchtower/log-skip" && method === "POST") return json(res, 200, skSkipSet(db2, me, await body(req)), { "cache-control": "no-store" });
   if (path === "/store/watchtower/overview" && method === "GET") await Promise.race([wtPullKick(db2, 6e4), new Promise((r) => setTimeout(r, 8e3))]);
   if (path === "/store/watchtower/overview" && method === "GET") return json(res, 200, { ...wtOverview(db2, new URL(req.url ?? "/", "http://x").searchParams.get("week")), missingOpen: mpOpenCount(db2) }, { "cache-control": "no-store" });
   if (path === "/store/watchtower/missing" && method === "GET") return json(res, 200, mpLog(db2), { "cache-control": "no-store" });
@@ -30795,7 +30828,7 @@ function arCollect(db2, from, to) {
   const seenIds = new Set(D.wtSends.map((r) => r.watchtowerId).filter(Boolean));
   arTry(() => all(db2, "SELECT id, form_name, day, at, lg, wt_name FROM watchtower_responses WHERE day >= ? AND day <= ? ORDER BY at", from, to), []).forEach((r) => { if (!seenIds.has(String(r.id))) D.wtSends.push({ date: r.day, at: arStr(r.at), form: arStr(r.form_name), guard: arStr(r.lg), name: arStr(r.wt_name) || lgName(r.lg), status: "sent", watchtowerId: arStr(r.id), summary: "", error: "", via: "Watchtower" }); });
   D.wtSends.sort((a, b) => a.at.localeCompare(b.at));
-  D.logStreaks = arTry(() => { skTable(db2); return all(db2, "SELECT day, guard, status, due, sent, streak FROM log_streak_days WHERE day >= ? AND day <= ? ORDER BY day, guard", from, to); }, []).map((r) => ({ date: r.day, guard: arStr(r.guard), name: lgName(r.guard), status: r.status, due: JSON.parse(r.due).join(", "), sent: JSON.parse(r.sent).join(", "), streak: r.streak }));
+  D.logStreaks = arTry(() => { skTable(db2); return all(db2, "SELECT d.day, d.guard, d.status, d.due, d.sent, d.streak, (SELECT group_concat(s.kind || ' (' || s.by || ')', ', ') FROM log_streak_skips s WHERE s.person = d.person AND s.day = d.day) AS skipped FROM log_streak_days d WHERE d.day >= ? AND d.day <= ? ORDER BY d.day, d.guard", from, to); }, []).map((r) => ({ date: r.day, guard: arStr(r.guard), name: lgName(r.guard), status: r.status, due: JSON.parse(r.due).join(", "), sent: JSON.parse(r.sent).join(", "), skipped: arStr(r.skipped), streak: r.streak }));
   // Cleaning
   const cr = arTry(() => wtCleanRange(db2, from, to), null);
   D.cleaning = (cr?.days ?? []).map((d) => ({ date: d.date, published: d.published ? "yes" : "no", guardsWorking: d.working, sent: d.logs.length ? "yes" : "no", sentBy: d.logs.map((l) => `${l.by} ${l.name}`.trim()).join(", "), at: d.logs.map((l) => l.at).join(", ") }));
