@@ -31695,20 +31695,20 @@ function createHostedServer(db2, opts) {
       writeDoc(db2, "admins", String(id2), { ...rest, lastLoginAt: (/* @__PURE__ */ new Date()).toISOString() });
       return json(res, 200, { admin: adminInfo(a) }, { "set-cookie": startSession(String(id2)) });
     }
+    // Approving an Unpublish or Replace takes the admin's own guard PIN, not the login password (Joey, 2026-12-25).
+    // BEACH5's PIN is B5's. No lockout, as with every PIN.
     if (path === "/auth/verify" && method === "POST") {
       if (!currentAdmin(req)) throw new HttpErr(401, "Sign in required.");
       const b2 = await body(req);
-      const identifier = String(b2.identifier ?? "").trim().toUpperCase();
-      const password = String(b2.password ?? "");
-      const key = `${identifier}|${req.socket.remoteAddress}`;
-      const f = attempts.get(key);
-      if (f && f.n >= 5 && f.until > Date.now()) throw new HttpErr(429, "Too many failed attempts. Try again in 15 minutes.");
-      const a = liveAdmins(db2).find((x) => String(x.identifier).toUpperCase() === identifier);
-      if (!a || !a.active || !checkPassword(password, a.salt, a.hash)) {
-        attempts.set(key, { n: (f && f.until > Date.now() ? f.n : 0) + 1, until: Date.now() + 15 * 6e4 });
-        throw new HttpErr(403, "Identifier or password is incorrect.");
+      if (b2.pin === void 0) throw new HttpErr(400, "Approvals now use your PIN. Reload the page and try again.");
+      const identifier = pjB({ identifier: String(b2.identifier ?? "").trim() });
+      const a = liveAdmins(db2).find((x) => x.active && pjB(x) === identifier);
+      if (!a) throw new HttpErr(403, "That admin identifier is not right.");
+      if (!gpPersonByLg(db2, identifier)) throw new HttpErr(403, `${a.identifier} isn't linked to anyone in Personnel, so it has no PIN. Ask another admin to approve this.`);
+      try { gpVerify(db2, identifier, b2.pin); } catch (e) {
+        if (e?.extra?.pinSetup) throw new HttpErr(409, "That's a temporary PIN. Set up your own PIN first: tap the logo to open your guard view.");
+        throw e;
       }
-      attempts.delete(key);
       return json(res, 200, { ok: true, identifier: a.identifier });
     }
     if (path === "/auth/logout" && method === "POST") return json(res, 200, { ok: true }, { "set-cookie": sessionCookie("", 0) });
