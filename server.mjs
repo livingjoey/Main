@@ -30025,7 +30025,8 @@ CREATE INDEX IF NOT EXISTS medtrain_tries_ip ON medtrain_tries (item, pid);`);
 var OC_PASS = 80;
 var OC_CALLS = {
   drown: { name: "On Call: Man out of the water", scene: "A man was pulled from the water at Coquina Beach, Stand 8. He is not breathing.", steps: ["Answer ECC and ask for EMS on the way", "Drive safely with lights and siren", "Give breaths and CPR before the AED", "Give EMS a clear report"] },
-  chest: { name: "On Call: Chest pain at the cafe", scene: "A 62 year old woman has chest pain at Manatee Beach, near Stand 1. She is awake.", steps: ["Answer ECC and ask for EMS on the way", "Drive safely with lights and siren", "Check vital signs and ask about allergies before treating", "Give EMS a clear report"] }
+  chest: { name: "On Call: Chest pain at the cafe", scene: "A 62 year old woman has chest pain at Manatee Beach, near Stand 1. She is awake.", steps: ["Answer ECC and ask for EMS on the way", "Drive safely with lights and siren", "Check vital signs and ask about allergies before treating", "Give EMS a clear report"] },
+  gulf: { name: "On Call: Kayak over in the Gulf", scene: "A kayak rolled over one mile off Coquina Beach, Stand 8. One man is in the water.", steps: ["Answer ECC and ask for EMS on the way", "Ride the jet ski slowly near swimmers", "Bring him in safely on the sled", "Treat him on the beach and give EMS a clear report"] }
 };
 var ocOn = (db2) => readDoc(db2, "config", "oncall")?.enabled === true;
 function ocSeed(db2, who, now) {
@@ -30035,7 +30036,7 @@ function ocSeed(db2, who, now) {
   if (!sid) sid = run(db2, "INSERT INTO medtrain_subs (kind, name, pos) VALUES ('scenario', 'On Call', (SELECT COALESCE(MAX(pos), 0) + 1 FROM medtrain_subs))").lastId;
   for (const g of add) run(db2, "INSERT INTO medtrain_items (kind, sub, name, body, updated_by, updated_at) VALUES ('scenario', ?, ?, ?, ?, ?)", sid, OC_CALLS[g].name, JSON.stringify({ scene: OC_CALLS[g].scene, steps: OC_CALLS[g].steps, game: g }), who, now);
 }
-var OC_FILES = { "": "text/html; charset=utf-8", "index.html": "text/html; charset=utf-8", "three.min.js": "text/javascript; charset=utf-8", "world.js": "text/javascript; charset=utf-8", "calls.js": "text/javascript; charset=utf-8", "game.js": "text/javascript; charset=utf-8" };
+var OC_FILES = { "": "text/html; charset=utf-8", "index.html": "text/html; charset=utf-8", "three.min.js": "text/javascript; charset=utf-8", "map.js": "text/javascript; charset=utf-8", "world.js": "text/javascript; charset=utf-8", "calls.js": "text/javascript; charset=utf-8", "game.js": "text/javascript; charset=utf-8" };
 var ocSeen = /* @__PURE__ */ new Map();
 function ocFile(req, res, name) {
   const full = Object.hasOwn(OC_FILES, name) ? fileURLToPath(new URL(`./oncall/${name || "index.html"}`, import.meta.url)) : "";
@@ -30127,7 +30128,7 @@ async function mtrAdmin(res, path, url, db2, me, method, req) {
   mtrTable(db2);
   const nc = { "cache-control": "no-store" }, who = String(me.identifier ?? "").slice(0, 40), now = (/* @__PURE__ */ new Date()).toISOString();
   if (method === "GET") {
-    if (path === "/store/medtrain") return json(res, 200, mtrState(db2), nc);
+    if (path === "/store/medtrain") { if (ocOn(db2)) tx(db2, () => ocSeed(db2, who, now)); return json(res, 200, mtrState(db2), nc); } // a call added later joins the library by itself
     if (path === "/store/medtrain/tries") {
       const item = Number(url.searchParams.get("item")) || 0, pid = String(url.searchParams.get("pid") ?? "");
       if (!mtrGuards(db2).some((p) => gpKey(p) === pid)) throw new HttpErr(404, "That guard isn't in Personnel anymore.");
