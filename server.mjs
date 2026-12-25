@@ -22049,7 +22049,8 @@ function loadConfig(env = process.env) {
     dbPath: env.DB_PATH ?? "./data/beach-patrol.db",
     authSecret,
     corsOrigin: env.CORS_ORIGIN ?? "",
-    tokenTtlHours: Number(env.TOKEN_TTL_HOURS ?? 12)
+    // Admins stay signed in for 2 weeks (Joey 2026-12-25)
+    tokenTtlHours: Number(env.TOKEN_TTL_HOURS ?? 336)
   };
 }
 

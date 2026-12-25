@@ -132,7 +132,7 @@ It prints a new temporary password for that identifier. Sign in with it and chan
 - **Data:** a single SQLite file at `DB_PATH` (the Render disk).
 - **Source:** the readable source (TypeScript, tests and the build scripts) is in the separate source zip. Rebuild the two files from it with `npm run build:web` plus the esbuild bundle step in its README.
 - **Security:**
-  - Sign-in is checked on the server. Sessions use HttpOnly, SameSite=Strict, Secure cookies.
+  - Sign-in is checked on the server. Sessions use HttpOnly, SameSite=Strict, Secure cookies. An admin stays signed in for 2 weeks after signing in (`TOKEN_TTL_HOURS` changes it; the default is 336).
   - Changes require a same-site custom header.
   - Password hashes (PBKDF2-SHA256) are never sent to browsers.
   - Failed sign-ins are rate-limited.
