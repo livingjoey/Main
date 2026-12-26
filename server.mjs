@@ -30313,7 +30313,7 @@ function paIds(item, body, base) {
 }
 // What a new read changes against the version it would replace.
 function paDiff(base, body) {
-  if (!base) return { fresh: true, added: [], changed: [], removed: [], notes: { added: [], removed: [] }, meds: [], n: 0 };
+  if (!base) return { fresh: true, added: [], changed: [], removed: [], notes: { added: [], removed: [] }, boxes: { added: [], removed: [] }, meds: [], n: 0 };
   const old = new Map(paFlat(base).map((x) => [x.s.id, x])), seen = /* @__PURE__ */ new Set(), added = [], changed = [];
   const same = (a, b) => base.flat ? paNorm(a) === paNorm(b) : a === b, sv = (s) => (s.sev ?? []).join();
   for (const x of paFlat(body)) {
@@ -30324,8 +30324,14 @@ function paDiff(base, body) {
     if (!same(o.s.t, x.s.t) || (o.s.lv || "") !== (x.s.lv || "") || !!o.s.q !== !!x.s.q || !base.flat && sv(o.s) !== sv(x.s) || moved) changed.push({ id: x.s.id, was: { t: o.s.t, lv: o.s.lv || "" }, ...moved ? { moved: true } : {} });
   }
   const removed = [...old.values()].filter((x) => !seen.has(x.s.id)).map((x) => ({ id: x.s.id, t: x.s.t, lv: x.s.lv || "" }));
-  const na = new Set((base.notes ?? []).map(paNorm)), nb = new Set((body.notes ?? []).map(paNorm));
-  const notes = { added: (body.notes ?? []).filter((x) => !na.has(paNorm(x))), removed: (base.notes ?? []).filter((x) => !nb.has(paNorm(x))) };
+  // Against an earlier PDF version a note or a box line is the same only if its letters, numbers and signs are: "<" turned
+  // into ">" is a change, while spacing, capitals, quote marks and a full stop at the end are not.
+  const key = base.flat ? paNorm : (v) => String(v ?? "").toLowerCase().replace(/["'\u2018\u2019\u201c\u201d\u2022\u00b7]/g, "").replace(/[\u2013\u2014]/g, "-").replace(/\s+/g, "").replace(/[.;,:]+$/, "");
+  const less = (a, b) => { const has = new Set(b.map(key)); return a.filter((x) => !has.has(key(x))); };
+  const notes = { added: less(body.notes ?? [], base.notes ?? []), removed: less(base.notes ?? [], body.notes ?? []) };
+  // The boxes around the steps (history, indications, who may do it, a scale). A chart typed in from a picture has none.
+  const lines = (b) => (b.boxes ?? []).flatMap((x) => (x.items ?? []).map((l) => `${x.t}: ${l}`));
+  const boxes = base.flat ? { added: [], removed: [] } : { added: less(lines(body), lines(base)), removed: less(lines(base), lines(body)) };
   // Doses, when both versions list them (a built-in chart doesn't).
   const meds = [], dose = (l) => { const m = /* @__PURE__ */ new Map(); for (const x of l ?? []) { const k = `${paDrug(x)}|${paVia(x.route)}|${paNorm(x.who)}`; m.set(k, { name: x.drug, route: x.route, who: x.who, doses: [...m.get(k)?.doses ?? [], x.dose] }); } return m; };
   if (base.meds?.length) {
@@ -30335,7 +30341,7 @@ function paDiff(base, body) {
       if (xs !== ys) meds.push({ name: (y ?? x).name, route: (y ?? x).route, who: (y ?? x).who, was: x?.doses ?? [], now: y?.doses ?? [] });
     }
   }
-  return { fresh: false, added, changed, removed, notes, meds, n: added.length + changed.length + removed.length + notes.added.length + notes.removed.length + meds.length };
+  return { fresh: false, added, changed, removed, notes, boxes, meds, n: added.length + changed.length + removed.length + notes.added.length + notes.removed.length + boxes.added.length + boxes.removed.length + meds.length };
 }
 // Medication names, routes and doses in one spelling, only to line them up between protocols. What is shown is always the page's own wording.
 var paDrug = (m) => paNorm(m.gen || m.drug).replace(/\b(injection|tablets?|tabs?|nebulized|neb|solution)\b/g, "").replace(/\s+/g, " ").trim();
