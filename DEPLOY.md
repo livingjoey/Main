@@ -151,6 +151,8 @@ The hub can call Claude from the server. The key stays on Render and never reach
 
 Optional: `CLAUDE_MODEL` picks a different model (default `claude-opus-5-5`).
 
+What uses it: Melvin (the admin assistant), and the protocol archive (Training → Medical Training → Scenarios → **Protocols**). With the key set, the archive reads an uploaded protocol PDF itself: one of up to 30 pages right after the upload, a longer one when an admin presses **Read with Claude**, because a whole book is several hundred requests on this account. Without the key the archive still keeps every PDF, and a reading file made for a PDF can be added next to it.
+
 ---
 
 ## Read-only key (optional)
