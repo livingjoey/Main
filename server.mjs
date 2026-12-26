@@ -30115,6 +30115,7 @@ function ocFile(req, res, name) {
 // body.call. ocCall keeps only the fields the maker and oncall/made.js know. ocGaps lists what is still missing; a call with gaps is a draft
 // and can't be assigned. Protocol charts (oncall/charts/) are a reference for whoever writes the call, for signed-in admins only.
 var OCM = {
+  busy: ["few", "some", "many", "crowded", "holiday"],
   sevs: ["mild", "moderate", "severe"],
   units: ["ems", "fire", "sq", "mso", "marine"], bags: ["air", "aed", "board", "can", "hot"], groups: ["abc", "vitals", "sample", "opqrst", "head"], resp: ["Alert", "Verbal", "Pain", "Unresponsive"],
   vit: ["Pulse", "Breathing", "BP", "Oxygen", "Skin", "Sugar", "Pupils"], abc: ["air", "brea", "lungs", "circ"], sample: ["S", "A", "M", "P", "L", "E"], opqrst: ["O", "P", "Q", "R", "S", "T"],
@@ -30145,6 +30146,7 @@ function ocCall(c) {
   const flow = steps(c.flow, 0), sevs = some(c.sevs, OCM.sevs);
   if ((Array.isArray(c.fails) ? c.fails : []).length > 40) throw new HttpErr(400, "Up to 40 critical failure rules in one call.");
   return {
+    swimmers: pick(c.swimmers, OCM.busy, "some"), crowd: pick(c.crowd, OCM.busy, "some"),
     sevs, vary: Object.fromEntries(OCM.sevs.map((k) => [k, vary(c.vary?.[k])])),
     level: pick(c.level, ["Easy", "Medium", "Hard"], "Medium"), unit: pick(c.unit, ["truck", "utv"], "truck"), stand: num(c.stand, 1, 11, 8), complaint: t(c.complaint), tone: t(c.tone, 400), update: t(c.update, 300), hazards: t(c.hazards, 300),
     need, fine: some(c.fine, OCM.units).filter((u) => !need.includes(u)), bags: some(c.bags, OCM.bags).slice(0, 3), als: some(c.als, OCM.als), fit: { npa: fit(c.fit?.npa, 14, 36, 28, 32), opa: fit(c.fit?.opa, 6, 12, 10, 10) },
