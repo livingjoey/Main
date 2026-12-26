@@ -30096,7 +30096,7 @@ function ocSeed(db2, who, now) {
   const sid = ocSub(db2);
   for (const g of add) run(db2, "INSERT INTO medtrain_items (kind, sub, name, body, updated_by, updated_at) VALUES ('scenario', ?, ?, ?, ?, ?)", sid, OC_CALLS[g].name, JSON.stringify({ scene: OC_CALLS[g].scene, steps: OC_CALLS[g].steps, game: g }), who, now);
 }
-var OC_FILES = { "": "text/html; charset=utf-8", "index.html": "text/html; charset=utf-8", "three.min.js": "text/javascript; charset=utf-8", "map.js": "text/javascript; charset=utf-8", "world.js": "text/javascript; charset=utf-8", "calls.js": "text/javascript; charset=utf-8", "made.js": "text/javascript; charset=utf-8", "maker.html": "text/html; charset=utf-8", "maker.css": "text/css; charset=utf-8", "maker.js": "text/javascript; charset=utf-8", "cab.js": "text/javascript; charset=utf-8", "game.js": "text/javascript; charset=utf-8", "command.html": "text/html; charset=utf-8", "command.js": "text/javascript; charset=utf-8", "comms.html": "text/html; charset=utf-8", "comms.js": "text/javascript; charset=utf-8", "skills.html": "text/html; charset=utf-8", "skills.js": "text/javascript; charset=utf-8" };
+var OC_FILES = { "": "text/html; charset=utf-8", "index.html": "text/html; charset=utf-8", "three.min.js": "text/javascript; charset=utf-8", "map.js": "text/javascript; charset=utf-8", "world.js": "text/javascript; charset=utf-8", "calls.js": "text/javascript; charset=utf-8", "made.js": "text/javascript; charset=utf-8", "maker.html": "text/html; charset=utf-8", "maker.css": "text/css; charset=utf-8", "maker.js": "text/javascript; charset=utf-8", "protocols.html": "text/html; charset=utf-8", "protocols.css": "text/css; charset=utf-8", "protocols.js": "text/javascript; charset=utf-8", "cab.js": "text/javascript; charset=utf-8", "game.js": "text/javascript; charset=utf-8", "command.html": "text/html; charset=utf-8", "command.js": "text/javascript; charset=utf-8", "comms.html": "text/html; charset=utf-8", "comms.js": "text/javascript; charset=utf-8", "skills.html": "text/html; charset=utf-8", "skills.js": "text/javascript; charset=utf-8" };
 for (const n of ["asa-a", "asa-b", "back", "body-shirt", "body", "chest-shirt", "chest", "cpap-a", "cpap-b", "cpapneb-a", "cpapneb-b", "hand-bare-thumb", "hand-bare", "hand-glove-thumb", "hand-glove", "leg", "neb-a", "neb-b", "ribs-back", "ribs"]) OC_FILES[`skills/${n}.webp`] = "image/webp"; // body and hand pictures for skills.html
 var ocSeen = /* @__PURE__ */ new Map();
 function ocFile(req, res, name) {
@@ -30188,6 +30188,743 @@ function ocChart(res, name) {
   res.writeHead(200, { "content-type": name ? "image/png" : "application/json; charset=utf-8", "cache-control": "private, no-cache", "x-content-type-options": "nosniff" });
   res.end(readFileSync2(full));
 }
+// ===== Protocol archive: start (Joey 2026-12-25) =====
+// "Upload all protocols PDF and use it as the main overall reference for the sim. I should be able to upload updates to
+// this archive which should update protocol decision trees within the game automatically."
+// Every PDF an admin uploads is kept (proto_files, proto_docs). Each protocol in it is written out as a decision tree
+// (proto_vers) tied to its PDF and pages, and is a draft until an admin makes it live, or goes live by itself when
+// config/protocols.auto is on and nothing on it needs checking. Live trees take the place of the built-in charts in
+// /store/medtrain/charts, which is the Protocols list of the scenario maker.
+// Who reads a PDF: Claude, through the hub's API key (a short PDF right after the upload, a long one when an admin
+// presses Read), or a reading file made for that exact PDF in the Claude project and added here by an admin. The
+// protocol text itself is never part of this code, which is public: it lives only in the hub's database.
+// Nothing here writes medical content. The reader copies what the page prints; a second read lists the numbers on the
+// page, and a number the two reads don't share is flagged for the admin to check against the page.
+var PA_MAX = 32 * 1024 * 1024;      // one PDF
+var PA_MAP = 20;                    // pages per "what is on each page" request
+var PA_LONG = 10;                   // most pages read for one protocol
+var PA_AUTO_PAGES = 30;             // a PDF up to this long is read as soon as it is uploaded; a longer one waits for Read
+var PA_CP = ["show", "als", "hide"]; // config/protocols.cp: what the game does with CP, CM and CR steps (Joey's rule covers only E and P)
+var PA_LV = ["E", "P", "CP", "CM", "CR"];   // the marks in the page legend: EMT, Paramedic, Charge Paramedic, Community Paramedic, Credentialed Only
+var PA_LV_NAME = { CP: "Charge paramedic", CM: "Community paramedic", CR: "Credentialed only" };
+var PA_KIND = ["protocol", "procedure", "policy", "reference"];
+var PA_SEV = ["mild", "moderate", "severe"];
+var paReady = /* @__PURE__ */ new WeakSet();
+function paTable(db2) {
+  if (paReady.has(db2)) return;
+  db2.exec(`
+CREATE TABLE IF NOT EXISTS proto_files (sha TEXT PRIMARY KEY, size INTEGER NOT NULL, data BLOB NOT NULL);
+CREATE TABLE IF NOT EXISTS proto_docs (id INTEGER PRIMARY KEY AUTOINCREMENT, sha TEXT NOT NULL, name TEXT NOT NULL, pages INTEGER NOT NULL, size INTEGER NOT NULL, state TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', prog TEXT NOT NULL DEFAULT '{}', reader TEXT NOT NULL DEFAULT '', by TEXT, at TEXT NOT NULL, off INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS proto_items (id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL UNIQUE, name TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'protocol', sec TEXT NOT NULL DEFAULT '', live INTEGER, seq INTEGER NOT NULL DEFAULT 0, off INTEGER NOT NULL DEFAULT 0, at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS proto_vers (id INTEGER PRIMARY KEY AUTOINCREMENT, item INTEGER NOT NULL, doc INTEGER NOT NULL, p1 INTEGER NOT NULL, p2 INTEGER NOT NULL, state TEXT NOT NULL, body TEXT NOT NULL, flags TEXT NOT NULL DEFAULT '[]', seen TEXT NOT NULL DEFAULT '', at TEXT NOT NULL, live_by TEXT, live_at TEXT);
+CREATE INDEX IF NOT EXISTS proto_vers_item ON proto_vers (item, id);
+CREATE TABLE IF NOT EXISTS proto_checks (key TEXT PRIMARY KEY, answer TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', by TEXT, at TEXT NOT NULL);`);
+  paReady.add(db2);
+  // The charts typed in from Joey's pictures (oncall/charts) are the first protocols; a PDF version takes their place by key.
+  const now = (/* @__PURE__ */ new Date()).toISOString();
+  for (const c of paCharts()) run(db2, "INSERT OR IGNORE INTO proto_items (key, name, at) VALUES (?, ?, ?)", c.id, mtrTxt(c.name, 80), now);
+}
+var paChartsSeen = null;
+function paCharts() {
+  const full = fileURLToPath(new URL("./oncall/charts/charts.json", import.meta.url));
+  if (!existsSync2(full)) return [];
+  const st = statSync2(full), key = `${st.mtimeMs}|${st.size}`;
+  if (paChartsSeen?.key !== key) paChartsSeen = { key, list: JSON.parse(readFileSync2(full, "utf8")) };
+  return paChartsSeen.list;
+}
+// A built-in chart in the shape of a read. Its lines are flat ("If yes: ..."), so a tree read from a PDF is compared with it by wording.
+var paFromChart = (c) => ({
+  name: c.name, kind: "protocol", sec: "", revised: "", flat: true, boxes: [], notes: [...c.notes], meds: [], unclear: [],
+  steps: c.steps.map(([id, t, lv, sev]) => ({ id, t, lv: PA_LV.includes(lv) ? lv : "", ...lv === "q" ? { q: true } : {}, ...sev ? { sev } : {} }))
+});
+function paWalk(list, fn, up = null, label = "", depth = 0) {
+  for (const s of list ?? []) {
+    fn(s, up, label, depth);
+    for (const k of s.kids ?? []) paWalk(k.steps, fn, s, k.label, depth + 1);
+  }
+}
+var paFlat = (body) => { const out = []; paWalk(body?.steps, (s, up, label) => out.push({ s, up: up?.id ?? "", label })); return out; };
+var paNorm = (v) => String(v ?? "").toLowerCase().replace(/^(if (yes|no)|mild|moderate|severe)\b[^:]{0,40}:\s*/, "").replace(/[^a-z0-9.]+/g, " ").trim();
+var paWords = (v) => new Set(paNorm(v).split(" ").filter(Boolean));
+function paAlike(a, b) {
+  const x = paWords(a), y = paWords(b);
+  if (!x.size || !y.size) return 0;
+  let n = 0;
+  for (const w of x) if (y.has(w)) n++;
+  return n / (x.size + y.size - n);
+}
+// Every number in a piece of text, as printed: "1:1,000 0.3MG" gives 1, 1000, 0.3.
+function paNums(v) {
+  return (String(v ?? "").match(/(?:\d[\d,]*)?\.\d+|\d[\d,]*/g) ?? []).map((x) => {
+    let s = x.replace(/,/g, "");
+    if (s.startsWith(".")) s = "0" + s;
+    if (s.includes(".")) s = s.replace(/0+$/, "").replace(/\.$/, "");
+    return s.replace(/^0+(?=\d)/, "");
+  });
+}
+var paText = (body) => [...paFlat(body).map((x) => x.s.t), ...body.notes ?? [], ...(body.boxes ?? []).flatMap((b) => b.items), ...(body.meds ?? []).flatMap((m) => [m.dose, m.when, m.who])];
+// What a reader hands back (Claude through the API, or a reading file): flat rows, each with the row it
+// hangs under. Only known fields are kept. A row can hang only under a row that came before it, so there are no loops.
+function paClean(o, p1, p2, own = false) {
+  const t = mtrTxt, n = p2 - p1 + 1;
+  const strs = (v, max, len) => (Array.isArray(v) ? v : []).map((x) => t(x, len)).filter(Boolean).slice(0, max);
+  const pg = (v) => { const k = Math.round(Number(v)); return k >= 1 && k <= n ? p1 + k - 1 : p1; };
+  const lv = (v) => PA_LV.includes(v) ? v : "";
+  const seen = /* @__PURE__ */ new Map(), steps = [];
+  (Array.isArray(o?.steps) ? o.steps : []).slice(0, 150).forEach((s, i) => {
+    const text = t(s?.text, 480);
+    if (!text) return;
+    const sev = PA_SEV.filter((k) => Array.isArray(s?.sev) && s.sev.includes(k)), was = t(s?.was, 12);
+    const node = { t: text, lv: lv(s?.level), ...s?.type === "question" ? { q: true } : {}, ...sev.length && sev.length < 3 ? { sev } : {}, pg: pg(s?.page), ...was ? { was } : {} };
+    const up = Number.isInteger(s?.parent) ? seen.get(s.parent) : null;
+    if (up && up.depth < 5) {
+      const label = t(s?.branch, 90) || "Then";
+      let k = (up.node.kids ??= []).find((x) => x.label.toLowerCase() === label.toLowerCase());
+      if (!k) up.node.kids.push(k = { label, steps: [] });
+      k.steps.push(node);
+    } else steps.push(node);
+    seen.set(Number.isInteger(s?.n) ? s.n : i + 1, { node, depth: up && up.depth < 5 ? up.depth + 1 : 0 });
+  });
+  return {
+    // key: only a reading file names the built-in chart a page takes the place of.
+    ...own && typeof o?.key === "string" && /^[a-z][a-z0-9-]{1,11}$/.test(o.key) ? { key: o.key } : {},
+    name: t(o?.name, 80), kind: PA_KIND.includes(o?.kind) ? o.kind : "protocol", sec: t(o?.section, 60), revised: t(o?.revised, 60),
+    boxes: (Array.isArray(o?.boxes) ? o.boxes : []).slice(0, 8).map((b) => ({ t: t(b?.title, 90), items: strs(b?.items, 30, 300) })).filter((b) => b.t && b.items.length),
+    steps, notes: strs(o?.notes, 60, 600),
+    meds: (Array.isArray(o?.meds) ? o.meds : []).slice(0, 80).map((m) => ({ drug: t(m?.drug, 60), gen: t(m?.generic, 60).toLowerCase(), dose: t(m?.dose, 80), route: t(m?.route, 40), who: t(m?.who, 60), lv: lv(m?.level), when: t(m?.when, 200), pg: pg(m?.page) })).filter((m) => m.drug && m.dose),
+    unclear: strs(o?.unclear, 20, 400)
+  };
+}
+// Step ids. A step keeps the id it has in the version it replaces when the reader says it is the same step, or when the
+// words match, so a scenario step made from that line stays tied to it. New steps get p<item>s<n>, which no built-in chart uses.
+function paIds(item, body, base) {
+  const old = base ? paFlat(base).map((x) => x.s) : [], free = new Map(old.map((s) => [s.id, s])), rows = paFlat(body).map((x) => x.s);
+  const take = (s, id) => { s.id = id; free.delete(id); };
+  for (const s of rows) { delete s.id; if (s.was && free.has(s.was)) take(s, s.was); }
+  for (const s of rows) if (!s.id) { const k = paNorm(s.t), m = [...free.values()].find((o) => paNorm(o.t) === k); if (m) take(s, m.id); }
+  for (const s of rows) if (!s.id) {
+    let best = null, score = 0.6;
+    for (const o of free.values()) { const a = !!o.q === !!s.q ? paAlike(o.t, s.t) : 0; if (a > score) { best = o; score = a; } }
+    if (best) take(s, best.id);
+  }
+  let seq = item.seq;
+  for (const s of rows) { if (!s.id) s.id = `p${item.id}s${++seq}`; delete s.was; }
+  return seq;
+}
+// What a new read changes against the version it would replace.
+function paDiff(base, body) {
+  if (!base) return { fresh: true, added: [], changed: [], removed: [], notes: { added: [], removed: [] }, meds: [], n: 0 };
+  const old = new Map(paFlat(base).map((x) => [x.s.id, x])), seen = /* @__PURE__ */ new Set(), added = [], changed = [];
+  const same = (a, b) => base.flat ? paNorm(a) === paNorm(b) : a === b, sv = (s) => (s.sev ?? []).join();
+  for (const x of paFlat(body)) {
+    const o = old.get(x.s.id);
+    if (!o) { added.push(x.s.id); continue; }
+    seen.add(x.s.id);
+    const moved = !base.flat && (o.up !== x.up || o.label.toLowerCase() !== x.label.toLowerCase());
+    if (!same(o.s.t, x.s.t) || (o.s.lv || "") !== (x.s.lv || "") || !!o.s.q !== !!x.s.q || !base.flat && sv(o.s) !== sv(x.s) || moved) changed.push({ id: x.s.id, was: { t: o.s.t, lv: o.s.lv || "" }, ...moved ? { moved: true } : {} });
+  }
+  const removed = [...old.values()].filter((x) => !seen.has(x.s.id)).map((x) => ({ id: x.s.id, t: x.s.t, lv: x.s.lv || "" }));
+  const na = new Set((base.notes ?? []).map(paNorm)), nb = new Set((body.notes ?? []).map(paNorm));
+  const notes = { added: (body.notes ?? []).filter((x) => !na.has(paNorm(x))), removed: (base.notes ?? []).filter((x) => !nb.has(paNorm(x))) };
+  // Doses, when both versions list them (a built-in chart doesn't).
+  const meds = [], dose = (l) => { const m = /* @__PURE__ */ new Map(); for (const x of l ?? []) { const k = `${paDrug(x)}|${paVia(x.route)}|${paNorm(x.who)}`; m.set(k, { name: x.drug, route: x.route, who: x.who, doses: [...m.get(k)?.doses ?? [], x.dose] }); } return m; };
+  if (base.meds?.length) {
+    const a = dose(base.meds), b = dose(body.meds);
+    for (const k of /* @__PURE__ */ new Set([...a.keys(), ...b.keys()])) {
+      const x = a.get(k), y = b.get(k), xs = (x?.doses ?? []).map(paDose).sort().join(), ys = (y?.doses ?? []).map(paDose).sort().join();
+      if (xs !== ys) meds.push({ name: (y ?? x).name, route: (y ?? x).route, who: (y ?? x).who, was: x?.doses ?? [], now: y?.doses ?? [] });
+    }
+  }
+  return { fresh: false, added, changed, removed, notes, meds, n: added.length + changed.length + removed.length + notes.added.length + notes.removed.length + meds.length };
+}
+// Medication names, routes and doses in one spelling, only to line them up between protocols. What is shown is always the page's own wording.
+var paDrug = (m) => paNorm(m.gen || m.drug).replace(/\b(injection|tablets?|tabs?|nebulized|neb|solution)\b/g, "").replace(/\s+/g, " ").trim();
+function paVia(v) {
+  const s = paNorm(v);
+  if (/\bneb/.test(s) || /inhal/.test(s)) return "neb";
+  if (/\b(iv|io)\b/.test(s)) return "iv";
+  if (/\bim\b/.test(s) || /intramusc/.test(s)) return "im";
+  if (/\b(po|oral|mouth)\b/.test(s)) return "po";
+  if (/\b(in|intranasal|nasal)\b/.test(s)) return "in";
+  if (/\b(sl|sublingual)\b/.test(s)) return "sl";
+  return s;
+}
+var paDose = (v) => String(v ?? "").toLowerCase().replace(/(?<=\d),(?=\d{3}(?!\d))/g, "").replace(/(?<![a-z])(gms?|grams?)(?![a-z])/g, "g").replace(/(?<![a-z])(mgs|milligrams?)(?![a-z])/g, "mg").replace(/(µg|μg|micrograms?)/g, "mcg").replace(/(?<![a-z])cc(?![a-z])/g, "ml").replace(/\s+/g, " ").replace(/ (?!\d)|(?<!\d) /g, "").replace(/(\.\d*?)0+(?=\D|$)/g, "$1").replace(/\.(?=\D|$)/g, "");
+// The first amount in a dose: "500cc" and "500 ML fluid bolus" are both 500ml, and "0.01 MG/KG (max dose 1 MG)" is 0.01mg/kg.
+var paAmt = (v) => { const d = paDose(v), m = /(\d[\d.]*)(mcg|mg|meq|ml|g|l|units?|j|%)((?:\/(?:kg|min|hr|h))*)/.exec(d.replace(/\([^)]*\)/g, "")); return m ? `${m[1]}${m[2].replace(/^units$/, "unit")}${m[3]}` : d; };
+// The same drug by the same route for the same patients, with no amount in common between two protocols. Most of the time
+// that is right (a different dose for a different problem); now and then it is a misprint, and only an admin can say.
+// Keyed so an answer holds until an amount changes.
+function paClashes(db2) {
+  const by = /* @__PURE__ */ new Map();
+  for (const i of all(db2, "SELECT * FROM proto_items WHERE off = 0 AND live IS NOT NULL")) {
+    const v = get(db2, "SELECT * FROM proto_vers WHERE id = ?", i.live);
+    if (!v) continue;
+    const kid = /^pediatric/i.test(i.sec) || /^(pediatric|newly born)/i.test(i.name);   // a children's protocol doesn't say "pediatric" on every dose
+    for (const m of JSON.parse(v.body).meds ?? []) {
+      const k = `${paDrug(m)}|${paVia(m.route)}|${kid || /ped|child|infant|newly born|newborn|neonat/i.test(m.who) ? "pedi" : "adult"}`;
+      if (!by.has(k)) by.set(k, { drug: m.drug, route: m.route, pedi: k.endsWith("pedi"), at: /* @__PURE__ */ new Map() });
+      const g = by.get(k), e = g.at.get(i.key) ?? { key: i.key, item: i.id, name: i.name, doc: v.doc, pages: [], doses: [] };
+      if (!e.doses.some((d) => paDose(d) === paDose(m.dose))) e.doses.push(m.dose);
+      if (!e.pages.includes(m.pg)) e.pages.push(m.pg);
+      g.at.set(i.key, e);
+    }
+  }
+  const said = new Map(all(db2, "SELECT * FROM proto_checks").map((r) => [r.key, r])), out = [];
+  for (const [k, g] of by) {
+    const l = [...g.at.values()], sets = l.map((e) => new Set(e.doses.map(paAmt)));
+    if (!l.some((_, a) => l.some((__, b) => b > a && ![...sets[a]].some((d) => sets[b].has(d))))) continue;
+    const key = createHashAi("sha256").update(`${k}\n${l.map((e) => `${e.key}:${[...new Set(e.doses.map(paAmt))].sort().join()}`).sort().join("\n")}`).digest("hex").slice(0, 24), a = said.get(key);
+    out.push({ key, drug: g.drug, route: g.route, pedi: g.pedi, at: l, ...a ? { answer: a.answer, note: a.note, by: a.by, when: a.at } : {} });
+  }
+  return out.sort((a, b) => a.drug.localeCompare(b.drug));
+}
+// One line for a settled dose difference, shown with each protocol it touches (and in the scenario maker's notes).
+function paClashNote(c, key) {
+  const me = c.at.find((e) => e.key === key), rest = c.at.filter((e) => e.key !== key);
+  const head = `${c.drug}${c.route ? ` ${c.route}` : ""} is ${me.doses.join(" or ")} here and ${rest.map((e) => `${e.doses.join(" or ")} in ${e.name}`).join(", ")}.`;
+  return `${head} ${c.answer === "both" ? "Each is right for its own protocol" : `One of them is wrong: ${c.note.replace(/\.$/, "")}`}${c.by ? ` (${c.by}, ${c.when.slice(0, 10)})` : ""}.`;
+}
+var paVer = (r) => r ? { id: r.id, item: r.item, doc: r.doc, p1: r.p1, p2: r.p2, state: r.state, at: r.at, liveAt: r.live_at, liveBy: r.live_by, flags: JSON.parse(r.flags), body: JSON.parse(r.body) } : null;
+// What the game uses for a protocol right now: its live version, or the chart typed in from Joey's picture.
+function paLive(db2, item) {
+  const v = item.live ? get(db2, "SELECT body FROM proto_vers WHERE id = ?", item.live) : null;
+  if (v) return JSON.parse(v.body);
+  const c = paCharts().find((x) => x.id === item.key);
+  return c ? paFromChart(c) : null;
+}
+var paOpenFlags = (flags) => flags.filter((f) => !f.ok).length;
+function paGoLive(db2, verId, who, now) {
+  const v = get(db2, "SELECT * FROM proto_vers WHERE id = ?", Number(verId) || 0);
+  if (!v || v.state !== "draft") throw new HttpErr(409, "That version isn't waiting anymore. Reload the page.");
+  if (paOpenFlags(JSON.parse(v.flags))) throw new HttpErr(409, "Check the flagged lines on that protocol first.");
+  const item = get(db2, "SELECT * FROM proto_items WHERE id = ?", v.item), body = JSON.parse(v.body);
+  if (item.live) run(db2, "UPDATE proto_vers SET state = 'old' WHERE id = ?", item.live);
+  run(db2, "UPDATE proto_vers SET state = 'dropped' WHERE item = ? AND state = 'draft' AND id <> ?", item.id, v.id);
+  run(db2, "UPDATE proto_vers SET state = 'live', live_by = ?, live_at = ? WHERE id = ?", who, now, v.id);
+  run(db2, "UPDATE proto_items SET live = ?, name = ?, kind = ?, sec = CASE WHEN ? <> '' THEN ? ELSE sec END, off = 0 WHERE id = ?", v.id, body.name || item.name, body.kind, body.sec, body.sec, item.id);
+  return item;
+}
+// Files a read into the archive: finds or makes its protocol, gives the steps their ids, and decides whether it waits for an admin.
+// A read that changes nothing an admin would look at just moves the protocol's source to the new PDF. Returns "new", "changed", "same" or "live".
+// kept collects the versions this read stands behind, so a reading file that is added again can drop the drafts it no longer has.
+var paSeen = (body) => createHashAi("sha256").update(JSON.stringify(body)).digest("hex").slice(0, 32);
+function paFile(db2, doc, p1, p2, body, flags, who, now, kept) {
+  paTable(db2);
+  const key = body.key;
+  delete body.key;
+  const seen = paSeen(body), items = all(db2, "SELECT * FROM proto_items"), named = (n) => items.filter((i) => paNorm(i.name) === paNorm(n));
+  // Two protocols with one title on different pages of the same PDF are two protocols: the second is filed with its page in the name.
+  const other = (i) => !!get(db2, "SELECT 1 AS x FROM proto_vers WHERE item = ? AND doc = ? AND state IN ('draft', 'live') AND p1 <> ?", i.id, doc.id, p1);
+  const paged = `${body.name.slice(0, 66)} (page ${p1})`;
+  let item = (key ? items.find((i) => i.key === key) : null) ?? named(body.name).find((i) => !other(i)) ?? named(paged)[0] ?? null;
+  if (!item) {
+    if (named(body.name).length) body.name = paged;
+    const id = run(db2, "INSERT INTO proto_items (key, name, kind, sec, at) VALUES (?, ?, ?, ?, ?)", `new-${randomBytes3(6).toString("hex")}`, body.name, body.kind, body.sec, now).lastId;
+    run(db2, "UPDATE proto_items SET key = ? WHERE id = ?", `p${id}`, id);
+    item = get(db2, "SELECT * FROM proto_items WHERE id = ?", id);
+  }
+  const base = paLive(db2, item);
+  // The very same read of the very same pages is already in use, or already waiting (maybe with an admin's checks on it): leave it be.
+  const dup = get(db2, "SELECT id, state FROM proto_vers WHERE item = ? AND doc = ? AND p1 = ? AND p2 = ? AND seen = ? AND state IN ('draft', 'live') ORDER BY state DESC", item.id, doc.id, p1, p2, seen);
+  if (dup) { kept?.add(dup.id); return dup.state === "live" ? "same" : base ? "changed" : "new"; }
+  const seq = paIds(item, body, base), diff = paDiff(base, body);
+  if (seq !== item.seq) run(db2, "UPDATE proto_items SET seq = ? WHERE id = ?", seq, item.id);
+  run(db2, "UPDATE proto_vers SET state = 'dropped' WHERE item = ? AND state = 'draft'", item.id);
+  const id = run(db2, "INSERT INTO proto_vers (item, doc, p1, p2, state, body, flags, seen, at) VALUES (?, ?, ?, ?, 'draft', ?, ?, ?, ?)", item.id, doc.id, p1, p2, JSON.stringify(body), JSON.stringify(flags), seen, now).lastId;
+  kept?.add(id);
+  const clean = !paOpenFlags(flags), unchanged = !diff.fresh && !diff.n && !base.flat;
+  if (clean && (unchanged || paCfg(db2).auto)) { paGoLive(db2, id, unchanged ? "" : who, now); return unchanged ? "same" : "live"; }
+  return diff.fresh ? "new" : "changed";
+}
+var paCfg = (db2) => { const c = readDoc(db2, "config", "protocols") ?? {}; return { auto: c.auto === true, cp: PA_CP.includes(c.cp) ? c.cp : "show" }; };
+// A reading file: the read of one exact PDF, made in the Claude project and checked there against the pages:
+// { sha, pdf, by, v, items: [{ p1, p2, key, ...the reader's form }] }. It is filed like any read. When a later reading of
+// the same PDF is added, what did not change stays as it is, with any checks an admin already made.
+function paImport(db2, doc, o, who, now) {
+  const items = Array.isArray(o?.items) ? o.items.slice(0, 800) : [];
+  if (o?.sha !== doc.sha || !items.length) throw new HttpErr(400, "That reading file doesn't belong to this PDF.");
+  const count = { new: 0, changed: 0, same: 0, live: 0 }, kept = /* @__PURE__ */ new Set();
+  tx(db2, () => {
+    for (const x of items) {
+      const p1 = Math.max(1, Math.min(doc.pages, Math.round(Number(x?.p1)) || 1)), p2 = Math.max(p1, Math.min(doc.pages, Math.round(Number(x?.p2)) || p1)), body = paClean(x, p1, p2, true);
+      if (!body.name) continue;
+      count[paFile(db2, doc, p1, p2, body, body.unclear.length ? [{ k: "unclear", t: body.unclear }] : [], who, now, kept)]++;
+    }
+    for (const v of all(db2, "SELECT id FROM proto_vers WHERE doc = ? AND state = 'draft'", doc.id)) if (!kept.has(v.id)) run(db2, "UPDATE proto_vers SET state = 'dropped' WHERE id = ?", v.id);
+    run(db2, "UPDATE proto_docs SET state = 'read', note = '', reader = ?, prog = ? WHERE id = ?", mtrTxt(o.by, 80) || "A reading file", JSON.stringify({ step: "done", count, failed: [], file: mtrTxt(o.v, 20) }), doc.id);
+  });
+  return count;
+}
+// ----- The PDFs -----
+var paPdfLib = null;
+async function paLib() {
+  if (!paPdfLib) {
+    try { paPdfLib = await import("@cantoo/pdf-lib"); } catch { throw new HttpErr(503, "The PDF library isn't installed on the server. Redeploy so Render runs npm install."); }
+  }
+  return paPdfLib;
+}
+async function paOpen(buf) {
+  const { PDFDocument, PDFName } = await paLib();
+  try {
+    const src = await PDFDocument.load(buf, { password: "", updateMetadata: false });   // "" opens a PDF that is only locked against editing
+    // Links and tags on a page point at other pages, so cutting out one page would carry most of the book with it
+    // (7 MB for one page of a 10 MB book). They go from this copy in memory; what the page shows stays as it is.
+    for (const p of src.getPages()) for (const k of ["Annots", "B", "StructParents", "Metadata", "PieceInfo", "Thumb"]) p.node.delete(PDFName.of(k));
+    return src;
+  } catch (e) {
+    if (/password/i.test(String(e?.message))) throw new HttpErr(400, "That PDF needs a password to open. Save a copy without the password and upload that.");
+    throw new HttpErr(400, "That PDF couldn't be opened. Open it on your computer, choose Print, then Save as PDF, and upload that copy.");
+  }
+}
+async function paSlice(src, p1, p2) {
+  const { PDFDocument } = await paLib(), out = await PDFDocument.create();
+  for (const p of await out.copyPages(src, Array.from({ length: p2 - p1 + 1 }, (_, i) => p1 - 1 + i))) out.addPage(p);
+  return Buffer.from(await out.save());
+}
+// The last PDF someone looked at stays open for a few minutes, so paging through its protocols doesn't parse it each time.
+var paHeld = null;
+async function paDocPdf(db2, doc) {
+  if (paHeld?.id !== doc.id) {
+    const f = get(db2, "SELECT data FROM proto_files WHERE sha = ?", doc.sha);
+    if (!f) throw new HttpErr(404, "That PDF isn't in the archive anymore.");
+    paHeld = { id: doc.id, src: await paOpen(Buffer.from(f.data)) };
+  }
+  const held = paHeld;
+  clearTimeout(held.timer);
+  held.timer = setTimeout(() => { if (paHeld === held) paHeld = null; }, 5 * 6e4);
+  held.timer.unref?.();
+  return held.src;
+}
+// ----- Reading a PDF -----
+var PA_RULES = `You copy pages of an EMS agency's medical protocol book into a structured form, for a training simulator used by beach lifeguards who are EMTs and paramedics. You are a transcriber, not a clinician.
+
+Rules that always apply:
+- The page is the only source. Write only what is printed on it. Never add, complete, correct or update anything from your own medical knowledge, even when the page looks incomplete or wrong. If a value looks like a misprint, copy it as printed and say so in "unclear".
+- Copy every number exactly as printed, as digits, with its unit: doses, concentrations, routes, rates, energy settings, vital sign limits, ages, weights and times. Do not convert units and do not round.
+- If you cannot read something with confidence (blurred, cut off, an arrow whose direction is not clear, a box you cannot place in the flow), do not guess. Leave it out and describe it in "unclear" so a person can check the page.`;
+var PA_MAP_ASK = `For each page of this PDF, in order, say what it is.
+- what: "protocol" (a treatment protocol, usually a flowchart), "procedure" (how to do a skill or use a device), "policy" (a rule or administrative policy), "reference" (a medication page, table or chart to look things up), "contents" (table of contents or index), "cover", "blank", or "other".
+- title: the title printed on the page, in Title Case, without the words "protocol" or "procedure" unless they are part of the name. Use exactly the same title for every page of the same protocol. Empty for cover, blank and other pages.
+- section: the section of the book the page belongs to, if the page prints one (for example Adult Medical, Trauma, Pediatric, Procedures). Empty if it doesn't.
+- continues: true when this page carries on the protocol of the page before it (same title, "page 2 of 3", a chart that runs on).
+Give one entry per page, "n" counting from 1 for the first page of this PDF.`;
+var PA_READ_ASK = `Copy this protocol into the form.
+
+How the pages are usually laid out: a title; boxes such as History, Signs/Symptoms and Differential; a legend of provider marks; a flowchart; and Pearls.
+
+Provider marks are small colored boxes with letters next to a step. Unless the page's own legend says otherwise: red E = EMT, green P = Paramedic, blue CP = Charge Paramedic, orange CM = Community Paramedic, purple CR = Credentialed Only. Give each step the mark printed next to it, or "none" when it has no mark. When one box has rows with different marks, each marked row is its own step.
+
+steps: the flowchart in the order a provider follows it.
+- A decision (a diamond or oval with a question, or a box the flow splits at) is a step of type "question". Every step on one of its branches has "parent" set to that question's "n" and "branch" set to the word printed on that branch (Yes, No, Mild, Stable and so on). A step that comes after the branches join again has the same parent as the question itself.
+- A step outside any branch has parent null and branch "".
+- text: one short sentence in plain words that keeps the page's own terms, with any condition the box prints first, then what to do (the pattern is "If [the condition as printed]: [the drug, dose and route as printed]"). Do not write "If yes:" yourself; the branch field says that. Keep drug names, doses and routes as printed.
+- When the chart sends the provider to another protocol or procedure, that is a step with that name in it.
+- sev: when the chart splits treatment by severity, list which of mild, moderate, severe the step belongs to. Otherwise an empty list.
+- page: the page of this PDF the step is on, counting from 1.
+- For a policy or reference page with no flowchart, use steps only for rules the page states as things a provider must do, in the page's order; put the rest in notes.
+
+boxes: the History, Signs/Symptoms, Differential and similar boxes, each with its title and its lines as printed.
+notes: the Pearls and any other notes on the page, one per line, in the page's words.
+meds: every medication dose printed anywhere on these pages. drug as printed; generic is the generic name in lower case when the page prints a brand name or an abbreviation and you are certain which drug it is, otherwise the same word as drug; dose exactly as printed with its unit; route as printed; who is the patient group printed with it ("adult", "pediatric", "over 55" and so on, or ""); level is the provider mark; when is the condition printed with it, kept short.
+name: the title printed on the page, in Title Case. kind: protocol, procedure, policy or reference. section: the book section printed on the page, or "". revised: a revision or effective date printed on the page, exactly as printed, or "".
+unclear: anything you could not read or place with confidence, each as one line a person can check against the page. Empty when everything was clear.`;
+var PA_CHECK_ASK = `List every clinical number printed on these pages, each with its unit and what it is for: doses, concentrations, flow rates, pressures, energy settings, vital sign limits, ages, weights, times, counts, sizes and scores. Copy each exactly as printed. Include numbers inside the flowchart, the boxes, the Pearls and any tables.
+Leave out page numbers, dates, revision marks, phone numbers and the letters of the legend.
+value is the number with its unit as printed, with any sign printed in front of it (<, >, ≤, ≥) and a ratio written whole, both of its numbers. about says in a few words what it refers to, without repeating the number. page counts from 1 for the first page of this PDF.`;
+var paStr = { type: "string" }, paInt = { type: "integer" }, paObj = (properties) => ({ type: "object", properties, required: Object.keys(properties), additionalProperties: false }), paList = (items) => ({ type: "array", items });
+var PA_MAP_FORM = paObj({ pages: paList(paObj({ n: paInt, what: { type: "string", enum: ["protocol", "procedure", "policy", "reference", "contents", "cover", "blank", "other"] }, title: paStr, section: paStr, continues: { type: "boolean" } })) });
+var PA_READ_FORM = paObj({
+  name: paStr, kind: { type: "string", enum: PA_KIND }, section: paStr, revised: paStr,
+  boxes: paList(paObj({ title: paStr, items: paList(paStr) })),
+  steps: paList(paObj({ n: paInt, parent: { type: ["integer", "null"] }, branch: paStr, type: { type: "string", enum: ["action", "question"] }, text: paStr, level: { type: "string", enum: [...PA_LV, "none"] }, sev: paList({ type: "string", enum: PA_SEV }), page: paInt, was: paStr })),
+  notes: paList(paStr),
+  meds: paList(paObj({ drug: paStr, generic: paStr, dose: paStr, route: paStr, who: paStr, level: { type: "string", enum: [...PA_LV, "none"] }, when: paStr, page: paInt })),
+  unclear: paList(paStr)
+});
+var PA_CHECK_FORM = paObj({ values: paList(paObj({ value: paStr, about: paStr, page: paInt })) });
+// A plain message for an admin from a failed Claude call. Trouble with the key or the account stops the whole read.
+function paWhy(e) {
+  const A = claudeSdk?.default;
+  if (e instanceof HttpErr) return { why: e.message, stop: e.status === 503 };
+  if (A && e instanceof A.AuthenticationError) return { why: "Anthropic didn't accept the API key. Check ANTHROPIC_API_KEY in Render (it starts with sk-ant-).", stop: true };
+  if (A && e instanceof A.PermissionDeniedError) return { why: "This API key isn't allowed to use that model. Check the key's workspace in the Claude Console.", stop: true };
+  if (A && e instanceof A.APIError && /credit balance|billing/i.test(String(e.message))) return { why: "The Anthropic account is out of credit. Add credit under Billing in the Claude Console.", stop: true };
+  if (A && e instanceof A.RateLimitError) return { why: "Claude is getting too many requests right now.", wait: true };
+  if (A && e instanceof A.APIConnectionError) return { why: "Couldn't reach Claude.", wait: true };
+  if (A && e instanceof A.APIError) return { why: `Claude answered with an error (${e.status ?? "?"}).`, wait: (e.status ?? 0) >= 500 };
+  return { why: "Something went wrong while reading.", log: e };
+}
+async function paAsk(pdf, system, ask, form, effort) {
+  const client = await claudeClient();
+  const r = await client.beta.messages.stream({
+    model: CLAUDE_MODEL,
+    max_tokens: 32e3,
+    output_config: { effort, format: { type: "json_schema", schema: form } },
+    // If Claude declines on safety grounds, the API retries on a fallback model in the same call.
+    betas: ["server-side-fallback-2026-07-01"],
+    fallbacks: "default",
+    system,
+    messages: [{ role: "user", content: [{ type: "document", source: { type: "base64", media_type: "application/pdf", data: pdf.toString("base64") } }, { type: "text", text: ask }] }]
+  }, { timeout: 8 * 6e4, maxRetries: 2 }).finalMessage();
+  if (r.stop_reason === "refusal") throw new HttpErr(422, "Claude declined to read those pages.");
+  if (r.stop_reason !== "end_turn") throw new HttpErr(502, r.stop_reason === "max_tokens" ? "Those pages hold more than fits in one read." : "Claude's answer didn't come back whole.");
+  const text = r.content.filter((b) => b.type === "text").map((b) => b.text).pop() ?? "";
+  try { return JSON.parse(text); } catch { throw new HttpErr(502, "Claude's answer didn't come back whole."); }
+}
+// Tries a read up to three times, waiting when Claude is busy. Throws { why, stop } when it gives up.
+async function paTry(fn, job) {
+  for (let n = 1; ; n++) {
+    try { return await fn(); } catch (e) {
+      const w = paWhy(e);
+      if (w.log) console.error("[protocols]", w.log);
+      if (job.stop || w.stop || n >= 3) throw Object.assign(new Error(w.why), { why: w.why, stop: !!w.stop });
+      await new Promise((ok) => setTimeout(ok, w.wait ? 2e4 * n : 2e3));
+    }
+  }
+}
+async function paPool(list, size, fn) {
+  let i = 0;
+  await Promise.all(Array.from({ length: Math.min(size, list.length) }, async () => { while (i < list.length) { const k = i++; await fn(list[k], k); } }));
+}
+// Pages into protocols: a run of pages with one title. A page that says it carries on, or repeats the title before it, joins that run.
+function paGroup(pages) {
+  const out = [];
+  for (const p of pages) {
+    if (!PA_KIND.includes(p.what) || !p.title) continue;
+    const last = out.at(-1);
+    if (last && last.p2 === p.page - 1 && (p.continues || paNorm(p.title) === paNorm(last.title))) last.p2 = p.page;
+    else out.push({ title: p.title, kind: p.what, sec: p.section, p1: p.page, p2: p.page });
+  }
+  return out;
+}
+var paJobs = /* @__PURE__ */ new Map();
+var paProg = (db2, id, prog) => run(db2, "UPDATE proto_docs SET prog = ? WHERE id = ?", JSON.stringify(prog), id);
+function paStart(db2, id, who) {
+  if (paJobs.has(id)) return;
+  const job = { stop: false };
+  paJobs.set(id, job);
+  run(db2, "UPDATE proto_docs SET state = 'reading', note = '' WHERE id = ?", id);
+  paRead(db2, id, who, job).then(
+    () => run(db2, "UPDATE proto_docs SET state = 'read', note = '' WHERE id = ? AND state = 'reading'", id),
+    (e) => {
+      if (!e?.why) console.error("[protocols] read", id, e);
+      run(db2, "UPDATE proto_docs SET state = ?, note = ? WHERE id = ? AND state = 'reading'", job.stop ? "saved" : "failed", job.stop ? "" : mtrTxt(e?.why ?? "Something went wrong while reading. Press Read again.", 300), id);
+    }
+  ).finally(() => paJobs.delete(id));
+}
+// Reading is saved as it goes (the page list, then each protocol), so a restart of the hub picks up where it stopped.
+async function paRead(db2, id, who, job) {
+  const doc = get(db2, "SELECT * FROM proto_docs WHERE id = ?", id), now = () => (/* @__PURE__ */ new Date()).toISOString();
+  let prog = JSON.parse(doc.prog);
+  const save = () => { if (!job.stop) paProg(db2, id, prog); }, done = (it) => it.out || it.why, halt = () => { if (job.stop) throw Object.assign(new Error(), { why: "Stopped." }); };
+  const f = get(db2, "SELECT data FROM proto_files WHERE sha = ?", doc.sha), src = await paOpen(Buffer.from(f.data));
+  run(db2, "UPDATE proto_docs SET reader = ? WHERE id = ?", `Claude (${CLAUDE_MODEL})`, id);
+  if (!prog.items) {
+    // 1. What is on each page. Each request also gets the page before its first one, to tell a page that carries on.
+    const parts = [];
+    for (let a = 1; a <= doc.pages; a += PA_MAP) parts.push([a, Math.min(doc.pages, a + PA_MAP - 1)]);
+    const pages = [];
+    prog = { step: "map", done: 0, of: parts.length };
+    save();
+    await paPool(parts, 3, async ([a, b]) => {
+      const from = Math.max(1, a - 1), o = await paTry(async () => paAsk(await paSlice(src, from, b), PA_RULES, PA_MAP_ASK, PA_MAP_FORM, "medium"), job);
+      for (const p of Array.isArray(o?.pages) ? o.pages : []) {
+        const page = from + (Math.round(Number(p?.n)) || 0) - 1;
+        if (page >= a && page <= b && !pages.some((x) => x.page === page)) pages.push({ page, what: String(p?.what ?? ""), title: mtrTxt(p?.title, 80), section: mtrTxt(p?.section, 60), continues: p?.continues === true });
+      }
+      prog.done++;
+      save();
+    });
+    halt();
+    prog = { step: "read", items: paGroup(pages.sort((x, y) => x.page - y.page)), skipped: doc.pages - pages.filter((p) => PA_KIND.includes(p.what) && p.title).length };
+    save();
+    run(db2, "UPDATE proto_vers SET state = 'dropped' WHERE doc = ? AND state = 'draft'", id);
+  }
+  if (!prog.items.length) throw Object.assign(new Error(), { why: "No protocol pages were found in that PDF." });
+  // 2. Each protocol: one read writes the tree, a second lists the numbers on the page. Three protocols at a time.
+  await paPool(prog.items.filter((it) => !done(it)), 3, async (it) => {
+    halt();
+    const p2 = Math.min(it.p2, it.p1 + PA_LONG - 1);
+    try {
+      const pdf = await paSlice(src, it.p1, p2);
+      const item = all(db2, "SELECT * FROM proto_items").find((i) => paNorm(i.name) === paNorm(it.title)), base = item ? paLive(db2, item) : null;
+      const was = base ? `\n\nThe version in use now is listed below, one step per line as id | mark | text. It is given only so that unchanged steps keep their id and wording: for a step that says the same thing as one of these, put that id in "was" and keep its text. The page decides everything else. Check every number against the page, and where the page differs from this list, the page is right.\n${paFlat(base).map((x) => `${x.s.id} | ${x.s.lv || "none"} | ${x.s.t}`).join("\n")}` : `\n\nLeave "was" empty for every step.`;
+      const [tree, check] = await Promise.all([
+        paTry(() => paAsk(pdf, PA_RULES, `${PA_READ_ASK}${was}`, PA_READ_FORM, "high"), job),
+        paTry(() => paAsk(pdf, PA_RULES, PA_CHECK_ASK, PA_CHECK_FORM, "medium"), job)
+      ]);
+      halt();
+      const body = paClean(tree, it.p1, p2);
+      if (!body.name) body.name = it.title;
+      if (!body.sec) body.sec = it.sec ?? "";
+      const flags = [];
+      if (body.unclear.length) flags.push({ k: "unclear", t: body.unclear });
+      // Numbers: everything in the tree should be among the numbers of the second read, and the other way round.
+      const vals = (Array.isArray(check?.values) ? check.values : []).map((v) => ({ value: mtrTxt(v?.value, 60), about: mtrTxt(v?.about, 120), pg: it.p1 + Math.max(1, Math.min(p2 - it.p1 + 1, Math.round(Number(v?.page)) || 1)) - 1 })).filter((v) => v.value);
+      const mine = new Set(paText(body).flatMap(paNums)), theirs = new Set(vals.flatMap((v) => [...paNums(v.value), ...paNums(v.about)]));
+      const only = [...mine].filter((n) => !theirs.has(n)), missed = vals.filter((v) => paNums(v.value).some((n) => !mine.has(n)));
+      if (only.length || missed.length) flags.push({ k: "num", only, missed: missed.slice(0, 20) });
+      if (!body.steps.length && body.kind !== "reference" && body.kind !== "policy") flags.push({ k: "empty" });
+      if (p2 < it.p2) flags.push({ k: "long", read: p2, to: it.p2 });
+      it.out = tx(db2, () => paFile(db2, doc, it.p1, p2, body, flags, who, now()));
+    } catch (e) {
+      if (e?.stop || job.stop) throw e;
+      if (!e?.why) console.error("[protocols] item", it.title, e);
+      it.why = mtrTxt(e?.why ?? "Something went wrong while reading.", 200);
+    }
+    save();
+  });
+  halt();
+  const count = { new: 0, changed: 0, same: 0, live: 0, ...prog.redo };   // redo: the counts of the read whose failed protocols are being read again
+  for (const it of prog.items) if (it.out) count[it.out]++;
+  prog = { step: "done", count, failed: prog.items.filter((it) => it.why).map((it) => ({ title: it.title, kind: it.kind, sec: it.sec, p1: it.p1, p2: it.p2, why: it.why })), skipped: prog.skipped ?? 0 };
+  save();
+}
+// After a restart: a read that was running carries on by itself (three tries, in case a PDF is what stops the hub).
+function paResume(db2) {
+  paTable(db2);
+  for (const d of all(db2, "SELECT id, prog, by FROM proto_docs WHERE state = 'reading' AND off = 0")) {
+    const prog = JSON.parse(d.prog), tries = (prog.tries ?? 0) + 1;
+    if (tries > 3) { run(db2, "UPDATE proto_docs SET state = 'failed', note = ? WHERE id = ?", "Reading kept stopping. Press Read again, or upload the PDF in smaller parts.", d.id); continue; }
+    paProg(db2, d.id, { ...prog, tries });
+    paStart(db2, d.id, d.by ?? "");
+  }
+}
+// ----- What the page and the game get -----
+// Which scenario steps came from which protocol line: { [stepId]: [{ id, name }] } over every made call.
+function paUses(db2) {
+  const out = /* @__PURE__ */ new Map();
+  for (const r of all(db2, "SELECT id, name, body FROM medtrain_items WHERE kind = 'scenario' AND off = 0")) {
+    const call = JSON.parse(r.body).call;
+    if (!call) continue;
+    for (const b of ocBlocks(call.flow ?? [])) if (b.ref) out.set(b.ref, [...out.get(b.ref) ?? [], { id: r.id, name: r.name }]);
+  }
+  return out;
+}
+var paDocRow = (d) => ({ id: d.id, name: d.name, pages: d.pages, size: d.size, state: d.state, note: d.note, prog: JSON.parse(d.prog), reader: d.reader, by: d.by, at: d.at });
+function paState(db2) {
+  paTable(db2);
+  const docs = all(db2, "SELECT id, name, pages, size, state, note, prog, reader, by, at FROM proto_docs WHERE off = 0 ORDER BY id DESC").map(paDocRow), built = new Set(paCharts().map((c) => c.id));
+  const vers = new Map(all(db2, "SELECT id, item, doc, p1, p2, state, flags, at, live_at FROM proto_vers WHERE state IN ('live', 'draft')").map((v) => [v.id, v])), drafts = /* @__PURE__ */ new Map();
+  for (const v of vers.values()) if (v.state === "draft") drafts.set(v.item, v);
+  const src = (v) => v ? { ver: v.id, doc: v.doc, p1: v.p1, p2: v.p2, at: v.at } : null;
+  const items = all(db2, "SELECT * FROM proto_items ORDER BY sec COLLATE NOCASE, name COLLATE NOCASE").map((i) => {
+    const live = i.live ? vers.get(i.live) : null, d = drafts.get(i.id);
+    return { id: i.id, key: i.key, name: i.name, kind: i.kind, sec: i.sec, off: !!i.off, from: live ? "pdf" : built.has(i.key) ? "picture" : "none", live: src(live), draft: d ? { ...src(d), flags: paOpenFlags(JSON.parse(d.flags)), fresh: !live && !built.has(i.key) } : null };
+  }).filter((i) => i.from !== "none" || i.draft);
+  return { today: beachToday(), claude: !!claudeKey(), ...paCfg(db2), max: PA_MAX, autoPages: PA_AUTO_PAGES, docs, items, clashes: paClashes(db2), reading: docs.some((d) => d.state === "reading") };
+}
+function paItem(db2, id) {
+  const item = get(db2, "SELECT * FROM proto_items WHERE id = ?", Number(id) || 0);
+  if (!item) throw new HttpErr(404, "That protocol isn't in the archive anymore. Reload the page.");
+  const docs = new Map(all(db2, "SELECT id, name, at, by, reader FROM proto_docs").map((d) => [d.id, d]));
+  const rows = all(db2, "SELECT * FROM proto_vers WHERE item = ? ORDER BY id DESC", item.id).map(paVer), live = rows.find((v) => v.id === item.live) ?? null, draft = rows.find((v) => v.state === "draft") ?? null;
+  const chart = paCharts().find((c) => c.id === item.key), base = live?.body ?? (chart ? paFromChart(chart) : null), uses = paUses(db2);
+  const used = (body) => { const m = /* @__PURE__ */ new Map(); for (const x of paFlat(body)) for (const u of uses.get(x.s.id) ?? []) m.set(u.id, { ...u, steps: [...m.get(u.id)?.steps ?? [], x.s.id] }); return [...m.values()]; };
+  const src = (v) => ({ ver: v.id, doc: v.doc, name: docs.get(v.doc)?.name ?? "", reader: docs.get(v.doc)?.reader ?? "", p1: v.p1, p2: v.p2, at: v.at, liveAt: v.liveAt, liveBy: v.liveBy });
+  const pins = paClashes(db2).filter((c) => c.answer && c.at.some((e) => e.key === item.key)).map((c) => paClashNote(c, item.key));
+  return {
+    item: { id: item.id, key: item.key, name: item.name, kind: item.kind, sec: item.sec, off: !!item.off },
+    now: base ? { body: base, ...live ? { src: src(live) } : { img: chart.img } } : null,
+    draft: draft ? { body: draft.body, src: src(draft), flags: draft.flags, diff: paDiff(base, draft.body) } : null,
+    used: base ? used(base) : [], pins,
+    history: rows.filter((v) => v.state === "old" || v.state === "live").map((v) => ({ ...src(v), state: v.state }))
+  };
+}
+// The scenario maker's Protocols list: the charts typed in from Joey's pictures that no PDF has replaced yet, then the
+// live version of every protocol that has steps, section by section.
+// A row is [id, text, mark, severities, depth, branch] and, for a question that carries a mark, that mark last. mark is
+// "q" for a yes or no question, "s" for a split with other branches (the maker's decisions are yes or no, so a split
+// can't be added as one), "E", "P", or "CP" / "CM" / "CR" (config/protocols.cp: shown only, counted as paramedic, or left out).
+function paChart(item, v, doc, pins, cp) {
+  const steps = [];
+  const walk = (list, depth, label, sevIn) => {
+    for (const s of list) {
+      const sev = s.sev ?? sevIn, own = !!PA_LV_NAME[s.lv], mark = own && cp === "als" ? "P" : s.lv || "";
+      if (!(own && cp === "hide")) {
+        const yn = s.q && (s.kids ?? []).every((k) => /^(yes|no)\b/i.test(k.label));
+        steps.push([s.id, s.t, s.q ? yn ? "q" : "s" : mark, sev ?? null, depth, label, ...s.q && mark ? [mark] : []]);
+        label = "";
+      }
+      for (const k of s.kids ?? []) { const sv = PA_SEV.find((x) => k.label.toLowerCase().startsWith(x)); walk(k.steps, depth + 1, k.label === "Then" ? "" : k.label, sv ? [sv] : sev); }
+    }
+  };
+  walk(v.body.steps, 0, "", void 0);
+  return { id: item.key, name: item.name, sec: item.sec, kind: item.kind, steps, notes: [...v.body.notes, ...pins], boxes: v.body.boxes ?? [], src: { doc: doc?.name ?? "", p1: v.p1, p2: v.p2, pdf: `/store/protocols/pdf?doc=${v.doc}&from=${v.p1}&to=${v.p2}` } };
+}
+function paChartList(db2) {
+  paTable(db2);
+  const items = all(db2, "SELECT * FROM proto_items WHERE off = 0"), by = new Map(all(db2, "SELECT key, off FROM proto_items").map((i) => [i.key, i])), docs = new Map(all(db2, "SELECT id, name FROM proto_docs").map((d) => [d.id, d]));
+  const clashes = paClashes(db2).filter((c) => c.answer), cp = paCfg(db2).cp, live = [];
+  for (const i of items) {
+    const v = i.live ? paVer(get(db2, "SELECT * FROM proto_vers WHERE id = ?", i.live)) : null;
+    if (!v) continue;
+    const c = paChart(i, v, docs.get(v.doc), clashes.filter((x) => x.at.some((e) => e.key === i.key)).map((x) => paClashNote(x, i.key)), cp);
+    if (c.steps.length) live.push({ c, at: v.doc * 1e5 + v.p1 });
+  }
+  // Sections in the order of the book they first came from, protocols in page order inside a section.
+  const first = /* @__PURE__ */ new Map();
+  for (const x of live) first.set(x.c.sec, Math.min(first.get(x.c.sec) ?? Infinity, x.at));
+  live.sort((a, b) => first.get(a.c.sec) - first.get(b.c.sec) || a.at - b.at);
+  const got = new Set(live.map((x) => x.c.id));
+  return [...paCharts().filter((c) => !got.has(c.id) && !by.get(c.id)?.off), ...live.map((x) => x.c)];
+}
+async function paRoute(res, path, url, db2, me, method, req) {
+  paTable(db2);
+  const nc = { "cache-control": "no-store" }, who = String(me.identifier ?? "").slice(0, 40), now = (/* @__PURE__ */ new Date()).toISOString(), q = url.searchParams;
+  const docOf = (id) => { const d = get(db2, "SELECT * FROM proto_docs WHERE id = ? AND off = 0", Number(id) || 0); if (!d) throw new HttpErr(404, "That PDF isn't in the archive anymore. Reload the page."); return d; };
+  const out = (extra = {}) => json(res, 200, { ...paState(db2), ...extra }, nc);
+  if (method === "GET") {
+    if (path === "/store/protocols") return out();
+    if (path === "/store/protocols/item") return json(res, 200, paItem(db2, q.get("id")), nc);
+    if (path === "/store/protocols/ver") {
+      const v = paVer(get(db2, "SELECT * FROM proto_vers WHERE id = ?", Number(q.get("id")) || 0));
+      if (!v) throw new HttpErr(404, "That version isn't in the archive anymore.");
+      return json(res, 200, { ver: v.id, body: v.body, p1: v.p1, p2: v.p2, doc: v.doc }, nc);
+    }
+    if (path === "/store/protocols/pdf") {
+      // The whole PDF, or only the pages of one protocol. Shown in a frame on the archive page, so the hub itself may frame it.
+      const d = docOf(q.get("doc")), from = Math.round(Number(q.get("from"))) || 0, to = Math.round(Number(q.get("to"))) || from;
+      let buf;
+      if (from) {
+        if (from < 1 || to < from || to > d.pages || to - from >= 40) throw new HttpErr(400, "Those pages aren't in that PDF.");
+        buf = await paSlice(await paDocPdf(db2, d), from, to);
+      } else buf = Buffer.from(get(db2, "SELECT data FROM proto_files WHERE sha = ?", d.sha).data);
+      const file = d.name.replace(/[^\w .()-]+/g, "_");
+      res.writeHead(200, { "content-type": "application/pdf", "content-length": buf.length, "content-disposition": `${q.get("dl") ? "attachment" : "inline"}; filename="${from ? file.replace(/\.pdf$/i, "") + `-p${from}${to > from ? `-${to}` : ""}.pdf` : file}"`, "cache-control": "private, max-age=3600", "x-frame-options": "SAMEORIGIN", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'self'", "x-content-type-options": "nosniff" });
+      return res.end(buf);
+    }
+    throw new HttpErr(404, "Not found.");
+  }
+  if (method !== "POST") throw new HttpErr(405, "Method not allowed.");
+  if (path === "/store/protocols/upload") {
+    const buf = await rawBody(req, PA_MAX).catch((e) => { throw e.status === 413 ? new HttpErr(413, `That PDF is over ${Math.round(PA_MAX / 1048576)} MB. Split it in two and upload both parts.`) : e; });
+    if (buf.length < 5 || buf.subarray(0, 5).toString("latin1") !== "%PDF-") throw new HttpErr(400, "That file is not a PDF.");
+    const sha = createHashAi("sha256").update(buf).digest("hex"), dup = get(db2, "SELECT id, name, at FROM proto_docs WHERE sha = ? AND off = 0", sha);
+    if (dup) throw new HttpErr(409, `That exact file is already in the archive as ${dup.name}, uploaded ${dup.at.slice(0, 10)}.`);
+    const pages = (await paOpen(buf)).getPageCount();
+    if (!pages) throw new HttpErr(400, "That PDF has no pages.");
+    const name = (mtrTxt(q.get("name"), 120).replace(/[\\/]+/g, " ") || "Protocols.pdf").replace(/(\.pdf)?$/i, ".pdf");
+    const id = tx(db2, () => {
+      run(db2, "INSERT OR IGNORE INTO proto_files (sha, size, data) VALUES (?, ?, ?)", sha, buf.length, buf);
+      return run(db2, "INSERT INTO proto_docs (sha, name, pages, size, state, by, at) VALUES (?, ?, ?, ?, 'saved', ?, ?)", sha, name, pages, buf.length, who, now).lastId;
+    });
+    // Saved either way. A short PDF is read right away when Claude is connected. A long one waits for Read (a whole
+    // book is hundreds of requests on the hub's Claude account), and so does one whose reading file comes with it (hold=1).
+    if (q.get("hold") !== "1" && claudeKey() && pages <= PA_AUTO_PAGES) paStart(db2, id, who);
+    return out({ added: id });
+  }
+  if (path === "/store/protocols/import") {
+    const raw = await rawBody(req, 8 * 1024 * 1024).catch((e) => { throw e.status === 413 ? new HttpErr(413, "That reading file is too large.") : e; });
+    let o;
+    try { o = JSON.parse(raw.toString("utf8")); } catch { throw new HttpErr(400, "That file isn't a reading file."); }
+    const d = typeof o?.sha === "string" ? get(db2, "SELECT * FROM proto_docs WHERE sha = ? AND off = 0", o.sha) : null;
+    if (!d) throw new HttpErr(409, `Upload the PDF this reading was made from first${mtrTxt(o?.pdf, 120) ? `: ${mtrTxt(o.pdf, 120)}` : ""}.`);
+    if (paJobs.has(d.id)) throw new HttpErr(409, "That PDF is being read right now. Stop the reading first.");
+    return out({ read: d.id, count: paImport(db2, d, o, who, now) });
+  }
+  const b = await body(req);
+  if (path === "/store/protocols/read") {
+    const d = docOf(b.doc);
+    if (!claudeKey()) throw new HttpErr(503, "Claude isn't connected yet, so this PDF can't be read here. Add ANTHROPIC_API_KEY in Render (Environment), then redeploy.");
+    if (paJobs.has(d.id)) return out();
+    // again: from the first page. If not, a read that stopped halfway carries on, and a finished one reads only what failed.
+    const p = JSON.parse(d.prog);
+    if (b.again === true || p.step === "done" && !p.failed?.length) paProg(db2, d.id, {});
+    else if (p.step === "done") paProg(db2, d.id, { step: "read", items: p.failed.map(({ why, ...it }) => it), skipped: p.skipped ?? 0, redo: p.count });
+    paStart(db2, d.id, who);
+    return out();
+  }
+  if (path === "/store/protocols/stop") {
+    const d = docOf(b.doc), job = paJobs.get(d.id);
+    if (job) job.stop = true;
+    else run(db2, "UPDATE proto_docs SET state = 'saved', note = '' WHERE id = ? AND state = 'reading'", d.id);
+    return out();
+  }
+  if (path === "/store/protocols/doc/off") {
+    const d = docOf(b.doc), n = get(db2, "SELECT COUNT(*) AS n FROM proto_vers WHERE doc = ? AND state = 'live'", d.id).n;
+    if (paJobs.has(d.id)) throw new HttpErr(409, "That PDF is being read. Stop the reading first.");
+    if (n) throw new HttpErr(409, `${n} live protocol${n === 1 ? " comes" : "s come"} from that PDF. Upload the PDF that replaces it first, or retire those protocols.`);
+    tx(db2, () => {
+      run(db2, "UPDATE proto_vers SET state = 'dropped' WHERE doc = ? AND state = 'draft'", d.id);
+      run(db2, "UPDATE proto_docs SET off = 1 WHERE id = ?", d.id);
+      // The file itself goes only when no older version came from it.
+      if (!get(db2, "SELECT 1 AS x FROM proto_vers WHERE doc = ? AND state = 'old'", d.id) && !get(db2, "SELECT 1 AS x FROM proto_docs WHERE sha = ? AND off = 0", d.sha)) run(db2, "DELETE FROM proto_files WHERE sha = ?", d.sha);
+    });
+    if (paHeld?.id === d.id) paHeld = null;
+    return out();
+  }
+  if (path === "/store/protocols/live") {
+    // One version, or every waiting version that has nothing left to check.
+    const ids = b.all === true ? all(db2, "SELECT id, flags FROM proto_vers WHERE state = 'draft'").filter((v) => !paOpenFlags(JSON.parse(v.flags))).map((v) => v.id) : [Number(b.ver) || 0];
+    const names = tx(db2, () => ids.map((id) => paGoLive(db2, id, who, now).name));
+    return out({ went: names });
+  }
+  if (path === "/store/protocols/flag") {
+    // "I checked the page": the flag stays on the version, with who checked it.
+    const v = get(db2, "SELECT * FROM proto_vers WHERE id = ?", Number(b.ver) || 0), flags = v ? JSON.parse(v.flags) : [], f = flags[Number(b.i)];
+    if (!v || v.state !== "draft" || !f) throw new HttpErr(409, "That version isn't waiting anymore. Reload the page.");
+    if (b.ok === false) delete f.ok; else f.ok = { by: who, at: now };
+    run(db2, "UPDATE proto_vers SET flags = ? WHERE id = ?", JSON.stringify(flags), v.id);
+    return json(res, 200, { ...paState(db2), detail: paItem(db2, v.item) }, nc);
+  }
+  if (path === "/store/protocols/step") {
+    // An admin corrects one line of a waiting version by hand, against the page. Marked, so it shows as typed by a person.
+    const v = get(db2, "SELECT * FROM proto_vers WHERE id = ?", Number(b.ver) || 0);
+    if (!v || v.state !== "draft") throw new HttpErr(409, "That version isn't waiting anymore. Reload the page.");
+    const body = JSON.parse(v.body), s = paFlat(body).find((x) => x.s.id === String(b.id ?? ""))?.s, text = mtrTxt(b.t, 480);
+    if (!s || !text) throw new HttpErr(400, "Write what the line should say.");
+    Object.assign(s, { t: text, lv: PA_LV.includes(b.lv) ? b.lv : "", by: who });
+    run(db2, "UPDATE proto_vers SET body = ? WHERE id = ?", JSON.stringify(body), v.id);
+    return json(res, 200, { ...paState(db2), detail: paItem(db2, v.item) }, nc);
+  }
+  if (path === "/store/protocols/drop") {
+    const v = get(db2, "SELECT * FROM proto_vers WHERE id = ?", Number(b.ver) || 0);
+    if (!v || v.state !== "draft") throw new HttpErr(409, "That version isn't waiting anymore. Reload the page.");
+    run(db2, "UPDATE proto_vers SET state = 'dropped' WHERE id = ?", v.id);
+    return out();
+  }
+  if (path === "/store/protocols/same") {
+    // "This is a new version of ...": a protocol the PDF titles differently moves under the one it replaces, and takes over its step ids.
+    const v = get(db2, "SELECT * FROM proto_vers WHERE id = ?", Number(b.ver) || 0), to = get(db2, "SELECT * FROM proto_items WHERE id = ?", Number(b.item) || 0);
+    if (!v || v.state !== "draft" || !to) throw new HttpErr(409, "That version isn't waiting anymore. Reload the page.");
+    const from = get(db2, "SELECT * FROM proto_items WHERE id = ?", v.item);
+    if (from.id === to.id || from.live) throw new HttpErr(400, "That protocol already has a live version of its own.");
+    tx(db2, () => {
+      const body = JSON.parse(v.body), seq = paIds(to, body, paLive(db2, to));
+      run(db2, "UPDATE proto_vers SET state = 'dropped' WHERE item = ? AND state = 'draft'", to.id);
+      run(db2, "UPDATE proto_vers SET item = ?, body = ?, state = 'draft' WHERE id = ?", to.id, JSON.stringify(body), v.id);
+      run(db2, "UPDATE proto_items SET seq = ? WHERE id = ?", seq, to.id);
+      if (!get(db2, "SELECT 1 AS x FROM proto_vers WHERE item = ?", from.id) && !paCharts().some((c) => c.id === from.key)) run(db2, "DELETE FROM proto_items WHERE id = ?", from.id);
+    });
+    return out({ moved: to.id });
+  }
+  if (path === "/store/protocols/retire") {
+    const i = get(db2, "SELECT * FROM proto_items WHERE id = ?", Number(b.item) || 0);
+    if (!i) throw new HttpErr(404, "That protocol isn't in the archive anymore. Reload the page.");
+    run(db2, "UPDATE proto_items SET off = ? WHERE id = ?", b.off === false ? 0 : 1, i.id);
+    return out();
+  }
+  if (path === "/store/protocols/clash") {
+    const c = paClashes(db2).find((x) => x.key === String(b.key ?? ""));
+    if (!c) throw new HttpErr(409, "Those doses changed. Reload the page.");
+    // "both": each dose is right where it is. "wrong": one is a misprint, with the admin's own words on what the sim should use.
+    const note = b.answer === "wrong" ? mtrTxt(b.note, 200) : "";
+    if (b.answer === "") run(db2, "DELETE FROM proto_checks WHERE key = ?", c.key);
+    else if (b.answer !== "both" && b.answer !== "wrong") throw new HttpErr(400, "Pick one of the answers.");
+    else if (b.answer === "wrong" && !note) throw new HttpErr(400, "Write which dose the sim should use.");
+    else run(db2, "INSERT INTO proto_checks (key, answer, note, by, at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (key) DO UPDATE SET answer = excluded.answer, note = excluded.note, by = excluded.by, at = excluded.at", c.key, b.answer, note, who, now);
+    return out();
+  }
+  if (path === "/store/protocols/set") {
+    // auto: a read with nothing to check goes live by itself. cp: what the game does with charge paramedic steps.
+    writeDoc(db2, "config", "protocols", { ...readDoc(db2, "config", "protocols"), ...typeof b.auto === "boolean" ? { auto: b.auto } : {}, ...PA_CP.includes(b.cp) ? { cp: b.cp } : {}, by: who, at: now });
+    return out();
+  }
+  throw new HttpErr(404, "Not found.");
+}
+// ===== Protocol archive: end =====
 var mtrTxt = (v, n) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, n);
 var mtrLong = (v, n) => String(v ?? "").replace(/\r\n?/g, "\n").trim().slice(0, n);
 var mtrKind = (k) => { if (k !== "quiz" && k !== "scenario") throw new HttpErr(400, "Pick quizzes or scenarios."); return k; };
@@ -30274,7 +31011,7 @@ async function mtrAdmin(res, path, url, db2, me, method, req) {
       return json(res, 200, { tries: all(db2, "SELECT * FROM medtrain_tries WHERE item = ? AND pid = ? ORDER BY id DESC LIMIT 100", item, pid).map((t) => ({ id: t.id, passed: !!t.passed, score: t.score, detail: JSON.parse(t.detail), instructor: t.instructor, note: /^run /.test(t.note ?? "") ? null : t.note, by: t.by, day: t.day, level: t.level, sev: t.sev, old: t.id <= since })) }, nc);
     }
     const chart = OC_CHARTS.exec(path);
-    if (chart) return ocChart(res, chart[1]);
+    if (chart) return chart[1] ? ocChart(res, chart[1]) : json(res, 200, paChartList(db2), { "cache-control": "private, no-cache" });   // the protocol archive's live versions, then the charts no PDF has replaced
     throw new HttpErr(404, "Not found.");
   }
   if (method !== "POST") throw new HttpErr(405, "Method not allowed.");
@@ -31887,6 +32624,7 @@ function createHostedServer(db2, opts) {
     if (path === "/store/projects" || path.startsWith("/store/projects/")) return pjRoute(res, path, url, db2, me, method, req);
     if (path === "/store/guard-pins" || path.startsWith("/store/guard-pins/")) return gpAdminRoute(res, path, db2, me, method, req);
     if (path === "/store/medtrain" || path.startsWith("/store/medtrain/")) return mtrAdmin(res, path, url, db2, me, method, req);
+    if (path === "/store/protocols" || path.startsWith("/store/protocols/")) return paRoute(res, path, url, db2, me, method, req);
     if (path === "/store/gear" || path.startsWith("/store/gear/")) return giAdmin(res, path, url, db2, me, method, req);
     if (path === "/store/tor" || path.startsWith("/store/tor/")) return torAdmin(res, path, url, db2, me, method, req);
     if (path === "/store/tv" || path.startsWith("/store/tv/")) return tvAdmin(res, path, db2, me, method, req);
@@ -32127,6 +32865,11 @@ try {
   if (r?.renamed.length || r?.kept.length) console.log("[kits] airway names", JSON.stringify(r));
 } catch (err) {
   console.error("[kits] could not rename airway kits:", err);
+}
+try {
+  paResume(db);
+} catch (err) {
+  console.error("[protocols] could not carry on reading:", err);
 }
 var server = createHostedServer(db, {
   authSecret: cfg.authSecret,

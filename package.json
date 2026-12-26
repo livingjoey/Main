@@ -12,6 +12,7 @@
     "reset-admin": "node --disable-warning=ExperimentalWarning reset-admin.mjs"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.23.0"
+    "@anthropic-ai/sdk": "^1.23.0",
+    "@cantoo/pdf-lib": "^2.11.1"
   }
 }
