@@ -10,7 +10,7 @@ const day = iso => iso ? new Date(iso).toLocaleDateString('en-US', { month: 'sho
 const size = n => n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
 const pgs = (a, b) => a === b ? `page ${a}` : `pages ${a} to ${b}`, n = (k, one, many = one + 's') => `${k} ${k === 1 ? one : many}`;
 const badge = lv => MARK[lv] ? `<b class="lv ${MARK[lv][0]}">${lv}<span class="sr"> ${MARK[lv][1]}</span></b>` : '';
-let S = null, D = null, q = '', f = 'all', old = false, busy = false, up = null, poll = 0, top = 0, dz = false;
+let S = null, D = null, q = '', f = 'all', old = false, busy = false, up = null, poll = 0, top = 0, dz = false, want = 0; const ad = new Set();
 
 /* talking with the hub */
 async function api(path, body) {
@@ -94,9 +94,35 @@ function docRow(d) {
   }
   return `<div class="doc"><div><h3>${esc(d.name)}</h3><small>${n(d.pages, 'page')}, ${size(d.size)}. Added ${day(d.at)}${d.by ? ` by ${esc(d.by)}` : ''}.</small>${st}</div><div class="row">${btn}<a class="bt" href="/store/protocols/pdf?doc=${d.id}" target="_blank" rel="noopener">Open</a><button data-gone="${d.id}">Remove</button></div></div>`;
 }
+/* scenarios tied to the protocols: a step that came from a protocol line, when the line in use says something else now */
+const lvFor = lv => lv === 'P' || MARK[lv] && lv !== 'E' && S.cp === 'als' ? 'P' : '';   // who a step from this line is for: paramedics only, or everyone
+const part = (tag, text, cls = '') => `<p class="cgl ${cls}"><i>${tag}</i><span>${text}</span></p>`;
+const under = l => l.under ? `<small>Under "${esc(l.under.t)}"${l.under.label ? `, ${esc(l.under.label)}` : ''}</small>` : '';
+const lineOf = l => `${badge(l.lv)}${esc(l.t)}${l.sev ? ` <i class="tg">${esc(l.sev.join(', '))} only</i>` : ''}${under(l)}`;
+function stepCard(c, s) {
+  const btn = (act, text, cls = '') => `<button ${cls ? `class="${cls}"` : ''} data-fix="${act}" data-call="${c.id}" data-steps="${esc(s.id)}">${text}</button>`;
+  const mine = part('Your step', `${s.lv === 'P' ? badge('P') : ''}${esc(s.mine || 'No words yet')}${s.arm ? `<small>In the scenario under "${esc(s.arm)}"</small>` : ''}`);
+  if (s.k === 'gone') return `<div class="cg gone">${mine}${s.was ? part('The line was', lineOf(s.was)) : ''}${part('Now', s.retired ? 'This protocol was retired, so none of its lines are in use.' : 'This line is no longer on the page.', 'now')}
+    <div class="row">${btn('keep', 'Keep my step')}</div><small>The step stays in the scenario as you wrote it, no longer tied to a line. To take it out, open the scenario.</small></div>`;
+  if (s.k === 'moved') return `<div class="cg">${mine}${part('The line was', lineOf(s.was))}${part('It moved', lineOf(s.now), 'now')}
+    <div class="row">${btn('keep', 'Keep my step where it is')}</div><small>The words are the same. If the step should move too, open the scenario and move it.</small></div>`;
+  const lv = lvFor(s.now.lv), turn = lvFor(s.was.lv) !== lv;
+  return `<div class="cg">${mine}${part('The line was', lineOf(s.was))}${part('The line is now', lineOf(s.now), 'now')}
+    ${s.take && turn ? `<small>With the new line the step is for ${lv === 'P' ? 'paramedics only' : 'everyone, EMTs too'}.</small>` : ''}${s.moved ? '<small>The line also moved. If the step should move too, open the scenario and move it.</small>' : ''}
+    <div class="row">${s.take ? btn('take', 'Use the new line', 'go') : ''}${btn('keep', 'Keep my step')}</div>${s.take ? '' : '<small>The new line cannot go in as it stands. Open the scenario to write the step again, or keep it.</small>'}</div>`;
+}
+function callCard(c) {
+  if (c.err) return `<div class="cs" id="cs-${c.id}"><div class="row sp"><h3>${esc(c.name)}</h3>${parent === self ? '' : `<div class="row"><button data-opencall="${c.id}">Open the scenario</button></div>`}</div><p class="st bad">This scenario could not be compared with the protocols, so a change to one of its lines is not shown here.</p></div>`;
+  const can = c.protos.flatMap(p => p.steps).filter(s => s.take).map(s => s.id);
+  return `<div class="cs" id="cs-${c.id}"><div class="row sp"><h3>${esc(c.name)} <small>${c.n} to look at</small></h3><div class="row">${can.length > 1 ? `<button data-fix="take" data-call="${c.id}" data-steps="${esc(can.join(','))}">Use all ${can.length} new lines</button>` : ''}${parent === self ? '' : `<button data-opencall="${c.id}">Open the scenario</button>`}</div></div>
+    ${c.protos.map(p => { const k = `${c.id}|${p.item}`; return `<h4>From <button class="ln" data-item="${p.item}">${esc(p.name)}</button>${p.off ? ' (retired)' : ''}</h4>${p.steps.map(s => stepCard(c, s)).join('')}
+      ${p.added.length ? `<details class="cga" data-ad="${k}" ${ad.has(k) ? 'open' : ''}><summary>${n(p.added.length, 'line')} on this protocol ${p.added.length === 1 ? 'is' : 'are'} new since this scenario was written</summary><ul>${p.added.map(l => `<li>${lineOf(l)}</li>`).join('')}</ul>
+        <div class="row"><button data-fix="seen" data-call="${c.id}" data-of="${p.item}" ${p.steps.length ? 'disabled' : ''}>I have seen them</button></div>${p.steps.length ? '<small>Choose for the changed lines above first.</small>' : '<small>To put one in the scenario, open the scenario and add it from Protocols.</small>'}</details>` : ''}`; }).join('')}</div>`;
+}
 function home() {
   const live = S.items.filter(FILT.live), wait = S.items.filter(FILT.wait), check = wait.filter(i => i.draft.flags), ready = wait.length - check.length, chg = wait.filter(i => !i.draft.flags && !i.draft.fresh).length;
-  $('who').textContent = `${n(live.length, 'protocol')} in use${wait.length ? `, ${wait.length} waiting for you` : ''}`;
+  const calls = S.calls ?? [];
+  $('who').textContent = `${n(live.length, 'protocol')} in use${wait.length ? `, ${wait.length} waiting for you` : ''}${calls.length ? `, ${n(calls.length, 'scenario')} to look at` : ''}`;
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean), list = S.items.filter(i => FILT[f](i) && words.every(w => `${i.name} ${i.sec} ${KIND[i.kind]}`.toLowerCase().includes(w)));
   // Sections in the order of the book, protocols in page order inside a section.
   const at = i => { const v = i.live ?? i.draft; return v ? v.doc * 1e5 + v.p1 : 0; }, secs = new Map();
@@ -105,6 +131,7 @@ function home() {
   const count = k => S.items.filter(FILT[k]).length, cl = S.clashes, open = cl.filter(c => !c.answer).length;
   return `${up ? `<section class="card"><h2>Adding ${esc(up.name)}</h2><div class="prog" id="upbar"><i style="width:${Math.round(up.part * 100)}%"></i></div></section>` : ''}
   ${wait.length ? `<section class="card hot"><h2>${wait.length} waiting for you</h2><p>${ready ? `${ready} ${ready === 1 ? 'has' : 'have'} nothing to check${chg && chg < ready ? ` (${ready - chg} new, ${chg} that change a protocol the game uses now)` : chg ? ` (${chg === 1 ? 'it changes' : 'they change'} what the game uses now)` : ''}.` : ''} ${check.length ? `${check.length} ${check.length === 1 ? 'has a line' : 'have lines'} to check against the page before ${check.length === 1 ? 'it' : 'they'} can go live.` : ''} The game keeps using what it has until you make a protocol live.</p><div class="row">${ready ? `<button class="go" data-all="${ready}">Make ${ready === wait.length && ready > 1 ? 'all ' : ''}${ready} live</button>` : ''}${check.length ? `<button data-f="check">Show the ${check.length} to check</button>` : ''}<button data-f="wait">Show what is waiting</button></div></section>` : ''}
+  ${calls.length ? `<section class="card hot" id="calls"><h2>${n(calls.length, 'scenario')} to look at</h2><p>${calls.length === 1 ? 'This scenario has' : 'These scenarios have'} steps that came from a protocol line, and the line has changed since the step was written. Take the new line or keep your step. Guards get the scenario as it is until you choose.</p>${calls.map(callCard).join('')}</section>` : ''}
   <section class="card"><div class="row sp"><h2>Files</h2><button data-pick>Add files</button></div>${S.docs.length ? S.docs.map(docRow).join('') : `<p>No PDFs yet. Add your protocol PDF. If a reading file was made for it in the Claude project, choose both files together and the protocols are filed in a second.</p>`}</section>
   <section class="card"><h2>Settings</h2><div class="sets">
     <fieldset><legend>After a PDF is read</legend><div class="seg"><button data-set="auto" data-v="" aria-pressed="${!S.auto}">Wait for my OK</button><button data-set="auto" data-v="1" aria-pressed="${S.auto}">Go live right away</button></div><small>A protocol with a line to check always waits for you.</small></fieldset>
@@ -150,7 +177,7 @@ function item() {
   ${dr && !old ? `<div class="card hot"><h3>${df.fresh ? 'New protocol, waiting for you' : df.n ? `${n(df.n, 'change')} from what the game uses now` : 'Same as what the game uses now'}</h3>
     ${df.fresh ? '' : `<p>${[df.added.length && `${n(df.added.length, 'new line')}`, df.changed.length && `${df.changed.length} changed or moved`, df.removed.length && `${df.removed.length} no longer on the page`, df.notes.added.length + df.notes.removed.length && `${df.notes.added.length + df.notes.removed.length} notes differ`, bxN && `${n(bxN, 'line')} in the boxes differ${bxN === 1 ? 's' : ''}`, df.meds.length && `${n(df.meds.length, 'dose')} changed`].filter(Boolean).join(', ') || 'Nothing to review'}.${D.now && !D.now.src ? ' The version in use was typed in from a picture, so wording differences are expected.' : ''}</p>`}
     ${df.meds.length ? `<ul>${df.meds.map(m => `<li><b>${esc(m.name)}</b>${m.route ? ` ${esc(m.route)}` : ''}${m.who ? `, ${esc(m.who)}` : ''}: was ${m.was.length ? m.was.map(esc).join(' or ') : 'not listed'}, now <b>${m.now.length ? m.now.map(esc).join(' or ') : 'not listed'}</b></li>`).join('')}</ul>` : ''}
-    ${lost.length ? `<p class="st bad">A scenario uses ${lost.length === 1 ? 'a line that is' : 'lines that are'} no longer on the page: ${lost.map(r => `"${esc(r.t)}" (${uses.get(r.id).map(esc).join(', ')})`).join('; ')}. The scenario keeps its step; open it in the scenario maker to decide.</p>` : ''}
+    ${lost.length ? `<p class="st bad">A scenario uses ${lost.length === 1 ? 'a line that is' : 'lines that are'} no longer on the page: ${lost.map(r => `"${esc(r.t)}" (${uses.get(r.id).map(esc).join(', ')})`).join('; ')}. Once this version is live, the scenario is listed on the first screen for you to decide.</p>` : ''}
     ${dr.flags.map((x, i) => flag(x, i, dr.src.ver)).join('')}
     <div class="row"><button class="go" data-live="${dr.src.ver}" ${open ? 'disabled' : ''}>Make it live</button>${df.fresh ? '<button data-same>It replaces another protocol</button>' : ''}<button data-drop="${dr.src.ver}">Drop this version</button></div>${open ? '<small>Check the marked lines against the page first.</small>' : ''}</div>` : ''}
   ${body ? `${(body.boxes ?? []).length ? `<div class="boxes">${body.boxes.map(b => `<div><h3>${esc(b.t)}</h3><ul>${b.items.map(x => `<li${bxNew.has(`${b.t}: ${x}`) ? ' class="new"' : ''}>${esc(x)}</li>`).join('')}</ul></div>`).join('')}</div>` : ''}
@@ -187,9 +214,12 @@ document.addEventListener('click', async e => {
   if (s.f) { f = s.f; if (D) D = null; draw(); return document.querySelector('.find')?.scrollIntoView({ block: 'start' }); }
   if ('old' in s) { old = !!s.old; return draw(); }
   if (s.set) return act('/set', { [s.set]: s.set === 'auto' ? !!s.v : s.v });
-  if (s.all) return dlg(`<h2>Make ${s.all} ${+s.all === 1 ? 'protocol' : 'protocols'} live?</h2><p>The scenario maker lists ${+s.all === 1 ? 'it' : 'them'} right away. Scenarios that are already made keep their steps. The ones with a line to check stay waiting.</p><div class="row"><button class="go" data-go-all>Make live</button><button data-x>Cancel</button></div>`);
-  if ('goAll' in s) { shut(); return act('/live', { all: true }, o => say(`${n(o.went.length, 'protocol')} live.`)); }
-  if (s.live) return act('/live', { ver: +s.live }, () => say('Live. The scenario maker lists it now.'));
+  if (s.all) return dlg(`<h2>Make ${s.all} ${+s.all === 1 ? 'protocol' : 'protocols'} live?</h2><p>The scenario maker lists ${+s.all === 1 ? 'it' : 'them'} right away. A scenario step that came from a line that changes is listed on this page, for you to take the new line or keep your step. The ones with a line to check stay waiting.</p><div class="row"><button class="go" data-go-all>Make live</button><button data-x>Cancel</button></div>`);
+  const look = () => S.calls?.length ? ` ${n(S.calls.length, 'scenario')} to look at, on the first screen.` : '';
+  if ('goAll' in s) { shut(); return act('/live', { all: true }, o => say(`${n(o.went.length, 'protocol')} live.${look()}`)); }
+  if (s.live) return act('/live', { ver: +s.live }, () => say(`Live. The scenario maker lists it now.${look()}`));
+  if (s.fix) { const c = S.calls?.find(x => x.id === +s.call), ids = (s.steps || '').split(',').filter(Boolean); if (!c) return; return act('/call', { id: c.id, rev: c.rev, act: s.fix, steps: ids, item: +s.of || undefined }, () => say(s.fix === 'take' ? ids.length > 1 ? `${ids.length} steps have the new line now.` : 'The step has the new line now.' : s.fix === 'keep' ? 'Kept as you wrote it.' : 'Marked as seen.')); }
+  if (s.opencall) return parent.postMessage({ protocols: 1, do: 'call', id: +s.opencall }, location.origin);
   if (s.flag) return act('/flag', { ver: +s.ver, i: +s.flag, ok: !!s.ok });
   if (s.drop) return dlg(`<h2>Drop this version?</h2><p>The game keeps using what it has. Reading the PDF again brings the version back.</p><div class="row"><button data-go-drop="${s.drop}" class="crt">Drop it</button><button data-x>Cancel</button></div>`);
   if (s.goDrop) { shut(); return act('/drop', { ver: +s.goDrop }, () => { if (!D?.now && !D?.draft) D = null; }); }
@@ -208,10 +238,10 @@ document.addEventListener('click', async e => {
 });
 $('pick').onchange = e => add([...e.target.files]);
 document.addEventListener('input', e => { if (e.target.id === 'q') { q = e.target.value; draw(); } });
-document.addEventListener('toggle', e => { if (e.target.id === 'dz') dz = e.target.open; }, true);
+document.addEventListener('toggle', e => { if (e.target.id === 'dz') dz = e.target.open; const k = e.target.dataset?.ad; if (k) e.target.open ? ad.add(k) : ad.delete(k); }, true);
 // Files can also be dropped anywhere on the page.
 addEventListener('dragover', e => { if (e.dataTransfer?.types?.includes('Files')) e.preventDefault(); });
 addEventListener('drop', e => { if (e.dataTransfer?.files?.length) { e.preventDefault(); add([...e.dataTransfer.files]); } });
-{ const t = new URLSearchParams(location.search).get('theme'); if (t === 'dark' || t === 'light') document.documentElement.dataset.theme = t; }
-load().then(() => { $('wait').hidden = true; $('bar').hidden = $('main').hidden = false; draw(); }, e => { $('wait').textContent = e.status === 401 ? 'Sign in to the hub as an admin first, then open Protocols from Training, Medical Training, Scenarios.' : e.message; });
+{ const u = new URLSearchParams(location.search), t = u.get('theme'); if (t === 'dark' || t === 'light') document.documentElement.dataset.theme = t; want = +u.get('call') || 0; }
+load().then(() => { $('wait').hidden = true; $('bar').hidden = $('main').hidden = false; draw(); if (want) document.getElementById('cs-' + want)?.scrollIntoView({ block: 'start' }); }, e => { $('wait').textContent = e.status === 401 ? 'Sign in to the hub as an admin first, then open Protocols from Training, Medical Training, Scenarios.' : e.message; });
 }

@@ -26,6 +26,11 @@ li.new>.step{border-left:6px solid var(--ok)}li.chg>.step{border-left:6px solid 
 .tg{font-style:normal;font-size:13px;font-weight:700;color:var(--mu);white-space:nowrap}.tg.n{color:var(--ok)}.tg.c{color:#a86a00}.tg.u{color:var(--ac)}.was{display:block;font-weight:450;margin-top:3px}.was .lv{transform:scale(.85);margin-right:4px}
 .ed{flex:none;min-height:32px;padding:0 10px;font-size:14px;margin-left:10px;color:#0e1a2b;background:#fff}
 .fl{background:var(--bg);border-radius:12px;padding:12px 14px;border-left:6px solid var(--red);display:grid;gap:8px;font-size:15px}.fl.done{border-left-color:var(--ok)}.fl ul{padding-left:20px;margin:0}
+.cs{padding-top:14px;border-top:1px solid var(--ln);display:grid;gap:10px;scroll-margin-top:12px}.cs h3{overflow-wrap:anywhere}.cs h3 small{font-weight:500;white-space:nowrap}.cs h4{font-size:15px;font-weight:650;color:var(--mu);margin-top:4px}.cs .ln{min-height:0;display:inline;color:var(--ac);text-decoration:underline;font-weight:650}
+.cg{background:var(--bg);border-radius:12px;padding:12px 14px;display:grid;gap:8px;border-left:6px solid #d98a00}.cg.gone{border-left-color:var(--red)}.cg>small{display:block}
+.cgl{display:grid;grid-template-columns:120px minmax(0,1fr);gap:2px 12px;font-size:15px;line-height:1.35;max-width:none!important}.cgl>i{font-style:normal;font-weight:700;color:var(--mu)}.cgl>span{overflow-wrap:anywhere}.cgl small{display:block}.cgl.now>span{font-weight:700}
+.cga{background:var(--bg);border-radius:12px;padding:10px 14px;font-size:15px}.cga summary{font-weight:650;cursor:pointer}.cga ul{margin:8px 0!important}.cga li{padding:3px 0;overflow-wrap:anywhere}.cga small{display:block;margin-top:6px}
+@media(max-width:640px){.cgl{grid-template-columns:minmax(0,1fr)}}
 
 table small{display:block}.back{margin-bottom:2px}dialog p{max-width:60ch}dialog .row{margin-top:14px}dialog label.f{margin-top:12px}
 @media(max-width:640px){#main{padding:16px 14px 50px}.doc,.find,.sets{grid-template-columns:minmax(0,1fr)}.it{grid-template-columns:minmax(0,1fr)}.pls{justify-content:flex-start}.br{margin-left:4px;padding-left:10px}.card{padding:14px}}
