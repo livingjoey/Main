@@ -1,5 +1,6 @@
 // The calls. Everything a guard says, hears, checks and is graded on lives here, so a new call is a new entry, not new code.
 // Radio wording, limits and medical steps are samples until Beach Patrol replaces them with its own protocols.
+// A call can set the time of day with time: 'morning', 'day' (midday, the default), 'golden' (golden hour), 'dusk' or 'night'. The light, the water, the sky and the truck's clock follow it.
 const UNITS = {
   ems: { name: 'EMS (Alpha 11)', short: 'Alpha 11', kind: 'ems', eta: 85 }, fire: { name: 'West Manatee Fire', short: 'West Manatee', kind: 'fire', eta: 70 },
   sq: { name: 'Squad 11', short: 'Squad 11', kind: 'sq', eta: 60 }, mso: { name: 'Sheriff (MSO)', short: 'MSO', kind: 'law', eta: 65 }, marine: { name: 'MSO Marine', short: 'MSO Marine', eta: 95 } };
@@ -72,7 +73,7 @@ const CALLS = {
     must: [['avpu', 'Checked for a response', 'It is the first check on any patient.', 8], ['dive', 'Asked about a dive or head injury', 'A dive or a hit would mean protecting the neck.', 5], ['hx', 'Got his history', 'EMS will ask for age, medicines and time under water.', 5], ['lungs', 'Listened to lung sounds', 'Vital signs, lung sounds and where it hurts are the least you check on every patient.', 8], ['als', 'Checked if the patient needs ALS', 'Ask for ALS as early as you can. The upgrade check under Radio tells you when.', 5], ['thirty', 'Gave 30 to 2 breaths with an OPA or two NPAs', 'The airway needs an OPA, or an NPA on both sides, while you give breaths.', 10], ['warm', 'Dried him and kept him warm', 'Wet clothes come off as soon as his pulse is back.', 6]],
     get report() { return [['54 year old man, under water about three minutes', 1], ['No pulse and no breathing when we got there', 1], [`Breaths with oxygen, CPR, AED gave ${this.shocked ? 'one' : 'no'} shock`, 1], ['Pulse is back, 88, breathing about 8', 1], ['Blood pressure pill, no allergies', 1], ['The beach was busy today', 0], ['He probably had a heart attack', 0], ['He is fine now', 0]]; } },
   chest: {
-    name: 'Chest pain at the cafe', place: 'Manatee Beach, Stand 1', blurb: 'Starts in the driver\u2019s seat. Awake and scared: ask the right questions and watch for two traps.', level: 'Medium', cab: true, clock: 939,
+    name: 'Chest pain at the cafe', place: 'Manatee Beach, Stand 1', blurb: 'Starts in the driver\u2019s seat. Awake and scared: ask the right questions and watch for two traps.', level: 'Medium', cab: true, clock: 500, time: 'morning',
     start: curb(-530, -1600, false, 'Gulf Drive, by 27th Street'), spot: { ...lot(1, 24, -34), r: 8 }, pt: lot(1, 12, -22),
     tone: 'Squad 4, respond to Manatee Beach, near Stand 1. Woman, sixty two, chest pain, awake and breathing.',
     reply: [['Squad 4 copies. Manatee Beach near Stand 1, 62 year old woman, chest pain. Responding from 27th Street.', 2], ['Squad 4 copies the call.', 1], ['Squad 4 copies. Cortez Beach, Stand 1, chest pain, responding.', 0]],
@@ -104,7 +105,7 @@ const CALLS = {
     must: [['avpu', 'Checked if she was alert', 'It tells you how much time you have.', 8], ['feel', 'Asked what the pain feels like and where it goes', 'Pressure into the left arm points to the heart.', 6], ['pos', 'Kept her resting', 'Rest lowers the work on her heart.', 8], ['aed', 'Kept the AED next to her', 'Chest pain can turn into cardiac arrest.', 6], ['lungs', 'Listened to lung sounds', 'Vital signs, lung sounds and where it hurts are the least you check on every patient.', 8], ['als', 'Checked if the patient needs ALS', 'Ask for ALS as early as you can. The upgrade check under Radio tells you when.', 5]],
     report: [['62 year old woman, chest pressure into the left arm, 8 of 10', 1], ['Started 20 minutes ago while walking', 1], ['BP 92/58, pulse 104, oxygen was 88 percent', 1], ['Oxygen on, aspirin given', 1], ['Stent two years ago, allergic to penicillin', 1], ['She is probably just hot', 0], ['She had a sandwich from the cafe', 0], ['No history of anything', 0]] },
   gulf: {
-    name: 'Kayak over in the Gulf', place: 'One mile off Coquina Beach', blurb: 'Take the jet ski out past the swimmers, find him, bring him in.', level: 'Hard', water: true, unit: 'Ski 4',
+    name: 'Kayak over in the Gulf', place: 'One mile off Coquina Beach', blurb: 'Take the jet ski out past the swimmers, find him, bring him in.', level: 'Hard', water: true, unit: 'Ski 4', time: 'golden',
     start: { ...W.surf(8, 7, 26), h: Math.atan2(...W.stands[7].out), at: 'Coquina Beach, Stand 8' }, spot: { ...W.beach(8, 1690, 260), r: 11 }, land: { ...W.surf(8, 5, 10), r: 9 }, pt: W.surf(8, -10, 10),
     tone: 'Ski 4, respond one mile west of Coquina Beach, Stand 8. Overturned kayak, one man in the water, holding on.',
     reply: [['Ski 4 copies. One mile west of Coquina Stand 8, overturned kayak, one man in the water. Responding.', 2], ['Ski 4 going out.', 1], ['Ski 4 copies. One mile west of Cortez Stand 4, responding.', 0]],
