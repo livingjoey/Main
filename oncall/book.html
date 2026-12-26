@@ -67,7 +67,7 @@ async function start() {
   wait(''); home();
 }
 function home() {
-  turn++; task?.destroy(); task = null; D = null; $('one').hidden = $('back').hidden = true; $('one').innerHTML = ''; $('h').textContent = 'Protocols'; $('sub').textContent = L.length ? `${L.length} in use` : ''; wait(''); $('home').hidden = false; list(); scrollTo(0, top0);
+  turn++; task?.destroy(); task = null; D = null; $('one').hidden = $('back').hidden = true; $('one').innerHTML = ''; $('h').textContent = 'Protocols'; $('sub').textContent = L.length ? `${L.length} in the archive` : ''; wait(''); $('home').hidden = false; list(); scrollTo(0, top0);
 }
 
 /* one protocol: the book page first, the steps as text beside it */
@@ -90,7 +90,7 @@ async function open(id) {
   const b = d.body, text = b.steps.length || b.notes.length || b.meds.length || b.boxes.length, pic = d.p1 || d.img;
   if (!pic) tab = 'steps';
   $('one').innerHTML = `${pic && text ? `<div class="tabs" role="tablist"><button role="tab" data-tab="page">Book page</button><button role="tab" data-tab="steps">${b.steps.length ? 'Steps' : 'Text'}</button></div>` : ''}
-    <div id="t-page" ${pic ? '' : 'hidden'}><div class="row"><span>Tap the page to make it larger.</span></div><div id="pages"></div><p id="pm" class="note" role="status"></p></div><div id="t-steps" hidden>${text ? steps(b) : ''}</div>`;
+    <div id="t-page" ${pic ? '' : 'hidden'}>${d.wait ? '<p class="note" style="padding-top:0">The steps as text come once a supervisor has checked them.</p>' : ''}<div class="row"><span>Tap the page to make it larger.</span></div><div id="pages"></div><p id="pm" class="note" role="status"></p></div><div id="t-steps" hidden>${text ? steps(b) : ''}</div>`;
   show(); if (pic) draw(me);
 }
 function show() { $('t-page').hidden = tab !== 'page'; $('t-steps').hidden = tab !== 'steps'; document.querySelectorAll('[data-tab]').forEach(b => { const on = b.dataset.tab === tab; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; }); }
