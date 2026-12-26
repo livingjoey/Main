@@ -30127,6 +30127,8 @@ var OCM = {
   als: ["bleed", "air", "resp", "pain", "chest", "alert"], items: ["nrbA", "canA", "bvmA", "nrbP", "canP", "bvmP", "nrbI", "canI", "bvmI", "opa", "npa", "pads", "pedi", "press", "hemo", "dress", "pad4", "cold", "sugar", "blank"],
   checks: ["ems", "abc", "vitals", "sample", "opqrst", "head", "imp", "lungs", "sa_A", "sa_M", "bp", "ox"]
 };
+// What a treatment or a question can hold: a whole line of a protocol (480 in the archive), so a line that is added to a call is never cut short.
+var OC_LINE = 480;
 function ocCall(c) {
   if (!c || typeof c !== "object" || Array.isArray(c)) throw new HttpErr(400, "That call couldn't be read.");
   const t = (v, n = 200) => mtrTxt(v, n), num = (v, lo, hi, d) => { const n = Math.round(Number(v)); return v !== "" && v != null && Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; }, pick = (v, l, d) => l.includes(v) ? v : d, some = (v, l) => l.filter((x) => Array.isArray(v) && v.includes(x));
@@ -30138,12 +30140,13 @@ function ocCall(c) {
   const vary = (v) => ({ impression: t(v?.impression, 300), arrive: t(v?.arrive, 300), resp: pick(v?.resp, OCM.resp, ""), vit: map(v?.vit, OCM.vit, 60), abc: map(v?.abc, OCM.abc), sample: map(v?.sample, ["S"], 300), ...Array.isArray(v?.als) ? { als: some(v.als, OCM.als) } : {}, facts: pad(v?.facts, 5) });
   const steps = (l, deep) => (Array.isArray(l) ? l : []).map((b) => {
     if (ids.size > 150 || deep > 6) throw new HttpErr(400, "That call has too many steps.");
-    const o = { id: id(b?.id), k: b.k, ref: t(b.ref, 12), ...b.lv === "P" ? { lv: "P" } : {}, ...only(b) }, grade = () => ({ skip: pick(b.skip, ["wait", "points", "none"], "points"), first: b.first === true, pts: num(b.pts, 0, 100, 0), why: t(b.why, 300), hint: t(b.hint, 200) });
+    // ref is the protocol line a step came from and rv the version of the protocol it was written from (paStamp decides what is kept).
+    const o = { id: id(b?.id), k: b.k, ref: t(b.ref, 12), ...Number.isInteger(b.rv) && b.rv >= 0 ? { rv: b.rv } : {}, ...b.lv === "P" ? { lv: "P" } : {}, ...only(b) }, grade = () => ({ skip: pick(b.skip, ["wait", "points", "none"], "points"), first: b.first === true, pts: num(b.pts, 0, 100, 0), why: t(b.why, 300), hint: t(b.hint, 200) });
     if (b.k === "do") return { ...o, g: pick(b.g, OCM.groups, "abc"), ...grade() };
-    if (b.k === "treat") { const set = b.set && typeof b.set === "object" ? moved(b.set) : null; return { ...o, t: t(b.t, 120), r: t(b.r, 300), bag: pick(b.bag, OCM.bags, ""), item: pick(b.item, OCM.items, ""), game: b.game === true, ...grade(), ...set ? { set } : {} }; }
-    if (b.k === "ask") return { ...o, q: t(b.q, 160), clueY: t(b.clueY), clueN: t(b.clueN), ans: pick(b.ans, ["yes", "no", "random"], "yes"), pts: num(b.pts, 0, 100, 0), crit: b.crit === true, why: t(b.why, 300), yes: steps(b.yes, deep + 1), no: steps(b.no, deep + 1) };
+    if (b.k === "treat") { const set = b.set && typeof b.set === "object" ? moved(b.set) : null; return { ...o, t: t(b.t, OC_LINE), r: t(b.r, 300), bag: pick(b.bag, OCM.bags, ""), item: pick(b.item, OCM.items, ""), game: b.game === true, ...grade(), ...set ? { set } : {} }; }
+    if (b.k === "ask") return { ...o, q: t(b.q, OC_LINE), clueY: t(b.clueY), clueN: t(b.clueN), ans: pick(b.ans, ["yes", "no", "random"], "yes"), pts: num(b.pts, 0, 100, 0), crit: b.crit === true, why: t(b.why, 300), yes: steps(b.yes, deep + 1), no: steps(b.no, deep + 1) };
     if (b.k === "change") return { ...o, when: pick(b.when, ["flow", "late"], "flow"), after: num(b.after, 1, 600, 5), say: t(b.say, 300), note: t(b.note, 300), set: moved(b.set) };
-    if (b.k === "end") return { ...o, t: t(b.t, 120) };
+    if (b.k === "end") return { ...o, t: t(b.t, OC_LINE) };
     throw new HttpErr(400, "That call couldn't be read. Reload the page and try again.");
   });
   const fit = (v, lo, hi, a, z) => { const x = num(v?.[0], lo, hi, a), y2 = num(v?.[1], lo, hi, z); return [Math.min(x, y2), Math.max(x, y2)]; }, need = some(c.need, OCM.units), pad = (l, n) => Array.from({ length: n }, (_, i) => t(l?.[i], 160));
@@ -30314,6 +30317,9 @@ function paIds(item, body, base) {
   for (const s of rows) { if (!s.id) s.id = `p${item.id}s${++seq}`; delete s.was; }
   return seq;
 }
+// The letters, numbers and signs of a line. "<" turned into ">" is a change, while spacing, capitals, quote marks and a
+// full stop at the end are not.
+var paKey = (v) => String(v ?? "").toLowerCase().replace(/["'\u2018\u2019\u201c\u201d\u2022\u00b7]/g, "").replace(/[\u2013\u2014]/g, "-").replace(/\s+/g, "").replace(/[.;,:]+$/, "");
 // What a new read changes against the version it would replace.
 function paDiff(base, body) {
   if (!base) return { fresh: true, added: [], changed: [], removed: [], notes: { added: [], removed: [] }, boxes: { added: [], removed: [] }, meds: [], n: 0 };
@@ -30327,9 +30333,8 @@ function paDiff(base, body) {
     if (!same(o.s.t, x.s.t) || (o.s.lv || "") !== (x.s.lv || "") || !!o.s.q !== !!x.s.q || !base.flat && sv(o.s) !== sv(x.s) || moved) changed.push({ id: x.s.id, was: { t: o.s.t, lv: o.s.lv || "" }, ...moved ? { moved: true } : {} });
   }
   const removed = [...old.values()].filter((x) => !seen.has(x.s.id)).map((x) => ({ id: x.s.id, t: x.s.t, lv: x.s.lv || "" }));
-  // Against an earlier PDF version a note or a box line is the same only if its letters, numbers and signs are: "<" turned
-  // into ">" is a change, while spacing, capitals, quote marks and a full stop at the end are not.
-  const key = base.flat ? paNorm : (v) => String(v ?? "").toLowerCase().replace(/["'\u2018\u2019\u201c\u201d\u2022\u00b7]/g, "").replace(/[\u2013\u2014]/g, "-").replace(/\s+/g, "").replace(/[.;,:]+$/, "");
+  // Against an earlier PDF version a note or a box line is the same only if its letters, numbers and signs are (paKey).
+  const key = base.flat ? paNorm : paKey;
   const less = (a, b) => { const has = new Set(b.map(key)); return a.filter((x) => !has.has(key(x))); };
   const notes = { added: less(body.notes ?? [], base.notes ?? []), removed: less(base.notes ?? [], body.notes ?? []) };
   // The boxes around the steps (history, indications, who may do it, a scale). A chart typed in from a picture has none.
@@ -30711,6 +30716,175 @@ function paUses(db2) {
   }
   return out;
 }
+// ----- Calls tied to the protocols (Joey 2026-12-26: "Tie calls to the protocols") -----
+// A step of a made call that came from a protocol line keeps that line's id (ref) and the version of the protocol it
+// was written from (rv: a proto_vers id, or 0 for the chart typed in from a picture). When the version in use says
+// something else on the line, moved it or no longer has it, the call is listed on the Protocols page with the old and
+// the new line, and an admin takes the new line or keeps the step. Nothing here rewrites a step by itself.
+// The protocol a line belongs to: p<item>s<n> names it, and an id from a chart typed in from a picture stays with the
+// protocol that took that chart's place.
+function paOwner(db2, ref) {
+  const m = /^p(\d+)s\d+$/.exec(ref);
+  if (m) return get(db2, "SELECT * FROM proto_items WHERE id = ?", Number(m[1])) ?? null;
+  const c = paCharts().find((x) => x.steps.some((s) => s[0] === ref));
+  return c ? get(db2, "SELECT * FROM proto_items WHERE key = ?", c.id) ?? null : null;
+}
+// Who a line is for in a call: "P" paramedics only, "" everyone, "x" a line that can't be a step (a charge paramedic line that is only shown).
+var paStepLv = (lv, cp) => lv === "P" ? "P" : PA_LV_NAME[lv] ? cp === "als" ? "P" : "x" : "";
+// What the scenario maker makes of a line when it is added to a call (oncall/maker.js), from the row the maker gets:
+// a yes or no question as it stands, anything else without "If yes:" or "Mild:" in front. null for a line that can't be added.
+function paStepOf(row) {
+  const [, t, mark, sev] = row;
+  if (mark === "s" || PA_LV_NAME[mark]) return null;
+  if (mark === "q") return { q: t, lv: row[6] === "P" ? "P" : "" };
+  let s = t.replace(/^If (yes|no): /, "").replace(/^./, (m) => m.toUpperCase());
+  if (sev) s = s.replace(/^(Mild|Moderate|Severe)[^:]*: ./, (m) => m.at(-1).toUpperCase());
+  return { t: s, lv: mark === "P" ? "P" : "" };
+}
+// Every step of a call, with the answer of the decision it sits under.
+var paCallSteps = (flow, arm = "") => (flow ?? []).flatMap((b) => [{ b, arm }, ...b.k === "ask" ? [...paCallSteps(b.yes, `Yes: ${b.q}`), ...paCallSteps(b.no, `No: ${b.q}`)] : []]);
+// One pass over the calls reads each protocol version once. A side is one version of a protocol: its lines by id, and
+// the rows the scenario maker gets for it.
+function paLinks(db2) {
+  paTable(db2);
+  const cp = paCfg(db2).cp, memo = /* @__PURE__ */ new Map();
+  const once = (k, fn) => { if (!memo.has(k)) memo.set(k, fn()); return memo.get(k); };
+  const side = (ver, body, rows) => ({ ver, flat: !!body.flat, at: new Map(paFlat(body).map((x) => [x.s.id, x])), rows: new Map((rows ?? paRows(body, cp)).map((r) => [r[0], r])) });
+  const owner = (ref) => once(`o${ref}`, () => paOwner(db2, ref));
+  const chart = (item) => once(`c${item.id}`, () => { const c = paCharts().find((x) => x.id === item.key); return c ? side(0, paFromChart(c), c.steps) : null; });
+  // Version 0 is the chart typed in from a picture; any other has to be a version of this protocol that was or is in use.
+  const at = (item, ver) => ver ? once(`v${item.id}|${ver}`, () => { const v = get(db2, "SELECT item, state, body FROM proto_vers WHERE id = ?", ver); return v && v.item === item.id && (v.state === "live" || v.state === "old") ? side(ver, JSON.parse(v.body)) : null; }) : chart(item);
+  // What the game uses now. A retired protocol has nothing in use.
+  const now = (item) => item.off ? null : at(item, item.live ?? 0);
+  // What a step was written from. A step saved before steps kept their version counts from the one in use when its call was last saved.
+  const was = (item, rv, saved) => Number.isInteger(rv) ? at(item, rv) : once(`w${item.id}|${saved}`, () => {
+    const v = get(db2, "SELECT id FROM proto_vers WHERE item = ? AND state IN ('live', 'old') AND live_at <= ? ORDER BY live_at DESC, id DESC LIMIT 1", item.id, String(saved ?? ""));
+    return v ? at(item, v.id) : chart(item);
+  });
+  return { cp, owner, chart, at, now, was };
+}
+// A line as the page shows it, with the question and answer it hangs under.
+function paLineOut(side, x) {
+  const up = x.up ? side.at.get(x.up) : null;
+  return { t: x.s.t, lv: x.s.lv || "", ...x.s.q ? { q: true } : {}, ...x.s.sev ? { sev: x.s.sev } : {}, ...up ? { under: { t: up.s.t, label: x.label === "Then" ? "" : x.label } } : {} };
+}
+// What has happened to the line of one step since the step was written: null when there is nothing to look at.
+// "changed": the words, the mark or the kind of line differ, and the step doesn't already say what the line says now.
+// "moved": the same line under another question or answer. "gone": no longer on the page, or its protocol was retired.
+// take: the step can be given the new line as it stands.
+function paStepFlag(L, item, b, saved) {
+  const now = L.now(item), was = L.was(item, b.rv, saved), x = now?.at.get(b.ref), o = was?.at.get(b.ref);
+  if (!x) return { k: "gone", ...o ? { was: paLineOut(was, o) } : {}, ...item.off ? { retired: true } : {} };
+  if (!o || was.ver === now.ver) return null;
+  // The same line: between two PDF versions its letters, numbers and signs (paKey); against a chart typed in from a
+  // picture its words and numbers, however they were spaced ("5 mg" and "5MG").
+  const flat = was.flat || now.flat, word = (v) => flat ? paNorm(v).replace(/ /g, "") : paKey(v), same = word(o.s.t) === word(x.s.t), lv = paStepLv(x.s.lv, L.cp);
+  const told = !same || paStepLv(o.s.lv, L.cp) !== lv || !!o.s.q !== !!x.s.q || !flat && (o.s.sev ?? []).join() !== (x.s.sev ?? []).join();
+  const moved = !flat && (o.up !== x.up || o.label.toLowerCase() !== x.label.toLowerCase());
+  if (!told && !moved) return null;
+  const row = now.rows.get(b.ref), to = row ? paStepOf(row) : null, fits = !!to && (b.k === "ask" ? to.q !== void 0 : (b.k === "treat" || b.k === "end") && to.t !== void 0);
+  const says = fits && mtrTxt(b.k === "ask" ? b.q : b.t, OC_LINE).toLowerCase() === mtrTxt(to.q ?? to.t, OC_LINE).toLowerCase() && (b.lv === "P") === (to.lv === "P");
+  if (says && !moved) return null;
+  return { k: told && !says ? "changed" : "moved", was: paLineOut(was, o), now: paLineOut(now, x), ...moved ? { moved: true } : {}, ...told && !says && fits ? { take: true } : {} };
+}
+// Everything to look at in one call, protocol by protocol: the steps whose line changed, and the lines the protocol has
+// gained since the call was last checked against it (counted from the oldest version one of its steps was written from).
+function paCallDrift(L, call, saved) {
+  const by = /* @__PURE__ */ new Map();
+  for (const { b, arm } of paCallSteps(call.flow)) {
+    const item = b.ref ? L.owner(b.ref) : null;
+    if (!item) continue;
+    if (!by.has(item.id)) by.set(item.id, { item, linked: [] });
+    by.get(item.id).linked.push({ b, arm, flag: paStepFlag(L, item, b, saved), was: L.was(item, b.rv, saved) });
+  }
+  const protos = [];
+  for (const { item, linked } of by.values()) {
+    const now = L.now(item), has = new Set(linked.map((x) => x.b.ref)), base = linked.map((x) => x.was).filter(Boolean).sort((a, c) => a.ver - c.ver)[0];
+    const steps = linked.filter((x) => x.flag).map((x) => ({ id: x.b.id, kind: x.b.k, mine: x.b.k === "ask" ? x.b.q : x.b.t, lv: x.b.lv === "P" ? "P" : "", arm: x.arm, ...x.flag }));
+    const added = now && base && base.ver !== now.ver ? [...now.at.values()].filter((x) => !base.at.has(x.s.id) && !has.has(x.s.id)).map((x) => paLineOut(now, x)) : [];
+    if (steps.length || added.length) protos.push({ item: item.id, name: item.name, ...item.off ? { off: true } : {}, steps, added });
+  }
+  return { n: protos.reduce((k, p) => k + p.steps.length + (p.added.length ? 1 : 0), 0), protos };
+}
+// The made calls with something to look at.
+function paDrift(db2, L = paLinks(db2)) {
+  const out = [];
+  for (const r of all(db2, "SELECT id, name, rev, body, updated_at FROM medtrain_items WHERE kind = 'scenario' AND off = 0 ORDER BY name COLLATE NOCASE, id")) {
+    try {
+      const doc = JSON.parse(r.body);
+      if (doc.game !== "made" || !doc.call) continue;
+      const d = paCallDrift(L, doc.call, r.updated_at);
+      if (d.n) out.push({ id: r.id, name: r.name, rev: r.rev, ...d });
+    } catch (err) {
+      // One scenario that can't be compared is listed as such; the others and the rest of the page are not held up by it.
+      console.error(`[protocols] could not compare scenario ${r.id} with the protocols:`, err);
+      out.push({ id: r.id, name: r.name, rev: r.rev, n: 0, protos: [], err: true });
+    }
+  }
+  return out;
+}
+// Writes down the version each step counts from, for steps saved before steps kept one, so that saving the call again
+// (which moves its date) can't change what they are compared with.
+function paPin(L, call, saved) {
+  for (const { b } of paCallSteps(call.flow)) {
+    if (!b.ref || Number.isInteger(b.rv)) continue;
+    const item = L.owner(b.ref), side = item ? L.was(item, void 0, saved) : null;
+    if (side) b.rv = side.ver;
+  }
+}
+// When the scenario maker saves a call: a step keeps the version it was written from for as long as it keeps its line,
+// whatever the page sent. A line that is new to the step counts from the version the maker showed (rv as sent) when
+// that is a version of its protocol with the line on it; without one, from the picture chart when the id is from one
+// (the maker's examples were written from those), else from the version in use.
+function paStamp(db2, call, old) {
+  const L = paLinks(db2), had = new Map(paCallSteps(old?.call?.flow).map(({ b }) => [b.id, b]));
+  for (const { b } of paCallSteps(call.flow)) {
+    const sent = b.rv, item = b.ref ? L.owner(b.ref) : null, o = had.get(b.id);
+    delete b.rv;
+    if (!item) continue;
+    let side = o && o.ref === b.ref ? L.was(item, o.rv, old.at) : Number.isInteger(sent) ? L.at(item, sent) : null;
+    if (!(o && o.ref === b.ref) && !side?.at.has(b.ref)) side = L.chart(item)?.at.has(b.ref) ? L.chart(item) : L.now(item);
+    if (side) b.rv = side.ver;
+  }
+}
+// An admin's answer for steps of one call, from the Protocols page. take: the step gets the words of the line in use,
+// and its level when the line's level changed. keep: the step stays as written and counts from the version in use (a
+// step whose line is gone lets go of the line). seen: the new lines of one protocol were looked at.
+function paCallFix(db2, it, b, who, now) {
+  const L = paLinks(db2), call = it.call, d = paCallDrift(L, call, it.at), steps = new Map(paCallSteps(call.flow).map((x) => [x.b.id, x.b]));
+  const ids = new Set((Array.isArray(b.steps) ? b.steps : []).map(String)), act = String(b.act ?? "");
+  paPin(L, call, it.at);
+  let did = 0;
+  for (const p of d.protos) {
+    const item = get(db2, "SELECT * FROM proto_items WHERE id = ?", p.item), live = L.now(item);
+    if (act === "seen") {
+      if (p.item !== Number(b.item) || !p.added.length) continue;
+      if (p.steps.length) throw new HttpErr(409, "Choose for the changed lines of that protocol first.");
+      for (const s of steps.values()) if (s.ref && L.owner(s.ref)?.id === item.id) s.rv = live.ver;
+      did++;
+      continue;
+    }
+    for (const f of p.steps) {
+      const s = steps.get(f.id);
+      if (!ids.has(f.id)) continue;
+      if (act === "take") {
+        if (!f.take) continue;
+        const to = paStepOf(live.rows.get(s.ref));
+        if (s.k === "ask") s.q = to.q; else s.t = to.t;
+        if (paStepLv(f.was.lv, L.cp) !== paStepLv(f.now.lv, L.cp)) { if (to.lv === "P") s.lv = "P"; else delete s.lv; }
+        s.rv = live.ver;
+      } else if (act === "keep") {
+        if (f.k === "gone") { s.ref = ""; delete s.rv; } else s.rv = live.ver;
+      } else throw new HttpErr(400, "Pick one of the answers.");
+      did++;
+    }
+  }
+  if (!did) throw new HttpErr(409, "That was already taken care of. The list is up to date now.");
+  const doc = ocMade(call);
+  if (doc.gaps && !it.gaps && get(db2, "SELECT 1 AS x FROM medtrain_assigns WHERE item = ? AND off = 0", it.id)) throw new HttpErr(409, "Guards have this scenario, and with that change it would no longer be finished. Open the scenario and change it there.");
+  run(db2, "UPDATE medtrain_items SET body = ?, rev = rev + 1, updated_by = ?, updated_at = ? WHERE id = ?", JSON.stringify(doc), who, now, it.id);
+  return did;
+}
 var paDocRow = (d) => ({ id: d.id, name: d.name, pages: d.pages, size: d.size, state: d.state, note: d.note, prog: JSON.parse(d.prog), reader: d.reader, by: d.by, at: d.at });
 function paState(db2) {
   paTable(db2);
@@ -30722,7 +30896,7 @@ function paState(db2) {
     const live = i.live ? vers.get(i.live) : null, d = drafts.get(i.id);
     return { id: i.id, key: i.key, name: i.name, kind: i.kind, sec: i.sec, off: !!i.off, from: live ? "pdf" : built.has(i.key) ? "picture" : "none", live: src(live), draft: d ? { ...src(d), flags: paOpenFlags(JSON.parse(d.flags)), fresh: !live && !built.has(i.key) } : null };
   }).filter((i) => i.from !== "none" || i.draft);
-  return { today: beachToday(), claude: !!claudeKey(), ...paCfg(db2), max: PA_MAX, autoPages: PA_AUTO_PAGES, docs, items, clashes: paClashes(db2), reading: docs.some((d) => d.state === "reading") };
+  return { today: beachToday(), claude: !!claudeKey(), ...paCfg(db2), max: PA_MAX, autoPages: PA_AUTO_PAGES, docs, items, clashes: paClashes(db2), calls: paDrift(db2), reading: docs.some((d) => d.state === "reading") };
 }
 function paItem(db2, id) {
   const item = get(db2, "SELECT * FROM proto_items WHERE id = ?", Number(id) || 0);
@@ -30746,7 +30920,7 @@ function paItem(db2, id) {
 // A row is [id, text, mark, severities, depth, branch] and, for a question that carries a mark, that mark last. mark is
 // "q" for a yes or no question, "s" for a split with other branches (the maker's decisions are yes or no, so a split
 // can't be added as one), "E", "P", or "CP" / "CM" / "CR" (config/protocols.cp: shown only, counted as paramedic, or left out).
-function paChart(item, v, doc, pins, cp) {
+function paRows(body, cp) {
   const steps = [];
   const walk = (list, depth, label, sevIn) => {
     for (const s of list) {
@@ -30759,8 +30933,12 @@ function paChart(item, v, doc, pins, cp) {
       for (const k of s.kids ?? []) { const sv = PA_SEV.find((x) => k.label.toLowerCase().startsWith(x)); walk(k.steps, depth + 1, k.label === "Then" ? "" : k.label, sv ? [sv] : sev); }
     }
   };
-  walk(v.body.steps, 0, "", void 0);
-  return { id: item.key, name: item.name, sec: item.sec, kind: item.kind, steps, notes: [...v.body.notes, ...pins], boxes: v.body.boxes ?? [], src: { doc: doc?.name ?? "", p1: v.p1, p2: v.p2, pdf: `/store/protocols/pdf?doc=${v.doc}&from=${v.p1}&to=${v.p2}` } };
+  walk(body.steps, 0, "", void 0);
+  return steps;
+}
+// ver is the version the maker shows, so a step made from one of its lines can say which version it was written from.
+function paChart(item, v, doc, pins, cp) {
+  return { id: item.key, ver: v.id, name: item.name, sec: item.sec, kind: item.kind, steps: paRows(v.body, cp), notes: [...v.body.notes, ...pins], boxes: v.body.boxes ?? [], src: { doc: doc?.name ?? "", p1: v.p1, p2: v.p2, pdf: `/store/protocols/pdf?doc=${v.doc}&from=${v.p1}&to=${v.p2}` } };
 }
 function paChartList(db2) {
   paTable(db2);
@@ -30909,6 +31087,15 @@ async function paRoute(res, path, url, db2, me, method, req) {
     });
     return out({ moved: to.id });
   }
+  if (path === "/store/protocols/call") {
+    // Take the new line, keep the step, or mark a protocol's new lines as seen, for steps of one made call.
+    mtrTable(db2);
+    const it = mtrItem(db2, b.id, "scenario");
+    if (it.game !== "made" || !it.call) throw new HttpErr(400, "Only calls made in the scenario maker are tied to protocol lines.");
+    if (Number(b.rev) !== it.rev) throw new HttpErr(409, `${it.by || "Someone"} changed this scenario in the meantime. The list is up to date now.`);
+    const did = tx(db2, () => paCallFix(db2, it, b, who, now));
+    return out({ did });
+  }
   if (path === "/store/protocols/retire") {
     const i = get(db2, "SELECT * FROM proto_items WHERE id = ?", Number(b.item) || 0);
     if (!i) throw new HttpErr(404, "That protocol isn't in the archive anymore. Reload the page.");
@@ -30980,12 +31167,31 @@ function mtrBody(kind, b) {
   return { scene: mtrLong(b.scene, 4e3), steps };
 }
 function mtrState(db2) {
-  const ok = new Set(mtrGuards(db2).map((p) => gpKey(p)));
+  const ok = new Set(mtrGuards(db2).map((p) => gpKey(p))), items = all(db2, "SELECT * FROM medtrain_items ORDER BY name COLLATE NOCASE, id").map(mtrRow);
+  // Made calls are tied to protocol lines (protocol archive). drift counts what has changed on those lines since the
+  // call was written; the list itself is on the Protocols page. Each step also goes out with the version it counts from.
+  // The library is never held up by this: a scenario that can't be compared goes out without a count.
+  let L = null;
+  try {
+    L = paLinks(db2);
+  } catch (err) {
+    console.error("[protocols] could not compare the scenarios with the protocols:", err);
+  }
+  for (const it of L ? items : []) {
+    if (it.game !== "made" || !it.call || it.off) continue;
+    try {
+      const n = paCallDrift(L, it.call, it.at).n;
+      if (n) it.drift = n;
+      paPin(L, it.call, it.at);
+    } catch (err) {
+      console.error(`[protocols] could not compare scenario ${it.id} with the protocols:`, err);
+    }
+  }
   return {
     today: beachToday(),
     oncall: ocOn(db2),
     subs: all(db2, "SELECT id, kind, name FROM medtrain_subs ORDER BY pos, id"),
-    items: all(db2, "SELECT * FROM medtrain_items ORDER BY name COLLATE NOCASE, id").map(mtrRow),
+    items,
     assigns: mtrStand(db2).filter((a) => ok.has(a.pid))
   };
 }
@@ -31070,7 +31276,15 @@ async function mtrAdmin(res, path, url, db2, me, method, req) {
     if (old && old.game !== "made") throw new HttpErr(400, "Only calls made in the scenario maker can be changed there.");
     if (!name) throw new HttpErr(400, "Type a name for the scenario.");
     if (old && Number(b.rev) !== old.rev) throw new HttpErr(409, `${old.by} changed this scenario while you were editing. Save yours as a copy, or close it and open it again to see their version.`);
-    const doc = ocMade(ocCall(b.call)), sid = b.sub ? sub(b.sub) : null;
+    const call = ocCall(b.call);
+    // Which protocol version each step counts from. The scenario is saved even if that can't be worked out: its steps
+    // then keep what the page sent, or are compared by the date of this save.
+    try {
+      paStamp(db2, call, old);
+    } catch (err) {
+      console.error("[protocols] could not tie the steps of a scenario to their protocol versions:", err);
+    }
+    const doc = ocMade(call), sid = b.sub ? sub(b.sub) : null;
     if (sid && sid.kind !== "scenario") throw new HttpErr(400, "Pick a subcategory from the list.");
     if (old && doc.gaps && get(db2, "SELECT 1 AS x FROM medtrain_assigns WHERE item = ? AND off = 0", old.id)) throw new HttpErr(409, "Guards have this scenario, so it can't be saved unfinished. Finish it first, or save it as a copy.");
     let saved = old?.id;
