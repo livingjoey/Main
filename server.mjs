@@ -1,3 +1,4 @@
+import './oncall/drills.js'; // globalThis.DRILLS, shared with the radio training and its editor
 import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);
 var __create = Object.create;
 var __defProp = Object.defineProperty;
@@ -30090,13 +30091,15 @@ var ocOn = (db2) => readDoc(db2, "config", "oncall")?.enabled === true;
 function ocSub(db2) {
   return get(db2, "SELECT id FROM medtrain_subs WHERE kind = 'scenario' AND name = 'On Call' COLLATE NOCASE")?.id ?? run(db2, "INSERT INTO medtrain_subs (kind, name, pos) VALUES ('scenario', 'On Call', (SELECT COALESCE(MAX(pos), 0) + 1 FROM medtrain_subs))").lastId;
 }
+// The Radio check-off in the library. Its body.drills are the admins' own drills; without them the training plays the nine in oncall/drills.js.
+var ocRadio = (db2) => all(db2, "SELECT * FROM medtrain_items WHERE kind = 'scenario'").map(mtrRow).find((x) => x.game === "radio");
 function ocSeed(db2, who, now) {
   const have = new Set(all(db2, "SELECT body FROM medtrain_items WHERE kind = 'scenario'").map((r) => JSON.parse(r.body).game).filter(Boolean)), add = Object.keys(OC_CALLS).filter((g) => !have.has(g));
   if (!add.length) return;
   const sid = ocSub(db2);
   for (const g of add) run(db2, "INSERT INTO medtrain_items (kind, sub, name, body, updated_by, updated_at) VALUES ('scenario', ?, ?, ?, ?, ?)", sid, OC_CALLS[g].name, JSON.stringify({ scene: OC_CALLS[g].scene, steps: OC_CALLS[g].steps, game: g }), who, now);
 }
-var OC_FILES = { "": "text/html; charset=utf-8", "index.html": "text/html; charset=utf-8", "three.min.js": "text/javascript; charset=utf-8", "map.js": "text/javascript; charset=utf-8", "world.js": "text/javascript; charset=utf-8", "calls.js": "text/javascript; charset=utf-8", "made.js": "text/javascript; charset=utf-8", "maker.html": "text/html; charset=utf-8", "maker.css": "text/css; charset=utf-8", "maker.js": "text/javascript; charset=utf-8", "cab.js": "text/javascript; charset=utf-8", "game.js": "text/javascript; charset=utf-8", "command.html": "text/html; charset=utf-8", "command.js": "text/javascript; charset=utf-8", "comms.html": "text/html; charset=utf-8", "comms.js": "text/javascript; charset=utf-8", "skills.html": "text/html; charset=utf-8", "skills.js": "text/javascript; charset=utf-8" };
+var OC_FILES = { "": "text/html; charset=utf-8", "index.html": "text/html; charset=utf-8", "three.min.js": "text/javascript; charset=utf-8", "map.js": "text/javascript; charset=utf-8", "world.js": "text/javascript; charset=utf-8", "calls.js": "text/javascript; charset=utf-8", "made.js": "text/javascript; charset=utf-8", "maker.html": "text/html; charset=utf-8", "maker.css": "text/css; charset=utf-8", "maker.js": "text/javascript; charset=utf-8", "cab.js": "text/javascript; charset=utf-8", "game.js": "text/javascript; charset=utf-8", "command.html": "text/html; charset=utf-8", "command.js": "text/javascript; charset=utf-8", "comms.html": "text/html; charset=utf-8", "comms.js": "text/javascript; charset=utf-8", "drills.js": "text/javascript; charset=utf-8", "radio.html": "text/html; charset=utf-8", "radio.css": "text/css; charset=utf-8", "radio.js": "text/javascript; charset=utf-8", "skills.html": "text/html; charset=utf-8", "skills.js": "text/javascript; charset=utf-8" };
 for (const n of ["asa-a", "asa-b", "back", "body-shirt", "body", "chest-shirt", "chest", "cpap-a", "cpap-b", "cpapneb-a", "cpapneb-b", "hand-bare-thumb", "hand-bare", "hand-glove-thumb", "hand-glove", "leg", "neb-a", "neb-b", "ribs-back", "ribs"]) OC_FILES[`skills/${n}.webp`] = "image/webp"; // body and hand pictures for skills.html
 var ocSeen = /* @__PURE__ */ new Map();
 function ocFile(req, res, name) {
@@ -30273,6 +30276,7 @@ async function mtrAdmin(res, path, url, db2, me, method, req) {
       const since = get(db2, "SELECT since_try FROM medtrain_assigns WHERE item = ? AND pid = ?", item, pid)?.since_try ?? 0;
       return json(res, 200, { tries: all(db2, "SELECT * FROM medtrain_tries WHERE item = ? AND pid = ? ORDER BY id DESC LIMIT 100", item, pid).map((t) => ({ id: t.id, passed: !!t.passed, score: t.score, detail: JSON.parse(t.detail), instructor: t.instructor, note: /^run /.test(t.note ?? "") ? null : t.note, by: t.by, day: t.day, level: t.level, sev: t.sev, old: t.id <= since })) }, nc);
     }
+    if (path === "/store/medtrain/drills") return json(res, 200, { drills: ocRadio(db2)?.drills ?? null }, nc);
     const chart = OC_CHARTS.exec(path);
     if (chart) return ocChart(res, chart[1]);
     throw new HttpErr(404, "Not found.");
@@ -30334,6 +30338,19 @@ async function mtrAdmin(res, path, url, db2, me, method, req) {
     });
     return out({ saved });
   }
+  if (path === "/store/medtrain/drills") {
+    // The whole set of radio drills from the drill editor (oncall/radio.html). The rules for a drill are in oncall/drills.js.
+    const old = mtrItem(db2, b.id, "scenario");
+    if (old.game !== "radio") throw new HttpErr(400, "Only the Radio check-off has drills.");
+    if (Number(b.rev) !== old.rev) throw new HttpErr(409, `${old.by} changed the drills while you were editing.`);
+    let drills;
+    try { drills = DRILLS.tidyUp(b.drills); } catch (er) { throw new HttpErr(400, er.message); }
+    const live = DRILLS.play(drills), stands = [...new Set(live.map((d) => d.stand))], one = stands.length === 1;
+    if (!live.length) throw new HttpErr(400, "Keep at least one finished drill in the training.");
+    const doc = { scene: `You are on ${one ? `Stand ${stands[0]}` : "a stand"}. See what happens on the beach, then tell Stand 9 over the radio.`, steps: [`Hail Stand 9 first: 9 from ${one ? stands[0] : "your stand"}`, ...OC_CALLS.radio.steps.slice(1)], game: "radio", drills };
+    run(db2, "UPDATE medtrain_items SET body = ?, rev = rev + 1, updated_by = ?, updated_at = ? WHERE id = ?", JSON.stringify(doc), who, now, old.id);
+    return out({ saved: old.id });
+  }
   if (path === "/store/medtrain/item/off") {
     const r = get(db2, "SELECT id FROM medtrain_items WHERE id = ?", Number(b.id) || 0);
     if (!r) throw new HttpErr(404, "That one isn't in the library anymore. Reload the page.");
@@ -30386,7 +30403,7 @@ async function mtrPublic(res, path, db2, req, method, gid) {
     const subs = new Map(all(db2, "SELECT id, name FROM medtrain_subs").map((r) => [r.id, r.name]));
     const items = (mtrIsB(me) ? [] : mtrStand(db2, "AND a.pid = ?", pid)).map((a) => {
       const it = mtrItem(db2, a.item), st = { id: it.id, kind: it.kind, rev: it.rev, name: it.name, sub: subs.get(it.sub) ?? "", due: a.due, state: a.state, score: a.score, tries: a.tries, day: a.day, instructor: a.instructor };
-      return it.kind === "quiz" ? { ...st, pass: it.pass, questions: it.questions.map((q) => ({ q: q.q, answers: q.answers })) } : { ...st, scene: it.scene, steps: it.steps, ...it.game ? { game: it.game, pass: OC_PASS } : {}, ...it.game === "made" ? { call: { ...it.call, name: it.name }, both: it.both, level: it.both ? a.level : "", sev: ocSev(it, a) } : {} };
+      return it.kind === "quiz" ? { ...st, pass: it.pass, questions: it.questions.map((q) => ({ q: q.q, answers: q.answers })) } : { ...st, scene: it.scene, steps: it.steps, ...it.game ? { game: it.game, pass: OC_PASS } : {}, ...it.game === "made" ? { call: { ...it.call, name: it.name }, both: it.both, level: it.both ? a.level : "", sev: ocSev(it, a) } : {}, ...it.drills ? { drills: it.drills.filter((d) => !d.off && !DRILLS.gaps(d).length) } : {} };
     }).filter((x) => !x.game || ocOn(db2)).sort((x, y2) => (x.due ?? "9999").localeCompare(y2.due ?? "9999") || x.name.localeCompare(y2.name));
     return { today: beachToday(), items };
   };

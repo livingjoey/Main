@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Radio drills</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400..800&display=swap">
+<link rel="stylesheet" href="maker.css"><link rel="stylesheet" href="radio.css"></head><body>
+<p id="wait" role="status">Opening the radio drills…</p>
+<header id="bar" hidden><div class="ttl"><small>Medical Training, Scenarios</small><h1>Radio drills</h1><p id="sum"></p></div>
+<div class="acts"><button id="undo">Undo</button><button id="all">Try them all</button><button id="save" class="go">Save</button><button id="shut">Close</button></div></header>
+<div id="cols" hidden><nav id="list" aria-label="Drills"></nav><main id="main"></main></div>
+<dialog id="dlg"></dialog><div id="msg" role="status" hidden></div>
+<section id="play" hidden><div><b>Trying it out</b><span>Nothing is saved to anyone's score.</span><button id="stop">Back to the drills</button></div></section>
+<datalist id="who"></datalist>
+<script src="drills.js"></script><script src="radio.js"></script></body></html>

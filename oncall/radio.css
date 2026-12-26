@@ -1,0 +1,14 @@
+/* The radio drill editor (radio.html). Colors, buttons and fields come from maker.css. */
+#cols{flex:1;display:grid;grid-template-columns:320px minmax(0,1fr);gap:28px;padding:22px max(20px,calc(50vw - 640px)) 60px;align-items:start;width:100%}
+#list{position:sticky;top:16px;max-height:calc(100vh - 32px);overflow:auto;display:grid;gap:12px}#list ol{list-style:none;margin:0;padding:0;border:1px solid var(--ln);border-radius:14px;overflow:hidden}#list li+li{border-top:1px solid var(--ln)}
+#list li button{width:100%;border:0;border-radius:0;display:grid;grid-template-columns:26px minmax(0,1fr) auto;gap:8px;align-items:center;text-align:left;min-height:52px;height:auto;padding:8px 12px;line-height:1.25}#list li button:focus-visible{outline-offset:-3px}#list li i{font-style:normal;font-weight:750;color:var(--mu);font-variant-numeric:tabular-nums}#list [aria-current]{background:var(--as)}#list .tag{font-size:13px}#list .out b{color:var(--mu);font-weight:550}
+.dh{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between}.dh h2{overflow-wrap:anywhere;flex:1 1 240px}.tools{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 4px}.tools .x{color:var(--red)}
+#gaps:not(:empty){background:var(--rs);border-radius:12px;padding:12px 16px;margin-top:12px;font-size:15px}#gaps ul{margin:4px 0 0;padding-left:20px}#gaps.tip{background:var(--as)}
+#main section.s{margin-top:30px}
+.ln2{display:grid;gap:8px 10px;align-items:end;padding:12px 0;border-top:1px solid var(--ln)}.ln2.p{grid-template-columns:212px minmax(0,1fr) auto}.ln2.b{grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto}.ln2.r{grid-template-columns:170px minmax(0,1fr) auto}.ln2.b textarea,.ln2.r textarea{min-height:68px}.ln2 .sq{display:flex;gap:4px}.ln2.b,.ln2.r{align-items:start}.ln2.b .sq,.ln2.r .sq{margin-top:28px}.sq button{width:44px;padding:0;font-size:18px;line-height:1}.sq button:disabled{opacity:.35}
+.hr{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:12px 0}.hr>span{color:var(--mu);font-size:15px}
+.ln2 details{grid-column:1/-1}.ln2 summary{min-height:36px;font-size:14.5px;color:var(--ac)}
+.say{background:var(--sf);border-radius:12px;padding:12px 16px;margin-top:14px}.say b{display:block;font-size:14.5px;color:var(--ok)}.say p{font-weight:650;font-size:17px;overflow-wrap:anywhere}
+.s>button.plus{margin-top:6px;color:var(--ac)}#bk{display:none}.sw{gap:10px}
+@media(max-width:860px){#cols{grid-template-columns:minmax(0,1fr);padding:16px 16px 48px}#list{position:static;max-height:none}body:not(.one) #main,body.one #list{display:none}body.one #bk{display:inline-block;margin-bottom:14px}
+.ln2.p,.ln2.b,.ln2.r{grid-template-columns:minmax(0,1fr)}.ln2 .sq{justify-content:flex-end;margin-top:0!important}.ln2{padding:14px 0}}
