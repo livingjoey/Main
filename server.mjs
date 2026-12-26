@@ -30960,14 +30960,17 @@ function paChartList(db2) {
   const got = new Set(live.map((x) => x.c.id));
   return [...paCharts().filter((c) => !got.has(c.id) && !by.get(c.id)?.off), ...live.map((x) => x.c)];
 }
-// The guards' side (Joey 2026-12-26): the book button in the guard viewer opens oncall/book.html, which only reads what is in use.
-// Drafts, retired protocols, files, versions and scenarios never leave the admin routes. Behind the guard's PIN like the schedule.
+// The guards' side (Joey 2026-12-26): the book button in the guard viewer opens oncall/book.html, which only reads. Every
+// protocol in the archive is there (Joey 2026-12-26: "not just the 10 i uploaded individually"), also one still waiting for an admin's OK:
+// guards get its book page, which is the PDF itself, and the text read from the page only once it is live. A waiting change to a live
+// protocol stays with the admins. Retired protocols, files and scenarios never leave the admin routes. Behind the guard's PIN.
 async function paPublic(res, path, url, db2) {
   paTable(db2);
   const nc = { "cache-control": "no-store" };
   if (path === "/public/protocols") {
     const vers = new Map(all(db2, "SELECT id, doc, p1, p2 FROM proto_vers WHERE state = 'live'").map((v) => [v.id, v])), built = new Set(paCharts().map((c) => c.id));
-    const items = all(db2, "SELECT * FROM proto_items WHERE off = 0").map((i) => ({ i, v: i.live ? vers.get(i.live) : null })).filter(({ i, v }) => v || built.has(i.key)).map(({ i, v }) => ({ id: i.id, ver: v?.id ?? 0, name: i.name, kind: i.kind, sec: i.sec, p1: v?.p1 ?? 0, at: v ? v.doc * 1e5 + v.p1 : 0 }));
+    const wait = new Map(all(db2, "SELECT v.id, v.item, v.doc, v.p1, v.p2 FROM proto_vers v JOIN proto_docs d ON d.id = v.doc AND d.off = 0 WHERE v.state = 'draft' ORDER BY v.id").map((v) => [v.item, v]));
+    const items = all(db2, "SELECT * FROM proto_items WHERE off = 0").map((i) => ({ i, v: (i.live ? vers.get(i.live) : null) ?? wait.get(i.id) ?? null })).filter(({ i, v }) => v || built.has(i.key)).map(({ i, v }) => ({ id: i.id, ver: v?.id ?? 0, name: i.name, kind: i.kind, sec: i.sec, p1: v?.p1 ?? 0, at: v ? v.doc * 1e5 + v.p1 : 0 }));
     // Sections in the order of the book, protocols in page order inside a section, charts that came from a picture last.
     const first = /* @__PURE__ */ new Map(), pos = (x) => x.at || Infinity;
     for (const x of items) first.set(x.sec, Math.min(first.get(x.sec) ?? Infinity, pos(x)));
@@ -30976,11 +30979,12 @@ async function paPublic(res, path, url, db2) {
     return json(res, 200, { items: items.map(({ at, ...x }) => x) }, nc);
   }
   const item = get(db2, "SELECT * FROM proto_items WHERE id = ? AND off = 0", Number(url.searchParams.get("id")) || 0);
-  const v = item?.live ? paVer(get(db2, "SELECT * FROM proto_vers WHERE id = ? AND state = 'live'", item.live)) : null, chart = item && !v ? paCharts().find((c) => c.id === item.key) : null;
-  if (!v && !chart) throw new HttpErr(404, "That protocol isn't in use anymore. Go back to the list.");
+  const live = item?.live ? paVer(get(db2, "SELECT * FROM proto_vers WHERE id = ? AND state = 'live'", item.live)) : null;
+  const v = live ?? (item ? paVer(get(db2, "SELECT v.* FROM proto_vers v JOIN proto_docs d ON d.id = v.doc AND d.off = 0 WHERE v.item = ? AND v.state = 'draft' ORDER BY v.id DESC", item.id)) : null), chart = item && !v ? paCharts().find((c) => c.id === item.key) : null;
+  if (!v && !chart) throw new HttpErr(404, "That protocol isn't in the archive anymore. Go back to the list.");
   if (path === "/public/protocols/item") {
-    const b = v ? v.body : paFromChart(chart);
-    return json(res, 200, { id: item.id, ver: v?.id ?? 0, name: b.name || item.name, kind: item.kind, sec: item.sec, p1: v?.p1 ?? 0, p2: v?.p2 ?? 0, img: !v && !!chart.img, body: { steps: b.steps, boxes: b.boxes ?? [], notes: b.notes ?? [], meds: b.meds ?? [] } }, nc);
+    const wait = !!v && !live, b = wait ? { name: v.body.name, steps: [] } : v ? v.body : paFromChart(chart);
+    return json(res, 200, { id: item.id, ver: v?.id ?? 0, wait: wait && v.body.steps.length > 0, name: b.name || item.name, kind: item.kind, sec: item.sec, p1: v?.p1 ?? 0, p2: v?.p2 ?? 0, img: !v && !!chart.img, body: { steps: b.steps, boxes: b.boxes ?? [], notes: b.notes ?? [], meds: b.meds ?? [] } }, nc);
   }
   if (path === "/public/protocols/page") {
     if (!v) return ocChart(res, chart.img);
@@ -32291,6 +32295,11 @@ var RO_ROUTES = {
   "/ro/missing-persons": ["Missing person events: times, stand and who handled them only", (db2) => ({
     events: all(db2, "SELECT id, status, by, at, info, found_by, found_at, closed_by, closed_at FROM missing_events ORDER BY id DESC LIMIT 200").map((r) => ({ id: r.id, status: r.status, by: r.by, at: mpIso(r.at), stand: arTry(() => JSON.parse(r.info).stand, null) ?? null, foundBy: r.found_by, foundAt: mpIso(r.found_at), closedBy: r.closed_by, closedAt: mpIso(r.closed_at), updates: all(db2, "SELECT by, at, kind FROM missing_updates WHERE event = ? AND kind NOT LIKE 'photo%' ORDER BY id", r.id).map((u) => ({ by: u.by, at: mpIso(u.at), kind: u.kind })) }))
   })],
+  "/ro/protocols": ["Protocol archive: files and counts only, no protocol text", (db2) => {
+    if (!get(db2, "SELECT 1 AS x FROM sqlite_master WHERE name = 'proto_docs'")) return { files: [], live: 0, waiting: 0, retired: 0 };
+    const n = (sql) => get(db2, sql).n;
+    return { files: all(db2, "SELECT name, pages, state, at FROM proto_docs WHERE off = 0 ORDER BY id"), live: n("SELECT COUNT(*) AS n FROM proto_items WHERE off = 0 AND live IS NOT NULL AND live > 0"), waiting: n("SELECT COUNT(DISTINCT item) AS n FROM proto_vers WHERE state = 'draft'"), retired: n("SELECT COUNT(*) AS n FROM proto_items WHERE off = 1"), goLiveByItself: paCfg(db2).auto };
+  }],
   "/ro/push-rules": ["Alert rules", (db2) => ({ rules: roPick(pushRules(db2), [...Object.keys(PUSH_DEF), "svg"]) })]
 };
 function roRoute(req, res, path, url, method, opts, conn) {
