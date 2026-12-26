@@ -13102,5 +13102,43 @@ new MutationObserver(kick).observe(document.body,{childList:!0,subtree:!0,attrib
 addEventListener("hashchange",()=>{apply();kick()});apply();kick();
 })();
 </script>
+<!-- Protocols for guards (Joey 2026-12-26, option B): a book button beside the Admin button, top right of the guard viewer.
+     It opens oncall/book.html, which only reads, with the guard's own number and PIN. -->
+<style id="pbk-css">
+.pbk{position:absolute;z-index:36;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:8px;min-width:44px;height:44px;padding:0;border:0;border-radius:999px;background:#1d62a8;color:#fff;font:700 14px 'Public Sans',system-ui,sans-serif;white-space:nowrap;cursor:pointer;box-shadow:0 3px 10px rgba(10,40,80,.28);-webkit-tap-highlight-color:transparent}
+.pbk:hover{background:#174f89}.pbk:active{transform:scale(.96)}.pbk:focus-visible{outline:2px solid #0b2346;outline-offset:2px}
+.pbk svg{width:22px;height:22px;flex:none}
+@media (min-width:821px){.pbk{padding:0 16px 0 13px}}
+@media (max-width:820px){.pbk span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}}
+@media (max-width:420px){.bwx-on>.qa-back span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}}
+[data-gth]:not([data-gth~=water]) .pbk{box-shadow:0 0 0 2px #fff,0 3px 10px rgba(10,40,80,.28)}
+/* The weather pill slides left when it would touch the book; its open card stays centered. */
+.bwx{transform:translateX(calc(-50% + var(--pbk-dx,0px)))}.bwx .bwx-panel{transform:translateX(calc(-50% - var(--pbk-dx,0px)))}
+</style>
+<script>
+(()=>{
+const inner=()=>{for(const n of document.querySelectorAll(".ld.qa .ld-inner"))if(n.querySelector(':scope > a.qa-back[aria-label="Back to sign-in"]')&&n.querySelector(":scope > .qa-adm")&&!n.querySelector("#qa-pin-in"))return n;return null};
+function show(){if(document.querySelector(".oc-ov"))return;const from=document.activeElement,ov=document.createElement("div");ov.className="oc-ov";ov.setAttribute("role","dialog");ov.setAttribute("aria-modal","true");ov.setAttribute("aria-label","Protocols");
+  const fr=document.createElement("iframe");fr.title="Protocols";fr.src="/oncall/book.html";ov.append(fr);const of=document.documentElement.style.overflow;document.documentElement.style.overflow="hidden";
+  const shut=()=>{removeEventListener("message",hear);removeEventListener("hashchange",shut);ov.remove();document.documentElement.style.overflow=of;(from?.isConnected?from:document.querySelector(".pbk"))?.focus({preventScroll:true})};
+  const hear=ev=>{if(ev.origin===location.origin&&ev.source===fr.contentWindow&&ev.data?.book&&ev.data.do==="close")shut()};
+  addEventListener("message",hear);addEventListener("hashchange",shut);document.body.append(ov);fr.focus()}
+let raf=0;const put=(e,k,v)=>{if(e.style.getPropertyValue(k)!==v)e.style.setProperty(k,v)};
+function place(){raf=0;const n=inner();document.querySelectorAll(".pbk").forEach(b=>{if(b.parentElement!==n)b.remove()});if(!n)return;
+  let b=n.querySelector(":scope > .pbk");const adm=n.querySelector(":scope > .qa-adm");
+  if(!b){b=document.createElement("button");b.type="button";b.className="pbk";b.title="Protocols";b.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4.500A2.500 2.500 0 0 1 7.500 2H19v17H7.500A2.500 2.500 0 0 0 5 21.500z"/><path d="M5 21.500A2.500 2.500 0 0 0 7.500 22H19v-3"/><path d="M12 7v6M9 10h6"/></svg><span>Protocols</span>';b.addEventListener("click",show);adm.before(b)}
+  // Beside the Admin button in every theme and size, signed in or not.
+  const N=n.getBoundingClientRect(),A=adm.getBoundingClientRect();if(!A.width)return;
+  put(b,"right",Math.round(N.right-A.left+(innerWidth>820?10:6))+"px");put(b,"top",Math.round(A.top-N.top+(A.height-44)/2)+"px");
+  const w=n.querySelector(":scope > .bwx"),p=w?.querySelector(".bwx-pill");if(!p)return;
+  const P=p.getBoundingClientRect(),bk=n.querySelector(":scope > .qa-back").getBoundingClientRect(),lim=b.getBoundingClientRect().left,mid=N.left+N.width/2;
+  // Only the first row counts: on some phones Back sits on a line of its own under the pill.
+  const left=bk.bottom>P.top&&bk.top<P.bottom?bk.right:N.left;
+  put(w,"--pbk-dx",mid+P.width/2+12<=lim?"0px":Math.round(innerWidth>820?lim-12-P.width/2-mid:(left+lim)/2-mid)+"px")}
+const kick=()=>{if(!raf)raf=requestAnimationFrame(place)};
+new MutationObserver(kick).observe(document.body,{childList:true,subtree:true});new MutationObserver(kick).observe(document.documentElement,{attributes:true,attributeFilter:["data-gth"]});
+addEventListener("resize",kick);document.fonts?.ready.then(kick);kick();
+})();
+</script>
 </body>
 </html>

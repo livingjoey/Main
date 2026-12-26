@@ -30101,6 +30101,8 @@ function ocSeed(db2, who, now) {
 }
 var OC_FILES = { "": "text/html; charset=utf-8", "index.html": "text/html; charset=utf-8", "three.min.js": "text/javascript; charset=utf-8", "map.js": "text/javascript; charset=utf-8", "world.js": "text/javascript; charset=utf-8", "water.js": "text/javascript; charset=utf-8", "calls.js": "text/javascript; charset=utf-8", "made.js": "text/javascript; charset=utf-8", "maker.html": "text/html; charset=utf-8", "maker.css": "text/css; charset=utf-8", "maker.js": "text/javascript; charset=utf-8", "protocols.html": "text/html; charset=utf-8", "protocols.css": "text/css; charset=utf-8", "protocols.js": "text/javascript; charset=utf-8", "cab.js": "text/javascript; charset=utf-8", "helm.js": "text/javascript; charset=utf-8", "surf.js": "text/javascript; charset=utf-8", "game.js": "text/javascript; charset=utf-8", "command.html": "text/html; charset=utf-8", "command.js": "text/javascript; charset=utf-8", "comms.html": "text/html; charset=utf-8", "comms.js": "text/javascript; charset=utf-8", "chirp.wav": "audio/wav", "drills.js": "text/javascript; charset=utf-8", "radio.html": "text/html; charset=utf-8", "radio.css": "text/css; charset=utf-8", "radio.js": "text/javascript; charset=utf-8", "skills.html": "text/html; charset=utf-8", "skills.js": "text/javascript; charset=utf-8" };
 for (const n of ["asa-a", "asa-b", "back", "body-shirt", "body", "chest-shirt", "chest", "cpap-a", "cpap-b", "cpapneb-a", "cpapneb-b", "hand-bare-thumb", "hand-bare", "hand-glove-thumb", "hand-glove", "leg", "neb-a", "neb-b", "ribs-back", "ribs"]) OC_FILES[`skills/${n}.webp`] = "image/webp"; // body and hand pictures for skills.html
+OC_FILES["book.html"] = "text/html; charset=utf-8"; // the guards' protocol reader
+for (const n of ["pdf.min.mjs", "pdf.worker.min.mjs", "openjpeg_nowasm_fallback.js", "jbig2_nowasm_fallback.js"]) OC_FILES[`pdfjs/${n}`] = "text/javascript; charset=utf-8"; // draws its book pages
 OC_FILES["skills-intro.js"] = OC_FILES["skills.js"]; // the Level 1 lessons
 var ocSeen = /* @__PURE__ */ new Map();
 function ocFile(req, res, name) {
@@ -30957,6 +30959,38 @@ function paChartList(db2) {
   live.sort((a, b) => first.get(a.c.sec) - first.get(b.c.sec) || a.at - b.at);
   const got = new Set(live.map((x) => x.c.id));
   return [...paCharts().filter((c) => !got.has(c.id) && !by.get(c.id)?.off), ...live.map((x) => x.c)];
+}
+// The guards' side (Joey 2026-12-26): the book button in the guard viewer opens oncall/book.html, which only reads what is in use.
+// Drafts, retired protocols, files, versions and scenarios never leave the admin routes. Behind the guard's PIN like the schedule.
+async function paPublic(res, path, url, db2) {
+  paTable(db2);
+  const nc = { "cache-control": "no-store" };
+  if (path === "/public/protocols") {
+    const vers = new Map(all(db2, "SELECT id, doc, p1, p2 FROM proto_vers WHERE state = 'live'").map((v) => [v.id, v])), built = new Set(paCharts().map((c) => c.id));
+    const items = all(db2, "SELECT * FROM proto_items WHERE off = 0").map((i) => ({ i, v: i.live ? vers.get(i.live) : null })).filter(({ i, v }) => v || built.has(i.key)).map(({ i, v }) => ({ id: i.id, ver: v?.id ?? 0, name: i.name, kind: i.kind, sec: i.sec, p1: v?.p1 ?? 0, at: v ? v.doc * 1e5 + v.p1 : 0 }));
+    // Sections in the order of the book, protocols in page order inside a section, charts that came from a picture last.
+    const first = /* @__PURE__ */ new Map(), pos = (x) => x.at || Infinity;
+    for (const x of items) first.set(x.sec, Math.min(first.get(x.sec) ?? Infinity, pos(x)));
+    const cmp = (a, b) => a === b ? 0 : a - b;
+    items.sort((a, b) => cmp(first.get(a.sec), first.get(b.sec)) || a.sec.localeCompare(b.sec) || cmp(pos(a), pos(b)) || a.name.localeCompare(b.name));
+    return json(res, 200, { items: items.map(({ at, ...x }) => x) }, nc);
+  }
+  const item = get(db2, "SELECT * FROM proto_items WHERE id = ? AND off = 0", Number(url.searchParams.get("id")) || 0);
+  const v = item?.live ? paVer(get(db2, "SELECT * FROM proto_vers WHERE id = ? AND state = 'live'", item.live)) : null, chart = item && !v ? paCharts().find((c) => c.id === item.key) : null;
+  if (!v && !chart) throw new HttpErr(404, "That protocol isn't in use anymore. Go back to the list.");
+  if (path === "/public/protocols/item") {
+    const b = v ? v.body : paFromChart(chart);
+    return json(res, 200, { id: item.id, ver: v?.id ?? 0, name: b.name || item.name, kind: item.kind, sec: item.sec, p1: v?.p1 ?? 0, p2: v?.p2 ?? 0, img: !v && !!chart.img, body: { steps: b.steps, boxes: b.boxes ?? [], notes: b.notes ?? [], meds: b.meds ?? [] } }, nc);
+  }
+  if (path === "/public/protocols/page") {
+    if (!v) return ocChart(res, chart.img);
+    const d = get(db2, "SELECT * FROM proto_docs WHERE id = ?", v.doc);
+    if (!d) throw new HttpErr(404, "That page isn't in the archive anymore.");
+    const buf = await paSlice(await paDocPdf(db2, d), v.p1, v.p2);
+    res.writeHead(200, { "content-type": "application/pdf", "content-length": buf.length, "cache-control": "no-store", "x-content-type-options": "nosniff" });
+    return res.end(buf);
+  }
+  throw new HttpErr(404, "Not found.");
 }
 async function paRoute(res, path, url, db2, me, method, req) {
   paTable(db2);
@@ -32581,7 +32615,7 @@ function createHostedServer(db2, opts) {
         return json(res, 502, { error: "Conditions are unavailable right now." }, { "cache-control": "no-store" });
       }
     }
-    if ((path === "/public/schedule" || path === "/public/agency" || path === "/public/week" || path === "/public/training" || path === "/public/training/captain" || path === "/public/training/history" || path === "/public/training/medical" || path === "/public/watchtower/form" || path === "/public/watchtower/options" || path === "/public/watchtower/crew" || path === "/public/watchtower/last" || path === "/public/watchtower/fleet" || path === "/public/watchtower/me") && method === "GET" || path === "/public/pin" && method === "GET" || path.startsWith("/public/push/") && (method === "GET" || method === "POST") || (path === "/public/tor" || path === "/public/tor/new" || path === "/public/tor/cancel") && (method === "GET" || method === "POST") || path === "/public/gear" && method === "GET" || path === "/public/gear/sign" && method === "POST" || path === "/public/gtasks" && method === "GET" || /^\/public\/gtasks\/(seen|check|done)$/.test(path) && method === "POST" || (path === "/public/ltcheck" || path === "/public/ltcheck/staffing" || path === "/public/ltcheck/callon" || path === "/public/ltcheck/log" || path === "/public/ltcheck/report") && method === "GET" || /^\/public\/ltcheck\/(item|done)$/.test(path) && method === "POST" || (path === "/public/missing" || path === "/public/missing/photo") && method === "GET" || /^\/public\/missing\/(photo|report|update|found|reopen|close|remind|incident|incundo|incedit|logmark)$/.test(path) && method === "POST" || (path === "/public/training/log" || path === "/public/training/skill" || path === "/public/training/medical/quiz" || path === "/public/training/medical/game" || path === "/public/training/medical/signoff" || path === "/public/training/undo" || path === "/public/watchtower/send" || path === "/public/watchtower/dispute" || path === "/public/streak" || path === "/public/pin/setup") && method === "POST") {
+    if ((path === "/public/protocols" || path === "/public/protocols/item" || path === "/public/protocols/page" || path === "/public/schedule" || path === "/public/agency" || path === "/public/week" || path === "/public/training" || path === "/public/training/captain" || path === "/public/training/history" || path === "/public/training/medical" || path === "/public/watchtower/form" || path === "/public/watchtower/options" || path === "/public/watchtower/crew" || path === "/public/watchtower/last" || path === "/public/watchtower/fleet" || path === "/public/watchtower/me") && method === "GET" || path === "/public/pin" && method === "GET" || path.startsWith("/public/push/") && (method === "GET" || method === "POST") || (path === "/public/tor" || path === "/public/tor/new" || path === "/public/tor/cancel") && (method === "GET" || method === "POST") || path === "/public/gear" && method === "GET" || path === "/public/gear/sign" && method === "POST" || path === "/public/gtasks" && method === "GET" || /^\/public\/gtasks\/(seen|check|done)$/.test(path) && method === "POST" || (path === "/public/ltcheck" || path === "/public/ltcheck/staffing" || path === "/public/ltcheck/callon" || path === "/public/ltcheck/log" || path === "/public/ltcheck/report") && method === "GET" || /^\/public\/ltcheck\/(item|done)$/.test(path) && method === "POST" || (path === "/public/missing" || path === "/public/missing/photo") && method === "GET" || /^\/public\/missing\/(photo|report|update|found|reopen|close|remind|incident|incundo|incedit|logmark)$/.test(path) && method === "POST" || (path === "/public/training/log" || path === "/public/training/skill" || path === "/public/training/medical/quiz" || path === "/public/training/medical/game" || path === "/public/training/medical/signoff" || path === "/public/training/undo" || path === "/public/watchtower/send" || path === "/public/watchtower/dispute" || path === "/public/streak" || path === "/public/pin/setup") && method === "POST") {
       if (method === "POST" && req.headers["x-requested-with"] !== "bps") throw new HttpErr(403, "Request refused.");
       const ip = String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "").split(",").pop().trim();
       const now = Date.now();
@@ -32613,6 +32647,7 @@ function createHostedServer(db2, opts) {
         const b2 = await body(req);
         return json(res, 200, gpSetup(db2, normaliseId(String(b2.id ?? "").slice(0, 12)), b2.temp, b2.pin), { "cache-control": "no-store" });
       }
+      if (path === "/public/protocols" || path.startsWith("/public/protocols/")) return await paPublic(res, path, url, db2);
       if (path === "/public/streak") {
         return json(res, 200, skPublic(db2, normaliseId(String(req.headers["x-guard-id"] ?? "").slice(0, 12))), { "cache-control": "no-store" });
       }
