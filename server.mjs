@@ -30487,12 +30487,15 @@ async function paLib() {
   }
   return paPdfLib;
 }
+var paLinksOf = /* @__PURE__ */ new WeakMap();
 async function paOpen(buf) {
   const { PDFDocument, PDFName } = await paLib();
   try {
     const src = await PDFDocument.load(buf, { password: "", updateMetadata: false });   // "" opens a PDF that is only locked against editing
     // Links and tags on a page point at other pages, so cutting out one page would carry most of the book with it
     // (7 MB for one page of a 10 MB book). They go from this copy in memory; what the page shows stays as it is.
+    // paBookMap still reads the links, so they are kept aside.
+    paLinksOf.set(src, src.getPages().map((p) => { try { return p.node.lookup(PDFName.of("Annots")); } catch { return null; } }));
     for (const p of src.getPages()) for (const k of ["Annots", "B", "StructParents", "Metadata", "PieceInfo", "Thumb"]) p.node.delete(PDFName.of(k));
     return src;
   } catch (e) {
@@ -30985,6 +30988,33 @@ var aclsWhy = (it, bad) => it.game === "mega" ? ACLS.blocked(it.mega, bad) : bad
 // protocol in the archive is there (Joey 2026-12-26: "not just the 10 i uploaded individually"), also one still waiting for an admin's OK:
 // guards get its book page, which is the PDF itself, and the text read from the page only once it is live. A waiting change to a live
 // protocol stays with the admins. Retired protocols, files and scenarios never leave the admin routes. Behind the guard's PIN.
+// What the reader needs to lay the book out: every page's size, and the tappable spots inside the PDF that go to another page (its index
+// pages are made of them) as [page, goes to, left, top, width, height], the last four in thousandths of the page.
+var paBookSeen = null;
+async function paBookMap(db2, d) {
+  if (paBookSeen?.sha === d.sha) return paBookSeen;
+  const src = await paDocPdf(db2, d), { PDFName, PDFArray, PDFDict, PDFRef, PDFNumber } = await paLib(), N = (s) => PDFName.of(s), pages = src.getPages(), at = new Map(pages.map((p, i) => [p.ref.toString(), i + 1])), links = [];
+  const sizes = pages.map((p, i) => {
+    const b = p.getCropBox(), turn = (p.getRotation().angle % 360 + 360) % 360;
+    try {
+      const list = paLinksOf.get(src)?.[i];
+      for (let k = 0; list instanceof PDFArray && k < list.size(); k++) {
+        const x = list.lookup(k);
+        if (!(x instanceof PDFDict) || x.lookup(N("Subtype")) !== N("Link")) continue;
+        const a = x.lookup(N("A")), dest = a instanceof PDFDict ? a.lookup(N("S")) === N("GoTo") ? a.lookup(N("D")) : null : x.lookup(N("Dest")), q = x.lookup(N("Rect"));
+        const ref = dest instanceof PDFArray && dest.size() ? dest.get(0) : null, to = ref instanceof PDFRef ? at.get(ref.toString()) : ref instanceof PDFNumber ? ref.asNumber() + 1 : 0;
+        if (!to || !pages[to - 1] || !(q instanceof PDFArray) || q.size() < 4) continue;
+        const v = [0, 1, 2, 3].map((n) => q.lookup(n, PDFNumber).asNumber());
+        // From the PDF's bottom left corner to the page as it is shown.
+        let l = (Math.min(v[0], v[2]) - b.x) / b.width, r = (Math.max(v[0], v[2]) - b.x) / b.width, t = 1 - (Math.max(v[1], v[3]) - b.y) / b.height, m = 1 - (Math.min(v[1], v[3]) - b.y) / b.height;
+        if (turn === 90) [l, r, t, m] = [1 - m, 1 - t, l, r]; else if (turn === 180) [l, r, t, m] = [1 - r, 1 - l, 1 - m, 1 - t]; else if (turn === 270) [l, r, t, m] = [t, m, 1 - r, 1 - l];
+        links.push([i + 1, to, ...[l, t, r - l, m - t].map((n) => Math.round(n * 1e3))]);
+      }
+    } catch (e) { console.warn("[protocols] links on page", i + 1, e.message); }
+    return (turn % 180 ? [b.height, b.width] : [b.width, b.height]).map(Math.round);
+  });
+  return paBookSeen = { sha: d.sha, sizes, links };
+}
 async function paPublic(res, path, url, db2) {
   paTable(db2);
   const nc = { "cache-control": "no-store" };
@@ -30998,6 +31028,20 @@ async function paPublic(res, path, url, db2) {
     const cmp = (a, b) => a === b ? 0 : a - b;
     items.sort((a, b) => cmp(first.get(a.sec), first.get(b.sec)) || a.sec.localeCompare(b.sec) || cmp(pos(a), pos(b)) || a.name.localeCompare(b.name));
     return json(res, 200, { items: items.map(({ at, ...x }) => x) }, nc);
+  }
+  // The book itself is what guards see first (Joey 2026-12-26: "should just link to the PDF first"). It goes out a few pages at a time, so
+  // it opens fast on a weak signal. paBookMap says how to lay it out.
+  if (path === "/public/protocols/book") {
+    const q = url.searchParams, docs = all(db2, "SELECT * FROM proto_docs WHERE off = 0 ORDER BY id DESC"), most = Math.max(0, ...docs.map((d) => d.pages));
+    // The newest big one is the book; a short PDF added later is an update to it.
+    const d = q.get("doc") ? docs.find((x) => x.id === Number(q.get("doc"))) : docs.find((x) => x.pages * 2 >= most);
+    if (!d) { if (q.get("doc")) throw new HttpErr(404, "That PDF isn't in the archive anymore. Close this and open Protocols again."); return json(res, 200, { docs: [], doc: 0, sizes: [] }, nc); }
+    const from = Math.round(Number(q.get("from"))) || 0, to = Math.round(Number(q.get("to"))) || from;
+    if (!from) { const { sizes, links } = await paBookMap(db2, d); return json(res, 200, { docs: docs.map((x) => ({ id: x.id, name: x.name.replace(/\.pdf$/i, "") })), doc: d.id, sizes, links }, nc); }
+    if (from < 1 || to < from || to > d.pages || to - from >= 8) throw new HttpErr(400, "Those pages aren't in that PDF.");
+    const buf = await paSlice(await paDocPdf(db2, d), from, to);
+    res.writeHead(200, { "content-type": "application/pdf", "content-length": buf.length, "cache-control": "no-store", "x-content-type-options": "nosniff" });
+    return res.end(buf);
   }
   const item = get(db2, "SELECT * FROM proto_items WHERE id = ? AND off = 0", Number(url.searchParams.get("id")) || 0);
   const live = item?.live ? paVer(get(db2, "SELECT * FROM proto_vers WHERE id = ? AND state = 'live'", item.live)) : null;
@@ -32672,7 +32716,7 @@ function createHostedServer(db2, opts) {
         return json(res, 502, { error: "Conditions are unavailable right now." }, { "cache-control": "no-store" });
       }
     }
-    if ((path === "/public/protocols" || path === "/public/protocols/item" || path === "/public/protocols/page" || path === "/public/schedule" || path === "/public/agency" || path === "/public/week" || path === "/public/training" || path === "/public/training/captain" || path === "/public/training/history" || path === "/public/training/medical" || path === "/public/watchtower/form" || path === "/public/watchtower/options" || path === "/public/watchtower/crew" || path === "/public/watchtower/last" || path === "/public/watchtower/fleet" || path === "/public/watchtower/me") && method === "GET" || path === "/public/pin" && method === "GET" || path.startsWith("/public/push/") && (method === "GET" || method === "POST") || (path === "/public/tor" || path === "/public/tor/new" || path === "/public/tor/cancel") && (method === "GET" || method === "POST") || path === "/public/gear" && method === "GET" || path === "/public/gear/sign" && method === "POST" || path === "/public/gtasks" && method === "GET" || /^\/public\/gtasks\/(seen|check|done)$/.test(path) && method === "POST" || (path === "/public/ltcheck" || path === "/public/ltcheck/staffing" || path === "/public/ltcheck/callon" || path === "/public/ltcheck/log" || path === "/public/ltcheck/report") && method === "GET" || /^\/public\/ltcheck\/(item|done)$/.test(path) && method === "POST" || (path === "/public/missing" || path === "/public/missing/photo") && method === "GET" || /^\/public\/missing\/(photo|report|update|found|reopen|close|remind|incident|incundo|incedit|logmark)$/.test(path) && method === "POST" || (path === "/public/training/log" || path === "/public/training/skill" || path === "/public/training/medical/quiz" || path === "/public/training/medical/game" || path === "/public/training/medical/acls" || path === "/public/training/medical/signoff" || path === "/public/training/undo" || path === "/public/watchtower/send" || path === "/public/watchtower/dispute" || path === "/public/streak" || path === "/public/pin/setup") && method === "POST") {
+    if ((path === "/public/protocols" || path === "/public/protocols/item" || path === "/public/protocols/page" || path === "/public/protocols/book" || path === "/public/schedule" || path === "/public/agency" || path === "/public/week" || path === "/public/training" || path === "/public/training/captain" || path === "/public/training/history" || path === "/public/training/medical" || path === "/public/watchtower/form" || path === "/public/watchtower/options" || path === "/public/watchtower/crew" || path === "/public/watchtower/last" || path === "/public/watchtower/fleet" || path === "/public/watchtower/me") && method === "GET" || path === "/public/pin" && method === "GET" || path.startsWith("/public/push/") && (method === "GET" || method === "POST") || (path === "/public/tor" || path === "/public/tor/new" || path === "/public/tor/cancel") && (method === "GET" || method === "POST") || path === "/public/gear" && method === "GET" || path === "/public/gear/sign" && method === "POST" || path === "/public/gtasks" && method === "GET" || /^\/public\/gtasks\/(seen|check|done)$/.test(path) && method === "POST" || (path === "/public/ltcheck" || path === "/public/ltcheck/staffing" || path === "/public/ltcheck/callon" || path === "/public/ltcheck/log" || path === "/public/ltcheck/report") && method === "GET" || /^\/public\/ltcheck\/(item|done)$/.test(path) && method === "POST" || (path === "/public/missing" || path === "/public/missing/photo") && method === "GET" || /^\/public\/missing\/(photo|report|update|found|reopen|close|remind|incident|incundo|incedit|logmark)$/.test(path) && method === "POST" || (path === "/public/training/log" || path === "/public/training/skill" || path === "/public/training/medical/quiz" || path === "/public/training/medical/game" || path === "/public/training/medical/acls" || path === "/public/training/medical/signoff" || path === "/public/training/undo" || path === "/public/watchtower/send" || path === "/public/watchtower/dispute" || path === "/public/streak" || path === "/public/pin/setup") && method === "POST") {
       if (method === "POST" && req.headers["x-requested-with"] !== "bps") throw new HttpErr(403, "Request refused.");
       const ip = String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "").split(",").pop().trim();
       const now = Date.now();
