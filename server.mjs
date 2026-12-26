@@ -30104,7 +30104,7 @@ function ocSeed(db2, who, now) {
   if (!add.length) return;
   for (const g of add) run(db2, "INSERT INTO medtrain_items (kind, sub, name, body, updated_by, updated_at) VALUES ('scenario', ?, ?, ?, ?, ?)", ocSub(db2, OC_CALLS[g].sub), OC_CALLS[g].name, JSON.stringify({ scene: OC_CALLS[g].scene, steps: OC_CALLS[g].steps, game: g, ...OC_CALLS[g].both ? { both: true } : {} }), who, now);
 }
-var OC_FILES = { "": "text/html; charset=utf-8", "index.html": "text/html; charset=utf-8", "three.min.js": "text/javascript; charset=utf-8", "map.js": "text/javascript; charset=utf-8", "world.js": "text/javascript; charset=utf-8", "water.js": "text/javascript; charset=utf-8", "calls.js": "text/javascript; charset=utf-8", "made.js": "text/javascript; charset=utf-8", "maker.html": "text/html; charset=utf-8", "maker.css": "text/css; charset=utf-8", "maker.js": "text/javascript; charset=utf-8", "protocols.html": "text/html; charset=utf-8", "protocols.css": "text/css; charset=utf-8", "protocols.js": "text/javascript; charset=utf-8", "cab.js": "text/javascript; charset=utf-8", "helm.js": "text/javascript; charset=utf-8", "surf.js": "text/javascript; charset=utf-8", "game.js": "text/javascript; charset=utf-8", "command.html": "text/html; charset=utf-8", "command.js": "text/javascript; charset=utf-8", "comms.html": "text/html; charset=utf-8", "comms.js": "text/javascript; charset=utf-8", "chirp.wav": "audio/wav", "drills.js": "text/javascript; charset=utf-8", "radio.html": "text/html; charset=utf-8", "radio.css": "text/css; charset=utf-8", "radio.js": "text/javascript; charset=utf-8", "skills.html": "text/html; charset=utf-8", "skills.js": "text/javascript; charset=utf-8" };
+var OC_FILES = { "": "text/html; charset=utf-8", "index.html": "text/html; charset=utf-8", "three.min.js": "text/javascript; charset=utf-8", "map.js": "text/javascript; charset=utf-8", "world.js": "text/javascript; charset=utf-8", "water.js": "text/javascript; charset=utf-8", "calls.js": "text/javascript; charset=utf-8", "made.js": "text/javascript; charset=utf-8", "homes.js": "text/javascript; charset=utf-8", "maker.html": "text/html; charset=utf-8", "maker.css": "text/css; charset=utf-8", "maker.js": "text/javascript; charset=utf-8", "protocols.html": "text/html; charset=utf-8", "protocols.css": "text/css; charset=utf-8", "protocols.js": "text/javascript; charset=utf-8", "cab.js": "text/javascript; charset=utf-8", "helm.js": "text/javascript; charset=utf-8", "surf.js": "text/javascript; charset=utf-8", "game.js": "text/javascript; charset=utf-8", "command.html": "text/html; charset=utf-8", "command.js": "text/javascript; charset=utf-8", "comms.html": "text/html; charset=utf-8", "comms.js": "text/javascript; charset=utf-8", "chirp.wav": "audio/wav", "drills.js": "text/javascript; charset=utf-8", "radio.html": "text/html; charset=utf-8", "radio.css": "text/css; charset=utf-8", "radio.js": "text/javascript; charset=utf-8", "skills.html": "text/html; charset=utf-8", "skills.js": "text/javascript; charset=utf-8" };
 for (const n of ["asa-a", "asa-b", "back", "body-shirt", "body", "chest-shirt", "chest", "cpap-a", "cpap-b", "cpapneb-a", "cpapneb-b", "hand-bare-thumb", "hand-bare", "hand-glove-thumb", "hand-glove", "leg", "neb-a", "neb-b", "ribs-back", "ribs"]) OC_FILES[`skills/${n}.webp`] = "image/webp"; // body and hand pictures for skills.html
 OC_FILES["book.html"] = "text/html; charset=utf-8"; // the guards' protocol reader
 for (const n of ["pdf.min.mjs", "pdf.worker.min.mjs", "openjpeg_nowasm_fallback.js", "jbig2_nowasm_fallback.js"]) OC_FILES[`pdfjs/${n}`] = "text/javascript; charset=utf-8"; // draws its book pages
@@ -30138,6 +30138,10 @@ var OCM = {
 };
 // What a treatment or a question can hold: a whole line of a protocol (480 in the archive), so a line that is added to a call is never cut short.
 var OC_LINE = 480;
+function ocHome(h) {
+  const n = (v, lo, hi) => { const q = Math.round(Number(v)); return v != null && Number.isFinite(q) && q >= lo && q <= hi ? q : null; }, num = n(h?.num, 1, 99999), street = mtrTxt(h?.street, 60), x = n(h?.x, -20000, 20000), z = n(h?.z, -20000, 20000);
+  return num && street && x != null && z != null ? { num, street, x, z } : null;
+}
 function ocCall(c) {
   if (!c || typeof c !== "object" || Array.isArray(c)) throw new HttpErr(400, "That call couldn't be read.");
   const t = (v, n = 200) => mtrTxt(v, n), num = (v, lo, hi, d) => { const n = Math.round(Number(v)); return v !== "" && v != null && Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; }, pick = (v, l, d) => l.includes(v) ? v : d, some = (v, l) => l.filter((x) => Array.isArray(v) && v.includes(x));
@@ -30162,7 +30166,9 @@ function ocCall(c) {
   const flow = steps(c.flow, 0), sevs = some(c.sevs, OCM.sevs);
   if ((Array.isArray(c.fails) ? c.fails : []).length > 40) throw new HttpErr(400, "Up to 40 critical failure rules in one call.");
   return {
-    swimmers: pick(c.swimmers, OCM.busy, "some"), crowd: pick(c.crowd, OCM.busy, "some"), time: pick(c.time, OCM.times, "day"), surf: num(c.surf, 1, 5, 1),
+    swimmers: pick(c.swimmers, OCM.busy, "some"), crowd: pick(c.crowd, OCM.busy, "some"), time: pick(c.time, OCM.times, "day"), surf: num(c.surf, 1, 5, 1), traffic: num(c.traffic, 1, 3, 1),
+    // at a stand, or at a house: its number, street and spot on the map (oncall/homes.js finds it again)
+    at: pick(c.at, ["stand", "home"], "stand"), home: ocHome(c.home),
     sevs, vary: Object.fromEntries(OCM.sevs.map((k) => [k, vary(c.vary?.[k])])),
     level: pick(c.level, ["Easy", "Medium", "Hard"], "Medium"), unit: pick(c.unit, ["truck", "utv"], "truck"), stand: num(c.stand, 1, 11, 8), complaint: t(c.complaint), tone: t(c.tone, 400), update: t(c.update, 300), hazards: t(c.hazards, 300),
     need, fine: some(c.fine, OCM.units).filter((u) => !need.includes(u)), bags: some(c.bags, OCM.bags).slice(0, 3), als: some(c.als, OCM.als), fit: { npa: fit(c.fit?.npa, 14, 36, 28, 32), opa: fit(c.fit?.opa, 6, 12, 10, 10) },
@@ -30187,14 +30193,15 @@ function ocGaps(c) {
     const v = c.vary[k], has = (x, f) => v?.[x]?.[f] || c[x][f];
     return [!(v?.impression || c.impression), !(v?.arrive || c.arrive), ["Pulse", "Breathing", "BP", "Oxygen"].some((f) => !has("vit", f)), !ocBlocks(c.flow, true, k).some((b) => b.k === "treat"), c.facts.some((f, i2) => !(v?.facts[i2] || f))];
   });
-  return [!c.complaint, !c.update, !c.age, !c.weight, ...each2, ...treat.map((b) => !b.t), ...all2.filter((b) => b.k === "ask").map((b) => !b.q || !b.clueY && b.ans !== "no" || !b.clueN && b.ans !== "yes"),
+  return [c.at === "home" && !c.home, !c.complaint, !c.update, !c.age, !c.weight, ...each2, ...treat.map((b) => !b.t), ...all2.filter((b) => b.k === "ask").map((b) => !b.q || !b.clueY && b.ans !== "no" || !b.clueN && b.ans !== "yes"),
     ...c.sevs.length ? all2.map((b) => b.sev && !b.sev.some((k) => c.sevs.includes(k))) : [], ...c.fails.map((f) => !f.t || f.k !== "do" && !known.has(f.a) || f.k === "order" && !known.has(f.b))].filter(Boolean).length;
 }
 var OC_STEPS = ["Answer ECC and ask for EMS on the way", "Drive safely with lights and siren", "Assess, treat, and check again when the patient changes", "Give EMS a clear report"];
+var ocPlace = (c) => c.at !== "home" ? `${ocBeach(c.stand)}, Stand ${c.stand}` : c.home ? `${c.home.num} ${c.home.street}` : "A house";
 var ocBeach = (n) => n === 1 ? "Manatee Beach" : n < 5 ? "Cortez Beach" : "Coquina Beach";
 function ocMade(call) {
   const sex = call.age < 18 ? call.sex === "Man" ? "Boy" : "Girl" : call.sex;
-  return { scene: `${ocBeach(call.stand)}, Stand ${call.stand}. ${sex}, ${call.age}${call.complaint ? `, ${call.complaint}` : ""}.`, steps: OC_STEPS, game: "made", gaps: ocGaps(call), both: ocBlocks(call.flow).some((b) => b.lv), call };
+  return { scene: `${ocPlace(call)}. ${sex}, ${call.age}${call.complaint ? `, ${call.complaint}` : ""}.`, steps: OC_STEPS, game: "made", gaps: ocGaps(call), both: ocBlocks(call.flow).some((b) => b.lv), call };
 }
 var OC_CHARTS = /^\/store\/medtrain\/charts(?:\/([a-z0-9-]{1,60}\.png))?$/;
 function ocChart(res, name) {
