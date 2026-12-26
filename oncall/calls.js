@@ -1,6 +1,7 @@
 // The calls. Everything a guard says, hears, checks and is graded on lives here, so a new call is a new entry, not new code.
 // Radio wording, limits and medical steps are samples until Beach Patrol replaces them with its own protocols.
 // A call can set the time of day with time: 'morning', 'day' (midday, the default), 'golden' (golden hour), 'dusk' or 'night'. The light, the water, the sky and the truck's clock follow it.
+// Dispatch is heard while you drive and never answered (Joey, Dec 25): "tone" is the call, "copy" the read back, "ack" the time out, "update" what ECC adds on the way.
 const UNITS = {
   ems: { name: 'EMS (Alpha 11)', short: 'Alpha 11', kind: 'ems', eta: 85 }, fire: { name: 'West Manatee Fire', short: 'West Manatee', kind: 'fire', eta: 70 },
   sq: { name: 'Squad 11', short: 'Squad 11', kind: 'sq', eta: 60 }, mso: { name: 'Sheriff (MSO)', short: 'MSO', kind: 'law', eta: 65 }, marine: { name: 'MSO Marine', short: 'MSO Marine', eta: 95 } };
@@ -27,6 +28,8 @@ const KIDS = 'That size is for a child. This patient is an adult.', KITSAY = { t
 const FIRSTBP = [['Manual cuff and stethoscope', 1, 'You hear it start and stop. A reading you can trust.'], ['Manual cuff, just feel for the pulse', 0, 'That only gives you the top number. You do it again with the stethoscope.'], ['Wait for an automatic cuff', 0, 'There is none in the kit. You take it by hand with the stethoscope.']];
 // When BLS upgrades to ALS, from Joey's BLS Upgrade Decision Tree of Dec 25. Each call names the ones its patient meets in "als": must be picked, and also fine to pick.
 const ALS = { pulse: ['No pulse'], bleed: ['Major bleeding'], air: ['Airway not open, or at risk'], resp: ['Not breathing well enough'], hr: ['Heart rate', 'Stays under 50 or over 130'], rr: ['Breathing rate', '8 or less, or 30 or more'], o2: ['Oxygen level', 'Under 94% while on oxygen'], bp: ['Blood pressure', 'Top under 90 or over 220, bottom over 115'], gcs: ['Less alert than normal for them'], pain: ['Severe pain, over 6', 'With changes like a fast pulse'], chest: ['Chest pain that looks cardiac'], alert: ['Stroke, STEMI, trauma or sepsis alert'] };
+// Looking for hazards. On arrival each thing to look at is marked in the scene: [its name, what you see there]. At the patient's side "Look for hazards" says it all at once.
+const hazards = (...look) => ({ id: 'safe', tab: 0, t: 'Look for hazards', s: 1.5, look, all: 'The scene is safe.', r: look.map(q => q[1]).join(' ') });
 const SIZE = [
   { id: 'ppe', tab: 0, t: 'Put on gloves and eye protection', s: 1, r: 'Gloves and eye protection on.' },
   { id: 'npt', tab: 0, t: 'How many patients?', s: 1, r: 'One patient.' }];
@@ -43,13 +46,13 @@ const CALLS = {
     name: 'Man out of the water', place: 'Coquina Beach, Stand 8', blurb: 'Not breathing. Red lights, one careless walker and soft sand on the way.', level: 'Hard', clock: 851,
     start: curb(143, 659, true, 'Cortez Beach'), spot: { ...lot(8, 7, 10), r: 7 }, pt: lot(8, -17, 12),
     tone: 'Squad 4, respond to Coquina Beach, Stand 8. Caller reports a man pulled from the water, not breathing.',
-    reply: [['Squad 4 copies. Coquina Beach, Stand 8, man out of the water, not breathing. Responding from Cortez Beach.', 2], ['Squad 4 en route.', 1], ['Squad 4 copies. Cortez Beach, Stand 4, responding.', 0]],
-    ack: 'Squad 4, copy. Time out fourteen twelve.', fix: 'Squad 4, negative. Coquina Beach, Stand 8. Eight.',
-    update: 'Squad 4, update. Stand 8 has him on the sand now, no CPR yet. What do you need?', need: ['ems'], fine: ['fire', 'sq', 'mso'],
+    copy: 'Squad 4 copies. Coquina Beach, Stand 8, man out of the water, not breathing. Responding from Cortez Beach.',
+    ack: 'Squad 4, copy. Time out fourteen twelve.',
+    update: 'Squad 4, update. Stand 8 has him on the sand now, no CPR yet.', need: ['ems'], fine: ['fire', 'sq', 'mso'],
     bags: ['air', 'aed'], arrive: "Stand 8 guard: He's not breathing. I just got him up the beach!",
     who: { shirt: '#1f7fbf', lying: true }, title: 'Man, about 50, lying on the sand',
     acts: [
-      { id: 'safe', tab: 0, t: 'Look for hazards', s: 1.5, r: 'Dry sand, no waves reaching you. The crowd is standing back.' }, ...SIZE,
+      hazards(['Water', 'Dry sand, no waves reaching you.'], ['Crowd', 'The crowd is standing back.']), ...SIZE,
       { id: 'dive', tab: 0, t: 'Did he dive or hit his head?', s: 1.5, r: 'His wife says no. He was swimming, then went under.' },
       { id: 'avpu', tab: 1, t: 'Tap and shout', s: 1.5, r: 'No response at all.' },
       { id: 'abc', tab: 1, t: 'Open airway, check breathing and pulse', s: 3, r: 'Not breathing. No pulse.', r2: 'Pulse is back, 88. He is taking slow breaths. The pads stay on.', set: { Breathing: 'None', Pulse: 'None' }, set2: { Breathing: '8, slow', Pulse: '88' } },
@@ -76,13 +79,13 @@ const CALLS = {
     name: 'Chest pain at the cafe', place: 'Manatee Beach, Stand 1', blurb: 'Starts in the driver\u2019s seat. Awake and scared: ask the right questions and watch for two traps.', level: 'Medium', cab: true, clock: 500, time: 'morning',
     start: curb(-530, -1600, false, 'Gulf Drive, by 27th Street'), spot: { ...lot(1, 24, -34), r: 8 }, pt: lot(1, 12, -22),
     tone: 'Squad 4, respond to Manatee Beach, near Stand 1. Woman, sixty two, chest pain, awake and breathing.',
-    reply: [['Squad 4 copies. Manatee Beach near Stand 1, 62 year old woman, chest pain. Responding from 27th Street.', 2], ['Squad 4 copies the call.', 1], ['Squad 4 copies. Cortez Beach, Stand 1, chest pain, responding.', 0]],
-    ack: 'Squad 4, copy. Time out fifteen forty.', fix: 'Squad 4, negative. Manatee Beach, near Stand 1.',
-    update: 'Squad 4, update. Caller says she is sweating and short of breath. What do you need?', need: ['ems'], fine: ['fire'],
+    copy: 'Squad 4 copies. Manatee Beach near Stand 1, 62 year old woman, chest pain. Responding from 27th Street.',
+    ack: 'Squad 4, copy. Time out fifteen forty.',
+    update: 'Squad 4, update. Caller says she is sweating and short of breath.', need: ['ems'], fine: ['fire'],
     bags: ['air', 'aed'], arrive: 'Patient: It feels like someone is sitting on my chest.',
     who: { shirt: '#f07fa0', lying: false }, title: 'Woman, 62, sitting in the shade',
     acts: [
-      { id: 'safe', tab: 0, t: 'Look for hazards', s: 1.5, r: 'Shaded, flat, people giving her room. It is safe.' }, ...SIZE,
+      hazards(['Ground', 'Shaded and flat.'], ['Crowd', 'People are giving her room.']), ...SIZE,
       { id: 'avpu', tab: 1, t: 'Talk to her, is she alert?', s: 1.5, r: 'Alert. She knows her name, the day and where she is.' },
       { id: 'abc', tab: 1, t: 'Airway, breathing, pulse and skin', s: 3, r: 'Airway clear. Breathing fast, 24. Pulse 104. Skin pale and sweaty.', set: { Breathing: '24', Pulse: '104' } },
       { id: 'bp', tab: 1, t: 'Blood pressure and oxygen level', bag: 'aed', s: 4, r: 'BP 92 over 58. Oxygen 88 percent on room air.', set: { BP: '92/58', Oxygen: '88%' } },
@@ -108,18 +111,18 @@ const CALLS = {
     name: 'Kayak over in the Gulf', place: 'One mile off Coquina Beach', blurb: 'Take the jet ski out past the swimmers, find him, bring him in.', level: 'Hard', water: true, unit: 'Ski 4', time: 'golden',
     start: { ...W.surf(8, 7, 26), h: Math.atan2(...W.stands[7].out), at: 'Coquina Beach, Stand 8' }, spot: { ...W.beach(8, 1690, 260), r: 11 }, land: { ...W.surf(8, 5, 10), r: 9 }, pt: W.surf(8, -10, 10),
     tone: 'Ski 4, respond one mile west of Coquina Beach, Stand 8. Overturned kayak, one man in the water, holding on.',
-    reply: [['Ski 4 copies. One mile west of Coquina Stand 8, overturned kayak, one man in the water. Responding.', 2], ['Ski 4 going out.', 1], ['Ski 4 copies. One mile west of Cortez Stand 4, responding.', 0]],
-    ack: 'Ski 4, copy. Time out thirteen twenty.', fix: 'Ski 4, negative. One mile west of Coquina Beach, Stand 8.',
-    update: 'Ski 4, update. Caller on a boat says he let go of the kayak and went under once. He is tired and coughing. What do you need?', need: ['ems'], fine: ['marine', 'sq', 'fire'],
+    copy: 'Ski 4 copies. One mile west of Coquina Stand 8, overturned kayak, one man in the water. Responding.',
+    ack: 'Ski 4, copy. Time out thirteen twenty.',
+    update: 'Ski 4, update. Caller on a boat says he let go of the kayak and went under once. He is tired and coughing.', need: ['ems'], fine: ['marine', 'sq', 'fire'],
     pickup: [
       { t: 'How do you come in?', ok: 'Came in slowly and stopped short of him', no: 'Came in badly on a person in the water', why: 'Come in slowly, keep him on the side you can see, and have the engine off before he can reach the ski.', pts: 20, crit: 1, a: [['Slow down early, engine off beside him', 1, 'He grabs the sled handle.'], ['Fast, then turn hard next to him', 0, 'Your wake goes over his head.'], ['Come straight at him, engine running', 0, 'He has to push off the front of the ski.']] },
       { t: 'What first?', ok: 'Gave him something that floats first', no: 'Did not give him something that floats first', why: 'He is worn out. Give him a rescue tube or life jacket before anything else.', pts: 12, a: [['Pass him the rescue tube', 1, 'He holds the tube and catches his breath.'], ['Ask him to climb on by himself', 0, 'He slips off, too tired to climb.'], ['Go and get the kayak', 0, 'He drifts away from you. The kayak can wait.']] },
       { t: 'How does he ride in?', ok: 'Brought him in on the sled, face up, held on', no: 'Moved him in an unsafe way', why: 'On the sled you can see his face and he cannot fall off.', pts: 15, a: [['On the sled, face up, holding the handles', 1, 'He is on the sled. You can see his face.'], ['Towed behind on a rope', 0, 'He swallows more water. You stop and put him on the sled.'], ['Sitting behind you, no life jacket', 0, 'He nearly slides off. You stop and put him on the sled.']] }],
-    aboard: 'Patient: I swallowed a lot of water. I just could not hold on.', back2: 'Coquina Beach, Stand 8', landed: 'Ski 4 is back on the beach at Coquina Stand 8 with one patient, awake and coughing.',
+    aboard: 'Patient: I swallowed a lot of water. I just could not hold on.', back2: 'Coquina Beach, Stand 8', landed: ['Ski 4 is back on the beach at Coquina Stand 8', 'awake and coughing'], // said once you are back: where you are, then how the patient is
     bags: ['air', 'aed'], arrive: 'Stand 8 guard: I have your kits. He looks pale.',
     who: { shirt: '#ff8a3c', lying: false }, title: 'Man, about 35, coughing',
     acts: [
-      { id: 'safe', tab: 0, t: 'Look for hazards', s: 1.5, r: 'He is up on dry sand, away from the waves. The crowd is standing back.' }, ...SIZE,
+      hazards(['Water', 'He is up on dry sand, away from the waves.'], ['Crowd', 'The crowd is standing back.']), ...SIZE,
       { id: 'dive', tab: 0, t: 'Did he hit his head?', s: 1.5, r: '"No. A wave rolled me over and I could not get back in."' },
       { id: 'avpu', tab: 1, t: 'Talk to him, is he alert?', s: 1.5, r: 'Alert but worn out. He knows his name and the day.' },
       { id: 'abc', tab: 1, t: 'Airway, breathing, pulse and skin', s: 3, r: 'Airway open. Breathing 26, wet cough. Pulse 112. Skin cool and pale.', set: { Breathing: '26, wet', Pulse: '112' } },
@@ -145,13 +148,13 @@ const CALLS = {
   atv: {
     name: 'UTV beach call', place: 'Pick your tower', blurb: 'Start at any stand, patrol the sand in the UTV, then drive to a sting that turns serious.', level: 'Medium', atv: true, unit: 'UTV 4',
     tone: 'UTV 4, respond to {P}. Woman stung by a stingray, foot injury, awake.',
-    reply: [['UTV 4 copies. {P}, woman with a stingray sting, awake. Responding on the sand.', 2], ['UTV 4 on the way.', 1], ['UTV 4 copies. Jellyfish sting at the Rod and Reel Pier, responding.', 0]],
-    ack: 'UTV 4, copy. Time out fifteen ten.', fix: 'UTV 4, negative. Stingray sting, {P}.',
-    update: 'UTV 4, update. Caller says her lips are swelling and she feels faint. What do you need?', need: ['ems'], fine: ['sq', 'fire'],
+    copy: 'UTV 4 copies. {P}, woman with a stingray sting, awake. Responding on the sand.',
+    ack: 'UTV 4, copy. Time out fifteen ten.',
+    update: 'UTV 4, update. Caller says her lips are swelling and she feels faint.', need: ['ems'], fine: ['sq', 'fire'],
     bags: ['air', 'aed', 'hot'], arrive: 'Patient: My foot is on fire, and my throat feels tight.',
     who: { shirt: '#2fae8f', lying: false }, title: 'Woman, 28, stung on the foot',
     acts: [
-      { id: 'safe', tab: 0, t: 'Look for hazards', s: 1.5, r: 'She is out of the water on flat sand. People are giving her room.' }, ...SIZE,
+      hazards(['Water', 'She is out of the water on flat sand.'], ['Crowd', 'People are giving her room.']), ...SIZE,
       { id: 'avpu', tab: 1, t: 'Talk to her, is she alert?', s: 1.5, r: 'Alert, scared, and speaking in short sentences.' },
       { id: 'abc', tab: 1, t: 'Airway, breathing, pulse and skin', s: 3, r: 'Lips swollen, wheezing, 26 breaths. Pulse 118. Hives on her arms and neck.', r2: '', set: { Breathing: '26, wheeze', Pulse: '118' } },
       { id: 'bp', tab: 1, t: 'Blood pressure and oxygen level', bag: 'aed', s: 4, r: 'BP 94 over 60. Oxygen 91 percent on room air.', set: { BP: '94/60', Oxygen: '91%' } },
