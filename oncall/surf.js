@@ -30,7 +30,28 @@ const SURF = (() => {
     while (list[0].d < far && list.length < N) list.unshift({ d: list[0].d + step1() }); while (list[list.length - 1].d > -back && list.length < N) list.push({ d: list[list.length - 1].d - step1() }); // sorted, the farthest out first
     for (const w of list) { const o = out.off + w.d; w.b = 1 - smooth(l.out - 25, l.out + 45, o); w.H = l.ft * FT * (.55 + .45 * w.b) * smooth(0, 25, o) * (out.off > -160 ? 1 : 0) * smooth(far + gap * 1.2, far * .8, w.d); }
     send(); const e = env(x, z); return hit.map(w => ({ ft: w.H / FT * e, b: w.b })).filter(w => w.ft > .5); }
-  return { L, ROLL, hill, step, shore, get level() { return level; }, set(n) { n = L[n] ? +n : 1; if (n === level) return; level = n; list = []; has = false; send(); }, reset() { has = false; list = []; send(); }, get list() { return list; }, get out() { return out; },
+  /* How a vessel floats. The water holds it up at points along both sides, each by how deep it sits there, so the hull rises, pitches and rolls with the wave under it, and it flies when the wave drops away.
+     Each hull is a list of points: how far forward, half the width there, and how high the rail is. `draft` is how deep it sits; a small draft is a quick, stiff ride. `hop` is the fastest a wave can throw it up, in m/s. In the air the bow comes down. */
+  const HULLS = { boat: { draft: .42, sole: .42, hop: 3, pts: [[-4.3, 1.4, 1.1], [-2.4, 1.42, 1.1], [-.5, 1.42, 1.14], [1.4, 1.38, 1.2], [3.1, 1, 1.35], [4.7, .15, 1.55]] }, ski: { draft: .28, sole: .2, hop: 3.2, pts: [[-4.4, .85, .45], [-3, .85, .45], [-1.7, .7, .55], [0, .66, .75], [1.1, .5, .8], [2, .05, .8]] } }, GR = 9.81;
+  for (const k in HULLS) { const u = HULLS[k], n = u.pts.length, zc = u.pts.reduce((s, p) => s + p[0], 0) / n; u.zc = zc; u.zz = u.pts.reduce((s, p) => s + (p[0] - zc) ** 2, 0) / n; u.xx = u.pts.reduce((s, p) => s + p[1] ** 2, 0) / n; u.pts = u.pts.flatMap(p => [1, -1].map(m => ({ z: p[0], x: p[1] * m, top: p[2], h: 0, was: 0 }))); }
+  // b is the body: y, p (bow up) and r (left side up) with their speeds, `air` seconds out of the water. lean is the pitch and roll the driving adds. Returns how hard it just came down, in m/s, or 0.
+  function float(b, kind, dt, x, z, h, lean) { const u = HULLS[kind], P = u.pts, n = P.length, s = Math.sin(h), c = Math.cos(h), new_ = b.kind !== kind || Math.hypot(x - b.x, z - b.z) > 6; b.kind = kind; b.x = x; b.z = z; if (!(dt > 0)) return 0;
+    if (level < 2) { const k = Math.exp(-4 * dt); for (const v of ['y', 'p', 'r']) b[v] *= k; b.vy = b.vp = b.vr = b.air = 0; return 0; }
+    // where the water stands at each point of the leaning hull
+    const look = (q, top, wide = 1) => { const p = b.p + lean.p, r = b.r + lean.r, y1 = q.x * wide * Math.sin(r) + top * Math.cos(r), a = q.z * Math.cos(p) - y1 * Math.sin(p), l = q.x * wide * Math.cos(r) - top * Math.sin(r); return { water: hill(x + s * a + c * l, z + c * a - s * l), y: y1 * Math.cos(p) + q.z * Math.sin(p) }; };
+    for (const q of P) { q.was = q.h; q.h = look(q, 0).water; if (new_) q.was = q.h; }
+    if (new_) { b.y = P.reduce((t, q) => t + q.h, 0) / n; b.p = Math.atan(P.reduce((t, q) => t + q.h * (q.z - u.zc), 0) / n / u.zz); b.r = Math.atan(P.reduce((t, q) => t + q.h * q.x, 0) / n / u.xx); b.vy = b.vp = b.vr = b.air = 0; }
+    const m = Math.max(1, Math.ceil(dt / .009)), e = dt / m, damp = 1.25 * Math.sqrt(GR / u.draft); let slam = 0;
+    for (let i = 1; i <= m; i++) { let F = 0, Fp = 0, Fr = 0, wet = 0; for (const q of P) { const w = q.was + (q.h - q.was) * i / m, d = w - b.y - (q.z - u.zc) * b.p - q.x * b.r + u.draft; if (d <= 0) continue; wet++; const f = GR * Math.min(3.2, d / u.draft) + damp * clamp((q.h - q.was) / dt - b.vy - (q.z - u.zc) * b.vp - q.x * b.vr, -7, 7); if (f <= 0) continue; F += f; Fp += f * (q.z - u.zc); Fr += f * q.x; }
+      if (wet && b.air > .22) slam = Math.max(slam, -b.vy); b.air = wet ? 0 : b.air + e;
+      b.vy = clamp(b.vy + (F / n - GR) * e, -9, u.hop); b.vp += (Fp / n / u.zz - (wet ? 0 : b.vp * 2 + (b.p + .14) * 7)) * e; b.vr += (Fr / n / u.xx - (wet ? 0 : b.vr * 1.5 + b.r * 2)) * e; b.y += b.vy * e; b.p += b.vp * e; b.r += b.vr * e; }
+    if (Math.abs(b.p) > .55) { b.p = clamp(b.p, -.55, .55); b.vp = 0; } if (Math.abs(b.r) > .6) { b.r = clamp(b.r, -.6, .6); b.vr = 0; }
+    // The rail never goes under a wave, and the deck never goes under the flat of the sea: what would, lifts that end first and then the whole hull.
+    for (let i = 0; i < 3; i++) { let deep = 0, at = null; for (const q of P) { const o = look(q, q.top, 1.2), e = look(q, u.sole), d = Math.max(o.water + .2 - o.y, .06 - e.y) - b.y; if (d > deep) { deep = d; at = q; } } if (!at) break; if (i < 2) { b.p = clamp(b.p + deep * .5 * at.z / (at.z * at.z + 6), -.55, .55); b.r = clamp(b.r + deep * .4 * at.x / (at.x * at.x + 1.5), -.6, .6); b.y += deep * .4; } else b.y += deep; b.vy = Math.max(b.vy, Math.min(3.5, deep / dt * .3)); }
+    return slam; }
+  // The way the water leans at a spot, along x and along z.
+  const tilt = (x, z, e = .8) => [(hill(x + e, z) - hill(x - e, z)) / 2 / e, (hill(x, z + e) - hill(x, z - e)) / 2 / e];
+  return { L, ROLL, hill, tilt, float, HULLS, step, shore, get level() { return level; }, set(n) { n = L[n] ? +n : 1; if (n === level) return; level = n; list = []; has = false; send(); }, reset() { has = false; list = []; send(); }, get list() { return list; }, get out() { return out; },
     // How far a boat points from the waves, in degrees: 0 is bow into them, 180 stern to them, plus when the bow is to the right.
     off: h => Math.atan2(Math.cos(h) * out.x - Math.sin(h) * out.z, Math.sin(h) * out.x + Math.cos(h) * out.z) / RAD,
     // Seconds until the next one reaches a boat moving at vx, vz.
