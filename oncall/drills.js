@@ -33,7 +33,7 @@ globalThis.DRILLS = (() => {
 
   // The shape comms.js plays: say = [kind, words, how to hear it].
   const play = list => list.filter(d => !d.off && !gaps(d).length).map(d => ({ t: d.t, see: d.see, stand: d.stand, at: d.place || d.stand, prop: d.prop, ...d.first ? { [d.first]: [d.who, d.line] } : {},
-    say: [['hail', hail(d), d.hail === 'copy' ? new RegExp(`\\b${d.stand} (copies|copy)\\b`) : new RegExp(`\\b(stand )?9 from (stand )?${d.stand}\\b`)], ...d.parts.map(p => [p.k, p.t, ear(p.t, p.hear)])],
+    say: [['hail', hail(d), d.hail === 'copy' ? new RegExp(`\\b${d.stand} (copies|copy)\\b`) : new RegExp(`\\b(stand )?9 (from|form) (stand )?${d.stand}\\b`)], ...d.parts.map(p => [p.k, p.t, ear(p.t, p.hear)])],
     bad: [...d.flip ? [[back(d), 'That is Stand 9 calling you. Say who you want first, then who you are.']] : [], ...d.bad.map(b => [b.t, b.why])], reply: d.reply.map(r => [r.who, r.t]) }));
 
   const P = (k, t, ...hear) => ({ k, t, hear }), B = (t, why) => ({ t, why }), R = (who, t) => ({ who, t }), D = (id, t, see, o) => ({ id, t, see, stand: 6, place: 0, prop: 'none', first: '', who: '', line: '', hail: 'call', flip: false, off: false, ...o });
