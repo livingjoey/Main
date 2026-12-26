@@ -1,4 +1,5 @@
 import './oncall/drills.js'; // globalThis.DRILLS, shared with the radio training and its editor
+import './oncall/acls-book.js'; // globalThis.ACLS, shared with the ACLS training: how it reads the protocol book, and the rules for a mega code
 import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);
 var __create = Object.create;
 var __defProp = Object.defineProperty;
@@ -30086,24 +30087,29 @@ var OC_CALLS = {
   "skill-asa": { name: "On Call: Aspirin skill", scene: "Two patients have chest pain. Give each one the right amount of aspirin.", steps: ["Ask about allergies and bleeding", "Ask if ECC already had them take some", "4 baby aspirin, or 2 if ECC started it", "Have them chew it"] },
   "skill-ecg": { name: "On Call: 12 and 15 lead skill", scene: "A stable patient has chest pain. Get a 12-lead, and a 15-lead if he needs it.", steps: ["Put all ten leads in the right spots", "Print the 12-lead within five minutes, marked A", "Read it and decide on a 15-lead", "Send it to the hospital right away if a STEMI is suspected"] }
 };
+// ACLS rhythms (Joey 2026-12-26), played in oncall/acls.html: acls-<id>, <id> is the key in ACLS.RHYTHMS. Each can be assigned at BLS or ALS.
+// Their steps and doses come from the protocol archive when they are opened, so nothing here or on the page says them.
+for (const [id, scene] of Object.entries({ vf: "A man is found down near the dunes. Nobody saw him fall.", pvt: "A man collapses at the volleyball nets in front of you.", tors: "A woman is slumped over at a picnic table.", pea: "A man collapses at the restrooms after days of being sick.", asys: "A man is found in a parked car at the beach access.", brady: "A man nearly passes out on the boardwalk.", svt: "A woman's heart has been racing since her swim.", afib: "A man has had a flutter in his chest since breakfast.", vt: "A man has crushing chest pain and a racing heart.", rosc: "A man has a pulse again after cardiac arrest." }))
+  OC_CALLS[`acls-${id}`] = { name: `ACLS: ${ACLS.RHYTHMS[id][0]}`, scene, steps: ["Check the pulse and read the monitor", "Do each step in the order of the protocol page", "Pick the right medication, dose and energy for your level", "No unsafe moves, such as shocking a patient with a pulse"], sub: "ACLS", both: true };
+var aclsIs = (it) => it.game === "mega" || String(it.game ?? "").startsWith("acls-");
 var ocOn = (db2) => readDoc(db2, "config", "oncall")?.enabled === true;
 // The "On Call" subcategory, made when it is first needed.
-function ocSub(db2) {
-  return get(db2, "SELECT id FROM medtrain_subs WHERE kind = 'scenario' AND name = 'On Call' COLLATE NOCASE")?.id ?? run(db2, "INSERT INTO medtrain_subs (kind, name, pos) VALUES ('scenario', 'On Call', (SELECT COALESCE(MAX(pos), 0) + 1 FROM medtrain_subs))").lastId;
+function ocSub(db2, name = "On Call") {
+  return get(db2, "SELECT id FROM medtrain_subs WHERE kind = 'scenario' AND name = ? COLLATE NOCASE", name)?.id ?? run(db2, "INSERT INTO medtrain_subs (kind, name, pos) VALUES ('scenario', ?, (SELECT COALESCE(MAX(pos), 0) + 1 FROM medtrain_subs))", name).lastId;
 }
 // The Radio check-off in the library. Its body.drills are the admins' own drills; without them the training plays the nine in oncall/drills.js.
 var ocRadio = (db2) => all(db2, "SELECT * FROM medtrain_items WHERE kind = 'scenario'").map(mtrRow).find((x) => x.game === "radio");
 function ocSeed(db2, who, now) {
   const have = new Set(all(db2, "SELECT body FROM medtrain_items WHERE kind = 'scenario'").map((r) => JSON.parse(r.body).game).filter(Boolean)), add = Object.keys(OC_CALLS).filter((g) => !have.has(g));
   if (!add.length) return;
-  const sid = ocSub(db2);
-  for (const g of add) run(db2, "INSERT INTO medtrain_items (kind, sub, name, body, updated_by, updated_at) VALUES ('scenario', ?, ?, ?, ?, ?)", sid, OC_CALLS[g].name, JSON.stringify({ scene: OC_CALLS[g].scene, steps: OC_CALLS[g].steps, game: g }), who, now);
+  for (const g of add) run(db2, "INSERT INTO medtrain_items (kind, sub, name, body, updated_by, updated_at) VALUES ('scenario', ?, ?, ?, ?, ?)", ocSub(db2, OC_CALLS[g].sub), OC_CALLS[g].name, JSON.stringify({ scene: OC_CALLS[g].scene, steps: OC_CALLS[g].steps, game: g, ...OC_CALLS[g].both ? { both: true } : {} }), who, now);
 }
 var OC_FILES = { "": "text/html; charset=utf-8", "index.html": "text/html; charset=utf-8", "three.min.js": "text/javascript; charset=utf-8", "map.js": "text/javascript; charset=utf-8", "world.js": "text/javascript; charset=utf-8", "water.js": "text/javascript; charset=utf-8", "calls.js": "text/javascript; charset=utf-8", "made.js": "text/javascript; charset=utf-8", "maker.html": "text/html; charset=utf-8", "maker.css": "text/css; charset=utf-8", "maker.js": "text/javascript; charset=utf-8", "protocols.html": "text/html; charset=utf-8", "protocols.css": "text/css; charset=utf-8", "protocols.js": "text/javascript; charset=utf-8", "cab.js": "text/javascript; charset=utf-8", "helm.js": "text/javascript; charset=utf-8", "surf.js": "text/javascript; charset=utf-8", "game.js": "text/javascript; charset=utf-8", "command.html": "text/html; charset=utf-8", "command.js": "text/javascript; charset=utf-8", "comms.html": "text/html; charset=utf-8", "comms.js": "text/javascript; charset=utf-8", "chirp.wav": "audio/wav", "drills.js": "text/javascript; charset=utf-8", "radio.html": "text/html; charset=utf-8", "radio.css": "text/css; charset=utf-8", "radio.js": "text/javascript; charset=utf-8", "skills.html": "text/html; charset=utf-8", "skills.js": "text/javascript; charset=utf-8" };
 for (const n of ["asa-a", "asa-b", "back", "body-shirt", "body", "chest-shirt", "chest", "cpap-a", "cpap-b", "cpapneb-a", "cpapneb-b", "hand-bare-thumb", "hand-bare", "hand-glove-thumb", "hand-glove", "leg", "neb-a", "neb-b", "ribs-back", "ribs"]) OC_FILES[`skills/${n}.webp`] = "image/webp"; // body and hand pictures for skills.html
 OC_FILES["book.html"] = "text/html; charset=utf-8"; // the guards' protocol reader
 for (const n of ["pdf.min.mjs", "pdf.worker.min.mjs", "openjpeg_nowasm_fallback.js", "jbig2_nowasm_fallback.js"]) OC_FILES[`pdfjs/${n}`] = "text/javascript; charset=utf-8"; // draws its book pages
 OC_FILES["skills-intro.js"] = OC_FILES["skills.js"]; // the Level 1 lessons
+Object.assign(OC_FILES, { "acls.html": "text/html; charset=utf-8", "acls.css": "text/css; charset=utf-8", "acls.js": "text/javascript; charset=utf-8", "acls-engine.js": "text/javascript; charset=utf-8", "acls-book.js": "text/javascript; charset=utf-8" }); // the ACLS training
 var ocSeen = /* @__PURE__ */ new Map();
 function ocFile(req, res, name) {
   const full = Object.hasOwn(OC_FILES, name) ? fileURLToPath(new URL(`./oncall/${name || "index.html"}`, import.meta.url)) : "";
@@ -30960,6 +30966,21 @@ function paChartList(db2) {
   const got = new Set(live.map((x) => x.c.id));
   return [...paCharts().filter((c) => !got.has(c.id) && !by.get(c.id)?.off), ...live.map((x) => x.c)];
 }
+// What the ACLS training reads (oncall/acls-book.js): the live version of each page it needs, as printed. A chart typed in from a
+// picture is not enough for it, so it only counts pages that came from a PDF. The oldest page of the newest PDF wins a shared title.
+function aclsPages(db2) {
+  paTable(db2);
+  const got = /* @__PURE__ */ new Map();
+  for (const i of all(db2, "SELECT id, name, live FROM proto_items WHERE off = 0 AND live IS NOT NULL")) {
+    const key = ACLS.wants(i.name);
+    if (!key) continue;
+    const v = paVer(get(db2, "SELECT * FROM proto_vers WHERE id = ? AND state = 'live'", i.live)), was = got.get(key);
+    if (v && (!was || v.doc > was.doc || v.doc === was.doc && v.p1 < was.p1)) got.set(key, { key, doc: v.doc, name: i.name, p1: v.p1, steps: v.body.steps, notes: v.body.notes ?? [], boxes: v.body.boxes ?? [] });
+  }
+  return [...got.values()].map(({ doc, ...p }) => p);
+}
+// Why an ACLS scenario can't be played with the pages in use now. Empty when it can.
+var aclsWhy = (it, bad) => it.game === "mega" ? ACLS.blocked(it.mega, bad) : bad[it.game.slice(5)] ?? [];
 // The guards' side (Joey 2026-12-26): the book button in the guard viewer opens oncall/book.html, which only reads. Every
 // protocol in the archive is there (Joey 2026-12-26: "not just the 10 i uploaded individually"), also one still waiting for an admin's OK:
 // guards get its book page, which is the PDF itself, and the text read from the page only once it is live. A waiting change to a live
@@ -31226,6 +31247,15 @@ function mtrState(db2) {
       console.error(`[protocols] could not compare scenario ${it.id} with the protocols:`, err);
     }
   }
+  // An ACLS scenario reads its steps from the protocol book, so the library says which can't be played yet and why.
+  let bad = null;
+  for (const it of items) if (!it.off && aclsIs(it)) try {
+    const why = aclsWhy(it, bad ??= ACLS.read(aclsPages(db2)).bad);
+    if (why.length) it.needs = why;
+  } catch (err) {
+    console.error(`[acls] could not read the protocol book for scenario ${it.id}:`, err);
+    it.needs = ["The protocol book could not be read."];
+  }
   return {
     today: beachToday(),
     oncall: ocOn(db2),
@@ -31265,6 +31295,7 @@ async function mtrAdmin(res, path, url, db2, me, method, req) {
       return json(res, 200, { tries: all(db2, "SELECT * FROM medtrain_tries WHERE item = ? AND pid = ? ORDER BY id DESC LIMIT 100", item, pid).map((t) => ({ id: t.id, passed: !!t.passed, score: t.score, detail: JSON.parse(t.detail), instructor: t.instructor, note: /^run /.test(t.note ?? "") ? null : t.note, by: t.by, day: t.day, level: t.level, sev: t.sev, old: t.id <= since })) }, nc);
     }
     if (path === "/store/medtrain/drills") return json(res, 200, { drills: ocRadio(db2)?.drills ?? null }, nc);
+    if (path === "/store/medtrain/acls") return json(res, 200, { pages: aclsPages(db2) }, nc);
     const chart = OC_CHARTS.exec(path);
     if (chart) return chart[1] ? ocChart(res, chart[1]) : json(res, 200, paChartList(db2), { "cache-control": "private, no-cache" });   // the protocol archive's live versions, then the charts no PDF has replaced
     throw new HttpErr(404, "Not found.");
@@ -31334,6 +31365,21 @@ async function mtrAdmin(res, path, url, db2, me, method, req) {
     });
     return out({ saved });
   }
+  if (path === "/store/medtrain/mega") {
+    // A mega code from the maker in oncall/acls.html: new without an id, else a new version of that one. The rules are in oncall/acls-book.js.
+    const old = b.id ? mtrItem(db2, b.id, "scenario") : null, name = mtrTxt(b.name, 80), mega = ACLS.tidy(b.mega), gap = ACLS.gaps(mega, name)[0];
+    if (old && old.game !== "mega") throw new HttpErr(400, "Only mega codes can be changed there.");
+    if (gap) throw new HttpErr(400, gap);
+    if (old && Number(b.rev) !== old.rev) throw new HttpErr(409, `${old.by} changed this mega code while you were editing. Close it and open it again to see their version.`);
+    // The guard sees the scene and the steps before playing, so they don't give the rhythms away.
+    const doc = JSON.stringify({ scene: `${mega.pt.who}. ${mega.pt.story}`.trim(), steps: ["Check the pulse and name each rhythm", "Treat each one by its protocol page", "Notice when the rhythm changes, and change with it", mega.st.at(-1).r === "rosc" ? "Finish with post cardiac care" : "Know when it is right to stop"], game: "mega", mega });
+    let saved = old?.id;
+    tx(db2, () => {
+      if (old) run(db2, "UPDATE medtrain_items SET name = ?, body = ?, rev = rev + 1, updated_by = ?, updated_at = ? WHERE id = ?", name, doc, who, now, old.id);
+      else saved = run(db2, "INSERT INTO medtrain_items (kind, sub, name, body, updated_by, updated_at) VALUES ('scenario', ?, ?, ?, ?, ?)", ocSub(db2, "ACLS"), name, doc, who, now).lastId;
+    });
+    return out({ saved });
+  }
   if (path === "/store/medtrain/drills") {
     // The whole set of radio drills from the drill editor (oncall/radio.html). The rules for a drill are in oncall/drills.js.
     const old = mtrItem(db2, b.id, "scenario");
@@ -31360,6 +31406,7 @@ async function mtrAdmin(res, path, url, db2, me, method, req) {
     if (due && (!/^20\d\d-\d\d-\d\d$/.test(due) || Number.isNaN(Date.parse(due)) || new Date(due).toISOString().slice(0, 10) !== due)) throw new HttpErr(400, "Pick a full due date, or leave it empty.");
     if (!add.length && !remove.length) throw new HttpErr(400, "Pick at least one guard.");
     if (add.length && it.gaps) throw new HttpErr(409, "This scenario is still a draft. Finish it in the scenario maker first.");
+    if (add.length && aclsIs(it) && aclsWhy(it, ACLS.read(aclsPages(db2)).bad).length) throw new HttpErr(409, "This one reads its steps from the protocol book, and a page it needs is not in use yet. Open Protocols, put the book in use, then assign it.");
     if (add.some((p) => !ok.has(p))) throw new HttpErr(409, "One of those guards isn't active in Personnel anymore. Reload the page.");
     tx(db2, () => {
       for (const p of remove) run(db2, "UPDATE medtrain_assigns SET off = 1 WHERE item = ? AND pid = ?", it.id, p);
@@ -31399,11 +31446,12 @@ async function mtrPublic(res, path, db2, req, method, gid) {
     const subs = new Map(all(db2, "SELECT id, name FROM medtrain_subs").map((r) => [r.id, r.name]));
     const items = (mtrIsB(me) ? [] : mtrStand(db2, "AND a.pid = ?", pid)).map((a) => {
       const it = mtrItem(db2, a.item), st = { id: it.id, kind: it.kind, rev: it.rev, name: it.name, sub: subs.get(it.sub) ?? "", due: a.due, state: a.state, score: a.score, tries: a.tries, day: a.day, instructor: a.instructor };
-      return it.kind === "quiz" ? { ...st, pass: it.pass, questions: it.questions.map((q) => ({ q: q.q, answers: q.answers })) } : { ...st, scene: it.scene, steps: it.steps, ...it.game ? { game: it.game, pass: OC_PASS } : {}, ...it.game === "made" ? { call: { ...it.call, name: it.name }, both: it.both, level: it.both ? a.level : "", sev: ocSev(it, a) } : {}, ...it.drills ? { drills: it.drills.filter((d) => !d.off && !DRILLS.gaps(d).length) } : {} };
+      return it.kind === "quiz" ? { ...st, pass: it.pass, questions: it.questions.map((q) => ({ q: q.q, answers: q.answers })) } : { ...st, scene: it.scene, steps: it.steps, ...it.game ? { game: it.game, pass: OC_PASS } : {}, ...it.game === "made" ? { call: { ...it.call, name: it.name }, both: it.both, level: it.both ? a.level : "", sev: ocSev(it, a) } : {}, ...aclsIs(it) ? { both: it.both, level: it.both ? a.level : "", mega: it.mega } : {}, ...it.drills ? { drills: it.drills.filter((d) => !d.off && !DRILLS.gaps(d).length) } : {} };
     }).filter((x) => !x.game || ocOn(db2)).sort((x, y2) => (x.due ?? "9999").localeCompare(y2.due ?? "9999") || x.name.localeCompare(y2.name));
     return { today: beachToday(), items };
   };
   if (method === "GET") return json(res, 200, mine(), nc);
+  if (path === "/public/training/medical/acls") return json(res, 200, { pages: aclsPages(db2) }, nc); // the same lines the guard can read under Protocols
   if (path === "/public/training/medical/quiz") {
     const it = mtrItem(db2, b.item, "quiz"), a = mtrAssigned(db2, it.id, pid);
     if (Number(b.rev) !== it.rev) throw new HttpErr(409, "This quiz was just changed. Go back and start it again.");
@@ -32624,7 +32672,7 @@ function createHostedServer(db2, opts) {
         return json(res, 502, { error: "Conditions are unavailable right now." }, { "cache-control": "no-store" });
       }
     }
-    if ((path === "/public/protocols" || path === "/public/protocols/item" || path === "/public/protocols/page" || path === "/public/schedule" || path === "/public/agency" || path === "/public/week" || path === "/public/training" || path === "/public/training/captain" || path === "/public/training/history" || path === "/public/training/medical" || path === "/public/watchtower/form" || path === "/public/watchtower/options" || path === "/public/watchtower/crew" || path === "/public/watchtower/last" || path === "/public/watchtower/fleet" || path === "/public/watchtower/me") && method === "GET" || path === "/public/pin" && method === "GET" || path.startsWith("/public/push/") && (method === "GET" || method === "POST") || (path === "/public/tor" || path === "/public/tor/new" || path === "/public/tor/cancel") && (method === "GET" || method === "POST") || path === "/public/gear" && method === "GET" || path === "/public/gear/sign" && method === "POST" || path === "/public/gtasks" && method === "GET" || /^\/public\/gtasks\/(seen|check|done)$/.test(path) && method === "POST" || (path === "/public/ltcheck" || path === "/public/ltcheck/staffing" || path === "/public/ltcheck/callon" || path === "/public/ltcheck/log" || path === "/public/ltcheck/report") && method === "GET" || /^\/public\/ltcheck\/(item|done)$/.test(path) && method === "POST" || (path === "/public/missing" || path === "/public/missing/photo") && method === "GET" || /^\/public\/missing\/(photo|report|update|found|reopen|close|remind|incident|incundo|incedit|logmark)$/.test(path) && method === "POST" || (path === "/public/training/log" || path === "/public/training/skill" || path === "/public/training/medical/quiz" || path === "/public/training/medical/game" || path === "/public/training/medical/signoff" || path === "/public/training/undo" || path === "/public/watchtower/send" || path === "/public/watchtower/dispute" || path === "/public/streak" || path === "/public/pin/setup") && method === "POST") {
+    if ((path === "/public/protocols" || path === "/public/protocols/item" || path === "/public/protocols/page" || path === "/public/schedule" || path === "/public/agency" || path === "/public/week" || path === "/public/training" || path === "/public/training/captain" || path === "/public/training/history" || path === "/public/training/medical" || path === "/public/watchtower/form" || path === "/public/watchtower/options" || path === "/public/watchtower/crew" || path === "/public/watchtower/last" || path === "/public/watchtower/fleet" || path === "/public/watchtower/me") && method === "GET" || path === "/public/pin" && method === "GET" || path.startsWith("/public/push/") && (method === "GET" || method === "POST") || (path === "/public/tor" || path === "/public/tor/new" || path === "/public/tor/cancel") && (method === "GET" || method === "POST") || path === "/public/gear" && method === "GET" || path === "/public/gear/sign" && method === "POST" || path === "/public/gtasks" && method === "GET" || /^\/public\/gtasks\/(seen|check|done)$/.test(path) && method === "POST" || (path === "/public/ltcheck" || path === "/public/ltcheck/staffing" || path === "/public/ltcheck/callon" || path === "/public/ltcheck/log" || path === "/public/ltcheck/report") && method === "GET" || /^\/public\/ltcheck\/(item|done)$/.test(path) && method === "POST" || (path === "/public/missing" || path === "/public/missing/photo") && method === "GET" || /^\/public\/missing\/(photo|report|update|found|reopen|close|remind|incident|incundo|incedit|logmark)$/.test(path) && method === "POST" || (path === "/public/training/log" || path === "/public/training/skill" || path === "/public/training/medical/quiz" || path === "/public/training/medical/game" || path === "/public/training/medical/acls" || path === "/public/training/medical/signoff" || path === "/public/training/undo" || path === "/public/watchtower/send" || path === "/public/watchtower/dispute" || path === "/public/streak" || path === "/public/pin/setup") && method === "POST") {
       if (method === "POST" && req.headers["x-requested-with"] !== "bps") throw new HttpErr(403, "Request refused.");
       const ip = String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "").split(",").pop().trim();
       const now = Date.now();

@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>ACLS training</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..125,400..900&display=swap">
+<link rel="stylesheet" href="acls.css"></head><body>
+<main id="play" hidden>
+  <section id="stage">
+    <div id="top"><span id="cap"></span><button id="mute">Sound off</button><button id="quit">Leave</button></div>
+    <div id="scene"><svg id="body" viewBox="120 0 280 420" preserveAspectRatio="xMidYMid slice" role="img" aria-label="The patient"></svg>
+      <div id="dev"><div id="bar"></div><div id="scr"><canvas id="ecg" role="img" aria-label="Heart monitor"></canvas><div id="nums"></div></div><div id="keys"></div></div></div>
+    <div id="msg" role="status" aria-live="polite"></div>
+  </section>
+  <section id="tray"></section><aside id="side"></aside>
+</main>
+<section class="full" id="home" hidden><div class="in">
+  <button class="out" id="out" hidden>Back to training</button><h1>ACLS training</h1><p class="lead">Read the monitor, feel for the pulse, then treat what you see.</p>
+  <div class="seg" id="tab" role="group" aria-label="Section"><button data-tab="rhy">Rhythms</button><button data-tab="mega">Mega codes</button></div>
+  <div id="view"></div>
+  <footer>Steps, doses and joules are read from the MCEMS protocol pages in use in the hub. Patients, vital signs, points and the drawn tracings are samples. Follow your protocols and Medical Control on real calls. Body and hand: MakeHuman (CC0).</footer>
+</div></section>
+<section class="full" id="page" hidden></section>
+<div id="pop" hidden></div>
+<script src="acls-book.js"></script><script src="acls-engine.js"></script><script src="acls.js"></script></body></html>
