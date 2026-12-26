@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Protocols</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@700&family=Public+Sans:wght@400..800&display=swap">
+<style>
+/* The guards' protocol reader (Joey 2026-12-26), opened by the book button in the guard viewer. Reading only. Stays light, like the guard pages. */
+:root{color-scheme:light;--ink:#0e1a2b;--mu:#4f5d6d;--ln:#cfd8e3;--ac:#1d62a8;--navy:#0f2740}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+body{margin:0;background:#fff;color:var(--ink);font:16px/1.4 'Public Sans',system-ui,sans-serif}
+h1,h2,h3,p{margin:0}button,input{font:inherit;color:inherit}button{cursor:pointer;touch-action:manipulation}:focus-visible{outline:3px solid #6db2f2;outline-offset:2px}
+header{position:sticky;top:0;z-index:5;background:var(--navy);color:#fff;padding:calc(10px + env(safe-area-inset-top)) max(14px,calc(50vw - 380px)) 10px;display:flex;align-items:center;gap:12px;min-height:68px}
+header>div{flex:1}h1{font:700 21px/1.2 Montserrat,sans-serif;overflow-wrap:anywhere;outline:0}header small{display:block;font-size:14px;color:#b9cbdd}
+header button{flex:none;width:44px;height:44px;border:0;border-radius:50%;background:#1d3a58;color:#fff;display:grid;place-items:center;padding:0}
+main{max-width:788px;margin:auto;padding:14px 14px calc(40px + env(safe-area-inset-bottom))}
+input{width:100%;height:50px;border:1.5px solid #93a3b5;border-radius:12px;padding:0 14px;font-size:17px;background:#fff}
+#chips{display:flex;gap:8px;margin:12px -14px 0;padding:3px 14px;overflow-x:auto;scrollbar-width:none}
+#chips button,.act{flex:none;min-height:44px;border:1px solid var(--ln);border-radius:22px;padding:0 15px;background:#fff;font-size:15px;font-weight:650}#chips [aria-pressed=true]{background:var(--ac);border-color:var(--ac);color:#fff}
+.sec{font-size:15px;font-weight:700;color:var(--mu);margin:20px 0 2px}
+.li{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;padding:8px 2px;border:0;border-bottom:1px solid #dde4ec;background:none;text-align:left;font-weight:650}.li span{flex:1;overflow-wrap:anywhere}.li small{color:var(--mu);font-size:14px;font-weight:500;white-space:nowrap}
+.tabs{display:grid;grid-template-columns:1fr 1fr;border:1.5px solid var(--ac);border-radius:12px;overflow:hidden;margin-bottom:12px}.tabs button{height:46px;border:0;background:#fff;color:var(--ac);font-weight:700}.tabs [aria-selected=true]{background:var(--ac);color:#fff}.tabs :focus-visible{outline-offset:-4px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;color:var(--mu);font-size:15px}
+#pages{overflow-x:auto;-webkit-overflow-scrolling:touch}#pages canvas,#pages img{display:block;width:100%;border:1px solid var(--ln);border-radius:8px;margin-bottom:12px;cursor:zoom-in}#pages.big :is(canvas,img){width:220%;max-width:none;cursor:zoom-out}@media(min-width:760px){#pages.big :is(canvas,img){width:160%}}
+.note{color:var(--mu);font-size:15px;padding:14px 0}.note.bad{color:#a3211a;font-weight:650}
+h2{font-size:17px;margin:20px 0 6px}.box{background:#f1f4f8;border-radius:12px;padding:12px 14px;margin-bottom:10px}.box h2{margin:0 0 4px}ul{margin:0;padding-left:20px}li{padding:2px 0;overflow-wrap:anywhere}
+.key{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:15px;color:var(--mu);margin-bottom:10px}.key span{display:inline-flex;gap:7px;align-items:center}
+.tr{list-style:none;padding:0;display:grid;gap:6px}.tr li{padding:0;display:grid;gap:6px}
+.st{border:1px solid var(--ln);border-radius:10px;padding:10px 12px;display:flex;gap:9px;align-items:flex-start}.st>span{flex:1;overflow-wrap:anywhere}.q>.st{background:#ffe04a;border-color:#b89600;border-radius:22px;font-weight:700}
+.st i{font-style:normal;font-size:14px;font-weight:700;color:var(--mu)}.q>.st i{color:#4a3e00}
+.br{margin-left:4px;padding-left:12px;border-left:3px solid var(--ln);display:grid;gap:6px}.br>em{font-style:normal;font-weight:800;font-size:15px;color:var(--ac);margin-top:2px}
+.lv{flex:none;min-width:24px;height:24px;padding:0 5px;border-radius:6px;color:#fff;display:inline-grid;place-items:center;font-size:14px;line-height:1;background:#c32c24}.lv.P{background:#157347}.lv.CP{background:#1d62a8}.lv.CM{background:#a84f00}.lv.CR{background:#6b3fa0}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:15px}th,td{padding:7px 8px 7px 0;text-align:left;border-bottom:1px solid #dde4ec;vertical-align:top}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+</style></head><body>
+<header><button id="back" aria-label="Back to all protocols" hidden><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button>
+<div><h1 id="h" tabindex="-1">Protocols</h1><small id="sub"></small></div>
+<button id="shut" aria-label="Close"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header>
+<main><p id="msg" class="note" role="status">Opening the protocols…</p>
+<div id="home" hidden><input id="q" type="search" placeholder="Find a protocol" aria-label="Find a protocol" autocomplete="off"><div id="chips" role="group" aria-label="Sections"></div><div id="list"></div></div>
+<div id="one" hidden></div></main>
+<script>
+{
+const $ = i => document.getElementById(i), esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const MARK = { E: 'EMT', P: 'Paramedic', CP: 'Charge paramedic', CM: 'Community paramedic', CR: 'Credentialed only' };
+const badge = lv => MARK[lv] ? `<b class="lv ${lv}">${lv}<span class="sr"> ${MARK[lv]}</span></b>` : '';
+const pgs = d => !d.p1 ? '' : d.p2 > d.p1 ? `pages ${d.p1} to ${d.p2}` : `page ${d.p1}`;
+let L = [], D = null, q = '', sec = '', tab = 'page', top0 = 0, turn = 0, task = null; const files = new Map();
+const ls = k => { try { return localStorage.getItem(k) || ''; } catch { return ''; } };
+// The guard's own number and PIN, the ones the guard viewer signed in with.
+async function get(path) {
+  let r; try { r = await fetch('/public/protocols' + path, { cache: 'no-store', headers: { 'x-guard-id': ls('bps-quick-last-id'), 'x-access-pin': ls('bps-quick-pin') } }); } catch { throw new Error('No connection. Check your signal and try again.'); }
+  if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(r.status === 401 ? 'Sign in with your number and PIN to read the protocols.' : j.error || 'That did not load. Try again.'); }
+  return r;
+}
+const wait = (t, bad, again) => { $('msg').hidden = !t; $('msg').className = bad ? 'note bad' : 'note'; $('msg').innerHTML = t ? esc(t) + (again ? '<br><button class="act" id="again" style="margin-top:12px;color:#0e1a2b">Try again</button>' : '') : ''; if (again) $('again').onclick = again; };
+
+function list() {
+  const w = q.trim().toLowerCase().split(/\s+/).filter(Boolean), hit = L.filter(i => (w.length || !sec || i.sec === sec) && w.every(x => `${i.name} ${i.sec}`.toLowerCase().includes(x)));
+  const by = new Map(); for (const i of hit) by.set(i.sec, [...by.get(i.sec) ?? [], i]);
+  $('list').innerHTML = hit.length ? [...by].map(([s, l]) => `<h2 class="sec">${esc(s || 'More')}</h2>${l.map(i => `<button class="li" data-id="${i.id}"><span>${esc(i.name)}</span>${i.p1 ? `<small>p. ${i.p1}</small>` : ''}</button>`).join('')}`).join('') : `<p class="note">${L.length ? 'No protocol has that name. Try one word of it.' : 'No protocols have been added yet.'}</p>`;
+  $('chips').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(!w.length && b.dataset.sec === sec)));
+}
+async function start() {
+  wait('Opening the protocols…');
+  try { L = (await (await get('')).json()).items; } catch (e) { return wait(e.message, true, start); }
+  const secs = [...new Set(L.map(i => i.sec).filter(Boolean))];
+  $('chips').innerHTML = secs.length > 1 ? [['', 'All'], ...secs.map(s => [s, s])].map(([k, t]) => `<button data-sec="${esc(k)}">${esc(t)}</button>`).join('') : '';
+  wait(''); home();
+}
+function home() {
+  turn++; task?.destroy(); task = null; D = null; $('one').hidden = $('back').hidden = true; $('one').innerHTML = ''; $('h').textContent = 'Protocols'; $('sub').textContent = L.length ? `${L.length} in use` : ''; wait(''); $('home').hidden = false; list(); scrollTo(0, top0);
+}
+
+/* one protocol: the book page first, the steps as text beside it */
+const tree = l => `<ol class="tr">${l.map(s => `<li class="${s.q ? 'q' : ''}"><div class="st">${badge(s.lv)}<span>${esc(s.t)}${s.sev ? ` <i>${esc(s.sev.join(', '))} only</i>` : ''}</span></div>${(s.kids ?? []).map(k => `<div class="br">${k.label && k.label !== 'Then' ? `<em>${esc(k.label)}</em>` : ''}${tree(k.steps)}</div>`).join('')}</li>`).join('')}</ol>`;
+const marks = (l, out = new Set()) => { for (const s of l) { if (MARK[s.lv]) out.add(s.lv); for (const k of s.kids ?? []) marks(k.steps, out); } return out; };
+function steps(b) {
+  const m = marks(b.steps);
+  return `${b.steps.length ? `${m.size ? `<p class="key">${Object.keys(MARK).filter(k => m.has(k)).map(k => `<span>${badge(k)}<span aria-hidden="true">${MARK[k]}</span></span>`).join('')}</p>` : ''}${tree(b.steps)}` : ''}
+  ${b.meds.length ? `<h2>Doses on this page</h2><div class="scroll"><table><thead><tr><th>Drug</th><th>Dose</th><th>Route</th><th>For</th><th>Who</th></tr></thead><tbody>${b.meds.map(x => `<tr><td>${esc(x.drug)}</td><td><b>${esc(x.dose)}</b></td><td>${esc(x.route)}</td><td>${esc([x.who, x.when].filter(Boolean).join(': '))}</td><td>${badge(x.lv)}</td></tr>`).join('')}</tbody></table></div>` : ''}
+  ${b.notes.length ? `<h2>Pearls and notes</h2><ul>${b.notes.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+  ${b.boxes.length ? `<div style="margin-top:20px">${b.boxes.map(x => `<div class="box"><h2>${esc(x.t)}</h2><ul>${x.items.map(i => `<li>${esc(i)}</li>`).join('')}</ul></div>`).join('')}</div>` : ''}
+  <p class="note">This text was copied from the book page. If the two differ, go by the book page.</p>`;
+}
+async function open(id) {
+  const me = ++turn; task?.destroy(); task = null; $('home').hidden = true; $('one').hidden = false; $('one').innerHTML = ''; $('back').hidden = false; scrollTo(0, 0);
+  const it = L.find(i => i.id === id); $('h').textContent = it?.name ?? 'Protocol'; $('sub').textContent = [it?.sec, it?.p1 && `page ${it.p1}`].filter(Boolean).join(', '); wait('Opening…');
+  let d; try { d = await (await get('/item?id=' + id)).json(); } catch (e) { if (me === turn) wait(e.message, true, () => open(id)); return; }
+  if (me !== turn) return;
+  D = d; tab = 'page'; wait(''); $('h').textContent = d.name; $('sub').textContent = [d.sec, pgs(d)].filter(Boolean).join(', '); $('h').focus({ preventScroll: true });
+  const b = d.body, text = b.steps.length || b.notes.length || b.meds.length || b.boxes.length, pic = d.p1 || d.img;
+  if (!pic) tab = 'steps';
+  $('one').innerHTML = `${pic && text ? `<div class="tabs" role="tablist"><button role="tab" data-tab="page">Book page</button><button role="tab" data-tab="steps">${b.steps.length ? 'Steps' : 'Text'}</button></div>` : ''}
+    <div id="t-page" ${pic ? '' : 'hidden'}><div class="row"><span>Tap the page to make it larger.</span></div><div id="pages"></div><p id="pm" class="note" role="status"></p></div><div id="t-steps" hidden>${text ? steps(b) : ''}</div>`;
+  show(); if (pic) draw(me);
+}
+function show() { $('t-page').hidden = tab !== 'page'; $('t-steps').hidden = tab !== 'steps'; document.querySelectorAll('[data-tab]').forEach(b => { const on = b.dataset.tab === tab; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; }); }
+// Phones show only the first page of a PDF in a frame, or none, so the pages are drawn here.
+let lib; const pdfjs = () => lib ??= import('./pdfjs/pdf.min.mjs').then(m => (m.GlobalWorkerOptions.workerSrc = './pdfjs/pdf.worker.min.mjs', m)).catch(e => { lib = null; throw e; });
+async function draw(me) {
+  const d = D, say = (t, bad) => { if (me === turn) { $('pm').textContent = t; $('pm').className = bad ? 'note bad' : 'note'; } };
+  let blob = null;
+  try {
+    say('Loading the page…'); const key = `${d.id}.${d.ver}`;
+    // Pages already looked at stay on hand until the reader closes, for weak signal at a stand.
+    blob = files.get(key) ?? await (await get(`/page?id=${d.id}`)).blob(); if (files.size > 30) files.delete(files.keys().next().value); files.set(key, blob); if (me !== turn) return;
+    if (d.img) { const im = new Image(), u = URL.createObjectURL(blob); im.alt = `${d.name} chart`; im.onload = im.onerror = () => URL.revokeObjectURL(u); im.src = u; $('pages').append(im); return say(''); }
+    const m = await pdfjs(); if (me !== turn) return;
+    const t = task = m.getDocument({ data: await blob.arrayBuffer(), isEvalSupported: false, useWasm: false, wasmUrl: new URL('./pdfjs/', location.href).href }), doc = await t.promise;
+    for (let n = 1; n <= doc.numPages; n++) {
+      const pg = await doc.getPage(n); if (me !== turn) return;
+      const v1 = pg.getViewport({ scale: 1 }), v = pg.getViewport({ scale: Math.min(1700, Math.max(1200, innerWidth * 2.2 * Math.min(2, devicePixelRatio || 1))) / v1.width }), c = document.createElement('canvas');
+      c.width = v.width; c.height = v.height; c.setAttribute('role', 'img'); c.setAttribute('aria-label', `Page ${d.p1 + n - 1} of the book. The Steps tab has it as text.`);
+      await pg.render({ canvas: c, viewport: v }).promise; if (me !== turn) return;
+      $('pages').append(c); say(n < doc.numPages ? `Loading page ${n + 1} of ${doc.numPages}…` : '');
+    }
+  } catch (e) {
+    if (me !== turn) return;
+    console.warn('Book page', e);
+    // An old phone that can't draw it can still open the PDF by itself.
+    say(blob ? 'This phone could not draw the page here. ' : e.message, true);
+    const b = document.createElement(blob ? 'a' : 'button'); b.className = 'act'; b.style.cssText = 'display:inline-flex;align-items:center;margin-top:12px;color:#0e1a2b;text-decoration:none';
+    if (blob) { b.textContent = 'Open the page'; b.target = '_blank'; b.href = URL.createObjectURL(blob); } else { b.textContent = 'Try again'; b.onclick = () => draw(me); }
+    $('pm').append(document.createElement('br'), b);
+  }
+}
+
+document.addEventListener('click', e => {
+  const pg = e.target.closest('#pages canvas,#pages img');
+  if (pg) {
+    // Larger, with the tapped spot kept under the finger.
+    const box = $('pages'), r = pg.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height; box.classList.toggle('big');
+    const n = pg.getBoundingClientRect(), w = box.getBoundingClientRect(); box.scrollLeft = x * n.width - (e.clientX - w.left); scrollBy(0, n.top + y * n.height - e.clientY); return;
+  }
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.id === 'shut') return parent === self ? history.back() : parent.postMessage({ book: 1, do: 'close' }, location.origin);
+  if (b.id === 'back') return history.state?.id ? history.back() : home();
+  if (b.dataset.id) { top0 = scrollY; history.pushState({ id: +b.dataset.id }, ''); return open(+b.dataset.id); }
+  if (b.dataset.sec !== undefined) { sec = b.dataset.sec; q = $('q').value = ''; return list(); }
+  if (b.dataset.tab) { tab = b.dataset.tab; show(); }
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') return $('shut').click();
+  if (e.target.dataset?.tab && /^Arrow(Left|Right)$/.test(e.key)) { tab = tab === 'page' ? 'steps' : 'page'; show(); document.querySelector(`[data-tab=${tab}]`).focus(); }
+});
+$('q').oninput = e => { q = e.target.value; list(); };
+// The phone's own back button goes from a protocol to the list.
+addEventListener('popstate', () => { const id = history.state?.id; id ? open(id) : home(); });
+if (history.state) history.replaceState(null, '');
+start();
+}
+</script></body></html>
