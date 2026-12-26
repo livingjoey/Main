@@ -40,11 +40,13 @@ const W = (() => {
   const edges = roads.map(({ raw, path, ...o }, i) => { const { 0: a, 1: b, 2: n, 3: limit, 4: one, 5: big, 6: e } = o, p = raw || dec(e, 10); p[0] = [nodes[a].x, nodes[a].z]; p[p.length - 1] = [nodes[b].x, nodes[b].z]; const cum = measure(p), q = { i, a, b, name: names[n], limit, one, big, p, cum, len: cum[cum.length - 1], hw: path ? 2.4 : big ? HB : HS, path }; nodes[a].e.push(q); nodes[b].e.push(q); return q; }).filter(e => e.len > .5);
   const spans = MAP.spans.map(s => { const p = dec(s, 10), cum = measure(p), len = cum[cum.length - 1]; return { p, cum, len }; });
   const project = (p, cum, x, z) => { let b = null; for (let i = 0; i < p.length - 1; i++) { const [ax, az] = p[i], dx = p[i + 1][0] - ax, dz = p[i + 1][1] - az, L = dx * dx + dz * dz || 1, k = clamp(((x - ax) * dx + (z - az) * dz) / L, 0, 1), px = ax + dx * k, pz = az + dz * k, d = Math.hypot(px - x, pz - z); if (!b || d < b.d) b = { d, x: px, z: pz, s: cum[i] + k * (cum[i + 1] - cum[i]), h: Math.atan2(dx, dz) }; } return b; };
+  // Where the real draw span is on each bridge, from NOAA's chart, so the wide opening sits on the real channel. The Longboat Pass one is near the island, so that end climbs sooner.
+  for (const [i, x, z, up] of [[0, 474, -3147], [1, 727, -69], [2, 1149.5, 2665, 150]]) { const s = spans[i]; s.gap = project(s.p, s.cum, x, z).s; s.up = up; }
   const at = (e, s) => { let i = 0; const c = e.cum; while (i < c.length - 2 && c[i + 1] < s) i++; const [a, b] = [e.p[i], e.p[i + 1]], k = clamp((s - c[i]) / (c[i + 1] - c[i] || 1), 0, 1); return { x: a[0] + (b[0] - a[0]) * k, z: a[1] + (b[1] - a[1]) * k, h: Math.atan2(b[0] - a[0], b[1] - a[1]) }; };
   // Bridges climb to a level middle, high enough for the Rescue Boat and its antennas (4.7 m) to pass under. DECK: road above the water. SLAB: road down to the underside. ROOM: the least headroom a boat gets; lower than that, the bridge is a solid wall down to the water.
-  const DECK = 8.5, SLAB = 1.1, ROOM = 5.2, RAMP = 190, rise = (s, len) => { const k = clamp(Math.min(s, len - s) / RAMP, 0, 1); return DECK * k * k * (3 - 2 * k); }, clears = y => y - SLAB >= ROOM;
+  const DECK = 8.5, SLAB = 1.1, ROOM = 5.2, RAMP = 190, rise = (t, s) => { const k = clamp(Math.min(t / (s.up || RAMP), (s.len - t) / RAMP), 0, 1); return DECK * k * k * (3 - 2 * k); }, clears = y => y - SLAB >= ROOM;
   // The bridge under a point, if any: how high the deck is and how far from its middle line.
-  const bridge = (x, z, r = 9) => { for (const s of spans) { const q = project(s.p, s.cum, x, z); if (q.d < r) { return { ...q, on: q.s > .5 && q.s < s.len - .5, y: rise(q.s, s.len) }; } } return null; };
+  const bridge = (x, z, r = 9) => { for (const s of spans) { const q = project(s.p, s.cum, x, z); if (q.d < r) { return { ...q, on: q.s > .5 && q.s < s.len - .5, y: rise(q.s, s) }; } } return null; };
   const deckY = (x, z) => bridge(x, z)?.y || 0;
   // How far a vehicle at a point, facing h, tips on the slope of a bridge (nose up is negative, as in rotation.x).
   const pitch = (x, z, h) => { if (!bridge(x, z)) return 0; const s = Math.sin(h) * 2, c = Math.cos(h) * 2; return -Math.atan2(deckY(x + s, z + c) - deckY(x - s, z - c), 4); };
@@ -174,10 +176,10 @@ const W = (() => {
     if (Math.abs(p[0][0] - 759.6) < .2 && Math.abs(p[0][1] - 1894.3) < .2) p = [...p.slice(0, 2), [722, 1913.6]]; // the rest of this aisle is trees in the photo
     pave(p, 2.6, measure(p), null, .035); }
   nodes.forEach(n => n.e.length && put(tk(n.x, n.z), 'n', n));
-  // Under the bridges: boats cannot go through the low ends, and the high middle stands on pairs of pilings with a wider channel at the center.
+  // Under the bridges: boats cannot go through the low ends, and the high middle stands on pairs of pilings with a wider channel under the real draw span.
   for (const s of spans) { const put2 = (q, o) => [q.x + Math.cos(q.h) * o, q.z - Math.sin(q.h) * o];
-    for (let t = 0; t < s.len; t += 6) { const a = at(s, t), b = at(s, Math.min(s.len, t + 6)), m = at(s, Math.min(s.len, t + 3)); if (!clears(rise(t + 3, s.len)) && sea(m.x, m.z) > 2) addSolid([put2(a, -6.7), put2(a, 6.7), put2(b, 6.7), put2(b, -6.7)], 'the bridge'); }
-    for (const way of [-1, 1]) for (let t = s.len / 2 + way * 25; clears(rise(t, s.len)); t += way * 32) { const q = at(s, t); if (sea(q.x, q.z) < 0) continue; const y = rise(t, s.len) - SLAB, legs = [-4.4, 4.4].map(o => put2(q, o)); for (const [x, z] of legs) addSolid(disc(x, z, .8), 'the bridge'); put(tk(q.x, q.z), 'bent', { ...q, y, legs }); } }
+    for (let t = 0; t < s.len; t += 6) { const a = at(s, t), b = at(s, Math.min(s.len, t + 6)), m = at(s, Math.min(s.len, t + 3)); if (!clears(rise(t + 3, s)) && sea(m.x, m.z) > 2) addSolid([put2(a, -6.7), put2(a, 6.7), put2(b, 6.7), put2(b, -6.7)], 'the bridge'); }
+    for (const way of [-1, 1]) for (let t = s.gap + way * 25; clears(rise(t, s)); t += way * 32) { const q = at(s, t); if (sea(q.x, q.z) < 0) continue; const y = rise(t, s) - SLAB, legs = [-4.4, 4.4].map(o => put2(q, o)); for (const [x, z] of legs) addSolid(disc(x, z, .8), 'the bridge'); put(tk(q.x, q.z), 'bent', { ...q, y, legs }); } }
   for (const [f, l] of [['lots', lots], ['pools', MAP.pools.map(s => dec(s, 2))]]) for (const p of l) put(tk(...p[0]), f, p);
   for (const s of MAP.pier) { const p = dec(s.slice(0, -1), 10); if (p[0][0] > 960 && p[0][0] < 1041 && p[0][1] > 2045 && p[0][1] < 2075) continue; // the headquarters dock is drawn on its own
     put(tk(...p[0]), 'pier', { p, ring: s[s.length - 1] }); }
@@ -499,5 +501,5 @@ for (const l of LANES) if (l[3]) walk(l[2], 2.4, '#d3cbb9', .055); walk(NORTH1, 
     for (const m of basics) m.color.setScalar(t.dim); winM.emissive.set('#ffcf7a').multiplyScalar(t.win); GLASS.emissive.copy(winM.emissive); lamp.intensity = t.lamp * 22; haze(); return t; };
   const sunTo = p => { const d = now.sun[2]; sun.position.set(p.x + d[0], d[1], p.z + d[2]); sun.target.position.copy(p); lamp.position.set(p.x, 7, p.z); }; // the sun and the lamp follow what the camera looks at
   setTime('day');
-  return { sky, street, TIMES, setTime, sunTo, time: () => now, scene, sun, water, sig, sigDraw, phase, stands, people, cross, nodes, edges, road, plan, at, project, bridge, deckY, pitch, seeUnder, clears, sea, sandy, slope, onSand, soft, lot: (x, z) => inside(LOT, x, z) ? LOTNAME : inside(HQLOT, x, z) ? 'Beach Patrol HQ' : '', offshore, OUT, MILE, beach, surf, hit, around, rebuild, keepOut, address, mapPic, box4: [X0, Z0, X1, Z1], car, squad, big, person, guard, board, ski, utv, rescueBoat, alongBeach, zone, zones, swim, setBusy, hq, piers, pier, marks, kayak, box, mat, glowT, R, pick, V };
+  return { sky, street, TIMES, setTime, sunTo, time: () => now, scene, sun, water, sig, sigDraw, phase, stands, people, cross, nodes, edges, road, plan, at, project, bridge, deckY, pitch, seeUnder, clears, sea, sandy, slope, onSand, soft, lot: (x, z) => inside(LOT, x, z) ? LOTNAME : inside(HQLOT, x, z) ? 'Beach Patrol HQ' : '', offshore, OUT, MILE, beach, surf, hit, around, rebuild, keepOut, address, mapPic, box4: [X0, Z0, X1, Z1], car, squad, big, person, guard, board, ski, utv, rescueBoat, alongBeach, zone, zones, swim, setBusy, hq, piers, pier, addSolid, marks, kayak, box, mat, glowT, R, pick, V };
 })();
