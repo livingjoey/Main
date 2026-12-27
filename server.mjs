@@ -33247,6 +33247,64 @@ try {
 } catch (err) {
   console.error("[kits] could not rename airway kits:", err);
 }
+// One-time: Watchtower's Medical Inventory (Pulse > Asset, read 2026-12-27) into Inventory > Medical Supplies (Joey 2026-12-27).
+// Medications are left out on purpose. A name already in any of the lists is skipped and nothing existing is changed.
+// The hub counts in whole numbers, so 1.5 boxes became 1 and 5.5 became 5. "SSCOR Canisters" only says "Yes" there, so it starts at 1.
+// "AED Units Total" has no count there and is left out, since 0 would show as Out.
+// The config doc "wtmedseed" marks it done, so an item removed later stays removed.
+var WT_MED_SEED = {
+  trauma: [
+    ["AED Adult Pads", 5], ["AED Pediatric Pads", 2], ["Razor - Single Use", 8],
+    ["Adult C-Collar", 10], ["Pediatric C-Collar", 4], ["Headblock", 4], ["Backboard Straps", 7],
+    ["Sam Splints", 0], ["Multi-Trauma Dressing", 9], ["Bandaids", 3], ["4x4 Sterile", 16], ["Non-Sterile Gauze", 6],
+    ["Petroleum Gauze", 8], ["Triangle Bandage", 4], ["Tourniquet", 2], ["Trauma Shears", 9], ["Tape - 1\"", 3],
+    ["Alcohol Pads", 2], ["Chest Seal", 3], ["10mL Saline Flush", 150], ["Burn Sheet", 4], ["Obstetrics Kit", 2],
+    ["Cold Pack", 26], ["Roll Gauze - 3\"", 3], ["Roll Gauze - 6\"", 7], ["Alcohol Bottle", 9], ["Hydrogen Peroxide Bottle", 10],
+    ["ACE Bandage - 2\"", 4], ["ACE Bandage - 4\"", 3], ["ACE Bandage - 6\"", 6], ["Combine Pad", 13], ["COBAN 4\"", 4]
+  ],
+  airway: [
+    ["Adult BVM", 3], ["Pediatric BVM", 5], ["Infant BVM", 4], ["Adult NRB", 6], ["Pediatric NRB", 6], ["Infant NRB", 5],
+    ["Adult NC", 32], ["Pediatric NC", 5], ["Infant NC", 8],
+    ["i-gel 1.5", 5], ["i-gel 2.0", 5], ["i-gel 2.5", 5], ["i-gel 3.0", 5], ["i-gel 4.0", 4], ["i-gel 5.0", 5],
+    ["OPA 5.5", 0], ["OPA 6.0", 8], ["OPA 7.0", 10], ["OPA 8.0", 10], ["OPA 10.0", 9], ["OPA 11.0", 9], ["OPA 12.0", 10],
+    ["NPA 14", 4], ["NPA 16", 4], ["NPA 18", 3], ["NPA 20", 4], ["NPA 22", 3], ["NPA 24", 5], ["NPA 26", 6], ["NPA 28", 6],
+    ["NPA 30", 5], ["NPA 32", 4], ["NPA 34", 5], ["NPA 36", 9],
+    ["CPR Mask", 3], ["Viral Filter", 5], ["CPAP SM/MD", 8], ["CPAP LG", 2], ["Nebulizer", 8], ["PEEP Valve", 3],
+    ["SSCOR Canisters", 1], ["SSCOR Battery Box", 9], ["SSCOR Catheter", 6], ["SSCOR Tubing", 5], ["10F Suction Cath", 8]
+  ],
+  misc: [
+    ["Stethoscope", 3], ["Adult BP Cuff", 2], ["Pediatric BP Cuff", 3], ["Thigh BP Cuff", 3], ["Glucometer", 3],
+    ["Glucometer Lancets", 3], ["Glucometer Test Strips", 5], ["Assure Glucometer Control Solution", 3], ["Pulse Oximeter", 5],
+    ["Atomizer", 8], ["25g Needle", 10], ["Filter Straw", 8], ["Epi Syringe", 8],
+    ["Emergency Blanket", 5], ["Red Biohazard Bags - Roll", 2], ["KY Lubrication Packet", 24], ["Emesis Bags", 16],
+    ["Sharps - Small", 5], ["Sharps - Large", 4], ["Ammonia Inhalant", 1],
+    ["Gloves - Small", 5], ["Gloves - Medium", 3], ["Gloves - Large", 4], ["Gloves - XL", 5],
+    ["Surgical Masks - Box", 1], ["N95 Masks - Box", 2], ["Safety Glasses", 4]
+  ]
+};
+function seedWatchtowerMed(db2) {
+  return tx(db2, () => {
+    if (readDoc(db2, "config", "wtmedseed")) return null;
+    const inv = readDoc(db2, "config", "invmed") ?? {}, cats = { ...inv.cats }, added = {}, skipped = [];
+    const norm = (n) => String(n ?? "").toLowerCase().replace(/[^a-z0-9.]+/g, " ").trim();
+    const have = new Set(Object.values(cats).flatMap((l) => Array.isArray(l) ? l : []).map((x) => norm(x?.name)));
+    for (const [k, items] of Object.entries(WT_MED_SEED)) {
+      const extra = [];
+      items.forEach(([name, qty], i) => have.has(norm(name)) ? skipped.push(name) : extra.push({ id: `wt-${k}-${i + 1}`, name, qty }));
+      cats[k] = [...Array.isArray(cats[k]) ? cats[k] : [], ...extra];
+      added[k] = extra.length;
+    }
+    writeDoc(db2, "config", "invmed", { ...inv, cats });
+    writeDoc(db2, "config", "wtmedseed", { at: (/* @__PURE__ */ new Date()).toISOString(), added, skipped });
+    return { added, skipped };
+  });
+}
+try {
+  const r = seedWatchtowerMed(db);
+  if (r) console.log("[medical] added from Watchtower", JSON.stringify(r));
+} catch (err) {
+  console.error("[medical] could not add the Watchtower list:", err);
+}
 try {
   paResume(db);
 } catch (err) {
