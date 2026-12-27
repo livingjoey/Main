@@ -30046,7 +30046,7 @@ async function torPublic(res, path, url, db2, req, method, gid) {
 // Uniform/Gear issuing (Joey 2026-12-20): admins issue items from the Uniform/Gear inventory (config/invuni) to one or
 // more guards at once. Stock comes off right away; each guard gets an alert and signs with their own PIN that they got it.
 // Rows live in gear_issues (one row per guard per issue); the admin log and each Personnel profile read from it.
-var GI_LISTS = { "tops-a": "Tops Type A (Men's)", "tops-b": "Tops Type B (Women's)", "tops-u": "Tops Unisex", "bot-a": "Bottoms Type A (Men's)", "bot-b": "Bottoms Type B (Women's)", gear: "Gear", special: "Special items" };
+var GI_LISTS = { "tops-a": "Tops Type A (Men's)", "tops-b": "Tops Type B (Women's)", "tops-u": "Tops Unisex", "bot-a": "Bottoms Type A (Men's)", "bot-b": "Bottoms Type B (Women's)", "bot-u": "Bottoms Unisex", gear: "Gear", special: "Special items" };
 var GI_SPEC = ["Sunglasses", "Specialty Fins"];
 var GI_TOPS = ["Long Sleeves", "Short Sleeves", "Collared Shirt"], GI_TOPU = ["Blue Thin Hoodie", "Blue Thick Hoodie", "Rash Guard"];
 var GI_GEAR = ["Back Packs", "Sling/Action Packs", "Binoculars", "Wetsuits", "Goggles", "Mask/Snorkel", "Fins"];
@@ -31550,15 +31550,21 @@ var giUtc = (s) => s ? `${String(s).replace(" ", "T")}${/Z$/.test(String(s)) ? "
 var giRow = (r) => ({ id: r.id, batch: r.batch, pid: r.pid, lg: r.guard, name: r.name ?? "", items: JSON.parse(r.items), note: r.note ?? "", by: r.by ?? "", at: giUtc(r.created_at), status: r.status, signedAt: giUtc(r.signed_at), cancelledBy: r.cancelled_by ?? "", cancelledAt: giUtc(r.cancelled_at) });
 var giText = (items) => items.map((x) => `${x.name}${x.desc ? ` (${x.desc})` : ""}${x.qty > 1 ? ` \xD7${x.qty}` : ""}`).join(", ");
 // Sizes (Joey 2026-12-20): tops, bottoms and Wetsuits count per size; qty = total. Same rules as uniNorm in index.html.
-var GI_SZ = ["S", "M", "L", "XL", "XXL", "XXXL"];
+// An item can carry its own sizes: number sizes replace S-XXXL, XS and ML are added to it (same as uniKeys).
+var GI_SZ = ["S", "M", "L", "XL", "XXL", "XXXL"], GI_SZL = ["XS", "S", "M", "ML", "L", "XL", "XXL", "XXXL"];
+function giKeys(src) {
+  const k = Object.keys(src ?? {}), num = k.filter((z) => /^\d{1,2}$/.test(z));
+  return num.length ? num : GI_SZL.filter((z) => GI_SZ.includes(z) || k.includes(z));
+}
+var giHasSz = (x) => !!x.sizes && typeof x.sizes === "object" && Object.keys(x.sizes).length > 0;
 var giSized = (k, n) => k !== "gear" && k !== "special" || /wet ?suit/i.test(String(n || ""));
 var giN = (v) => Math.max(0, Math.min(99999, Math.round(Number(v) || 0)));
 var giSum = (o) => Object.values(o).reduce((a, b) => a + b, 0);
 function giNorm(k, x) {
   const o = { id: String(x.id), name: String(x.name).slice(0, 60), qty: giN(x.qty) };
-  if (!giSized(k, o.name)) return o;
+  if (!giSized(k, o.name) && !giHasSz(x)) return o;
   const src = x.sizes && typeof x.sizes === "object" ? x.sizes : null, sz = {};
-  for (const z of GI_SZ) sz[z] = src ? giN(src[z]) : 0;
+  for (const z of giKeys(src)) sz[z] = src ? giN(src[z]) : 0;
   const ns = src ? giN(src.NS) : o.qty;
   if (ns) sz.NS = ns;
   o.sizes = sz;
@@ -33212,6 +33218,83 @@ try {
   if (added) console.log("[kits] added", JSON.stringify(added));
 } catch (err) {
   console.error("[kits] could not add kits:", err);
+}
+// One-time: Watchtower's Uniform Inventory (Pulse > Asset, read 2026-12-27, counts included) replaces every item in
+// Inventory > Uniform/Gear (Joey 2026-12-27). Rows are [name, sizes or count, id]. An id of an older hub item is kept where the
+// same item is on the Watchtower list, so cancelling gear issued before the import still restocks that item.
+// The config doc "wtuniseed" marks it done and keeps the replaced lists. Issued gear (gear_issues) is not touched.
+var WT_UNI_SEED = {
+  "tops-a": [
+    ["Long Sleeve Shirt", { S: 20, M: 20, L: 21, XL: 9 }, "ta0"],
+    ["Short Sleeve Shirt", { S: 25, M: 41, L: 19, XL: 9 }, "ta1"],
+    ["Tank Top", { S: 4, M: 6, L: 1, XL: 0 }],
+    ["EMT Polo Shirt", { S: 7, M: 8, L: 5, XL: 2 }],
+    ["EMR Polo Shirt", { S: 3, M: 8, L: 8, XL: 4 }]
+  ],
+  "tops-b": [
+    ["Long Sleeve Shirt", { S: 6, M: 10, L: 11, XL: 4 }, "tb0"],
+    ["Short Sleeve Shirt", { S: 9, M: 12, L: 10, XL: 4 }, "tb1"],
+    ["Tank Top", { S: 1, M: 4, L: 0, XL: 0 }],
+    ["EMT Polo Shirt", { S: 3, M: 5, L: 5, XL: 2 }],
+    ["EMR Polo Shirt", { S: 3, M: 5, L: 5, XL: 2 }],
+    ["Tie Back Tops", { XS: 7, S: 4, M: 0, L: 7, XL: 4 }],
+    ["Racer Back Tops", { XS: 2, S: 3, M: 0, L: 10, XL: 5 }]
+  ],
+  "tops-u": [
+    ["Hoodie Shirts", { S: 2, M: 8, L: 1, XL: 0, XXL: 1 }],
+    ["Sweatshirt", { S: 9, M: 5, L: 0, XL: 1 }],
+    ["Cotton Longsleeve", { M: 11, L: 7 }],
+    ["Rash Guard", { S: 8, M: 13, L: 14, XL: 3, XXL: 1 }, "tu2"],
+    ["All Weather Zip Jacket", { S: 2, M: 2, L: 1, XL: 2, XXL: 1 }]
+  ],
+  "bot-a": [
+    ["Board Shorts", { 28: 12, 30: 18, 32: 9, 34: 22, 36: 2, 38: 1 }],
+    ["Squad Shorts", { 28: 3, 30: 1, 32: 3, 34: 4, 36: 0, 38: 0 }],
+    ["Crew Shorts", { 28: 0, 30: 7, 32: 3, 34: 2, 36: 2, 38: 3 }],
+    ["Swim Shorts", { S: 0, M: 5, L: 0, XL: 0 }],
+    ["All Weather Pants", { 28: 0, 30: 2, 32: 1, 34: 2, 36: 2, 38: 0 }]
+  ],
+  "bot-b": [
+    ["Shorts", { XS: 8, S: 29, M: 44, L: 23, XL: 5 }],
+    ["Squad Shorts", { 4: 0, 6: 4, 8: 2 }],
+    ["Swim Bottoms", { XS: 7, S: 6, M: 0, L: 4, XL: 8 }],
+    ["One Piece Swim Suit", { 28: 7, 30: 6, 32: 5, 34: 6, 36: 2, 38: 3 }],
+    ["All Weather Pants", { XS: 1, S: 0, M: 0, L: 1, XL: 0 }]
+  ],
+  "bot-u": [
+    ["Sweatpants", { S: 0, M: 0, L: 8, XL: 6 }],
+    ["Rain Pants", { S: 0, M: 0, L: 2, XL: 1 }]
+  ],
+  gear: [
+    ["Men's Wetsuit", { S: 5, M: 3, L: 1, XL: 1 }],
+    ["Women's Wetsuit", { XS: 0, S: 1, M: 0, L: 0, XL: 0 }],
+    ["Rescue Fins", { XS: 0, S: 1, M: 0, ML: 3, L: 2 }],
+    ["Fin Belts", 3],
+    ["Mask & Snorkel", 1, "g5"],
+    ["Binoculars", 6, "g2"],
+    ["Whistles", 30],
+    ["Lanyards", 103],
+    ["Hats", 3],
+    ["Sun Screen", 5]
+  ],
+  special: []
+};
+function seedWatchtowerUni(db2) {
+  return tx(db2, () => {
+    if (readDoc(db2, "config", "wtuniseed")) return null;
+    const { doc, lists: replaced } = giInv(db2), lists = {}, at = (/* @__PURE__ */ new Date()).toISOString();
+    for (const k of Object.keys(GI_LISTS)) lists[k] = WT_UNI_SEED[k].map(([name, n, id], i) => giNorm(k, { id: id ?? `wtu-${k}-${i + 1}`, name, ...(typeof n === "number" ? { qty: n } : { sizes: n }) }));
+    writeDoc(db2, "config", "invuni", { ...doc, lists, updatedBy: "Watchtower import", updatedAt: at });
+    writeDoc(db2, "config", "wtuniseed", { at, replaced });
+    const count = (o) => Object.values(o).flat().length;
+    return { items: count(lists), pieces: Object.values(lists).flat().reduce((a, x) => a + x.qty, 0), replaced: count(replaced) };
+  });
+}
+try {
+  const r = seedWatchtowerUni(db);
+  if (r) console.log("[uniform] replaced with the Watchtower list", JSON.stringify(r));
+} catch (err) {
+  console.error("[uniform] could not import the Watchtower list:", err);
 }
 // Airway kits are named "Airway Kit ##" (Joey 2026-12-22): "Airway 1", "airway kit #2" and "03" become "Airway Kit 01/02/03".
 // Only the name changes. A name that doesn't fit, or whose number another kit already has, is left alone and logged.
