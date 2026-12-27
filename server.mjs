@@ -33437,6 +33437,21 @@ try {
 } catch (err) {
   console.error("[medical] could not move items to the new categories:", err);
 }
+// One-time (config doc "aedunitsout"): AED Units leaves the stock list. They aren't stocked, every one is assigned to a kit (Joey 2026-12-27).
+try {
+  const gone = tx(db, () => {
+    if (readDoc(db, "config", "aedunitsout")) return null;
+    const inv = readDoc(db, "config", "invmed"), aed = inv?.cats?.aed;
+    if (!Array.isArray(aed)) return null;
+    const left = aed.filter((x) => x?.id !== "wt-trauma-3" && !/^aed units?$/i.test(String(x?.name ?? "").trim()));
+    if (left.length < aed.length) writeDoc(db, "config", "invmed", { ...inv, cats: { ...inv.cats, aed: left } });
+    writeDoc(db, "config", "aedunitsout", { at: (/* @__PURE__ */ new Date()).toISOString(), removed: aed.length - left.length });
+    return aed.length - left.length;
+  });
+  if (gone !== null) console.log("[medical] AED Units removed:", gone);
+} catch (err) {
+  console.error("[medical] could not remove AED Units:", err);
+}
 try {
   paResume(db);
 } catch (err) {
