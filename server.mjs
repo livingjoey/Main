@@ -29459,7 +29459,9 @@ async function mpRemindTick(db2, today, now, quiet) {
 // A guard reports an item they found or that was turned in: time, stand or place, a few words and a picture (one of the
 // two is enough). It goes to the admin log (Watchtower Overview > Lost and Found) and to the phones of the supervisors on
 // duty. An admin marks it Returned to owner or Turned in to PD. The alert obeys the hub's master alert switch.
-// Pictures are files in lost-photos beside the database, deleted LF_KEEP days after the item left our hands.
+// An admin can also delete a report, with a reason (Joey 2026-12-27). It leaves the list but the row stays, under Deleted:
+// what it said, who deleted it, when and why. A deleted report can't be changed again.
+// Pictures are files in lost-photos beside the database, deleted LF_KEEP days after the item left our hands or its report was deleted.
 var LF_ST = ["holding", "returned", "pd"], LF_KEEP = 30;
 var lfDir = () => arPath.join(arPath.dirname(mpDir()), "lost-photos");
 var lfFile = (name) => arPath.join(lfDir(), `${name}.jpg`);
@@ -29468,7 +29470,7 @@ function lfTable(db2) {
   if (lfReady.has(db2)) return;
   db2.exec(`CREATE TABLE IF NOT EXISTS lost_items (id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL UNIQUE, by TEXT NOT NULL, created TEXT NOT NULL DEFAULT (datetime('now')), at TEXT NOT NULL,
     stand INTEGER, loc TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', photo TEXT, status TEXT NOT NULL DEFAULT 'holding', status_by TEXT, status_at TEXT)`);
-  db2.exec("CREATE TABLE IF NOT EXISTS lost_updates (id INTEGER PRIMARY KEY AUTOINCREMENT, item INTEGER NOT NULL, by TEXT NOT NULL, at TEXT NOT NULL DEFAULT (datetime('now')), status TEXT NOT NULL)");
+  db2.exec("CREATE TABLE IF NOT EXISTS lost_updates (id INTEGER PRIMARY KEY AUTOINCREMENT, item INTEGER NOT NULL, by TEXT NOT NULL, at TEXT NOT NULL DEFAULT (datetime('now')), status TEXT NOT NULL, note TEXT NOT NULL DEFAULT '')");
   db2.exec("CREATE INDEX IF NOT EXISTS lost_updates_item ON lost_updates (item)");
   lfReady.add(db2);
 }
@@ -29535,14 +29537,24 @@ async function lfAdmin(res, path, db2, me, req, method) {
     const b = await body(req), r = find(b.id), st = String(b.status ?? ""), by = String(me.identifier ?? "").slice(0, 40);
     if (!r) throw new HttpErr(404, "We couldn't find that item.");
     if (!LF_ST.includes(st)) throw new HttpErr(400, "Pick a status.");
+    if (r.status === "deleted") throw new HttpErr(409, `${r.status_by} already deleted this report.`);
     if (r.status !== st) tx(db2, () => {
       run(db2, "UPDATE lost_items SET status = ?, status_by = ?, status_at = datetime('now') WHERE id = ?", st, by, r.id);
       run(db2, "INSERT INTO lost_updates (item, by, status) VALUES (?, ?, ?)", r.id, by, st);
     });
+  } else if (path === "/store/watchtower/lost/delete" && method === "POST") {
+    const b = await body(req), r = find(b.id), why = mpStr(b.reason, 200), by = String(me.identifier ?? "").slice(0, 40);
+    if (!r) throw new HttpErr(404, "We couldn't find that item.");
+    if (r.status === "deleted") throw new HttpErr(409, `${r.status_by} already deleted this report.`);
+    if (!why) throw new HttpErr(400, "Say why you're deleting it.");
+    tx(db2, () => {
+      run(db2, "UPDATE lost_items SET status = 'deleted', status_by = ?, status_at = datetime('now') WHERE id = ?", by, r.id);
+      run(db2, "INSERT INTO lost_updates (item, by, status, note) VALUES (?, ?, 'deleted', ?)", r.id, by, why);
+    });
   } else if (path !== "/store/watchtower/lost" || method !== "GET") return json(res, 404, { error: "Not found." }, nc);
   const names = new Map(gpPeople(db2).map((p) => [String(p.lgNumber ?? "").toUpperCase(), String(p.name ?? "")])), ups = new Map();
-  for (const u of all(db2, "SELECT item, by, at, status FROM lost_updates ORDER BY id")) ups.has(u.item) ? ups.get(u.item).push(u) : ups.set(u.item, [u]);
-  return json(res, 200, { items: all(db2, "SELECT * FROM lost_items ORDER BY at DESC, id DESC LIMIT 1000").map((r) => ({ ...lfView(r), day: beachToday(new Date(r.at)), byName: names.get(r.by) ?? "", sent: mpIso(r.created), updates: (ups.get(r.id) ?? []).map((u) => ({ by: u.by, at: mpIso(u.at), status: u.status })) })) }, nc);
+  for (const u of all(db2, "SELECT item, by, at, status, note FROM lost_updates ORDER BY id")) ups.has(u.item) ? ups.get(u.item).push(u) : ups.set(u.item, [u]);
+  return json(res, 200, { items: all(db2, "SELECT * FROM lost_items ORDER BY at DESC, id DESC LIMIT 1000").map((r) => ({ ...lfView(r), day: beachToday(new Date(r.at)), byName: names.get(r.by) ?? "", sent: mpIso(r.created), updates: (ups.get(r.id) ?? []).map((u) => ({ by: u.by, at: mpIso(u.at), status: u.status, note: u.note })) })) }, nc);
 }
 async function mpPublic(res, path, db2, req, method, gid) {
   mpTable(db2);
