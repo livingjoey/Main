@@ -33248,9 +33248,9 @@ try {
   console.error("[kits] could not rename airway kits:", err);
 }
 // One-time: Watchtower's Medical Inventory (Pulse > Asset, read 2026-12-27) into Inventory > Medical Supplies (Joey 2026-12-27).
-// Medications are left out on purpose. A name already in any of the lists is skipped and nothing existing is changed.
+// A name already in any of the lists is skipped and nothing existing is changed.
 // The hub counts in whole numbers, so 1.5 boxes became 1 and 5.5 became 5. "SSCOR Canisters" only says "Yes" there, so it starts at 1.
-// "AED Units Total" has no count there and is left out, since 0 would show as Out.
+// AED Units Total, Acetaminophen tablets and suppositories, and Diphenhydramine tablets have no count there and are left out, since 0 would show as Out.
 // The config doc "wtmedseed" marks it done, so an item removed later stays removed.
 var WT_MED_SEED = {
   trauma: [
@@ -33271,6 +33271,10 @@ var WT_MED_SEED = {
     ["NPA 30", 5], ["NPA 32", 4], ["NPA 34", 5], ["NPA 36", 9],
     ["CPR Mask", 3], ["Viral Filter", 5], ["CPAP SM/MD", 8], ["CPAP LG", 2], ["Nebulizer", 8], ["PEEP Valve", 3],
     ["SSCOR Canisters", 1], ["SSCOR Battery Box", 9], ["SSCOR Catheter", 6], ["SSCOR Tubing", 5], ["10F Suction Cath", 8]
+  ],
+  meds: [
+    ["Acetaminophen - Liquid", 1], ["Diphenhydramine - Liquid", 1], ["Famotidine", 8], ["Aspirin", 1], ["Albuterol", 8],
+    ["Ipratropium Bromide", 8], ["Ondansetron", 8], ["Naloxone", 0], ["Epinephrine", 7], ["Glucose", 0]
   ],
   misc: [
     ["Stethoscope", 3], ["Adult BP Cuff", 2], ["Pediatric BP Cuff", 3], ["Thigh BP Cuff", 3], ["Glucometer", 3],
