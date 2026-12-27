@@ -28368,8 +28368,9 @@ async function watchtowerRoute(res, path, ctx = {}) {
   }
   if (path === "/store/watchtower/log-skip" && method === "POST") return json(res, 200, skSkipSet(db2, me, await body(req)), { "cache-control": "no-store" });
   if (path === "/store/watchtower/overview" && method === "GET") await Promise.race([wtPullKick(db2, 6e4), new Promise((r) => setTimeout(r, 8e3))]);
-  if (path === "/store/watchtower/overview" && method === "GET") return json(res, 200, { ...wtOverview(db2, new URL(req.url ?? "/", "http://x").searchParams.get("week")), missingOpen: mpOpenCount(db2) }, { "cache-control": "no-store" });
+  if (path === "/store/watchtower/overview" && method === "GET") return json(res, 200, { ...wtOverview(db2, new URL(req.url ?? "/", "http://x").searchParams.get("week")), missingOpen: mpOpenCount(db2), lostHeld: lfHeld(db2) }, { "cache-control": "no-store" });
   if (path === "/store/watchtower/missing" && method === "GET") return json(res, 200, mpLog(db2), { "cache-control": "no-store" });
+  if (path === "/store/watchtower/lost" || path.startsWith("/store/watchtower/lost/")) return lfAdmin(res, path, db2, me, req, method);
   if (path === "/store/watchtower/sends" && method === "GET") {
     const rows = all(db2, "SELECT key, form_id, form_name, sent_by, at, status, response_id, error, summary FROM watchtower_sends ORDER BY at DESC LIMIT 50");
     return json(res, 200, { sends: rows.map((r) => ({ key: r.key, formId: r.form_id, formName: r.form_name, by: r.sent_by, at: r.at, status: r.status, responseId: r.response_id, error: r.error, summary: r.summary })) }, { "cache-control": "no-store" });
@@ -28541,7 +28542,7 @@ var pushForget = (db2, g) => run(db2, "DELETE FROM push_state WHERE k LIKE ? OR 
 // Watch-friendly extras (Joey picked style B, 2026-12-19): today/tomorrow alerts replace their older card, one action chip
 // on Android/Wear OS (iPhone ignores it), high urgency for overdue and same-day changes.
 var PUSH_TAG = { today: "today", sched: "tmrw", sv_overdue: "sv_overdue" };
-var PUSH_ACT = { logs: "Open log", overdue: "Open log", clean: "Open log", today: "My schedule", sched: "My schedule", timeoff: "My schedule", sv_fleet: "Open Fleet", sv_daily: "Open schedule", sv_sched: "Open schedule", sv_overdue: "Open Watchtower", sv_tor: "Open requests", sv_dispute: "Open Watchtower", gear: "Sign for it", missing: "Open", incident: "Open", proj: "Open Projects", task: "Open task", wtlog: "Open" };
+var PUSH_ACT = { logs: "Open log", overdue: "Open log", clean: "Open log", today: "My schedule", sched: "My schedule", timeoff: "My schedule", sv_fleet: "Open Fleet", sv_daily: "Open schedule", sv_sched: "Open schedule", sv_overdue: "Open Watchtower", sv_tor: "Open requests", sv_dispute: "Open Watchtower", gear: "Sign for it", missing: "Open", incident: "Open", lost: "Open", proj: "Open Projects", task: "Open task", wtlog: "Open" };
 var PUSH_HIGH = /* @__PURE__ */ new Set(["missing", "incident", "overdue", "message", "today", "sv_overdue", "wtlog"]);
 async function pushSend(db2, { type, guards, title, body: text, url = "/", by = "", tag = "", act = "", acts, ttl }) {
   tag = tag || PUSH_TAG[type] || "", act = act || PUSH_ACT[type] || "";
@@ -29133,15 +29134,15 @@ function mpTable(db2) {
 var MP_PHOTO_MAX = 1024 * 1024;
 var mpDir = () => arPath.join(arPath.dirname(arPath.resolve(process.env.DB_PATH ?? "./data/beach-patrol.db")), "missing-photos");
 var mpFile = (name) => arPath.join(mpDir(), `${name}.jpg`);
-function mpPhotoSave(b64) {
+function mpPhotoSave(b64, dir = mpDir()) {
   const s = String(b64 ?? "").replace(/^data:image\/jpeg;base64,/, "");
   if (s.length > MP_PHOTO_MAX * 1.4) throw new HttpErr(413, "That photo is too large.");
   const buf = Buffer.from(s, "base64");
   if (buf.length > MP_PHOTO_MAX) throw new HttpErr(413, "That photo is too large.");
   if (buf.length < 100 || buf[0] !== 255 || buf[1] !== 216 || buf[2] !== 255) throw new HttpErr(400, "That file isn't a photo the hub can use.");
   const name = randomBytes3(16).toString("hex");
-  arFs.mkdirSync(mpDir(), { recursive: true, mode: 0o700 });
-  arFs.writeFileSync(mpFile(name), buf, { mode: 0o600 });
+  arFs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  arFs.writeFileSync(arPath.join(dir, `${name}.jpg`), buf, { mode: 0o600 });
   return name;
 }
 // Takes the photo off the event, then deletes the file. If the delete fails, mpPhotoSweep tries again.
@@ -29454,6 +29455,107 @@ async function mpRemindTick(db2, today, now, quiet) {
     await pushSend(db2, { type: "wtlog", guards: [g], tag: "wtlog", ttl: 300, acts: MPR_ACTS, url: `/?pa=wtlog#my/${g}`, title: "Log your Incidents in Watchtower", body: `${mprText(owed)}: ${mprCounts(owed).map((x) => `${x.n} ${x.c}`).join(", ")}.` });
   }
 }
+// ---------- Lost and found (Joey 2026-12-27): swipe up on the Missing Person button ----------
+// A guard reports an item they found or that was turned in: time, stand or place, a few words and a picture (one of the
+// two is enough). It goes to the admin log (Watchtower Overview > Lost and Found) and to the phones of the supervisors on
+// duty. An admin marks it Returned to owner or Turned in to PD. The alert obeys the hub's master alert switch.
+// An admin can also delete a report, with a reason (Joey 2026-12-27). It leaves the list but the row stays, under Deleted:
+// what it said, who deleted it, when and why. A deleted report can't be changed again.
+// Pictures are files in lost-photos beside the database, deleted LF_KEEP days after the item left our hands or its report was deleted.
+var LF_ST = ["holding", "returned", "pd"], LF_KEEP = 30;
+var lfDir = () => arPath.join(arPath.dirname(mpDir()), "lost-photos");
+var lfFile = (name) => arPath.join(lfDir(), `${name}.jpg`);
+var lfReady = /* @__PURE__ */ new WeakSet();
+function lfTable(db2) {
+  if (lfReady.has(db2)) return;
+  db2.exec(`CREATE TABLE IF NOT EXISTS lost_items (id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL UNIQUE, by TEXT NOT NULL, created TEXT NOT NULL DEFAULT (datetime('now')), at TEXT NOT NULL,
+    stand INTEGER, loc TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', photo TEXT, status TEXT NOT NULL DEFAULT 'holding', status_by TEXT, status_at TEXT)`);
+  db2.exec("CREATE TABLE IF NOT EXISTS lost_updates (id INTEGER PRIMARY KEY AUTOINCREMENT, item INTEGER NOT NULL, by TEXT NOT NULL, at TEXT NOT NULL DEFAULT (datetime('now')), status TEXT NOT NULL, note TEXT NOT NULL DEFAULT '')");
+  db2.exec("CREATE INDEX IF NOT EXISTS lost_updates_item ON lost_updates (item)");
+  lfReady.add(db2);
+}
+function lfHeld(db2) {
+  lfTable(db2);
+  return get(db2, "SELECT COUNT(*) AS n FROM lost_items WHERE status = 'holding'").n;
+}
+var lfView = (r) => ({ id: r.id, by: r.by, at: r.at, stand: r.stand, loc: r.loc, note: r.note, photo: r.photo ? r.photo.slice(0, 8) : "", status: r.status, statusBy: r.status_by, statusAt: mpIso(r.status_at) });
+function lfPhotoSweep(db2) {
+  try {
+    lfTable(db2);
+    for (const r of all(db2, "SELECT id, photo FROM lost_items WHERE photo IS NOT NULL AND status != 'holding' AND status_at < datetime('now', ?)", `-${LF_KEEP} days`)) {
+      run(db2, "UPDATE lost_items SET photo = NULL WHERE id = ?", r.id);
+      arFs.rmSync(lfFile(r.photo), { force: true });
+    }
+    if (!arFs.existsSync(lfDir())) return;
+    const keep = new Set(all(db2, "SELECT photo FROM lost_items WHERE photo IS NOT NULL").map((r) => `${r.photo}.jpg`));
+    for (const f of arFs.readdirSync(lfDir())) if (!keep.has(f)) arFs.rmSync(arPath.join(lfDir(), f), { force: true });
+  } catch (e) { console.warn("Lost and found picture cleanup:", e?.message ?? e); }
+}
+function lfPhotoStart(db2) {
+  lfPhotoSweep(db2);
+  setInterval(() => lfPhotoSweep(db2), Number(process.env.MP_PHOTO_TICK_MS) || 36e5).unref?.();
+}
+function lfPic(res, r) {
+  const nc = { "cache-control": "no-store" };
+  let img = null;
+  if (r?.photo) try { img = arFs.readFileSync(lfFile(r.photo)); } catch {}
+  if (!img) return json(res, 404, { error: "There's no picture of this item." }, nc);
+  res.writeHead(200, { "content-type": "image/jpeg", "content-length": img.length, "x-content-type-options": "nosniff", ...nc });
+  res.end(img);
+}
+async function lfPublic(res, path, db2, req, method, gid, sup, duty) {
+  lfTable(db2);
+  const nc = { "cache-control": "no-store" };
+  if (method === "GET") {
+    const r = get(db2, "SELECT * FROM lost_items WHERE id = ?", Number(new URL(req.url ?? "/", "http://x").searchParams.get("ev")) || 0);
+    if (!r || !sup && r.by !== gid) return json(res, 404, { error: "We couldn't find that item." }, nc);
+    return path === "/public/missing/lostpic" ? lfPic(res, r) : json(res, 200, { item: lfView(r) }, nc);
+  }
+  const b = await body(req), key = String(b.key ?? "");
+  if (!/^[A-Za-z0-9-]{8,60}$/.test(key)) throw new HttpErr(400, "Reload the page and try again.");
+  // A resend after a dropped connection must not make a second item.
+  const had = get(db2, "SELECT id, by FROM lost_items WHERE key = ?", key);
+  if (had) { if (had.by !== gid) throw new HttpErr(409, "Reload the page and try again."); return json(res, 200, { id: had.id, again: true }, nc); }
+  if (get(db2, "SELECT COUNT(*) AS n FROM lost_items WHERE by = ? AND created >= datetime('now', '-10 minutes')", gid).n >= 20) throw new HttpErr(429, "That's a lot of items in a few minutes. Wait a little and try again.");
+  const t = Date.parse(String(b.at ?? "")), n = Math.round(Number(b.stand)), stand = n >= 1 && n <= 99 ? n : null, loc = mpStr(b.loc, 120), note = mpStr(b.note, 160);
+  if (!Number.isFinite(t) || t > Date.now() + 3e5) throw new HttpErr(400, "Check the date and time. It can't be in the future.");
+  if (t < Date.now() - 366 * 864e5) throw new HttpErr(400, "Check the date. It's more than a year ago.");
+  if (!stand && !loc) throw new HttpErr(400, "Pick a location first.");
+  if (!note && !b.img) throw new HttpErr(400, "Add a picture or a few words first.");
+  const photo = b.img ? mpPhotoSave(b.img, lfDir()) : null, at = new Date(t).toISOString();
+  const id = Number(run(db2, "INSERT INTO lost_items (key, by, at, stand, loc, note, photo) VALUES (?, ?, ?, ?, ?, ?, ?)", key, gid, at, stand, loc, note, photo).lastId);
+  const to = duty.sv.filter((g) => g !== gid), phones = new Set(all(db2, "SELECT DISTINCT guard FROM push_subs").map((x) => x.guard));
+  const on = pushRules(db2).enabled !== false, day = beachToday(new Date(at)), when = new Date(at).toLocaleString("en-US", { ...day === beachToday() ? {} : { month: "short", day: "numeric" }, hour: "numeric", minute: "2-digit", timeZone: "America/New_York" });
+  pushSend(db2, { type: "lost", guards: to, title: pushClip(`Lost and found: ${mpSeen({ stand, loc })}`, 110), body: pushClip(`${note || "Open to see the picture"}. Reported by ${gid}, ${when}.`, 300), url: `/?pa=lost&ev=${id}`, by: gid, tag: `lost-${id}` }).catch((e) => console.warn("Lost and found alert failed:", e?.message ?? e));
+  return json(res, 200, { id, sent: on ? to.filter((g) => phones.has(g)).length : 0 }, nc);
+}
+async function lfAdmin(res, path, db2, me, req, method) {
+  lfTable(db2);
+  const nc = { "cache-control": "no-store" }, find = (id) => get(db2, "SELECT * FROM lost_items WHERE id = ?", Number(id) || 0);
+  if (path === "/store/watchtower/lost/photo" && method === "GET") return lfPic(res, find(new URL(req.url ?? "/", "http://x").searchParams.get("id")));
+  if (path === "/store/watchtower/lost/status" && method === "POST") {
+    const b = await body(req), r = find(b.id), st = String(b.status ?? ""), by = String(me.identifier ?? "").slice(0, 40);
+    if (!r) throw new HttpErr(404, "We couldn't find that item.");
+    if (!LF_ST.includes(st)) throw new HttpErr(400, "Pick a status.");
+    if (r.status === "deleted") throw new HttpErr(409, `${r.status_by} already deleted this report.`);
+    if (r.status !== st) tx(db2, () => {
+      run(db2, "UPDATE lost_items SET status = ?, status_by = ?, status_at = datetime('now') WHERE id = ?", st, by, r.id);
+      run(db2, "INSERT INTO lost_updates (item, by, status) VALUES (?, ?, ?)", r.id, by, st);
+    });
+  } else if (path === "/store/watchtower/lost/delete" && method === "POST") {
+    const b = await body(req), r = find(b.id), why = mpStr(b.reason, 200), by = String(me.identifier ?? "").slice(0, 40);
+    if (!r) throw new HttpErr(404, "We couldn't find that item.");
+    if (r.status === "deleted") throw new HttpErr(409, `${r.status_by} already deleted this report.`);
+    if (!why) throw new HttpErr(400, "Say why you're deleting it.");
+    tx(db2, () => {
+      run(db2, "UPDATE lost_items SET status = 'deleted', status_by = ?, status_at = datetime('now') WHERE id = ?", by, r.id);
+      run(db2, "INSERT INTO lost_updates (item, by, status, note) VALUES (?, ?, 'deleted', ?)", r.id, by, why);
+    });
+  } else if (path !== "/store/watchtower/lost" || method !== "GET") return json(res, 404, { error: "Not found." }, nc);
+  const names = new Map(gpPeople(db2).map((p) => [String(p.lgNumber ?? "").toUpperCase(), String(p.name ?? "")])), ups = new Map();
+  for (const u of all(db2, "SELECT item, by, at, status, note FROM lost_updates ORDER BY id")) ups.has(u.item) ? ups.get(u.item).push(u) : ups.set(u.item, [u]);
+  return json(res, 200, { items: all(db2, "SELECT * FROM lost_items ORDER BY at DESC, id DESC LIMIT 1000").map((r) => ({ ...lfView(r), day: beachToday(new Date(r.at)), byName: names.get(r.by) ?? "", sent: mpIso(r.created), updates: (ups.get(r.id) ?? []).map((u) => ({ by: u.by, at: mpIso(u.at), status: u.status, note: u.note })) })) }, nc);
+}
 async function mpPublic(res, path, db2, req, method, gid) {
   mpTable(db2);
   const nc = { "cache-control": "no-store" };
@@ -29478,6 +29580,7 @@ async function mpPublic(res, path, db2, req, method, gid) {
     res.writeHead(200, { "content-type": "image/jpeg", "content-length": img.length, ...nc });
     return void res.end(img);
   }
+  if (path === "/public/missing/lost" || path === "/public/missing/lostpic") return lfPublic(res, path, db2, req, method, gid, sup, duty);
   if (method === "GET") return state();
   const b = await body(req);
   if (path === "/public/missing/remind") { const answer = mprAnswer(db2, gid, b.act); return state({ answer }); }
@@ -32639,6 +32742,7 @@ function createHostedServer(db2, opts) {
   wttStart(db2);
   skStart(db2);
   mpPhotoStart(db2);
+  lfPhotoStart(db2);
   const attempts = /* @__PURE__ */ new Map();
   const lookups = /* @__PURE__ */ new Map();
   const pinFails = /* @__PURE__ */ new Map();
@@ -32729,7 +32833,7 @@ function createHostedServer(db2, opts) {
         return json(res, 502, { error: "Conditions are unavailable right now." }, { "cache-control": "no-store" });
       }
     }
-    if ((path === "/public/protocols" || path === "/public/protocols/item" || path === "/public/protocols/page" || path === "/public/protocols/book" || path === "/public/schedule" || path === "/public/agency" || path === "/public/week" || path === "/public/training" || path === "/public/training/captain" || path === "/public/training/history" || path === "/public/training/medical" || path === "/public/watchtower/form" || path === "/public/watchtower/options" || path === "/public/watchtower/crew" || path === "/public/watchtower/last" || path === "/public/watchtower/fleet" || path === "/public/watchtower/me") && method === "GET" || path === "/public/pin" && method === "GET" || path.startsWith("/public/push/") && (method === "GET" || method === "POST") || (path === "/public/tor" || path === "/public/tor/new" || path === "/public/tor/cancel") && (method === "GET" || method === "POST") || path === "/public/gear" && method === "GET" || path === "/public/gear/sign" && method === "POST" || path === "/public/gtasks" && method === "GET" || /^\/public\/gtasks\/(seen|check|done)$/.test(path) && method === "POST" || (path === "/public/ltcheck" || path === "/public/ltcheck/staffing" || path === "/public/ltcheck/callon" || path === "/public/ltcheck/log" || path === "/public/ltcheck/report") && method === "GET" || /^\/public\/ltcheck\/(item|done)$/.test(path) && method === "POST" || (path === "/public/missing" || path === "/public/missing/photo") && method === "GET" || /^\/public\/missing\/(photo|report|update|found|reopen|close|remind|incident|incundo|incedit|logmark)$/.test(path) && method === "POST" || (path === "/public/training/log" || path === "/public/training/skill" || path === "/public/training/medical/quiz" || path === "/public/training/medical/game" || path === "/public/training/medical/acls" || path === "/public/training/medical/signoff" || path === "/public/training/undo" || path === "/public/watchtower/send" || path === "/public/watchtower/dispute" || path === "/public/streak" || path === "/public/pin/setup") && method === "POST") {
+    if ((path === "/public/protocols" || path === "/public/protocols/item" || path === "/public/protocols/page" || path === "/public/protocols/book" || path === "/public/schedule" || path === "/public/agency" || path === "/public/week" || path === "/public/training" || path === "/public/training/captain" || path === "/public/training/history" || path === "/public/training/medical" || path === "/public/watchtower/form" || path === "/public/watchtower/options" || path === "/public/watchtower/crew" || path === "/public/watchtower/last" || path === "/public/watchtower/fleet" || path === "/public/watchtower/me") && method === "GET" || path === "/public/pin" && method === "GET" || path.startsWith("/public/push/") && (method === "GET" || method === "POST") || (path === "/public/tor" || path === "/public/tor/new" || path === "/public/tor/cancel") && (method === "GET" || method === "POST") || path === "/public/gear" && method === "GET" || path === "/public/gear/sign" && method === "POST" || path === "/public/gtasks" && method === "GET" || /^\/public\/gtasks\/(seen|check|done)$/.test(path) && method === "POST" || (path === "/public/ltcheck" || path === "/public/ltcheck/staffing" || path === "/public/ltcheck/callon" || path === "/public/ltcheck/log" || path === "/public/ltcheck/report") && method === "GET" || /^\/public\/ltcheck\/(item|done)$/.test(path) && method === "POST" || (path === "/public/missing" || path === "/public/missing/photo" || path === "/public/missing/lost" || path === "/public/missing/lostpic") && method === "GET" || /^\/public\/missing\/(photo|report|update|found|reopen|close|remind|incident|incundo|incedit|logmark|lost)$/.test(path) && method === "POST" || (path === "/public/training/log" || path === "/public/training/skill" || path === "/public/training/medical/quiz" || path === "/public/training/medical/game" || path === "/public/training/medical/acls" || path === "/public/training/medical/signoff" || path === "/public/training/undo" || path === "/public/watchtower/send" || path === "/public/watchtower/dispute" || path === "/public/streak" || path === "/public/pin/setup") && method === "POST") {
       if (method === "POST" && req.headers["x-requested-with"] !== "bps") throw new HttpErr(403, "Request refused.");
       const ip = String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "").split(",").pop().trim();
       const now = Date.now();
