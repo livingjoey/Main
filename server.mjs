@@ -33247,6 +33247,67 @@ try {
 } catch (err) {
   console.error("[kits] could not rename airway kits:", err);
 }
+// One-time: the items of Watchtower's Medical Inventory (Pulse > Asset, read 2026-12-27) into Inventory > Medical Supplies (Joey 2026-12-27).
+// Names only: Watchtower's counts are outdated, so every item starts with qty null (not counted yet, blank on the page).
+// A name already in any of the lists is skipped and nothing existing is changed.
+// The config doc "wtmedseed" marks it done, so an item removed later stays removed.
+var WT_MED_SEED = {
+  trauma: [
+    "AED Adult Pads", "AED Pediatric Pads", "AED Units", "Razor - Single Use",
+    "Adult C-Collar", "Pediatric C-Collar", "Headblock", "Backboard Straps",
+    "Sam Splints", "Multi-Trauma Dressing", "Bandaids", "4x4 Sterile", "Non-Sterile Gauze",
+    "Petroleum Gauze", "Triangle Bandage", "Tourniquet", "Trauma Shears", "Tape - 1\"",
+    "Alcohol Pads", "Chest Seal", "10mL Saline Flush", "Burn Sheet", "Obstetrics Kit",
+    "Cold Pack", "Roll Gauze - 3\"", "Roll Gauze - 6\"", "Alcohol Bottle", "Hydrogen Peroxide Bottle",
+    "ACE Bandage - 2\"", "ACE Bandage - 4\"", "ACE Bandage - 6\"", "Combine Pad", "COBAN 4\""
+  ],
+  airway: [
+    "Adult BVM", "Pediatric BVM", "Infant BVM", "Adult NRB", "Pediatric NRB", "Infant NRB",
+    "Adult NC", "Pediatric NC", "Infant NC",
+    "i-gel 1.5", "i-gel 2.0", "i-gel 2.5", "i-gel 3.0", "i-gel 4.0", "i-gel 5.0",
+    "OPA 5.5", "OPA 6.0", "OPA 7.0", "OPA 8.0", "OPA 10.0", "OPA 11.0", "OPA 12.0",
+    "NPA 14", "NPA 16", "NPA 18", "NPA 20", "NPA 22", "NPA 24", "NPA 26", "NPA 28",
+    "NPA 30", "NPA 32", "NPA 34", "NPA 36",
+    "CPR Mask", "Viral Filter", "CPAP SM/MD", "CPAP LG", "Nebulizer", "PEEP Valve",
+    "SSCOR Canisters", "SSCOR Battery Box", "SSCOR Catheter", "SSCOR Tubing", "10F Suction Cath"
+  ],
+  meds: [
+    "Acetaminophen - Tablets", "Acetaminophen - Liquid", "Acetaminophen - Suppository", "Diphenhydramine - Tablets", "Diphenhydramine - Liquid", "Famotidine", "Aspirin", "Albuterol",
+    "Ipratropium Bromide", "Ondansetron", "Naloxone", "Epinephrine", "Glucose"
+  ],
+  misc: [
+    "Stethoscope", "Adult BP Cuff", "Pediatric BP Cuff", "Thigh BP Cuff", "Glucometer",
+    "Glucometer Lancets", "Glucometer Test Strips", "Assure Glucometer Control Solution", "Pulse Oximeter",
+    "Atomizer", "25g Needle", "Filter Straw", "Epi Syringe",
+    "Emergency Blanket", "Red Biohazard Bags - Roll", "KY Lubrication Packet", "Emesis Bags",
+    "Sharps - Small", "Sharps - Large", "Ammonia Inhalant",
+    "Gloves - Small", "Gloves - Medium", "Gloves - Large", "Gloves - XL",
+    "Surgical Masks - Box", "N95 Masks - Box", "Safety Glasses"
+  ]
+};
+function seedWatchtowerMed(db2) {
+  return tx(db2, () => {
+    if (readDoc(db2, "config", "wtmedseed")) return null;
+    const inv = readDoc(db2, "config", "invmed") ?? {}, cats = { ...inv.cats }, added = {}, skipped = [];
+    const norm = (n) => String(n ?? "").toLowerCase().replace(/[^a-z0-9.]+/g, " ").trim();
+    const have = new Set(Object.values(cats).flatMap((l) => Array.isArray(l) ? l : []).map((x) => norm(x?.name)));
+    for (const [k, items] of Object.entries(WT_MED_SEED)) {
+      const extra = [];
+      items.forEach((name, i) => have.has(norm(name)) ? skipped.push(name) : extra.push({ id: `wt-${k}-${i + 1}`, name, qty: null }));
+      cats[k] = [...Array.isArray(cats[k]) ? cats[k] : [], ...extra];
+      added[k] = extra.length;
+    }
+    writeDoc(db2, "config", "invmed", { ...inv, cats });
+    writeDoc(db2, "config", "wtmedseed", { at: (/* @__PURE__ */ new Date()).toISOString(), added, skipped });
+    return { added, skipped };
+  });
+}
+try {
+  const r = seedWatchtowerMed(db);
+  if (r) console.log("[medical] added from Watchtower", JSON.stringify(r));
+} catch (err) {
+  console.error("[medical] could not add the Watchtower list:", err);
+}
 try {
   paResume(db);
 } catch (err) {
