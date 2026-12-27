@@ -33151,6 +33151,7 @@ function createHostedServer(db2, opts) {
         if (!next.salt || !next.hash) throw new HttpErr(400, "A new admin needs a password.");
         if (id === me.id && next.active === false) throw new HttpErr(409, "You cannot deactivate your own account.");
       }
+      if (col === "config" && id === "invmed") next = medKeepCats(existing, next);
       return writeDoc(db2, col, id, next);
     });
     // Your own new password: this device gets a fresh sign-in so the page can log the change, then the page signs out.
@@ -33368,6 +33369,45 @@ var WT_MED_SEED = {
     "Surgical Masks - Box", "N95 Masks - Box", "Safety Glasses"
   ]
 };
+// Joey 2026-12-27: new categories AED, Med. Administration and Diagnostics in Inventory > Medical Supplies.
+// One-time (config doc "medgroupseed"): moves these items there with their id and count, found by name or by the id the Watchtower import gave them.
+var MED_MOVE = {
+  aed: [["AED Units", "wt-trauma-3"], ["AED Adult Pads", "wt-trauma-1"], ["AED Pediatric Pads", "wt-trauma-2"], ["Razor - Single Use", "wt-trauma-4"]],
+  medadm: [["Atomizer", "wt-misc-10"], ["25g Needle", "wt-misc-11"], ["Filter Straw", "wt-misc-12"], ["Epi Syringe", "wt-misc-13"]],
+  diag: [["Stethoscope", "wt-misc-1"], ["Adult BP Cuff", "wt-misc-2"], ["Pediatric BP Cuff", "wt-misc-3"], ["Thigh BP Cuff", "wt-misc-4"], ["Glucometer", "wt-misc-5"],
+    ["Glucometer Lancets", "wt-misc-6"], ["Glucometer Test Strips", "wt-misc-7"], ["Assure Glucometer Control Solution", "wt-misc-8"], ["Pulse Oximeter", "wt-misc-9"]]
+};
+function seedMedGroups(db2) {
+  return tx(db2, () => {
+    if (readDoc(db2, "config", "medgroupseed")) return null;
+    const inv = readDoc(db2, "config", "invmed") ?? {}, cats = { ...inv.cats }, moved = {};
+    for (const [to, items] of Object.entries(MED_MOVE)) {
+      const got = [];
+      for (const [name, id] of items) for (const k of Object.keys(cats)) {
+        if (MED_MOVE[k] || !Array.isArray(cats[k])) continue;
+        const hit = (x) => x?.id === id || String(x?.name ?? "").trim().toLowerCase() === name.toLowerCase();
+        got.push(...cats[k].filter(hit));
+        cats[k] = cats[k].filter((x) => !hit(x));
+      }
+      cats[to] = [...Array.isArray(cats[to]) ? cats[to] : [], ...got];
+      moved[to] = got.length;
+    }
+    writeDoc(db2, "config", "invmed", { ...inv, cats });
+    writeDoc(db2, "config", "medgroupseed", { at: (/* @__PURE__ */ new Date()).toISOString(), moved });
+    return moved;
+  });
+}
+// A page opened before the new categories existed saves only the lists it knows. Keep the missing ones as they are,
+// and drop from its other lists any item that already lives in one of them.
+function medKeepCats(cur, next) {
+  if (!cur?.cats || !next?.cats) return next;
+  const lost = Object.keys(MED_MOVE).filter((k) => Array.isArray(cur.cats[k]) && !Array.isArray(next.cats[k]));
+  if (!lost.length) return next;
+  const ids = new Set(lost.flatMap((k) => cur.cats[k].map((x) => x?.id))), cats = {};
+  for (const [k, l] of Object.entries(next.cats)) cats[k] = Array.isArray(l) ? l.filter((x) => !ids.has(x?.id)) : l;
+  for (const k of lost) cats[k] = cur.cats[k];
+  return { ...next, cats };
+}
 function seedWatchtowerMed(db2) {
   return tx(db2, () => {
     if (readDoc(db2, "config", "wtmedseed")) return null;
@@ -33390,6 +33430,12 @@ try {
   if (r) console.log("[medical] added from Watchtower", JSON.stringify(r));
 } catch (err) {
   console.error("[medical] could not add the Watchtower list:", err);
+}
+try {
+  const r = seedMedGroups(db);
+  if (r) console.log("[medical] moved to new categories", JSON.stringify(r));
+} catch (err) {
+  console.error("[medical] could not move items to the new categories:", err);
 }
 try {
   paResume(db);
