@@ -8,9 +8,11 @@ let hub;
 before(async () => { hub = await startHub(); });
 after(async () => { await hub?.stop(); });
 
-for (const page of ["index.html", "command.html", "comms.html"]) test(`every script ${page} asks for is served`, async () => {
+for (const [page, pack] of [["index.html", "game"], ["command.html", "command"], ["comms.html", "comms"]]) test(`every script and recording ${page} asks for is served`, async () => {
   const html = await (await fetch(`${hub.base}/oncall/${page}`)).text(), names = [...html.matchAll(/<script src="([^"]+)"/g)].map((m) => m[1]);
   assert.ok(names.includes("voice.js"));
+  assert.ok(html.includes(`src="voice.js" data-pack="${pack}"`));
+  assert.equal((await fetch(`${hub.base}/oncall/voice-${pack}.bin`)).status, 200);
   for (const n of names) {
     const r = await fetch(`${hub.base}/oncall/${n}`);
     assert.equal(r.status, 200, n);
