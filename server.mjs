@@ -25788,14 +25788,10 @@ async function bwxConditions(key = "manatee") {
   return bwxCache.pending;
 }
 // Which beach the signed-in guard works today: any Stand 2-11 = Coquina, else (Stand 1, units, off, unknown) Manatee.
-function bwxBeachFor(db2, req) {
+// Only called for a guard whose PIN the sign-in check has already accepted; it never checks a PIN itself.
+function bwxBeachOf(db2, gid) {
   try {
-    const pin = String(req.headers["x-access-pin"] ?? "");
-    const gid = normaliseId(String(req.headers["x-guard-id"] ?? "").slice(0, 12));
-    if (!/^\d{4}$/.test(pin) || !gid) return "manatee";
-    const person = gpPersonByLg(db2, gid);
-    const r = person ? gpRow(db2, gpKey(person)) : null;
-    if (!r || !(r.state === "set" || r.state === "temp") || !gpHashOk(pin, r)) return "manatee";
+    if (!gid) return "manatee";
     for (const a of wtGuardAsg(db2, gid, beachToday())) {
       if (a.kind !== "stand") continue;
       const n = Number(/(\d+)/.exec(`${a.code} ${a.label}`)?.[1]);
@@ -27856,11 +27852,12 @@ function wtMissedDays(db2, id, sqForm, today) {
   }
   return out.filter((m) => !disp.has(`${m.date}:${m.kind}`));
 }
-async function watchtowerPublic(res, path, url, db2, req, method) {
+async function watchtowerPublic(res, path, url, db2, req, method, sameMe) {
   wtTable(db2);
   const k = wtKeys();
   const b = method === "POST" ? await body(req) : {};
-  const gid = normaliseId(String((method === "POST" ? b.id : url.searchParams.get("id")) ?? "").slice(0, 12));
+  // The guard is the one whose PIN the sign-in check accepted; a different number in the body or the address is refused.
+  const gid = sameMe(method === "POST" ? b.id : url.searchParams.get("id"));
   const person = gid && all(db2, "SELECT data FROM app_docs WHERE collection = 'personnel' AND data IS NOT NULL").map((r) => JSON.parse(r.data)).find((p) => p.active && String(p.lgNumber ?? "").toUpperCase() === gid);
   if (!person) return json(res, 404, { error: "We couldn't find that ID." }, { "cache-control": "no-store" });
   if (path === "/public/watchtower/dispute" && method === "POST") return json(res, 200, await wtDispute(db2, gid, person, b), { "cache-control": "no-store" });
@@ -27873,8 +27870,6 @@ async function watchtowerPublic(res, path, url, db2, req, method) {
   }
   const ltItem = ltItemOf(db2, formId);
   if (ltItem && !pushIsSv(gid)) throw new HttpErr(403, "That form is for supervisors only.");
-  // Nothing is signed on these, so the ID that sends must be the one whose PIN was just checked.
-  if (ltItem && gid !== normaliseId(String(req.headers["x-guard-id"] ?? url.searchParams.get("id") ?? "").slice(0, 12))) throw new HttpErr(403, "Sign in again to send this form.");
   const allowed = ltItem ? k.id && k.secret ? ltForm(db2, ltItem) : null : forms.find((f) => f.id === formId);
   if (path !== "/public/watchtower/crew" && !allowed) throw new HttpErr(403, "That form isn't available here.");
   if (path === "/public/watchtower/form" && method === "GET") {
@@ -32846,14 +32841,17 @@ function createHostedServer(db2, opts) {
       return;
     }
     if ((path === "/public/ask" || path === "/public/ask/decide") && method === "POST") return aiPublicAsk(res, path, db2, req);
-    if (path === "/public/conditions" && method === "GET") {
+    // Weather is open to everyone for a named beach (or Manatee when none is named) and never looks at a PIN here.
+    // A signed-in guard's own beach is answered further down, behind the same sign-in check and limit as every other guard request.
+    const wxPick = url.searchParams.get("beach") ?? "";
+    if (path === "/public/conditions" && method === "GET" && (Object.hasOwn(BWX_BEACH, wxPick) || !req.headers["x-access-pin"])) {
       try {
-        return json(res, 200, await bwxConditions(BWX_BEACH[url.searchParams.get("beach")] ? url.searchParams.get("beach") : bwxBeachFor(db2, req)), { "cache-control": "no-store" });
+        return json(res, 200, await bwxConditions(Object.hasOwn(BWX_BEACH, wxPick) ? wxPick : "manatee"), { "cache-control": "no-store" });
       } catch (e) {
         return json(res, 502, { error: "Conditions are unavailable right now." }, { "cache-control": "no-store" });
       }
     }
-    if ((path === "/public/protocols" || path === "/public/protocols/item" || path === "/public/protocols/page" || path === "/public/protocols/book" || path === "/public/schedule" || path === "/public/agency" || path === "/public/week" || path === "/public/training" || path === "/public/training/captain" || path === "/public/training/history" || path === "/public/training/medical" || path === "/public/watchtower/form" || path === "/public/watchtower/options" || path === "/public/watchtower/crew" || path === "/public/watchtower/last" || path === "/public/watchtower/fleet" || path === "/public/watchtower/me") && method === "GET" || path === "/public/pin" && method === "GET" || path.startsWith("/public/push/") && (method === "GET" || method === "POST") || (path === "/public/tor" || path === "/public/tor/new" || path === "/public/tor/cancel") && (method === "GET" || method === "POST") || path === "/public/gear" && method === "GET" || path === "/public/gear/sign" && method === "POST" || path === "/public/gtasks" && method === "GET" || /^\/public\/gtasks\/(seen|check|done)$/.test(path) && method === "POST" || (path === "/public/ltcheck" || path === "/public/ltcheck/staffing" || path === "/public/ltcheck/callon" || path === "/public/ltcheck/log" || path === "/public/ltcheck/report") && method === "GET" || /^\/public\/ltcheck\/(item|done)$/.test(path) && method === "POST" || (path === "/public/missing" || path === "/public/missing/photo" || path === "/public/missing/lost" || path === "/public/missing/lostpic") && method === "GET" || /^\/public\/missing\/(photo|report|update|found|reopen|close|remind|incident|incundo|incedit|logmark|lost)$/.test(path) && method === "POST" || (path === "/public/training/log" || path === "/public/training/skill" || path === "/public/training/medical/quiz" || path === "/public/training/medical/game" || path === "/public/training/medical/acls" || path === "/public/training/medical/signoff" || path === "/public/training/undo" || path === "/public/watchtower/send" || path === "/public/watchtower/dispute" || path === "/public/streak" || path === "/public/pin/setup") && method === "POST") {
+    if ((path === "/public/protocols" || path === "/public/protocols/item" || path === "/public/protocols/page" || path === "/public/protocols/book" || path === "/public/schedule" || path === "/public/agency" || path === "/public/week" || path === "/public/training" || path === "/public/training/captain" || path === "/public/training/history" || path === "/public/training/medical" || path === "/public/watchtower/form" || path === "/public/watchtower/options" || path === "/public/watchtower/crew" || path === "/public/watchtower/last" || path === "/public/watchtower/fleet" || path === "/public/watchtower/me") && method === "GET" || path === "/public/pin" && method === "GET" || path.startsWith("/public/push/") && (method === "GET" || method === "POST") || (path === "/public/tor" || path === "/public/tor/new" || path === "/public/tor/cancel") && (method === "GET" || method === "POST") || path === "/public/gear" && method === "GET" || path === "/public/gear/sign" && method === "POST" || path === "/public/gtasks" && method === "GET" || /^\/public\/gtasks\/(seen|check|done)$/.test(path) && method === "POST" || (path === "/public/ltcheck" || path === "/public/ltcheck/staffing" || path === "/public/ltcheck/callon" || path === "/public/ltcheck/log" || path === "/public/ltcheck/report") && method === "GET" || /^\/public\/ltcheck\/(item|done)$/.test(path) && method === "POST" || (path === "/public/missing" || path === "/public/missing/photo" || path === "/public/missing/lost" || path === "/public/missing/lostpic") && method === "GET" || /^\/public\/missing\/(photo|report|update|found|reopen|close|remind|incident|incundo|incedit|logmark|lost)$/.test(path) && method === "POST" || (path === "/public/training/log" || path === "/public/training/skill" || path === "/public/training/medical/quiz" || path === "/public/training/medical/game" || path === "/public/training/medical/acls" || path === "/public/training/medical/signoff" || path === "/public/training/undo" || path === "/public/watchtower/send" || path === "/public/watchtower/dispute" || path === "/public/streak" || path === "/public/pin/setup") && method === "POST" || path === "/public/conditions" && method === "GET") {
       if (method === "POST" && req.headers["x-requested-with"] !== "bps") throw new HttpErr(403, "Request refused.");
       const ip = String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "").split(",").pop().trim();
       const now = Date.now();
@@ -32863,6 +32861,14 @@ function createHostedServer(db2, opts) {
       if (lookups.size > 5e3) {
         for (const [k, v] of lookups) if (v.until < now) lookups.delete(k);
       }
+      // meId = the guard whose PIN was just checked. Everything below acts for this guard and nobody else:
+      // a different number in the address or the body is refused (sameMe), never trusted.
+      let meId = "";
+      const sameMe = (given) => {
+        const g = normaliseId(String(given ?? "").slice(0, 12));
+        if (g && g !== meId) throw new HttpErr(403, "That isn't the number you signed in with. Sign in again.");
+        return meId;
+      };
       {
         // Every guard signs in with their own PIN; the shared Quick Access PIN is gone (Joey, 2026-12-18).
         const pin = String(req.headers["x-access-pin"] ?? "");
@@ -32874,16 +32880,24 @@ function createHostedServer(db2, opts) {
         if (r && r.state === "expired") return json(res, 401, { error: "Your temporary PIN expired. Ask a supervisor for a new one.", pinRequired: true, wrongPin: true }, { "cache-control": "no-store" });
         const ok = /^\d{4}$/.test(pin) && !!r && (r.state === "set" || r.state === "temp") && gpHashOk(pin, r);
         if (!ok) return json(res, 401, { error: "That PIN is not right.", pinRequired: true, wrongPin: true }, { "cache-control": "no-store" });
+        meId = gid;
+      }
+      if (path === "/public/conditions") {
+        try {
+          return json(res, 200, await bwxConditions(bwxBeachOf(db2, meId)), { "cache-control": "no-store" });
+        } catch (e) {
+          return json(res, 502, { error: "Conditions are unavailable right now." }, { "cache-control": "no-store" });
+        }
       }
       if (path === "/public/pin" || path === "/public/pin/setup") {
         if (method === "GET") {
-          const person = gpPersonByLg(db2, normaliseId(String(url.searchParams.get("id") ?? "").slice(0, 12)));
+          const person = gpPersonByLg(db2, sameMe(url.searchParams.get("id")));
           if (!person) return json(res, 404, { error: "We couldn't find that ID." }, { "cache-control": "no-store" });
           const r = gpRow(db2, gpKey(person));
           return json(res, 200, { state: r ? r.state : "none" }, { "cache-control": "no-store" });
         }
         const b2 = await body(req);
-        return json(res, 200, gpSetup(db2, normaliseId(String(b2.id ?? "").slice(0, 12)), b2.temp, b2.pin), { "cache-control": "no-store" });
+        return json(res, 200, gpSetup(db2, sameMe(b2.id), b2.temp, b2.pin), { "cache-control": "no-store" });
       }
       if (path === "/public/protocols" || path.startsWith("/public/protocols/")) return await paPublic(res, path, url, db2);
       if (path === "/public/streak") {
@@ -32894,7 +32908,7 @@ function createHostedServer(db2, opts) {
         if (!snap) return json(res, 403, { error: "The Agency view is for B units only." }, { "cache-control": "no-store" });
         return json(res, 200, snap, { "cache-control": "no-store" });
       }
-      if (path.startsWith("/public/watchtower/")) return watchtowerPublic(res, path, url, db2, req, method);
+      if (path.startsWith("/public/watchtower/")) return watchtowerPublic(res, path, url, db2, req, method, sameMe);
       if (path === "/public/ltcheck" || path.startsWith("/public/ltcheck/")) return ltPublic(res, path, url, db2, req, method, normaliseId(String(req.headers["x-guard-id"] ?? url.searchParams.get("id") ?? "").slice(0, 12)));
       if (path === "/public/missing" || path.startsWith("/public/missing/")) return mpPublic(res, path, db2, req, method, normaliseId(String(req.headers["x-guard-id"] ?? url.searchParams.get("id") ?? "").slice(0, 12)));
       if (path === "/public/gtasks" || path.startsWith("/public/gtasks/")) return pjPublic(res, path, db2, req, method, normaliseId(String(req.headers["x-guard-id"] ?? url.searchParams.get("id") ?? "").slice(0, 12)));
@@ -32908,7 +32922,7 @@ function createHostedServer(db2, opts) {
         if (path.startsWith("/public/training/medical")) return mtrPublic(res, path, db2, req, method, normaliseId(String(req.headers["x-guard-id"] ?? url.searchParams.get("id") ?? "").slice(0, 12)));
         const types = Array.isArray(tr.types) ? tr.types.map((x) => ({ id: String(x.id ?? ""), cat: ["land", "swim", "paddle"].includes(x.cat) ? x.cat : "land", desc: String(x.desc ?? "").slice(0, 2e3), name: String(x.name ?? ""), points: Math.max(1, Math.min(100, Number(x.points) || 1)), max: Math.max(1, Math.min(1000, Number(x.max) || 1)) })) : null;
         const b2 = method === "POST" ? await body(req) : {};
-        const gid = normaliseId(String((method === "POST" ? b2.id : url.searchParams.get("id")) ?? "").slice(0, 12));
+        const gid = sameMe(method === "POST" ? b2.id : url.searchParams.get("id"));
         const week = weekStartOf(beachToday());
         const earned = () => {
           const out = {};
@@ -33038,6 +33052,7 @@ function createHostedServer(db2, opts) {
       }
       const id2 = (url.searchParams.get("id") ?? "").slice(0, 12);
       if (!/^[A-Za-z]{0,3}\s*\d{1,4}$/.test(id2.trim())) throw new HttpErr(400, "Enter your ID number.");
+      sameMe(id2);
       const result = personalWeek({
         id: id2,
         week,
@@ -33096,13 +33111,23 @@ function createHostedServer(db2, opts) {
     }
     if (path === "/auth/login" && method === "POST") {
       const b2 = await body(req);
+      // Real identifiers and passwords are short. Anything longer is refused before it is looked at or remembered.
+      if (String(b2.identifier ?? "").length > 64 || String(b2.password ?? "").length > 256) throw new HttpErr(401, "Identifier or password is incorrect.");
       const identifier = String(b2.identifier ?? "").trim().toUpperCase();
       const password = String(b2.password ?? "");
-      const key = `${identifier}|${req.socket.remoteAddress}`;
+      // Failed tries are counted per identifier and per visitor (the address the proxy reports, which the visitor cannot set),
+      // so wrong passwords from one place do not lock that admin out everywhere else.
+      const key = `${identifier}|${String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "").split(",").pop().trim().slice(0, 64)}`;
       const f = attempts.get(key);
       if (f && f.n >= 5 && f.until > Date.now()) throw new HttpErr(429, "Too many failed attempts. Try again in 15 minutes.");
       const a = liveAdmins(db2).find((x) => String(x.identifier).toUpperCase() === identifier);
       if (!a || !a.active || !checkPassword(password, a.salt, a.hash)) {
+        if (attempts.size > 2e4) {
+          // Keep the list small: drop what has run out, then the oldest entries if it is still full.
+          for (const [k, v] of attempts) if (v.until < Date.now()) attempts.delete(k);
+          let extra = attempts.size - 18e3;
+          for (const k of attempts.keys()) { if (extra-- <= 0) break; attempts.delete(k); }
+        }
         attempts.set(key, { n: (f && f.until > Date.now() ? f.n : 0) + 1, until: Date.now() + 15 * 6e4 });
         throw new HttpErr(401, "Identifier or password is incorrect.");
       }
