@@ -18,13 +18,16 @@ export function lines() {
     const t = (a ?? b).replace(/\\(.)/g, "$1");
     if (f === "arrive" || f === "aboard") { const [who, ...rest] = t.split(": "); add("game", roleOf(who), rest.join(": ")); continue; }
     if (f === "copy") { add("game", "p", aloud("Partner", t)); continue; }
-    if (!t.includes("{P}")) { add("game", "e", t); continue; }
-    const [head, tail] = t.split("{P}"), mark = tail[0]; add("game", "e", places.map((p) => head + p + mark), tail.slice(1).trim());
+    if (!t.includes("{P}")) { add("game", "e", t.replace(" {T}.", "")); continue; }
+    add("game", "e", places.map((p) => t.replace("{P}", p).replace("{C}", p.startsWith("Manatee") ? "Holmes Beach" : "Bradenton Beach")));
   }
   const units = [...calls.match(/const UNITS = \{[^]*?\};/)[0].matchAll(/short: '([^']+)'/g)].map((m) => m[1]);
   for (const u of ["Squad 4", "UTV 4", "Ski 4"]) add("game", "e", `${u}, copy.`, `${u}, do you need EMS?`);
   add("game", "e", "Beach Patrol from ECC, stand by for a call.", units.flatMap((u) => [`${u} is on the way.`, u, `and ${u}`]), "are on the way.");
-  add("game", "p", tips);
+  const two = (n) => String(n).padStart(2, "0"); // the time, for "Copy Squad 4, 14:12."
+  add("game", "e", ["Squad 4", "Squad 11", "UTV 4", "Ski 4", "Rescue Boat"].map((u) => `Copy ${u},`), Array.from({ length: 24 }, (_, h) => `${two(h)}:`), Array.from({ length: 60 }, (_, m) => `:${two(m)}.`));
+  add("game", "p", ["Squad 4", "Squad 11", "UTV 4", "Ski 4", "Rescue Boat"].map((u) => `${u} copies.`), tips);
+  add("game", roleOf("Ski 4"), "Ski 4 copies.");
   add("game", "m", "Hey, what do you have?", "Got it, great work. We will take it from here.", "Okay. I will need to ask a few of those again.", "We are setting up, stay with it.", tips);
   // Stand 9 Command
   const cmd = read("command.js"), list = (name) => new Function(`return ${cmd.match(new RegExp(String.raw`const ${name} = (\[[^]*?\]);\n`))[1]}`)();

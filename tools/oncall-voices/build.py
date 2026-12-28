@@ -29,8 +29,14 @@ def robot(a, sr, keep):
     return pyworld.synthesize(flat, pyworld.cheaptrick(x, f0, t, sr), pyworld.d4c(x, f0, t, sr), sr).astype(np.float32)
 
 def who(role, text): return VOICE.get(role) or (PATIENT.get(text, 'am_puck'), 1.0)
+ONES = 'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split()
+def number(n): return ONES[n] if n < 20 else ['twenty', 'thirty', 'forty', 'fifty'][n // 10 - 2] + ('' if n % 10 == 0 else '-' + ONES[n % 10])
+def spoken(text):
+    if text[0] == ':': n = int(text[1:3]); return ('hundred' if n == 0 else 'oh ' + ONES[n] if n < 10 else number(n)) + '.'  # the minutes of a military time
+    if text[2:] == ':': n = int(text[:2]); return ('zero ' + ONES[n] if n < 10 else number(n)) + ','  # and the hour
+    return text.replace('911', 'nine one one').replace('4000 Gulf', 'four thousand Gulf').replace('tac ', 'tack ')
 def path(role, text):
-    return os.path.join(clips, hashlib.sha256(json.dumps([who(role, text), ROBOT if role == 'e' else 1, 'misaki', text]).encode()).hexdigest()[:20] + '.wav')
+    return os.path.join(clips, hashlib.sha256(json.dumps([who(role, text), ROBOT if role == 'e' else 1, 'misaki', spoken(text)]).encode()).hexdigest()[:20] + '.wav')
 
 lines = json.loads(subprocess.check_output(['node', os.path.join(here, 'lines.mjs')]))
 todo = sorted({(path(r, t), r, t) for l in lines.values() for r, t in l if not os.path.exists(path(r, t))})
@@ -41,7 +47,7 @@ if todo:
     # Kokoro learned its words from misaki. Plain espeak spelling made it say "copies" and "check" oddly.
     g2p = en.G2P(trf=False, british=False, fallback=espeak.EspeakFallback(british=False))
     for i, (f, r, t) in enumerate(todo):
-        ph = g2p(t.replace('911', 'nine one one'))[0].replace('ˈOpə', 'ˌOpˌiˈA')  # OPA is said letter by letter
+        ph = g2p(spoken(t))[0].replace('ˈOpə', 'ˌOpˌiˈA')  # OPA is said letter by letter
         v, speed = who(r, t); a, sr = k.create(ph, voice=v, speed=speed, is_phonemes=True)
         if r == 'e': a = robot(a, sr, ROBOT)
         on = np.flatnonzero(np.abs(a) > .012); a = a[max(0, on[0] - int(.03 * sr)):on[-1] + int(.07 * sr)]  # no dead air around it

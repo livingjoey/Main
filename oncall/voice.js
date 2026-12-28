@@ -24,12 +24,12 @@ const VOICE = (() => {
   const device = who => { const role = roleOf(who); if (role === 'x') return { voice: null, pitch: 1.12 }; if (role !== 'e') { const m = known(MEN), v = m[+role[1] % Math.min(3, m.length)] || m[0]; return v ? { voice: v, pitch: 1 } : { voice: null, pitch: .75 }; }
     if (pick === 'device') return { voice: null, pitch: .9 }; const w = known(WOMEN), v = w.find(v => v.voiceURI === pick) || w[0]; if (v) return { voice: v, pitch: 1 };
     const e = english(), us = e.filter(v => /^en-us/i.test(lang(v))), own = us.find(v => v.default) || us[0] || e[0], o = [own, ...us, ...e].find(v => v && !MEN.some(r => r.test(v.name))); return { voice: o || own || null, pitch: o ? 1.15 : 1.4 }; };
-  const read = (who, text) => { if (!synth()) return; try { const u = new SpeechSynthesisUtterance(text), d = device(who); if (d.voice) { u.voice = d.voice; u.lang = lang(d.voice); } u.pitch = d.pitch; u.rate = 1.08; synth().speak(u); } catch {} };
+  const read = (who, text) => { if (!synth()) return; try { const u = new SpeechSynthesisUtterance(text.replace(/\b(\d\d):(\d\d)\b/g, '$1 $2')), d = device(who); if (d.voice) { u.voice = d.voice; u.lang = lang(d.voice); } u.pitch = d.pitch; u.rate = 1.08; synth().speak(u); } catch {} };
 
   /* the recordings */
   const roleOf = who => who === 'ECC' ? 'e' : who === 'Partner' ? 'p' : /^(Medic|EMS|PD)$/.test(who) ? 'm' : /^(Stand|Squad|UTV|Ski) \d/.test(who) ? 'g' + parseInt(who.match(/\d+/)[0]) % 3 : who === 'Rescue Boat' ? 'g0' : 'x';
   // The recordings that make up a line, the longest pieces first ("9 from 6," + "do you copy?"), or null when some of it was never recorded.
-  const pieces = (who, text) => { const said = LINES?.[roleOf(who)], w = text.trim().split(/\s+/), out = []; if (!said) return null; for (let i = 0; i < w.length;) { let j = w.length; while (j > i && !Object.hasOwn(said, w.slice(i, j).join(' '))) j--; if (j === i) return null; const t = w.slice(i, j).join(' '); out.push([t, ...said[t]]); i = j; } return out; };
+  const pieces = (who, text) => { const said = LINES?.[roleOf(who)], w = text.trim().replace(/\b(\d\d):(\d\d)\b/g, '$1: :$2').split(/\s+/) /* a time is an hour and a minute: "14:12." is "14:" and ":12." */, out = []; if (!said) return null; for (let i = 0; i < w.length;) { let j = w.length; while (j > i && !Object.hasOwn(said, w.slice(i, j).join(' '))) j--; if (j === i) return null; const t = w.slice(i, j).join(' '); out.push([t, ...said[t]]); i = j; } return out; };
   // A guard or unit answering says only "Squad 4 copies"; the rest of the line is there to read (Joey, Dec 28). ECC and Stand 9 give orders, so they are heard in full.
   const aloud = (who, text) => who !== 'ECC' && who !== 'Stand 9' && text.match(/^((?:[A-Z]\w* ){0,2}\d+ copies|Rescue Boat copies)[.,]/)?.[1].concat('.') || text;
   let bin = null, ctx = null, plain = false, job = 0, busy = false, playing = []; const ready = new Map();
