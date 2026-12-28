@@ -32064,22 +32064,28 @@ function arDaysOff(p, d) {
 }
 // ---------- Timecard audit (Joey, 2026-12-20) ----------
 // Per guard per day: Late in / Early out (Daily changes "out", minutes vs the shift), Early in / Late out (Daily changes "extra"),
-// Sick, Vacation / Personal holiday (Time off), No call / No show, overtime (same rules as D.overtime). Weekly rows add the
+// Sick, Vacation / Personal holiday (Time off), No call / No show, overtime. Weekly rows add the
 // admin's "Timecard audit" sign-off (personnel doc tcAudit[weekStart] = { by, at }). Always read live when a zip is built.
+// arWalk is the ONE day-by-day walk for hours worked and overtime (Joey 2026-12-21: overtime starts only after 40 hours
+// actually worked in the week, Saturday to Friday; sick time is not time worked). The Timecard audit files (arTimecard) and
+// the Archive's overtime rows (arCollect, overtime.csv) are both built from it, so the two cannot disagree. The page's
+// Personnel report follows the same rule (bpoBase / bpoWeekOf, BPO_OT = 40).
 var AR_TC_OLD = { "Stayed late": "Late Out", "Came in early": "Early In" };
+// Out reasons under their earlier names (the same list as the page's dcOldReasons): counted like today's names.
+var AR_OUT_OLD = { "Late arrival": "Late In", "Left early": "Early Out", "No call / no show": "No call / No show" };
 function arTcMin(t) {
   const m = /^\s*(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m?\.?\s*$/i.exec(t || "");
   if (m) return (+m[1] % 12 + (m[3].toLowerCase() === "p" ? 12 : 0)) * 60 + Number(m[2] ?? 0);
   return /^\d{1,2}:\d{2}$/.test(t || "") ? arMin(t) : null;
 }
-function arTimecard(db2, from, to) {
+function arWalk(db2, from, to) {
   const people = arDocs(db2, "personnel").filter((p) => p.lgNumber);
   const slotInfo = new Map();
   for (const a of arDocs(db2, "assignments")) for (const sl of Array.isArray(a.slots) ? a.slots : []) slotInfo.set(String(sl.id), a);
   const allToff = arDocs(db2, "timeoff").filter((t) => t.startDate <= to && t.endDate >= weekStartOf(from));
   const wmap = new Map();
   for (let ws = weekStartOf(from); ws <= to; ws = addDays(ws, 7)) { const w = readDoc(db2, "weeks", ws); if (w) wmap.set(ws, w); }
-  const days = [], weeks = new Map();
+  const days = [], weeks = new Map(), overtime = [];
   for (const p of people) {
     const lg = String(p.lgNumber);
     const mine = allToff.filter((t) => String(t.personnelId) === String(p.id));
@@ -32101,7 +32107,7 @@ function arTimecard(db2, from, to) {
       for (const c of chg) {
         if (c.kind === "sick") { const sh = c.whole === false && Number(c.hours) > 0 ? Math.min(Number(c.hours), hp) : hp; r.sickH = arNum((Number(r.sickH) || 0) + sh); lost += sh; }
         else if (c.kind === "out") {
-          const why = arStr(c.reason) || "Other", m = arTcMin(c.time);
+          const why = AR_OUT_OLD[c.reason] ?? (arStr(c.reason) || "Other"), m = arTcMin(c.time);
           if (why === "Late In") { r.lateIn = arStr(c.time); r.lateInMin = m == null ? "" : Math.max(0, m - s0); lost += m == null ? 0 : Math.max(0, m - s0) / 60; }
           else if (why === "Early Out") { r.earlyOut = arStr(c.time); r.earlyOutMin = m == null ? "" : Math.max(0, s1 - m); lost += m == null ? 0 : Math.max(0, s1 - m) / 60; }
           else if (why === "No call / No show") { r.noCallNoShow = "yes"; lost += hp; }
@@ -32127,6 +32133,14 @@ function arTimecard(db2, from, to) {
       r.otH = p.partTime ? 0 : arNum(Math.max(0, cum - 40) - Math.max(0, before - 40));
       r.scheduledH = off || p.active === false ? 0 : hp;
       if (pre) continue;
+      if (uniq.length || xt || r.workedH) {
+        const rate = arRateOn(p, d);
+        const why = [];
+        if (r.compH) why.push(`Comp time (${r.compH} h) counts toward the 40 h`);
+        if (r.otH > 0) why.push(`Over 40 h worked this week (${cum} h by ${AR_DOW[arDow(d)]})`);
+        else if (p.partTime && r.workedH > 0 && cum > 40) why.push("Part time: not overtime");
+        overtime.push({ date: d, guard: lg, name: arStr(p.name), posts: r.posts, dayOff: off ? "yes" : "", scheduledH: r.scheduledH, workedH: r.workedH, otH: r.otH, why: why.join("; "), $hourly: rate ?? "", $otRate: rate == null ? "" : arOt(rate), $otPaid: rate == null || !r.otH ? "" : Math.round(r.otH * Math.round(arOt(rate) * 100)) / 100 });
+      }
       r.other = r.other.join("; ");
       const any = r.lateIn || r.earlyIn || r.earlyInMin || r.earlyOut || r.lateOut || r.lateOutMin || r.otH || r.sickH || r.vacationH || r.personalHolidayH || r.compH || r.noCallNoShow || r.other;
       const k = `${lg}|${ws}`;
@@ -32152,7 +32166,12 @@ function arTimecard(db2, from, to) {
   }
   const timecardWeeks = [...weeks.values()].filter((W) => W._act || W.audited === "yes").map(({ _act, ...W }) => W).sort((a, b) => a.week.localeCompare(b.week) || a.guard.localeCompare(b.guard, void 0, { numeric: true }));
   days.sort((a, b) => a.date.localeCompare(b.date) || a.guard.localeCompare(b.guard, void 0, { numeric: true }));
-  return { timecardWeeks, timecardDays: days };
+  overtime.sort((a, b) => a.date.localeCompare(b.date) || a.guard.localeCompare(b.guard, void 0, { numeric: true }));
+  return { timecardWeeks, timecardDays: days, overtime };
+}
+function arTimecard(db2, from, to) {
+  const { timecardWeeks, timecardDays } = arWalk(db2, from, to);
+  return { timecardWeeks, timecardDays };
 }
 // Everything for one date range, as plain rows. Dated rows carry `date` (or `from`/`to`) so a week can be cut out of a month.
 function arCollect(db2, from, to) {
@@ -32203,35 +32222,9 @@ function arCollect(db2, from, to) {
   // Time off + requests
   D.timeOff = toffs.map((t) => ({ from: t.startDate, to: t.endDate, guard: lgOf(t.personnelId), name: nameOf(t.personnelId), type: arStr(t.type), note: arStr(t.note), by: arStr(t.createdBy), swap: t.swapId ? "yes" : "" })).sort((a, b) => a.from.localeCompare(b.from));
   D.requests = arTry(() => all(db2, "SELECT * FROM time_off_requests WHERE start <= ? AND end >= ? ORDER BY start", to, from), []).map((r) => ({ from: r.start, to: r.end, guard: arStr(r.guard), name: lgName(r.guard), type: arStr(r.type), note: arStr(r.note), status: arStr(r.status), reason: arStr(r.reason), answer: arStr(r.answer), answeredBy: arStr(r.by), asked: arStr(r.created_at), answered: arStr(r.answered_at) }));
-  // Overtime (same rules as the Personnel report)
-  D.overtime = [];
-  const wmap = new Map(weeks);
-  for (const p of people) {
-    if (!p.lgNumber) continue;
-    const mine = allToff.filter((t) => String(t.personnelId) === String(p.id));
-    for (let d = from; d <= to; d = addDays(d, 1)) {
-      const w = wmap.get(weekStartOf(d)), sh = shiftOn(p, d);
-      const posts = w ? [...Object.values(w.entries ?? {}), ...offEntries(w, d, p.id)].filter((e) => e && e.date === d && String(e.personnelId) === String(p.id)).map((e) => slotInfo.get(String(e.slotId))?.a).filter(Boolean) : [];
-      const uniq = [...new Map(posts.map((a) => [String(a.id), a])).values()];
-      const chg = w ? Object.values(w.dailyChanges ?? {}).filter((c) => c && c.date === d && String(c.personnelId) === String(p.id)) : [];
-      const xt = arNum(chg.filter((c) => c.kind === "extra").reduce((s, c) => s + (Number(c.hours) || 0), 0));
-      if (!uniq.length && !xt) continue;
-      const tod = mine.filter((t) => t.startDate <= d && t.endDate >= d);
-      const off = tod.some((t) => t.type === "swap_in") ? false : tod.some((t) => t.type === "swap_off") ? true : arDaysOff(p, d).has(arDow(d));
-      const ev = uniq.filter((a) => a.kind === "extra").map((a) => w?.eventTimes?.[`${a.id}|${d}`]);
-      const onShift = uniq.some((a) => a.kind !== "extra") || ev.some((e) => e?.whole);
-      const s = uniq.length ? arHours(sh, onShift, ev) : { hours: 0, extra: 0 };
-      let ot = 0;
-      const why = [];
-      if (off && s.hours > 0) { ot += s.hours; why.push(`Worked a regular day off (${arNum(s.hours)} h)`); }
-      else if (onShift && s.extra > 0) { ot += s.extra; why.push(`Event time outside the shift (${arNum(s.extra)} h)`); }
-      if (xt > 0) { ot += xt; why.push(`Extra time (${xt} h)`); }
-      if (p.partTime && ot > 0) { ot = 0; why.length = 0; why.push("Part time: not overtime"); }
-      const rate = arRateOn(p, d);
-      D.overtime.push({ date: d, guard: arStr(p.lgNumber), name: arStr(p.name), posts: uniq.map((a) => arStr(a.displayName)).join(", "), dayOff: off ? "yes" : "", scheduledH: off || !p.active ? 0 : sh.hoursPerShift, workedH: arNum(s.hours + xt), otH: arNum(ot), why: why.join("; "), $hourly: rate ?? "", $otRate: rate == null ? "" : arOt(rate), $otPaid: rate == null || !ot ? "" : Math.round(ot * Math.round(arOt(rate) * 100)) / 100 });
-    }
-  }
-  D.overtime.sort((a, b) => a.date.localeCompare(b.date) || a.guard.localeCompare(b.guard, void 0, { numeric: true }));
+  // Overtime: after 40 hours actually worked in the week, from the same walk as the Timecard audit (arWalk).
+  const walk = arWalk(db2, from, to);
+  D.overtime = walk.overtime;
   // Fleet
   const fc = readDoc(db2, "config", "fleet");
   const sd = readDoc(db2, "config", "stands");
@@ -32276,7 +32269,8 @@ function arCollect(db2, from, to) {
   D.pushAlerts = plog.map((r) => { const ds = dBy.get(r.id) ?? []; return { date: r.day, at: arStr(r.at), type: arStr(r.type), title: arStr(r.title), message: arStr(r.body), by: arStr(r.by), guards: new Set(ds.map((x) => x.guard)).size, delivered: ds.filter((x) => x.status === "sent").length, opened: ds.filter((x) => x.opened_at).length }; });
   D.pushDeliveries = plog.flatMap((r) => (dBy.get(r.id) ?? []).map((x) => ({ date: r.day, alertAt: arStr(r.at), title: arStr(r.title), guard: arStr(x.guard), name: lgName(x.guard), status: arStr(x.status), opened: arStr(x.opened_at) })));
   // Timecard audit (same rules as the Personnel profile Timecard card)
-  Object.assign(D, arTimecard(db2, from, to));
+  D.timecardWeeks = walk.timecardWeeks;
+  D.timecardDays = walk.timecardDays;
   // Personnel (state when saved)
   D.personnel = people.slice().sort((a, b) => arStr(a.lgNumber).localeCompare(arStr(b.lgNumber), void 0, { numeric: true })).map((p) => ({ id: arStr(p.lgNumber), name: arStr(p.name), active: p.active === false ? "no" : "yes", certs: (p.certs || []).join(" "), daysOff: [...arDaysOff(p, to)].sort().map((i) => AR_DOW[i]).join(" "), shiftsPerWeek: p.shiftsPerWeek ?? "", shiftHours: ((t) => `${t.start}-${t.end}`)(shiftOn(p, to)), partTime: p.partTime ? "yes" : "", newHire: p.newHire ? "yes" : "", captain: p.captain ? "yes" : "", watchtowerId: arStr(p.wtId), $hourly: arRateOn(p, to) ?? "", $otRate: arRateOn(p, to) == null ? "" : arOt(arRateOn(p, to)), $rateHistory: Array.isArray(p.rateHistory) ? p.rateHistory.map((x) => `${x.from} ${x.rate}`).join("; ") : "" }));
   // Certification records from Personnel > Certifications (hand-entered, separate from the schedule certs)
@@ -32515,7 +32509,7 @@ async function arRoute(res, path, url, db2, me, method) {
       today, current: cur, first: arFirstMonth(db2), saveHour: AR_SAVE_HOUR,
       next: { month: cur, on: `${arNextMonth(cur)}-01` },
       months: months.map((r) => ({ month: r.month, kind: r.kind, size: r.size, rows: r.rows, at: r.created_at })),
-      archiveBytes: total, pdfBytes, disk: arDisk(), sets: AR_SETS
+      archiveBytes: total, pdfBytes, disk: arDisk(), sets: AR_SETS, fullBackup: fbInfo(db2)
     }, { "cache-control": "no-store" });
   }
   if (path === "/store/archive/zip" && method === "GET") {
@@ -32554,6 +32548,224 @@ async function arRoute(res, path, url, db2, me, method) {
     return json(res, 200, arSave(db2, month, "manual"));
   }
   throw new HttpErr(404, "Not found.");
+}
+
+// ---------- Full backup (pre-rollout review, 2026-12-28) ----------
+// Settings > Archive > "Download full backup": one download with what is needed to bring the hub back after the data
+// disk is lost. It is a .zip written file by file with nothing compressed, so it is never held in memory:
+//   beach-patrol.db   a consistent copy of the WHOLE database (every table: sign-ins, PINs, logs, saved PDFs, the archive)
+//   lost-photos/      the Lost and Found pictures, which are files beside the database (lfDir)
+//   README.txt        what is inside, what is not, and where the restore steps are (DEPLOY.md)
+// NOT inside, on purpose: the photo on an open Missing Person report. It is deleted when the search ends and is never
+// put in an export (Joey 2026-12-24, see mpPhotoSave). The keys kept in the host's Environment page are not data and
+// are not inside either.
+// How: POST /store/backup/full makes the copy with VACUUM INTO a temporary file beside the database. That runs on a
+// worker thread with its own read-only connection, so other requests keep being answered. GET /store/backup/full?id=
+// then streams the .zip. The temporary file is deleted when the download ends or is cut off, after FB_WAIT_MS if it is
+// never fetched, and at start if a crash left one behind. One backup at a time.
+// FULL_BACKUP_WAIT_MS is only for tests (a shorter wait).
+var fbThreads = require("node:worker_threads");
+var FB_WAIT_MS = Number(process.env.FULL_BACKUP_WAIT_MS) || 10 * 6e4, FB_STALL_MS = 2 * 6e4, FB_CHUNK = 1 << 20, FB_ZIP_MAX = 4294967295 - (1 << 24);
+var FB_TMP = /^full-backup-[0-9a-f]{16}\.tmp(-journal|-wal|-shm)?$/, FB_PIC = /^[0-9a-f]{32}\.jpg$/;
+var fbState = { busy: false, pending: null };
+var fbDbDir = (dbPath) => arPath.dirname(arPath.resolve(dbPath));
+function fbRm(file) {
+  for (const x of ["", "-journal", "-wal", "-shm"]) { try { arFs.rmSync(file + x, { force: true }); } catch (e) { console.warn("[backup] could not remove the temporary copy:", e?.message ?? e); } }
+}
+// At start: a temporary copy left behind by a crash or a restart in the middle of a backup is removed.
+function fbSweep(dbPath) {
+  if (dbPath === ":memory:") return;
+  try {
+    const dir = fbDbDir(dbPath);
+    for (const f of arFs.existsSync(dir) ? arFs.readdirSync(dir) : []) if (FB_TMP.test(f)) { arFs.rmSync(arPath.join(dir, f), { force: true }); console.log("[backup] removed a leftover temporary copy: " + f); }
+  } catch (e) { console.warn("[backup] cleanup:", e?.message ?? e); }
+}
+// The Lost and Found pictures as they are on disk now.
+function fbPics() {
+  try { return arFs.readdirSync(lfDir()).filter((f) => FB_PIC.test(f)).sort().map((f) => ({ name: f, size: arTry(() => arFs.statSync(arPath.join(lfDir(), f)).size, 0) })); } catch { return []; }
+}
+// For the Archive page: the last full backup that was downloaded, whether one is being made, and about how big the next one is
+// (the database pages in use, since the copy leaves out free pages, plus the pictures).
+function fbInfo(db2) {
+  const last = readDoc(db2, "config", "fullbackup");
+  const n = (q) => Number(Object.values(get(db2, q) ?? {})[0]) || 0;
+  const dbBytes = arTry(() => (n("PRAGMA page_count") - n("PRAGMA freelist_count")) * n("PRAGMA page_size"), 0) || arDisk().db;
+  return { last: last && last.at ? { at: last.at, by: arStr(last.by), bytes: Number(last.bytes) || 0, pictures: Number(last.pictures) || 0 } : null, busy: fbState.busy, about: dbBytes + fbPics().reduce((s, f) => s + f.size, 0) };
+}
+// Runs on its own thread: copies the database with VACUUM INTO, then reads the copy once for its size and checksum.
+var FB_WORKER = `
+const { workerData, parentPort } = require("node:worker_threads");
+const { DatabaseSync } = require("node:sqlite");
+const fs = require("node:fs"), zlib = require("node:zlib");
+const src = new DatabaseSync(workerData.src, { readOnly: true });
+try {
+  src.exec("PRAGMA busy_timeout = 5000");
+  src.exec("VACUUM INTO '" + workerData.dest.replace(/'/g, "''") + "'");
+} finally { src.close(); }
+const fd = fs.openSync(workerData.dest, "r"), buf = Buffer.allocUnsafe(1 << 20);
+let crc = 0, size = 0, n;
+try { while ((n = fs.readSync(fd, buf, 0, buf.length, null)) > 0) { crc = zlib.crc32(buf.subarray(0, n), crc); size += n; } } finally { fs.closeSync(fd); }
+parentPort.postMessage({ size, crc });
+`;
+function fbCopy(src, dest) {
+  return new Promise((resolve, reject) => {
+    const w = new fbThreads.Worker(FB_WORKER, { eval: true, workerData: { src, dest } });
+    let out = null;
+    w.once("message", (m) => { out = m; });
+    w.once("error", reject);
+    w.once("exit", (code) => out ? resolve(out) : reject(new Error("the backup copy stopped early (" + code + ")")));
+  });
+}
+function fbReadme(p) {
+  return [
+    "Beach Patrol Hub: full backup",
+    "Made: " + p.made + " by " + p.by,
+    "",
+    "Keep this file somewhere safe. It holds everyone's sign-in records.",
+    "Admin passwords and guard PINs are stored scrambled, not as typed. Even so, anyone who has this file can read",
+    "everything the hub knows and could work out short PINs. Treat it like a key to the hub.",
+    "",
+    "Inside:",
+    "  beach-patrol.db   the hub's whole database (" + p.size + " bytes): schedules, people, pay rates, time off, training,",
+    "                    Watchtower logs, saved PDFs and reports, the monthly archive, tasks, alerts, admin sign-ins and guard PINs.",
+    "  lost-photos/      the Lost and Found pictures (" + p.pics.length + ").",
+    "",
+    "Not inside:",
+    "  - The photo on an open Missing Person report. That photo is deleted when the search ends and is never copied anywhere.",
+    "  - The keys typed into the host's Environment page (Watchtower, Claude, the read-only key, the setup code).",
+    "    They stay with the host. Type them in again if you ever build the hub on a new server.",
+    "",
+    "To put this backup back, follow \"Restoring from a full backup\" in DEPLOY.md.",
+    "Check the file first:  node restore-check.mjs <this .zip>",
+  ].join("\r\n") + "\r\n";
+}
+// What the .zip will hold and exactly how long it will be: each file as it is, plus its two small headers, plus the
+// closing record. The browser is told the length, so it can show progress and can tell a cut-off file from a whole one.
+function fbPlan(p) {
+  const readme = Buffer.from(fbReadme(p), "utf8");
+  const files = [["README.txt", readme.length], ["beach-patrol.db", p.size], ...p.pics.map((f) => ["lost-photos/" + f.name, f.size])];
+  return { readme, bytes: files.reduce((s, [name, size]) => s + 76 + 2 * Buffer.byteLength(name) + size, 22) };
+}
+// Writes the .zip to the response as it goes. Each file is stored as it is (method 0); the big database copy is sent in
+// pieces and waits whenever the browser is not keeping up. Returns how many bytes and pictures were sent.
+async function fbSend(res, p, readme) {
+  const now = new Date();
+  const dt = (((now.getFullYear() - 1980) << 25) | ((now.getMonth() + 1) << 21) | (now.getDate() << 16) | (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1)) >>> 0;
+  const central = [];
+  let sent = 0, entries = 0, pictures = 0;
+  const put = (buf) => new Promise((resolve, reject) => {
+    if (res.destroyed || res.writableEnded) return reject(new Error("cut off"));
+    sent += buf.length;
+    if (res.write(buf)) return resolve();
+    const done = (err) => { clearTimeout(timer); res.off("drain", ok); res.off("close", bad); err ? reject(err) : resolve(); };
+    const ok = () => done(null), bad = () => done(new Error("cut off"));
+    const timer = setTimeout(() => { res.destroy(); done(new Error("stalled")); }, FB_STALL_MS);
+    timer.unref?.();
+    res.once("drain", ok);
+    res.once("close", bad);
+  });
+  const head = async (name, crc, size) => {
+    const nm = Buffer.from(name, "utf8"), lh = Buffer.alloc(30), ch = Buffer.alloc(46);
+    lh.writeUInt32LE(67324752, 0); lh.writeUInt16LE(20, 4); lh.writeUInt16LE(2048, 6); lh.writeUInt16LE(0, 8); lh.writeUInt32LE(dt, 10);
+    lh.writeUInt32LE(crc, 14); lh.writeUInt32LE(size, 18); lh.writeUInt32LE(size, 22); lh.writeUInt16LE(nm.length, 26); lh.writeUInt16LE(0, 28);
+    ch.writeUInt32LE(33639248, 0); ch.writeUInt16LE(20, 4); ch.writeUInt16LE(20, 6); ch.writeUInt16LE(2048, 8); ch.writeUInt16LE(0, 10); ch.writeUInt32LE(dt, 12);
+    ch.writeUInt32LE(crc, 16); ch.writeUInt32LE(size, 20); ch.writeUInt32LE(size, 24); ch.writeUInt16LE(nm.length, 28); ch.writeUInt32LE(sent, 42);
+    central.push(ch, nm);
+    entries++;
+    await put(Buffer.concat([lh, nm]));
+  };
+  const small = async (name, data) => { await head(name, arZlib.crc32(data) >>> 0, data.length); await put(data); };
+  await small("README.txt", readme);
+  // The database copy: its size and checksum were worked out when it was made; it is read again here piece by piece.
+  await head("beach-patrol.db", p.crc >>> 0, p.size);
+  const fh = await arFs.promises.open(p.tmp, "r");
+  try {
+    const buf = Buffer.allocUnsafe(FB_CHUNK);
+    let left = p.size;
+    while (left > 0) {
+      const { bytesRead } = await fh.read(buf, 0, Math.min(FB_CHUNK, left), null);
+      if (!bytesRead) throw new Error("the temporary copy ended early");
+      left -= bytesRead;
+      await put(Buffer.from(buf.subarray(0, bytesRead)));
+    }
+  } finally { await fh.close(); }
+  // The Lost and Found pictures that were there when the copy was made, one at a time.
+  for (const f of p.pics) {
+    const data = await arFs.promises.readFile(arPath.join(lfDir(), f.name));
+    if (data.length !== f.size) throw new Error("a picture changed while it was being sent");
+    await small("lost-photos/" + f.name, data);
+    pictures++;
+  }
+  const cd = Buffer.concat(central), end = Buffer.alloc(22);
+  end.writeUInt32LE(101010256, 0); end.writeUInt16LE(entries, 8); end.writeUInt16LE(entries, 10); end.writeUInt32LE(cd.length, 12); end.writeUInt32LE(sent, 16);
+  await put(cd);
+  await put(end);
+  // Done when the last piece has left the hub. A browser that stops taking the file is cut off after FB_STALL_MS.
+  await new Promise((resolve, reject) => {
+    if (res.destroyed) return reject(new Error("cut off"));
+    const timer = setTimeout(() => res.destroy(), FB_STALL_MS);
+    timer.unref?.();
+    res.once("finish", () => { clearTimeout(timer); resolve(); });
+    res.once("close", () => { clearTimeout(timer); res.writableFinished ? resolve() : reject(new Error("cut off")); });
+    res.end();
+  });
+  return { bytes: sent, pictures };
+}
+function fbDrop(p) {
+  if (fbState.pending !== p) return;
+  clearTimeout(p.timer);
+  fbRm(p.tmp);
+  fbState.pending = null;
+  fbState.busy = false;
+}
+async function fbRoute(req, res, url, db2, me, method, dbPath) {
+  const who = arStr(me.identifier || me.displayName || "admin");
+  if (method === "POST") {
+    if (fbState.busy) throw new HttpErr(409, "A backup is already being made. Wait a few minutes, then try again.");
+    if (dbPath === ":memory:") throw new HttpErr(400, "This hub keeps nothing on disk, so there is nothing to back up.");
+    fbState.busy = true;
+    const tmp = arPath.join(fbDbDir(dbPath), "full-backup-" + randomBytes3(8).toString("hex") + ".tmp");
+    try {
+      const disk = arDisk();
+      if (disk.free != null && disk.free < disk.db + (16 << 20)) throw new HttpErr(507, "The server's disk does not have enough free space to make a backup copy. Free up space or make the disk bigger, then try again.");
+      const { size, crc } = await fbCopy(arPath.resolve(dbPath), tmp);
+      try { arFs.chmodSync(tmp, 0o600); } catch {}
+      const p = { id: randomBytes3(16).toString("hex"), tmp, size, crc, by: who, made: new Date().toISOString(), name: "beach-patrol-full-backup-" + beachToday() + ".zip", pics: fbPics(), sending: false, timer: null };
+      const bytes = fbPlan(p).bytes;
+      if (bytes > FB_ZIP_MAX || p.pics.length > 65000) throw new HttpErr(413, "The hub's data is too large for one download (over 4 GB). The copy has to be taken on the server instead.");
+      p.timer = setTimeout(() => { if (fbState.pending === p && !p.sending) { console.log("[backup] the full backup made for " + p.by + " was not downloaded; the temporary copy was removed"); fbDrop(p); } }, FB_WAIT_MS);
+      p.timer.unref?.();
+      fbState.pending = p;
+      return json(res, 200, { id: p.id, name: p.name, bytes, databaseBytes: size, pictures: p.pics.length }, { "cache-control": "no-store" });
+    } catch (e) {
+      fbRm(tmp);
+      fbState.busy = false;
+      if (e instanceof HttpErr) throw e;
+      console.error("[backup] the full backup could not be made:", e?.message ?? e);
+      throw new HttpErr(500, /disk is full|ENOSPC/i.test(String(e?.message ?? "")) ? "The server's disk filled up while the backup copy was being made. Free up space or make the disk bigger, then try again." : "The backup could not be made. Try again in a minute.");
+    }
+  }
+  if (method === "GET") {
+    const p = fbState.pending;
+    if (!p || p.id !== (url.searchParams.get("id") ?? "") || p.sending) throw new HttpErr(404, "That backup is no longer waiting. Go back to Settings, Archive and press Download full backup again.");
+    p.sending = true;
+    clearTimeout(p.timer);
+    try {
+      // A picture the hub deleted since the copy was made is left out, so the length told to the browser is exact.
+      p.pics = p.pics.filter((f) => arTry(() => arFs.statSync(arPath.join(lfDir(), f.name)).size, -1) === f.size);
+      const plan = fbPlan(p);
+      res.writeHead(200, { "content-type": "application/zip", "content-length": String(plan.bytes), "content-disposition": "attachment; filename=\"" + p.name + "\"", "cache-control": "no-store" });
+      const out = await fbSend(res, p, plan.readme);
+      const at = new Date().toISOString();
+      console.log("[backup] full backup downloaded by " + who + " at " + at + ": " + out.bytes + " bytes (database " + p.size + " bytes, " + out.pictures + " Lost and Found pictures)");
+      writeDoc(db2, "config", "fullbackup", { at, by: who, bytes: out.bytes, databaseBytes: p.size, pictures: out.pictures });
+    } catch (e) {
+      console.log("[backup] the full backup download for " + who + " did not finish (" + (e?.message ?? e) + "); the temporary copy was removed");
+      if (!res.destroyed) res.destroy();
+    } finally { fbDrop(p); }
+    return;
+  }
+  throw new HttpErr(405, "Method not allowed.");
 }
 
 // ---------- Read-only key (Joey 2026-12-22): lets Claude look at live hub data, never change it ----------
@@ -32900,6 +33112,7 @@ function createHostedServer(db2, opts) {
   if (roKey()) for (const make of [wtTable, wtRespTable, wttTables, wtDispTable, tsCols, mpTable, ltTable]) make(db2);
   pushStart(db2);
   arStart(db2);
+  fbSweep(opts.dbPath);
   wttStart(db2);
   skStart(db2);
   mpPhotoStart(db2);
@@ -33339,6 +33552,7 @@ function createHostedServer(db2, opts) {
     if (path === "/store/tv" || path.startsWith("/store/tv/")) return tvAdmin(res, path, db2, me, method, req);
     if (path.startsWith("/store/push/")) return pushAdmin(res, path, url, db2, me, method, req);
     if (path === "/store/archive" || path.startsWith("/store/archive/")) return arRoute(res, path, url, db2, me, method);
+    if (path === "/store/backup/full") return fbRoute(req, res, url, db2, me, method, opts.dbPath);
     if (path === "/store/snapshot" && method === "GET") {
       const rows = all(db2, "SELECT collection, id, data, seq FROM app_docs WHERE data IS NOT NULL");
       const seq2 = get(db2, "SELECT COALESCE(MAX(seq), 0) AS s FROM app_docs").s;
@@ -33353,7 +33567,7 @@ function createHostedServer(db2, opts) {
     if (path === "/store/backup" && method === "GET") {
       const rows = all(db2, "SELECT collection, id, data FROM app_docs WHERE data IS NOT NULL ORDER BY collection, id");
       const day = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
-      return json(res, 200, { app: "beach-patrol-scheduler", exportedAt: (/* @__PURE__ */ new Date()).toISOString(), docs: rows.map((r) => ({ collection: r.collection, id: r.id, data: publicView(r.collection, JSON.parse(r.data)) })) }, { "content-disposition": `attachment; filename="beach-patrol-backup-${day}.json"` });
+      return json(res, 200, { app: "beach-patrol-scheduler", exportedAt: (/* @__PURE__ */ new Date()).toISOString(), note: "Only the records the schedule pages share: admins (without passwords), people, stands, criteria, weeks, time off, layouts, settings and the admin log. No PINs, training, Watchtower logs, saved PDFs, archive or pictures. This is not a full backup. For one, use Settings > Archive > Download full backup.", docs: rows.map((r) => ({ collection: r.collection, id: r.id, data: publicView(r.collection, JSON.parse(r.data)) })) }, { "content-disposition": `attachment; filename="beach-patrol-backup-${day}.json"` });
     }
     if (path === "/store/pdf" && method === "POST") {
       const week = url.searchParams.get("week") ?? "";

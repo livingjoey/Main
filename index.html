@@ -5282,7 +5282,7 @@ var AX_IC={dl:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" strok
  clk:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
  disk:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg>',
  zip:'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/><path d="M10 7h1M10 10h1M10 13h1"/><rect x="9" y="15" width="3" height="3" rx=".6"/></svg>'};
-var AX_DESC={schedules:"Every week: who worked where, publish history, week PDFs",daily:"Sick, Out/Other, Late In, Early Out, Extra time",timeoff:"Time off entries and guard requests with answers",swaps:"Who swapped with who, overrides, pay-back",overtime:"Hours per guard (regular days off + extra time)",fleet:"Every unit, the change log and Fleet notes",watchtower:"Daily Logs and Squad Check-outs sent",cleaning:"Who sent it each day",training:"Physical points + Skills logs, saved reports",push:"Every alert sent, who got it, who opened it",personnel:"Roster, certs, days off, status",timecard:"Per guard per week: late/early in and out, OT, sick, vacation, audited by"};
+var AX_DESC={schedules:"Every week: who worked where, publish history, week PDFs",daily:"Sick, Out/Other, Late In, Early Out, Extra time",timeoff:"Time off entries and guard requests with answers",swaps:"Who swapped with who, overrides, pay-back",overtime:"Hours worked per guard per day, and overtime after 40 hours worked in the week",fleet:"Every unit, the change log and Fleet notes",watchtower:"Daily Logs and Squad Check-outs sent",cleaning:"Who sent it each day",training:"Physical points + Skills logs, saved reports",push:"Every alert sent, who got it, who opened it",personnel:"Roster, certs, days off, status",timecard:"Per guard per week: late/early in and out, OT, sick, vacation, audited by"};
 var AX_MON=["January","February","March","April","May","June","July","August","September","October","November","December"];
 var axMonth=m=>`${AX_MON[Number(m.slice(5,7))-1]} ${m.slice(0,4)}`;
 var axShort=d=>new Date(d+"T12:00:00Z").toLocaleDateString("en-US",{month:"short",day:"numeric",timeZone:"UTC"});
@@ -5298,8 +5298,86 @@ function axPick(o){let r=ARX.range,sel=(id,opts,cur)=>`<select class="ar-pick" i
   if(r==="year"){let ys=[...new Set(axMonths(o).map(m=>m.slice(0,4)))];ARX.year||(ARX.year=ys[0]);return sel("ar-year",ys.map(y=>[y,y]),ARX.year)}
   return`<span class="ar-pick ar-fixed">${axMonth(o.first&&o.first<o.current?o.first:o.current)} – today</span>`}
 function axZipHref(range,key){let q=new URLSearchParams({range});key&&q.set("key",key);let all=ARX.sets.size===ARX.ov.sets.length;all||q.set("sets",[...ARX.sets].join(","));ARX.pay&&q.set("pay","1");return`/store/archive/zip?${q}`}
+/* Save a month again (pre-rollout review, 2026-12-28): a saved month is a copy frozen on the day it was saved.
+   "Save again" replaces that copy with what the hub holds for the month today (POST /store/archive/save?month=),
+   only after the admin confirms. Nothing does this by itself. */
+function axAgainBtn(month) {
+  return '<button type="button" class="ar-dl ar-again" data-ar-again="' + axEsc(month) + '"' + (ARX.again ? " disabled" : "") + ">" + (ARX.again === month ? "Saving…" : "Save again") + "</button>";
+}
+function axAgain(month) {
+  if (ARX.again) return;
+  let name = axMonth(month);
+  So(
+    "Save " + name + " again?",
+    "The saved files for " + name + " are replaced with what the hub holds for that month now. Anything that was changed or cleared in the hub since then is saved the way it is today. This cannot be undone.",
+    "Save again",
+    async () => {
+      ARX.again = month;
+      axDraw();
+      try {
+        await paApi("/store/archive/save?month=" + encodeURIComponent(month), null, "POST");
+        X(name + " was saved again.");
+      } catch (e) {
+        X(e.status ? e.message : "The month could not be saved again. Check your connection and try again.", "error");
+      }
+      ARX.again = "";
+      await axLoad();
+    },
+  );
+}
+/* Full backup (pre-rollout review, 2026-12-28): the hub's whole database and the Lost and Found pictures in one .zip.
+   The server makes the copy first (POST /store/backup/full), then the browser downloads the file itself
+   (GET /store/backup/full?id=), so a large backup is never held in this page's memory. */
+var axWhen = (iso) => {
+  let d = new Date(iso);
+  return isNaN(+d) ? "" : d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "America/New_York" }) + ", " + d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/New_York" });
+};
+function axFullHtml(o) {
+  let f = o.fullBackup;
+  if (!f) return "";
+  let last = f.last,
+    making = ARX.full === "make";
+  return '<div class="ar-card ar-fb"><div class="ar-fb-tx"><h2>' + AX_IC.disk + " Full backup</h2>" +
+    "<p>One .zip file with the hub's whole database and the Lost and Found pictures. It is what you need to bring the hub back if the server's disk is ever lost.</p>" +
+    "<p><b>Keep this file somewhere safe. It holds everyone's sign-in records.</b></p>" +
+    '<p class="ar-ct">Not inside: the photo on an open Missing Person report (it is deleted when the search ends) and the keys saved on Render\'s Environment page.</p>' +
+    '<p class="ar-ct">' + (last ? "Last full backup: " + axEsc(axWhen(last.at)) + " · " + axSize(last.bytes) + " · downloaded by " + axEsc(last.by) + "." : "No full backup has been downloaded yet.") + " A backup made now would be about " + axSize(f.about) + ".</p></div>" +
+    '<button type="button" class="ar-go" data-ar-full' + (making ? " disabled" : "") + ">" + AX_IC.dl + " " + (making ? "Making the backup…" : "Download full backup") + "</button></div>";
+}
+// After a download starts, look again a few times so "Last full backup" shows it once the browser has the whole file.
+function axFullWatch(waits) {
+  if (!waits.length) return;
+  setTimeout(async () => {
+    if (!document.getElementById("ar-adm")) return;
+    await axLoad();
+    ARX.ov?.fullBackup?.busy && axFullWatch(waits.slice(1));
+  }, waits[0]);
+}
+async function axFull() {
+  if (ARX.full) return;
+  ARX.full = "make";
+  axDraw();
+  try {
+    let r = await fetch("/store/backup/full", { method: "POST", credentials: "same-origin", headers: { "x-requested-with": "bps" } }).catch(() => null);
+    if (!r) throw new Error("The backup could not be made. Check your connection and try again.");
+    let o = await r.json().catch(() => null);
+    if (!r.ok || !o?.id) throw new Error(o?.error ?? "The backup could not be made. Try again in a minute.");
+    let a = document.createElement("a");
+    a.href = "/store/backup/full?id=" + encodeURIComponent(o.id);
+    a.download = o.name;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    X("Full backup made (" + axSize(o.bytes) + "). Your browser is downloading it now. Keep the file somewhere safe.");
+    axFullWatch([4e3, 15e3, 45e3, 12e4, 3e5]);
+  } catch (e) {
+    X(e.message, "error");
+  }
+  ARX.full = "";
+  axDraw();
+}
 function axHtml(){let o=ARX.ov;
-  let head=`<div class="ar-hd"><h1><span class="ar-ic">${L("archive",22).value??""}</span><span>Archive</span></h1><p class="ar-sub">The hub saves a copy of everything it tracks on the 1st of every month, on its own. No one has to be signed in.</p></div>`;
+  let head=`<div class="ar-hd"><h1><span class="ar-ic">${L("archive",22).value??""}</span><span>Archive</span></h1><p class="ar-sub">The hub saves a copy of last month's records on the 1st of every month, on its own. No one has to be signed in. It holds the kinds of records listed below, not the whole hub. For the whole hub, download a full backup.</p></div>`;
   if(!o)return`${head}<p class="ar-mut">${ARX.err?axEsc(ARX.err):"Loading…"}</p>`;
   ARX.sets||(ARX.sets=new Set(o.sets.map(s=>s[0])));
   let last=o.months[0],dk=o.disk,pct=dk.total?Math.max(1,Math.round(dk.used/dk.total*100)):0;
@@ -5316,7 +5394,7 @@ function axHtml(){let o=ARX.ov;
   let yrs=[...byYear.keys()].sort().reverse();
   let bt=(range,key,label,dark)=>{let id=`${range}:${key}`;return`<button type="button" class="ar-dl${dark?" dark":""}" data-ar-dl="${range}" data-ar-key="${key}"${ARX.busy===id?" disabled":""}>${AX_IC.dl} ${ARX.busy===id?"…":label}</button>`};
   let pill=k=>k==="auto"?`<span class="ar-pill auto">${AX_IC.ck} Auto</span>`:k==="backfill"?`<span class="ar-pill man">Back-filled</span>`:`<span class="ar-pill man">Saved by hand</span>`;
-  let rows=yrs.map(y=>{let ms=byYear.get(y),live=y===cy;return`<tr class="yr"><td colspan="2">${y} <span class="ar-ct">· ${ms.length} saved${live?" + this month":""}</span></td><td class="hm"></td><td class="r">${bt("year",y,"Year .zip",!0)}</td></tr>${live?`<tr><td><b>${axMonth(o.current)}</b></td><td><span class="ar-pill live">● Live</span> <span class="ar-ct">Saves ${axShort(o.next.on)}</span></td><td class="hm ar-ct">—</td><td class="r">${bt("month",o.current,"So far")}</td></tr>`:""}${ms.map(m=>`<tr><td><b>${axMonth(m.month)}</b></td><td>${pill(m.kind)} <span class="ar-ct">${axAt(m.at)}</span></td><td class="hm ar-ct">${axSize(m.size)}</td><td class="r">${bt("month",m.month,".zip")}</td></tr>`).join("")}`}).join("");
+  let rows=yrs.map(y=>{let ms=byYear.get(y),live=y===cy;return`<tr class="yr"><td colspan="2">${y} <span class="ar-ct">· ${ms.length} saved${live?" + this month":""}</span></td><td class="hm"></td><td class="r">${bt("year",y,"Year .zip",!0)}</td></tr>${live?`<tr><td><b>${axMonth(o.current)}</b></td><td><span class="ar-pill live">● Live</span> <span class="ar-ct">Saves ${axShort(o.next.on)}</span></td><td class="hm ar-ct">—</td><td class="r">${bt("month",o.current,"So far")}</td></tr>`:""}${ms.map(m=>`<tr><td><b>${axMonth(m.month)}</b></td><td>${pill(m.kind)} <span class="ar-ct">${axAt(m.at)}</span></td><td class="hm ar-ct">${axSize(m.size)}</td><td class="r">${axAgainBtn(m.month)} ${bt("month",m.month,".zip")}</td></tr>`).join("")}`}).join("");
   let table=`<div class="ar-card"><h2>Saved months</h2><div class="ar-tw"><table class="ar-tbl"><thead><tr><th>Month</th><th>Saved</th><th class="hm">Size</th><th class="r">Download</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
   let tree=`<div class="ar-card"><h2>What's in each .zip</h2><div class="ar-tree">${`<em>beach-patrol-2026-11.zip</em>
 ├─ README.txt            <s>where each part came from</s>
@@ -5334,8 +5412,8 @@ function axHtml(){let o=ARX.ov;
 ├─ training/  physical.csv · skills.csv · reports
 ├─ push-alerts.csv · push-deliveries.csv
 ├─ personnel.csv
-└─ data.json             <s>everything, raw</s>`.split("\n").map(l=>`<span class="ar-ln">${l.replace(/ +(?=<s>)/,"<i>$&</i>")}</span>`).join("")}</div><p class="ar-ct ar-note">CSV files open in Excel. A Week .zip has the same files for that week only. Year and All put one folder per month inside. Saved months keep what the hub had on the day they were saved, even if it is changed or cleared later.</p></div>`;
-  return`${head}${strip}${card}<div class="ar-two">${table}${tree}</div>`}
+└─ data.json             <s>everything, raw</s>`.split("\n").map(l=>`<span class="ar-ln">${l.replace(/ +(?=<s>)/,"<i>$&</i>")}</span>`).join("")}</div><p class="ar-ct ar-note">CSV files open in Excel. A Week .zip has the same files for that week only. Year and All put one folder per month inside. Saved months keep what the hub had on the day they were saved, even if it is changed or cleared later. Save again replaces a month's saved files with what the hub holds now.</p></div>`;
+  return`${head}${strip}${axFullHtml(o)}${card}<div class="ar-two">${table}${tree}</div>`}
 function axDraw(){let el=document.getElementById("ar-adm");el&&(el.innerHTML=axHtml())}
 async function axLoad(){try{ARX.ov=await paApi("/store/archive");ARX.err=""}catch(e){ARX.err=e.message}axDraw()}
 var arAdmin={render(){return y`<div class="ar" id="ar-adm">${$(axHtml())}</div>`},bind(){document.title="Archive \xB7 Beach Patrol";axLoad()}};
@@ -5345,7 +5423,9 @@ async function axDownload(range,key,tag){if(ARX.busy)return;if(!ARX.sets.size){X
   catch(e){X(e.message,"error")}ARX.busy="";axDraw()}
 document.addEventListener("click",ev=>{let t=ev.target;if(!t.closest?.("#ar-adm"))return;
   let r=t.closest("[data-ar-range]");if(r){ARX.range=r.dataset.arRange;axDraw();return}
+  if(t.closest("[data-ar-full]")){axFull();return}
   if(t.closest("[data-ar-go]")){let k=ARX.range==="week"?ARX.week:ARX.range==="month"?ARX.month:ARX.range==="year"?ARX.year:"";axDownload(ARX.range,k,"main");return}
+  let again=t.closest("[data-ar-again]");if(again){axAgain(again.dataset.arAgain);return}
   let d=t.closest("[data-ar-dl]");if(d){axDownload(d.dataset.arDl,d.dataset.arKey,`${d.dataset.arDl}:${d.dataset.arKey}`)}});
 document.addEventListener("change",ev=>{let t=ev.target;if(!t.closest?.("#ar-adm"))return;
   if(t.dataset.arSet){t.checked?ARX.sets.add(t.dataset.arSet):ARX.sets.delete(t.dataset.arSet);return}
@@ -10365,8 +10445,16 @@ html.tor-lock{overflow:hidden}
 .ar-tree{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11.5px;line-height:1.65;background:#0f2340;color:#d6e2f2;border-radius:12px;padding:16px 18px;white-space:pre;overflow-x:auto}
 .ar-ln{display:block}.ar-tree em{color:#8fd3c7;font-style:normal}.ar-tree s{color:#ffd27a;text-decoration:none}
 .ar-note{font-size:12.5px;margin:10px 0 0;line-height:1.45}
+.ar-again{font-weight:500;margin:2px 4px 2px 0;vertical-align:middle}
+.ar-again+.ar-dl{vertical-align:middle}
+.ar-fb{display:flex;align-items:center;gap:14px 24px;flex-wrap:wrap}
+.ar-fb-tx{flex:1 1 440px;min-width:0}
+.ar-fb h2{margin-bottom:8px}
+.ar-fb p{margin:0 0 6px;font-size:13.5px;line-height:1.45;max-width:86ch}
+.ar-fb p:last-child{margin-bottom:0}
+.ar-fb .ar-go{margin-left:0;flex:0 0 auto}
 @media (max-width:1000px){.ar-two{grid-template-columns:1fr}.ar-sets{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media (max-width:760px){.ar{padding:16px 12px 30px}.ar-strip{display:grid;grid-template-columns:1fr;gap:8px}.ar-chip{min-width:0}.ar-meter{width:100%}.ar-sets{grid-template-columns:1fr}.ar-go{margin-left:0;width:100%;justify-content:center}.ar-seg{width:100%}.ar-seg button{flex:1;padding:8px 0}.ar-pick{width:100%}.ar-tbl .hm{display:none}.ar-tbl td .ar-ct{display:none}.ar-tbl td,.ar-tbl th{padding:9px 6px}.ar-tbl tr.yr td{white-space:normal}.ar-card{padding:16px 14px}}
+@media (max-width:760px){.ar{padding:16px 12px 30px}.ar-strip{display:grid;grid-template-columns:1fr;gap:8px}.ar-chip{min-width:0}.ar-meter{width:100%}.ar-sets{grid-template-columns:1fr}.ar-go{margin-left:0;width:100%;justify-content:center}.ar-seg{width:100%}.ar-seg button{flex:1;padding:8px 0}.ar-pick{width:100%}.ar-tbl .hm{display:none}.ar-tbl td .ar-ct{display:none}.ar-tbl td,.ar-tbl th{padding:9px 6px}.ar-tbl tr.yr td{white-space:normal}.ar-card{padding:16px 14px}.ar-tbl td.r{white-space:normal}.ar-again{display:flex;width:max-content;margin:0 0 6px auto}}
 </style>
 <style id="ai-css">
 /* Melvin (Joey 2026-12-20; was "Ask Claude", then "Ask Hub"): admin assistant drawer, opened from the rail. */
