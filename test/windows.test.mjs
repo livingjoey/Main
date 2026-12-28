@@ -108,9 +108,9 @@ test("Today's View takes today from the beach's day, not from the device's clock
 });
 
 test("on a phone the Refresh bar sits above the Projects buttons, not on them", () => {
-  const fab = /@media \(max-width:760px\)\{\.pj-fabg\{position:fixed;right:84px;bottom:calc\((\d+)px \+ env\(safe-area-inset-bottom\)\);height:(\d+)px/.exec(page);
-  assert.ok(fab, "the Assign to Guard button is pinned to the bottom on phones");
-  const bar = /@media \(max-width:760px\)\{body:has\(\.pj-fabg\) \.av-bar\{bottom:calc\((\d+)px \+ env\(safe-area-inset-bottom\) \+ var\(--glass-b,0px\)\)\}\}/.exec(block("av-css"));
+  const fab = /@media \(max-width:760px\)\{\.pj-fabg\{position:fixed;right:84px;bottom:calc\((\d+)px \+ env\(safe-area-inset-bottom\) \+ var\(--mnu-h, 0px\)\);height:(\d+)px/.exec(page);
+  assert.ok(fab, "the Assign to Guard button is pinned to the bottom on phones, above the menu bar");
+  const bar = /@media \(max-width:760px\)\{body:has\(\.pj-fabg\) \.av-bar\{bottom:calc\((\d+)px \+ env\(safe-area-inset-bottom\) \+ var\(--mnu-h, 0px\) \+ var\(--glass-b,0px\)\)\}\}/.exec(block("av-css"));
   assert.ok(bar, "the bar has its own place while that button is on the page");
   assert.ok(Number(bar[1]) >= Number(fab[1]) + Number(fab[2]), `the bar starts above the button (${bar[1]} >= ${fab[1]} + ${fab[2]})`);
 });
