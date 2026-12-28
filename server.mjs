@@ -29462,7 +29462,9 @@ async function mpRemindTick(db2, today, now, quiet) {
 // An admin can also delete a report, with a reason (Joey 2026-12-27). It leaves the list but the row stays, under Deleted:
 // what it said, who deleted it, when and why. A deleted report can't be changed again.
 // Pictures are files in lost-photos beside the database, deleted LF_KEEP days after the item left our hands or its report was deleted.
-var LF_ST = ["holding", "returned", "pd"], LF_KEEP = 30;
+// Someone lost something (Joey 2026-12-27): kind 'lost' is a visitor's report of a missing item, with the owner's name and
+// phone so they can be called. Those two are never in an alert and are wiped LF_KEEP days after the report is closed.
+var LF_ST = { found: ["holding", "returned", "pd"], lost: ["looking", "returned", "unfound"] }, LF_OPEN = "('holding', 'looking')", LF_KEEP = 30;
 var lfDir = () => arPath.join(arPath.dirname(mpDir()), "lost-photos");
 var lfFile = (name) => arPath.join(lfDir(), `${name}.jpg`);
 var lfReady = /* @__PURE__ */ new WeakSet();
@@ -29472,20 +29474,23 @@ function lfTable(db2) {
     stand INTEGER, loc TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', photo TEXT, status TEXT NOT NULL DEFAULT 'holding', status_by TEXT, status_at TEXT)`);
   db2.exec("CREATE TABLE IF NOT EXISTS lost_updates (id INTEGER PRIMARY KEY AUTOINCREMENT, item INTEGER NOT NULL, by TEXT NOT NULL, at TEXT NOT NULL DEFAULT (datetime('now')), status TEXT NOT NULL, note TEXT NOT NULL DEFAULT '')");
   db2.exec("CREATE INDEX IF NOT EXISTS lost_updates_item ON lost_updates (item)");
+  const cols = new Set(all(db2, "PRAGMA table_info(lost_items)").map((c) => c.name));
+  for (const [c, t] of [["kind", "TEXT NOT NULL DEFAULT 'found'"], ["owner", "TEXT NOT NULL DEFAULT ''"], ["phone", "TEXT NOT NULL DEFAULT ''"]]) if (!cols.has(c)) db2.exec(`ALTER TABLE lost_items ADD COLUMN ${c} ${t}`);
   lfReady.add(db2);
 }
 function lfHeld(db2) {
   lfTable(db2);
-  return get(db2, "SELECT COUNT(*) AS n FROM lost_items WHERE status = 'holding'").n;
+  return get(db2, `SELECT COUNT(*) AS n FROM lost_items WHERE status IN ${LF_OPEN}`).n;
 }
-var lfView = (r) => ({ id: r.id, by: r.by, at: r.at, stand: r.stand, loc: r.loc, note: r.note, photo: r.photo ? r.photo.slice(0, 8) : "", status: r.status, statusBy: r.status_by, statusAt: mpIso(r.status_at) });
+var lfView = (r) => ({ id: r.id, kind: r.kind, owner: r.owner, phone: r.phone, by: r.by, at: r.at, stand: r.stand, loc: r.loc, note: r.note, photo: r.photo ? r.photo.slice(0, 8) : "", status: r.status, statusBy: r.status_by, statusAt: mpIso(r.status_at) });
 function lfPhotoSweep(db2) {
   try {
     lfTable(db2);
-    for (const r of all(db2, "SELECT id, photo FROM lost_items WHERE photo IS NOT NULL AND status != 'holding' AND status_at < datetime('now', ?)", `-${LF_KEEP} days`)) {
+    for (const r of all(db2, `SELECT id, photo FROM lost_items WHERE photo IS NOT NULL AND status NOT IN ${LF_OPEN} AND status_at < datetime('now', ?)`, `-${LF_KEEP} days`)) {
       run(db2, "UPDATE lost_items SET photo = NULL WHERE id = ?", r.id);
       arFs.rmSync(lfFile(r.photo), { force: true });
     }
+    run(db2, `UPDATE lost_items SET owner = '', phone = '' WHERE (owner != '' OR phone != '') AND status NOT IN ${LF_OPEN} AND status_at < datetime('now', ?)`, `-${LF_KEEP} days`);
     if (!arFs.existsSync(lfDir())) return;
     const keep = new Set(all(db2, "SELECT photo FROM lost_items WHERE photo IS NOT NULL").map((r) => `${r.photo}.jpg`));
     for (const f of arFs.readdirSync(lfDir())) if (!keep.has(f)) arFs.rmSync(arPath.join(lfDir(), f), { force: true });
@@ -29518,15 +29523,18 @@ async function lfPublic(res, path, db2, req, method, gid, sup, duty) {
   if (had) { if (had.by !== gid) throw new HttpErr(409, "Reload the page and try again."); return json(res, 200, { id: had.id, again: true }, nc); }
   if (get(db2, "SELECT COUNT(*) AS n FROM lost_items WHERE by = ? AND created >= datetime('now', '-10 minutes')", gid).n >= 20) throw new HttpErr(429, "That's a lot of items in a few minutes. Wait a little and try again.");
   const t = Date.parse(String(b.at ?? "")), n = Math.round(Number(b.stand)), stand = n >= 1 && n <= 99 ? n : null, loc = mpStr(b.loc, 120), note = mpStr(b.note, 160);
+  const lost = b.kind === "lost", owner = lost ? mpStr(b.owner, 80) : "", phone = lost ? mpStr(b.phone, 30) : "";
   if (!Number.isFinite(t) || t > Date.now() + 3e5) throw new HttpErr(400, "Check the date and time. It can't be in the future.");
   if (t < Date.now() - 366 * 864e5) throw new HttpErr(400, "Check the date. It's more than a year ago.");
   if (!stand && !loc) throw new HttpErr(400, "Pick a location first.");
+  if (lost && !note) throw new HttpErr(400, "Say what was lost first.");
+  if (lost && phone.replace(/\D/g, "").length < 7) throw new HttpErr(400, "Add the owner's phone number.");
   if (!note && !b.img) throw new HttpErr(400, "Add a picture or a few words first.");
   const photo = b.img ? mpPhotoSave(b.img, lfDir()) : null, at = new Date(t).toISOString();
-  const id = Number(run(db2, "INSERT INTO lost_items (key, by, at, stand, loc, note, photo) VALUES (?, ?, ?, ?, ?, ?, ?)", key, gid, at, stand, loc, note, photo).lastId);
+  const id = Number(run(db2, "INSERT INTO lost_items (key, by, at, stand, loc, note, photo, kind, owner, phone, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", key, gid, at, stand, loc, note, photo, lost ? "lost" : "found", owner, phone, lost ? "looking" : "holding").lastId);
   const to = duty.sv.filter((g) => g !== gid), phones = new Set(all(db2, "SELECT DISTINCT guard FROM push_subs").map((x) => x.guard));
   const on = pushRules(db2).enabled !== false, day = beachToday(new Date(at)), when = new Date(at).toLocaleString("en-US", { ...day === beachToday() ? {} : { month: "short", day: "numeric" }, hour: "numeric", minute: "2-digit", timeZone: "America/New_York" });
-  pushSend(db2, { type: "lost", guards: to, title: pushClip(`Lost and found: ${mpSeen({ stand, loc })}`, 110), body: pushClip(`${note || "Open to see the picture"}. Reported by ${gid}, ${when}.`, 300), url: `/?pa=lost&ev=${id}`, by: gid, tag: `lost-${id}` }).catch((e) => console.warn("Lost and found alert failed:", e?.message ?? e));
+  pushSend(db2, { type: "lost", guards: to, title: pushClip(`${lost ? "Lost item" : "Lost and found"}: ${mpSeen({ stand, loc })}`, 110), body: pushClip(lost ? `${note}. Lost around ${when}. Reported by ${gid}.` : `${note || "Open to see the picture"}. Reported by ${gid}, ${when}.`, 300), url: `/?pa=lost&ev=${id}`, by: gid, tag: `lost-${id}` }).catch((e) => console.warn("Lost and found alert failed:", e?.message ?? e));
   return json(res, 200, { id, sent: on ? to.filter((g) => phones.has(g)).length : 0 }, nc);
 }
 async function lfAdmin(res, path, db2, me, req, method) {
@@ -29536,11 +29544,23 @@ async function lfAdmin(res, path, db2, me, req, method) {
   if (path === "/store/watchtower/lost/status" && method === "POST") {
     const b = await body(req), r = find(b.id), st = String(b.status ?? ""), by = String(me.identifier ?? "").slice(0, 40);
     if (!r) throw new HttpErr(404, "We couldn't find that item.");
-    if (!LF_ST.includes(st)) throw new HttpErr(400, "Pick a status.");
+    if (!(LF_ST[r.kind] ?? LF_ST.found).includes(st)) throw new HttpErr(400, "Pick a status.");
     if (r.status === "deleted") throw new HttpErr(409, `${r.status_by} already deleted this report.`);
     if (r.status !== st) tx(db2, () => {
       run(db2, "UPDATE lost_items SET status = ?, status_by = ?, status_at = datetime('now') WHERE id = ?", st, by, r.id);
       run(db2, "INSERT INTO lost_updates (item, by, status) VALUES (?, ?, ?)", r.id, by, st);
+    });
+  } else if (path === "/store/watchtower/lost/match" && method === "POST") {
+    // The found item is the lost one: both are marked returned, and each one's history names the other.
+    const b = await body(req), a = find(b.lost), f = find(b.found), by = String(me.identifier ?? "").slice(0, 40);
+    if (a?.kind !== "lost" || f?.kind !== "found") throw new HttpErr(404, "We couldn't find those items.");
+    if (a.status !== "looking" || f.status !== "holding") throw new HttpErr(409, "One of these was already changed.");
+    const say = (r) => mpStr(`Same item as ${r.kind === "lost" ? "lost report" : "found item"}: ${r.note || "see the picture"}, ${mpSeen(r)}`, 200);
+    tx(db2, () => {
+      for (const [r, o] of [[a, f], [f, a]]) {
+        run(db2, "UPDATE lost_items SET status = 'returned', status_by = ?, status_at = datetime('now') WHERE id = ?", by, r.id);
+        run(db2, "INSERT INTO lost_updates (item, by, status, note) VALUES (?, ?, 'returned', ?)", r.id, by, say(o));
+      }
     });
   } else if (path === "/store/watchtower/lost/delete" && method === "POST") {
     const b = await body(req), r = find(b.id), why = mpStr(b.reason, 200), by = String(me.identifier ?? "").slice(0, 40);
