@@ -25205,6 +25205,7 @@ function buildServer(db2, cfg2, opts = {}) {
 // src/hosted.ts
 import { createServer as createServer2 } from "node:http";
 import { pbkdf2Sync, randomBytes as randomBytes3, timingSafeEqual as timingSafeEqual2, createHash as createHashAi } from "node:crypto";
+import * as roNet from "node:net";
 import { existsSync as existsSync2, readFileSync as readFileSync2, statSync as statSync2 } from "node:fs";
 
 // src/domain/grid.ts
@@ -25312,7 +25313,7 @@ function weekNav(weeks, today, week) {
 var hhmm = (t) => t ? t.replace(":", "") : null;
 function personalWeek(input) {
   const id = normaliseId(input.id);
-  const person = input.people.find((p) => p.active && p.lgNumber.toUpperCase() === id);
+  const person = input.people.find((p) => p.active && p.lgNumber.toUpperCase() === id) ?? input.people.find((p) => p.active && normaliseId(p.lgNumber) === id);
   if (!person) return { found: false, id };
   const { currentWeek, weekStart, prevWeek, nextWeek } = weekNav(input.weeks, input.today, input.week);
   const isPub = (k) => input.weeks.get(k)?.status === "published";
@@ -25406,6 +25407,21 @@ function tsCols(db2) {
   // Done is remembered only once the columns are really there: if the table did not exist yet, the next call tries again.
   const have = new Set(db2.prepare("SELECT name FROM pragma_table_info('training_skill_logs')").all().map((r) => r.name));
   if (["day", "start_min", "end_min"].every((c) => have.has(c))) tsReady.add(db2);
+}
+// What a workout was when it was logged (category and name), kept with the log: taking a workout off the list later must
+// not drop or move the points earned with it. Logs from before this are filled in once from the list as it is then.
+var tlReady = /* @__PURE__ */ new WeakSet();
+function tlCols(db2) {
+  if (tlReady.has(db2)) return;
+  for (const c of ["cat TEXT", "name TEXT"]) try { db2.exec(`ALTER TABLE training_logs ADD COLUMN ${c}`); } catch {}
+  const have = new Set(db2.prepare("SELECT name FROM pragma_table_info('training_logs')").all().map((r) => r.name));
+  if (!have.has("cat") || !have.has("name")) return;
+  tlReady.add(db2);
+  const now = new Map(trTypesOf(readDoc(db2, "config", "training")).filter(Boolean).map((t) => [String(t.id), t])), was = new Map(TL_DEFAULTS.map((t) => [t.id, t]));
+  for (const { workout } of all(db2, "SELECT DISTINCT workout FROM training_logs WHERE cat IS NULL")) {
+    const t = now.get(workout) ?? was.get(workout);
+    if (t) run(db2, "UPDATE training_logs SET cat = ?, name = ? WHERE workout = ? AND cat IS NULL", ["land", "swim", "paddle"].includes(t.cat) ? t.cat : "land", now.has(workout) ? String(t.name ?? "") : null, workout);
+  }
 }
 function tsHm(m) {
   if (m == null || m === "") return "";
@@ -25569,6 +25585,15 @@ var docSeq = (db2, col, id) => get(db2, "SELECT seq FROM app_docs WHERE collecti
 // A save can say which version of a record it was worked out from: { data, ifSeq } (DELETE: ?ifSeq=). When someone
 // else has saved a newer version since, the save is refused with 409 and the answer carries the record as it is now,
 // so one admin's change can no longer silently wipe out another's. Saves that send no ifSeq work as before.
+// One ID number, one person. The page checks this too, but two admins who add a lifeguard at the same moment are both offered
+// the same next number. Only a new or changed number is looked at, so older records can always be saved. The page saves numbers
+// without a zero in front; an older LG07 beside LG7 stays possible (gpPersonByLg tells them apart).
+function oneNumber(db2, id, existing, next) {
+  const num = (p) => String(p?.lgNumber ?? "").trim().toUpperCase(), lg = num(next);
+  if (!lg || num(existing) === lg) return;
+  const other = all(db2, "SELECT data FROM app_docs WHERE collection = 'personnel' AND data IS NOT NULL AND id <> ?", id).map((r) => JSON.parse(r.data)).find((p) => num(p) === lg);
+  if (other) throw new HttpErr(409, `${lg} already belongs to ${other.name || "someone else"}. Pick another number.`);
+}
 function staleCheck(db2, col, id, ifSeq) {
   if (ifSeq === void 0 || ifSeq === null) return;
   const n = Number(ifSeq);
@@ -26335,7 +26360,7 @@ What you can do:
 
 How to answer:
 - Short, plain sentences for a busy supervisor on a phone. Use guard numbers and names like "LG45 Demo Lifeguard 45". Use day names with dates.
-- The week runs Saturday to Friday. "Today" is in the first user message of the chat.
+- The week runs Saturday to Friday. "Today" is the newest date the hub gives you: "Today is ..." at the start of the chat, or a later "It is now ..." when the chat goes on another day. What was said before that line may be about an earlier day.
 - If a request is unclear (which guard, which day), ask one short question instead of guessing.
 - A bare number is a guard: "20" or "LG 20" means LG20, unless it follows stand or squad. "Sick: 34, 35, 36" is three guards. Daily changes and moves are for today unless the admin says another day.
 - If one message asks for several changes, draft every one with its own propose_ call, all together in the order given. They land on one card with one Confirm. If some can't be drafted, still draft the rest and say which failed and why.
@@ -26358,6 +26383,14 @@ async function aiRunTool(db2, conv, me, name, input) {
     return { error: true, text: e instanceof HttpErr ? e.message : String(e?.message ?? e) };
   }
 }
+// The day Claude was last told in this chat. Chats are kept for days, and the drawer opens the last one again by itself.
+function aiToldDay(conv) {
+  for (const m of [...conv.messages].reverse()) {
+    const d = m.role === "user" && typeof m.content === "string" ? /^(?:Today is|It is now) [A-Z][a-z]+ (\d{4}-\d{2}-\d{2})\./.exec(m.content) : null;
+    if (d) return d[1];
+  }
+  return "";
+}
 async function aiChat(db2, me, b2, res) {
   aiTables(db2);
   const text = String(b2.text ?? "").trim().slice(0, 4e3);
@@ -26366,7 +26399,7 @@ async function aiChat(db2, me, b2, res) {
   if (!conv) conv = { id: aiId(), by: String(me?.id), messages: [], view: [], notes: [] };
   if (conv.messages.length > 80) throw new HttpErr(413, "This chat is long. Start a new chat.");
   const today = beachToday();
-  const pre = [conv.messages.length ? "" : `Today is ${aiDay(today)}. I am admin ${me?.identifier ?? ""}${me?.displayName ? ` (${me.displayName})` : ""}.`, ...conv.notes].filter(Boolean);
+  const pre = [!conv.messages.length || aiToldDay(conv) === today ? "" : `It is now ${aiDay(today)}.`, conv.messages.length ? "" : `Today is ${aiDay(today)}. I am admin ${me?.identifier ?? ""}${me?.displayName ? ` (${me.displayName})` : ""}.`, ...conv.notes].filter(Boolean);
   const snapshot = conv.messages.length, notes = conv.notes;
   conv.notes = [];
   // voice: "hub" = the mic in the drawer (shows every card), true = the Siri Shortcut.
@@ -26523,14 +26556,24 @@ function aiKeyAdmin(db2, req) {
   return { ...a, id: r.admin };
 }
 var aiSay = (t) => String(t ?? "").replace(/\*\*(.+?)\*\*/g, "$1").replace(/^#{1,4}\s+/gm, "").replace(/^\s*[-*\u2022]\s+/gm, "").replace(/\s*\n+\s*/g, " ").trim();
+// What a spoken answer to "Confirm or cancel?" means: true = save, false = cancel, null = not clear. Only an answer that is a yes
+// from beginning to end saves ("Okay, cancel that" and "Yes... wait, no" begin like one). Any no in it cancels.
+function aiYesNo(t) {
+  const s = String(t ?? "").toLowerCase().replace(/[\u2018\u2019`]/g, "'").replace(/[^a-z']+/g, " ").trim();
+  if (/\b(no|nope|nah|not|never|nothing|don't|dont|cancel|canceled|cancelled|stop|discard|forget)\b/.test(s)) return false;
+  return /\b(yes|yeah|yep|yup|ok|okay|confirm|confirmed|save|do it|go ahead)\b/.test(s) && /^(?:(?:yes|yeah|yep|yup|ok|okay|confirm|confirmed|save|do|go|ahead|it|that|them|all|both|now|please|i|and|thanks|thank|you|melvin)(?: |$))+$/.test(s) ? true : null;
+}
 async function aiPublicAsk(res, path, db2, req) {
   const me = aiKeyAdmin(db2, req);
   const b2 = await body(req);
   if (path === "/public/ask/decide") {
-    const ans = String(b2.answer ?? "").trim().toLowerCase();
-    const ok = b2.ok === true || /^(confirm|yes|yeah|yep|ok|okay|save|do it)\b/.test(ans);
+    const ok = typeof b2.ok === "boolean" ? b2.ok : aiYesNo(b2.answer);
+    // Not clear: nothing is saved and nothing is thrown away. The card waits in the Melvin drawer.
+    aiTables(db2);
+    const open = ok === null ? aiPropGet(db2, b2.id) : null;
+    if (open && open.by === String(me.id) && open.status === "pending") return json(res, 200, { say: "I did not hear a clear yes or no, so nothing is saved yet. The change is waiting in Melvin. Open the hub and tap Confirm or Cancel.", proposalId: String(b2.id), needsConfirm: true }, { "cache-control": "no-store" });
     try {
-      const r = aiDecide(db2, me, { id: b2.id, ok });
+      const r = aiDecide(db2, me, { id: b2.id, ok: ok === true });
       return json(res, 200, { say: r.status === "done" ? `Done. ${aiSay(r.message.replace(/^(Logged|Saved): /, "Saved "))}` : "Okay, cancelled. Nothing was saved." }, { "cache-control": "no-store" });
     } catch (e) {
       if (e instanceof HttpErr) return json(res, 200, { say: e.message, error: true }, { "cache-control": "no-store" });
@@ -26846,26 +26889,52 @@ async function claudeRoute(res, path, method, ctx = {}) {
 // Keys live in the host's environment (WATCHTOWER_CLIENT_ID / WATCHTOWER_CLIENT_SECRET) and never reach the browser.
 var WT_BASE = (process.env.WATCHTOWER_API_BASE || "https://api.yourwatchtower.com/api").replace(/\/+$/, "");
 var wtKeys = () => ({ id: (process.env.WATCHTOWER_CLIENT_ID ?? "").trim(), secret: (process.env.WATCHTOWER_CLIENT_SECRET ?? "").trim() });
+// How long the hub waits for Watchtower to answer a send (WT_SEND_TIMEOUT_MS is for tests).
+var WT_SEND_TIMEOUT = Number(process.env.WT_SEND_TIMEOUT_MS) || 3e4;
+// A request that cannot have reached Watchtower: the connection was never made (refused, or the name was not found), so
+// not one byte of it was written. Anything else (a time-out, a connection lost after it was made) may have been delivered.
+var WT_NOT_CONNECTED = /* @__PURE__ */ new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "UND_ERR_CONNECT_TIMEOUT"]);
+function wtNeverLeft(err) {
+  const c = err && err.cause;
+  if (!c || typeof c !== "object") return false;
+  const list = Array.isArray(c.errors) && c.errors.length ? c.errors : [c];
+  return list.every((x) => !!x && WT_NOT_CONNECTED.has(String(x.code ?? "")));
+}
+var WT_UNREADABLE = "Watchtower answered with something the hub could not read. Try again in a minute.";
+var WT_UNCLEAR = "Watchtower didn't answer in time. The form may or may not have gone through: check Watchtower before sending it again.";
 async function wtCall(pathAndQuery, init = {}) {
   const k = wtKeys();
   if (!k.id || !k.secret) throw new HttpErr(503, "Watchtower isn't connected yet. Add WATCHTOWER_CLIENT_ID and WATCHTOWER_CLIENT_SECRET in Render, then redeploy.");
   let r;
   try {
     r = await fetch(`${WT_BASE}${pathAndQuery}`, { method: init.method ?? "GET", headers: { "x-client-id": k.id, "x-client-secret": k.secret, accept: "application/json", ...(init.body ? { "content-type": "application/json" } : {}) }, body: init.body ? JSON.stringify(init.body) : void 0, signal: AbortSignal.timeout(init.timeout ?? 15e3) });
-  } catch {
-    const e = new HttpErr(502, init.method === "POST" ? "Watchtower didn't answer in time. The form may or may not have gone through: check Watchtower before sending it again." : "Couldn't reach Watchtower. Try again in a minute.");
+  } catch (err) {
+    // Nothing left the hub: a plain failure, the same send can simply be tried again.
+    if (wtNeverLeft(err)) throw new HttpErr(502, init.method === "POST" ? "Watchtower could not be reached. Nothing was sent. Try again in a minute." : "Couldn't reach Watchtower. Try again in a minute.");
+    const e = new HttpErr(502, init.method === "POST" ? WT_UNCLEAR : "Couldn't reach Watchtower. Try again in a minute.");
     e.unknown = true;
     throw e;
   }
   let data = null;
   try { data = await r.json(); } catch {}
-  if (r.ok) return data ?? {};
+  if (r.ok) {
+    // "OK" with something that is not Watchtower's data (a web page, nothing at all, an answer cut short) is not a success.
+    // For a send the form may or may not have been stored, so that is unclear; for a read it is an error with a plain message.
+    if (!data || typeof data !== "object") {
+      const e = new HttpErr(502, init.method === "POST" ? "Watchtower answered, but not in a way the hub could read. The form may or may not have gone through: check Watchtower before sending it again." : WT_UNREADABLE);
+      if (init.method === "POST") e.unknown = true;
+      throw e;
+    }
+    return data;
+  }
   const why = data && (data.message || data.error) ? `: ${String(data.message || data.error).slice(0, 300)}` : "";
   if (r.status === 401) throw new HttpErr(502, "Watchtower didn't accept the API key. Check WATCHTOWER_CLIENT_ID and WATCHTOWER_CLIENT_SECRET in Render.");
   if (r.status === 403 && init.method === "POST") throw new HttpErr(502, `Watchtower refused the submission. The key may not have "Allow form submissions" turned on, or too many were sent${why}`);
   if (r.status === 403 || r.status === 429) throw new HttpErr(502, "Watchtower refused the request (not allowed for this key, or too many requests). Wait a few minutes and try again.");
   if (r.status === 404) throw new HttpErr(404, "Watchtower couldn't find that form. Medical and supervisor review forms can't be used through the API.");
   if (r.status === 400 || r.status === 422) throw new HttpErr(422, `Watchtower didn't accept the answers${why || "."}`);
+  // These come from a gateway in front of Watchtower that got no answer itself. A form it passed on may well be stored.
+  if (init.method === "POST" && [502, 504, 520, 524].includes(r.status)) throw Object.assign(new HttpErr(502, WT_UNCLEAR), { unknown: true });
   throw new HttpErr(502, `Watchtower answered with an error (${r.status}).`);
 }
 var wtGet = (p) => wtCall(p);
@@ -26874,6 +26943,7 @@ var wtStr = (v, n = 300) => String(v ?? "").slice(0, n);
 async function wtFormDetail(id) {
   const raw = await wtGet(`/v2/forms/${encodeURIComponent(id)}`);
   const f = raw && raw.data && typeof raw.data === "object" && !Array.isArray(raw.data) ? raw.data : raw ?? {};
+  if (!Array.isArray(f.fields)) throw new HttpErr(502, WT_UNREADABLE);
   const fields = (Array.isArray(f.fields) ? f.fields : []).map((x) => ({
     id: wtStr(x.id, 100), title: wtStr(x.title), repeatable: wtBool(x.repeatable),
     items: (Array.isArray(x.items) ? x.items : []).map((i) => ({ id: wtStr(i.id, 100), label: wtStr(i.label, 500), type: wtStr(i.type, 30), format: wtStr(i.format, 60), required: wtBool(i.required), multiple: wtBool(i.multiple), submittable: i.submittable !== false, options: Array.isArray(i.options) ? i.options.slice(0, 200).map((o) => wtStr(typeof o === "object" && o ? o.label ?? o.value ?? o.id : o, 200)) : [], allowOther: wtBool(i.allowOther) }))
@@ -26899,7 +26969,10 @@ var gpWeak = (p) => /^(\d)\1{3}$/.test(p) || ["1234", "2345", "3456", "4567", "5
 var gpPeople = (db2) => all(db2, "SELECT id, data FROM app_docs WHERE collection = 'personnel' AND data IS NOT NULL").map((r) => ({ ...JSON.parse(r.data), _id: r.id }));
 function gpPersonByLg(db2, lg) {
   const id = String(lg ?? "").toUpperCase();
-  return id ? gpPeople(db2).find((p) => p.active !== false && String(p.lgNumber ?? "").toUpperCase() === id) ?? null : null;
+  if (!id) return null;
+  // The number as stored first; then the same number with or without a zero in front (LG07 and LG7).
+  const active = gpPeople(db2).filter((p) => p.active !== false), tidy = normaliseId(id);
+  return active.find((p) => String(p.lgNumber ?? "").toUpperCase() === id) ?? active.find((p) => normaliseId(String(p.lgNumber ?? "")) === tidy) ?? null;
 }
 var gpKey = (p) => String(p.id ?? p._id);
 function gpRow(db2, pid) {
@@ -27088,6 +27161,36 @@ function wtAttestCheck(db2, b, by, guard) {
   }
   return JSON.stringify({ v: WT_ATTEST_V, at: new Date().toISOString(), by: String(by ?? ""), as: String(p.lgNumber ?? as), name: String(p.name ?? ""), pinChecked: true, personal: true });
 }
+// ---- The stuck window ----
+// While a try of this guard for this form and day is not confirmed ("unknown", or "sending" from another window), nothing
+// more is sent for it: not from the same window and not from a fresh one. The guard is told the hub is still checking and
+// can ask it to look now. Only the forms the hub reads back from Watchtower can be settled, so only those wait this way.
+var wtReadBack = (name) => /squad|clean/i.test(name ?? "") || WT_STAND_RE.test(name ?? "");
+function wtOpenTry(db2, formId, lg, day, key) {
+  wtTable(db2);
+  for (const r of all(db2, "SELECT key, at, body, status, error FROM watchtower_sends WHERE form_id = ? AND UPPER(sent_by) = ? AND status IN ('unknown', 'sending') AND at >= datetime('now', '-2 day') ORDER BY at DESC", formId, String(lg ?? "").toUpperCase())) {
+    let cdt = null;
+    try { cdt = JSON.parse(r.body ?? "{}").creationDateTime ?? null; } catch {}
+    const w = (cdt && wtDayOf(cdt)) || wtDayOf(String(r.at).replace(" ", "T") + "Z");
+    if (key ? r.key === key : w && w.day === day) return { key: r.key, at: String(r.at).replace(" ", "T") + "Z", day: w?.day, status: r.status, loose: !cdt || WT_ASK.has(r.error) };
+  }
+  return null;
+}
+var WT_WAIT_NEW = "Watchtower did not answer, so the hub cannot tell yet if your form arrived. It checks with Watchtower every few minutes and should know within 10 minutes. Please do not send it again until then.";
+function wtWaitView(formId, row) {
+  const st = wtPullState.forms.get(formId), failing = !!st && (st.errAt ?? 0) > (st.okAt ?? 0);
+  const text = row.status === "sending" ? "Your form is on its way to Watchtower right now. Give it a minute."
+    : row.loose ? "The hub cannot tell by itself if your last try arrived. Ask a supervisor to look in Watchtower before you send it again."
+    : failing ? "Your last try is still not confirmed. The hub cannot read Watchtower right now, and it tries again every few minutes. Please do not send it again until the hub knows."
+    : "Your last try is still being checked with Watchtower. The hub looks every few minutes and should know within 10 minutes. Please do not send it again until then.";
+  return { key: row.key, at: row.at, day: row.day, status: row.status, failing, text };
+}
+// Watchtower is expected to answer a send with the number of the record it made. If most of the last sends that counted as
+// done never got one, that is simply how it answers, and an OK without a number counts as sent, as it did before.
+function wtNoNumbers(db2, table) {
+  const r = get(db2, `SELECT COUNT(*) AS n, SUM(COALESCE(response_id, '') <> '') AS ids FROM (SELECT response_id FROM ${table} WHERE status = 'sent' ORDER BY at DESC LIMIT 20)`);
+  return r.n > 0 && r.ids * 2 < r.n;
+}
 async function wtSend(db2, formId, b, by, guard) {
   // Forms linked from the LT Checklist are sent without signing (Joey 2026-12-22).
   const attest = ltItemOf(db2, formId) ? null : wtAttestCheck(db2, b, by, guard);
@@ -27102,16 +27205,36 @@ async function wtSend(db2, formId, b, by, guard) {
   if (payload.length > 9e5) throw new HttpErr(413, "That form is too large to send.");
   const prev = get(db2, "SELECT status, response_id FROM watchtower_sends WHERE key = ?", key);
   if (prev && prev.status === "sent") return { ok: true, already: true, responseId: prev.response_id };
+  const watch = guard === true && !ltItemOf(db2, formId) && wtReadBack(b.formName);
+  const day = (out.creationDateTime && wtDayOf(out.creationDateTime)?.day) || beachToday();
+  const stuck = watch ? wtOpenTry(db2, formId, by, day) : null;
+  if (stuck) {
+    const view = wtWaitView(formId, stuck), e = new HttpErr(409, view.text);
+    e.extra = { pending: view };
+    throw e;
+  }
   if (prev && (prev.status === "sending" || prev.status === "unknown")) throw new HttpErr(409, "This form was already sent once and Watchtower's answer is unclear. Check Watchtower before sending it again.");
   const meta = Array.isArray(b.fleet) ? JSON.stringify({ fleet: b.fleet.slice(0, 20).map((x) => wtStr(x, 60)).filter(Boolean) }) : LT_BEACHES.some((x) => x[0] === b.beach) ? JSON.stringify({ beach: b.beach }) : null;
   run(db2, "INSERT OR REPLACE INTO watchtower_sends (key, form_id, form_name, sent_by, status, summary, body, attest, meta) VALUES (?, ?, ?, ?, 'sending', ?, ?, ?, ?)", key, formId, wtStr(b.formName, 300), String(by ?? ""), wtStr(b.summary, 300), payload, attest, meta);
   try {
-    const d = await wtCall(`/v2/forms/${encodeURIComponent(formId)}/responses`, { method: "POST", body: out, timeout: 3e4 });
+    const d = await wtCall(`/v2/forms/${encodeURIComponent(formId)}/responses`, { method: "POST", body: out, timeout: WT_SEND_TIMEOUT });
     const rid = wtStr(d?.data?.id ?? d?.id ?? "", 100);
+    if (!rid && !wtNoNumbers(db2, "watchtower_sends")) {
+      const e = new HttpErr(502, "Watchtower answered, but did not say which record it made. The form may or may not have gone through: check Watchtower before sending it again.");
+      e.unknown = true;
+      throw e;
+    }
     run(db2, "UPDATE watchtower_sends SET status = 'sent', response_id = ?, error = NULL WHERE key = ?", rid, key);
     return { ok: true, responseId: rid };
   } catch (e) {
     run(db2, "UPDATE watchtower_sends SET status = ?, error = ? WHERE key = ?", e && e.unknown ? "unknown" : "failed", String(e?.message ?? e).slice(0, 500), key);
+    if (e && e.unknown && watch) {
+      // The guard is told what happens next, and the page gets what it needs to offer "Check now".
+      const w = new HttpErr(502, WT_WAIT_NEW);
+      w.unknown = true;
+      w.extra = { pending: { ...wtWaitView(formId, { key, at: new Date().toISOString(), day, status: "unknown" }), text: WT_WAIT_NEW } };
+      throw w;
+    }
     throw e;
   }
 }
@@ -27142,19 +27265,31 @@ function wtRespTable(db2) {
   // made = when the log was really entered in Watchtower (at is the form's own Date answer); towers = stand numbers picked on it.
   // named = other guards picked in the log's Name question (Daily Check Out only).
   // notes = what the guard typed about the tower and the vehicle (see wtNotesOf).
-  for (const c of ["answers", "units", "made", "towers", "named", "notes"]) try { db2.exec(`ALTER TABLE watchtower_responses ADD COLUMN ${c} TEXT`); } catch {}
+  // lost = names on it that match nobody in Personnel (JSON list, empty when everybody is known).
+  for (const c of ["answers", "units", "made", "towers", "named", "notes", "lost"]) try { db2.exec(`ALTER TABLE watchtower_responses ADD COLUMN ${c} TEXT`); } catch {}
   // Every guard's schedule request reads one form's logs from a day on (wtLogRows): found by form and day, not by reading the whole table.
   db2.exec("CREATE INDEX IF NOT EXISTS wr_form_day ON watchtower_responses(form_id, day)");
   wtRespReady.add(db2);
 }
 var wtNmz = (v) => String(v ?? "").toLowerCase().replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
+// Who a Watchtower user is in the hub: the person linked to them on the Personnel page, else the person with exactly that name.
+// A looser fit (first and last name both somewhere in the Watchtower name) only counts when it fits one person: a log credited
+// to nobody is named on the Overview (wtStrangers), a log credited to the wrong guard is noticed by no one.
+// Whoever works here now comes first: people who left are only looked at when nobody here fits.
 function wtPersonFor(people, u) {
   if (!u) return null;
   const id = String(u.id ?? ""), nm = wtNmz(u.name);
   const byWt = people.find((p) => { const w = String(p.wtId ?? "").trim(); return w && (w === id || wtNmz(w) === nm); });
   if (byWt) return byWt;
   if (!nm) return null;
-  return people.find((p) => { const a = wtNmz(p.name); if (!a) return false; if (a === nm) return true; const t = a.split(" "), n = nm.split(" "); return t.length > 1 && n.includes(t[0]) && n.includes(t[t.length - 1]); }) ?? null;
+  const n = nm.split(" ");
+  for (const here of [true, false]) {
+    const list = people.filter((p) => p.active !== false === here), same = list.filter((p) => wtNmz(p.name) === nm);
+    if (same.length) return here && same.length > 1 ? null : same[0];
+    const near = list.filter((p) => { const t = wtNmz(p.name).split(" "); return t.length > 1 && n.includes(t[0]) && n.includes(t[t.length - 1]); });
+    if (near.length) return near.length === 1 ? near[0] : null;
+  }
+  return null;
 }
 function wtDayOf(v) {
   const s = String(v ?? "");
@@ -27252,7 +27387,145 @@ function wtNamedOf(items, people) {
   }
   return [...out];
 }
-var wtPullState = { at: 0, busy: null };
+var wtPullState = { at: 0, busy: null, forms: /* @__PURE__ */ new Map(), own: /* @__PURE__ */ new Set() };
+// ---- Settling sends that got no clear answer ----
+// Such a send is "unknown": the form may or may not be in Watchtower, and the hub never sends it again by itself. Each
+// reading of the form's recent responses settles what it can, for tries from the last 48 hours only:
+//   - a response made at the same time (created time within 2 seconds, the same test the Master Training Log adoption
+//     uses) that names the guard, and that no other hub send is tied to: the send is "sent", with that response's id;
+//   - no response made at that time that could be this form, in a complete reading that began well after the try and
+//     covers that time: the send is "failed", so the log is due again and the guard may send it again. Many guards send
+//     in the same minute, so a response that names only people who are not on this form is another guard's form. This
+//     needs proof that Watchtower keeps the created time (see wtTimesKept), else the send stays "unknown";
+//   - anything less certain (reading failed or cut short, too soon after the try, a response at that time the hub
+//     cannot tie to this guard, no created time kept): it stays "unknown" and reads "not confirmed".
+var WT_SETTLE_WAIT = Number(process.env.WT_SETTLE_WAIT_MS) || 15e4;
+var WT_CHECK_MIN = Number(process.env.WT_CHECK_MIN_MS) || 3e4;
+var WT_HISTORY_PAUSE = Number(process.env.WT_HISTORY_PAUSE_MS) || 150;   // between two questions while the history is read (shorter in tests)
+var WT_NOT_THERE = "Watchtower has no record of this form, so it did not arrive. It can be sent again.";
+var WT_NOT_SURE = "Watchtower has a form made at that time, but the hub cannot tell if it is this one. Look in Watchtower.";
+var WT_NO_PROOF = "The hub does not find this form in Watchtower, but it cannot be sure that it did not arrive: its other recent forms do not show that Watchtower keeps the time the hub puts on a form. Look in Watchtower.";
+var WT_OUT_OF_SIGHT = "The date or time on this form is outside what the hub reads from Watchtower, so the hub cannot tell if it arrived. Look in Watchtower.";
+// The reasons the hub cannot clear up by itself. An admin looks in Watchtower and can say that the form is not there.
+var WT_ASK = /* @__PURE__ */ new Set([WT_NOT_SURE, WT_NO_PROOF, WT_OUT_OF_SIGHT]);
+// A created time in milliseconds. Without an offset it is beach time, like every time Watchtower answers (see wtDayOf).
+function wtMs(v) {
+  const m = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?$/.exec(String(v ?? ""));
+  return m ? Date.parse(wttIso(m[1], +m[2] * 60 + +m[3])) + (+m[4] || 0) * 1e3 : new Date(v ?? "").getTime();
+}
+// "It did not arrive" rests on Watchtower handing back the created time the hub sent. Nobody has seen the real Watchtower
+// do that, so every reading has to show it first, on the hub's own confirmed sends of the last 9 days (sends: at,
+// response_id, body): at least one comes back with the time the hub sent (within 2 seconds), and none comes back with
+// another time or is missing from a reading that should have it. A form sent within seconds of its own time proves nothing: a time that
+// Watchtower put on it by itself would look the same.
+function wtTimesKept(sends, read) {
+  const back = new Map(read.rows.filter((r) => r && r.id).map((r) => [String(r.id), wtMs(r.creationDateTime)]));
+  let kept = false;
+  for (const s of sends) {
+    let t = NaN;
+    try { t = wtMs(JSON.parse(s.body ?? "{}").creationDateTime); } catch {}
+    const at = Date.parse(String(s.at).replace(" ", "T") + "Z"), id = String(s.response_id);
+    if (Number.isNaN(t)) continue;
+    if (!back.has(id)) {
+      if (t >= read.since + 36e5 && read.began - at >= WT_SETTLE_WAIT) return false;
+      continue;
+    }
+    if (!(Math.abs(back.get(id) - t) < 2e3)) return false;
+    if (at - t > 1e4) kept = true;
+  }
+  return kept;
+}
+// The people a form the hub sent names, as LG numbers. Its answers hold Watchtower IDs; whose they are is known from the
+// link on the Personnel page, or from a recent log on which Watchtower gave that ID together with the person's name.
+// An ID nobody is known for is left out.
+function wtOnForm(body, people, rows) {
+  const items = (x) => (Array.isArray(x?.answers) ? x.answers : []).flatMap((a) => Array.isArray(a?.items) ? a.items : []);
+  const lgOf = new Map(), id = (v) => String((v && typeof v === "object" ? v.id : v) ?? "").trim();
+  for (const v of rows.flatMap(items).filter((i) => i?.type === "users").flatMap((i) => [i.value].flat())) {
+    const p = v && typeof v === "object" && id(v) ? wtPersonFor(people, v) : null;
+    p && lgOf.set(id(v), String(p.lgNumber).toUpperCase());
+  }
+  for (const p of people) { const w = String(p.wtId ?? "").trim(); w && !lgOf.has(w) && lgOf.set(w, String(p.lgNumber).toUpperCase()); }
+  return new Set(items(body).flatMap((i) => [i?.value].flat()).map((v) => lgOf.get(id(v))).filter(Boolean));
+}
+function wtSettle(db2, f, people, read) {
+  wtTable(db2);
+  const open = all(db2, "SELECT key, sent_by, at, body, attest, error FROM watchtower_sends WHERE form_id = ? AND status = 'unknown' AND at >= datetime('now', '-2 day') ORDER BY at", f.id);
+  if (!open.length) return;
+  const tied = new Set(all(db2, "SELECT response_id FROM watchtower_sends WHERE form_id = ? AND COALESCE(response_id, '') <> ''", f.id).map((r) => String(r.response_id)));
+  const list = read.rows.filter((r) => r && r.id).map((r) => {
+    const items = (Array.isArray(r.answers) ? r.answers : []).flatMap((a) => Array.isArray(a?.items) ? a.items : []);
+    const names = new Set(wtNamedOf(items, people)), who = new Set(names);
+    // The sender only counts when the response names nobody (same rule as the Master Training Log).
+    const by = who.size || items.some((i) => i && i.type === "users" && [i.value].flat().some(Boolean)) ? null : wtPersonFor(people, r.submittedBy);
+    by && who.add(String(by.lgNumber).toUpperCase());
+    return { id: String(r.id), t: wtMs(r.creationDateTime), who, names, draft: !!r.draft };
+  });
+  const rest = [];
+  for (const s of open) {
+    let b = null, lg = String(s.sent_by ?? "").toUpperCase();
+    try { b = JSON.parse(s.body ?? "null"); } catch {}
+    const t = wtMs(b?.creationDateTime);
+    // An admin's send is signed as the admin's own guard.
+    try { const a = JSON.parse(s.attest ?? "null"); if (a && a.as) lg = String(a.as).toUpperCase(); } catch {}
+    if (Number.isNaN(t)) continue;
+    const hit = list.find((x) => !x.draft && !tied.has(x.id) && Math.abs(x.t - t) < 2e3 && x.who.has(lg));
+    if (!hit) rest.push({ s, t, lg, on: wtOnForm(b, people, read.rows) });
+    else {
+      tied.add(hit.id);
+      run(db2, "UPDATE watchtower_sends SET status = 'sent', response_id = ?, error = NULL WHERE key = ? AND status = 'unknown'", hit.id, s.key);
+    }
+  }
+  let kept = null;
+  for (const { s, t, lg, on } of rest) {
+    const others = (x) => x.names.size > 0 && on.size > 0 && ![...x.names].some((n) => on.has(n));
+    // A form that is tied to another send but names this guard too may be this one: two partners on a stand who name each
+    // other and send in the same minute cannot be told apart.
+    const near = list.filter((x) => Math.abs(x.t - t) < 2e3 && (tied.has(x.id) ? x.who.has(lg) : !others(x)));
+    if (near.length) {
+      s.error !== WT_NOT_SURE && run(db2, "UPDATE watchtower_sends SET error = ? WHERE key = ? AND status = 'unknown'", WT_NOT_SURE, s.key);
+      continue;
+    }
+    // An earlier reading could not tell, but this one can: back to plainly being checked.
+    s.error === WT_NOT_SURE && run(db2, "UPDATE watchtower_sends SET error = ? WHERE key = ? AND status = 'unknown'", WT_UNCLEAR, s.key);
+    const tried = new Date(String(s.at).replace(" ", "T") + "Z").getTime();
+    if (read.began - tried < WT_SETTLE_WAIT) continue;
+    // A date the reading does not cover (more than 8 days back, or later than now): say so instead of "should know soon".
+    if (t < read.since + 36e5 || t > read.began) {
+      run(db2, "UPDATE watchtower_sends SET error = ? WHERE key = ? AND status = 'unknown'", WT_OUT_OF_SIGHT, s.key);
+      continue;
+    }
+    if (!read.full) continue;
+    kept ??= wtTimesKept(all(db2, "SELECT at, response_id, body FROM watchtower_sends WHERE form_id = ? AND status = 'sent' AND COALESCE(response_id, '') <> '' AND at >= datetime('now', '-9 day')", f.id), read);
+    run(db2, "UPDATE watchtower_sends SET status = ?, error = ? WHERE key = ? AND status = 'unknown'", kept ? "failed" : "unknown", kept ? WT_NOT_THERE : WT_NO_PROOF, s.key);
+  }
+}
+// The last good reading of each form is kept in the database too, so the hub still knows it after a restart.
+var WT_BLIND_MS = Number(process.env.WT_BLIND_MS) || 6e5;   // 10 minutes (shorter in tests)
+function wtLastGood(db2, formId, now) {
+  const key = `${formId}#read`;
+  if (!now) return arTry(() => Date.parse(get(db2, "SELECT full_at FROM watchtower_pull_state WHERE form_id = ?", key)?.full_at ?? ""), 0) || 0;   // no such table yet: never read
+  db2.exec("CREATE TABLE IF NOT EXISTS watchtower_pull_state (form_id TEXT PRIMARY KEY, full_at TEXT)");
+  run(db2, "INSERT OR REPLACE INTO watchtower_pull_state (form_id, full_at) VALUES (?, ?)", key, new Date(now).toISOString());
+}
+// null while the hub can read these forms in Watchtower, or has had trouble for less than 10 minutes. Else since = the last
+// good reading ("" when there never was one), forms = the names of the forms it is about, [] when it is all of them.
+function wtBlind(db2, forms) {
+  const k = wtKeys(), on = !!(k.id && k.secret), list = forms.filter(Boolean), bad = [];
+  for (const f of list) {
+    const s = wtPullState.forms.get(f.id), okAt = s?.okAt || wtLastGood(db2, f.id), from = okAt || (s?.badFrom ?? 0);
+    if ((on ? (s?.errAt ?? 0) > (s?.okAt ?? 0) : okAt) && from && Date.now() - from >= WT_BLIND_MS) bad.push({ name: f.name, okAt });
+  }
+  const known = bad.map((b) => b.okAt).filter(Boolean);
+  return bad.length ? { since: known.length ? new Date(Math.min(...known)).toISOString() : "", forms: bad.length < list.length ? bad.map((b) => b.name) : [] } : null;
+}
+// What the Overview says about checking: is the hub reading Watchtower now, and if sends stay "not confirmed", why.
+function wtPullView(db2, forms) {
+  const k = wtKeys(), on = !!(k.id && k.secret);
+  const failing = forms.filter(Boolean).map((f) => wtPullState.forms.get(f.id)).some((s) => s && (s.errAt ?? 0) > (s.okAt ?? 0));
+  const note = !on ? "The hub is not connected to Watchtower, so it cannot check the sends that are not confirmed." : failing ? "The hub could not read Watchtower at its last check, so the sends that are not confirmed stay that way for now. It tries again every few minutes." : all(db2, "SELECT error FROM watchtower_sends WHERE status = 'unknown' AND at >= datetime('now', '-2 day')").some((r) => WT_ASK.has(r.error)) ? "The hub checks them with Watchtower every few minutes, but some it cannot clear up by itself: see “Sent from the hub” on the Forms tab." : "";
+  return { reading: !!wtPullState.busy, on, failing, note };
+}
 function wtPullStore(db2, f, people, d) {
   const rows = Array.isArray(d?.data) ? d.data : [];
   for (const r of rows) {
@@ -27264,15 +27537,29 @@ function wtPullStore(db2, f, people, d) {
     const names = items.filter((i) => i.type === "users").flatMap((i) => Array.isArray(i.value) ? i.value : []);
     let u = r.submittedBy, p = wtPersonFor(people, u);
     if (!p && names[0]) { u = names[0]; p = wtPersonFor(people, u); }
-    run(db2, "INSERT OR REPLACE INTO watchtower_responses (id, form_id, form_name, day, at, lg, wt_user, wt_name, answers, units, made, towers, named, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", wtStr(r.id, 100), f.id, wtStr(r.formName ?? f.name, 200), when.day, when.at, p ? String(p.lgNumber).toUpperCase() : "", wtStr(u?.id ?? "", 100), wtStr(u?.name ?? "", 120), f.report ? JSON.stringify(r.answers ?? []) : null, WT_STAND_RE.test(f.name) ? JSON.stringify(wtUnitsOf(items)) : null, wtDayOf(r.creationDateTime)?.at ?? null, wtTowersOf(items).join(",") || null, WT_STAND_RE.test(f.name) && !/squad|clean/i.test(f.name) ? wtNamedOf(items, people).join(",") || null : null, WT_STAND_RE.test(f.name) && !/squad|clean/i.test(f.name) ? wtNotesOf(r.answers) : null);
+    const daily = WT_STAND_RE.test(f.name) && !/squad|clean/i.test(f.name);
+    // A form the hub sent comes back under the name of the hub's own key: who sent it is known, and that name is nobody's log.
+    const mine = !!get(db2, "SELECT 1 AS x FROM watchtower_sends WHERE form_id = ? AND response_id = ?", f.id, wtStr(r.id, 100));
+    mine && wtPullState.own.add(wtNmz(r.submittedBy?.name));
+    const lost = [...new Set([...p || mine || wtPullState.own.has(wtNmz(u?.name)) ? [] : [u], ...daily ? names.filter((x) => x && !wtPersonFor(people, x)) : []].map((x) => wtStr(x?.name ?? "", 120).trim()).filter(Boolean))];
+    run(db2, "INSERT OR REPLACE INTO watchtower_responses (id, form_id, form_name, day, at, lg, wt_user, wt_name, answers, units, made, towers, named, notes, lost) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", wtStr(r.id, 100), f.id, wtStr(r.formName ?? f.name, 200), when.day, when.at, p ? String(p.lgNumber).toUpperCase() : "", wtStr(u?.id ?? "", 100), wtStr(u?.name ?? "", 120), f.report ? JSON.stringify(r.answers ?? []) : null, WT_STAND_RE.test(f.name) ? JSON.stringify(wtUnitsOf(items)) : null, wtDayOf(r.creationDateTime)?.at ?? null, wtTowersOf(items).join(",") || null, WT_STAND_RE.test(f.name) && !/squad|clean/i.test(f.name) ? wtNamedOf(items, people).join(",") || null : null, WT_STAND_RE.test(f.name) && !/squad|clean/i.test(f.name) ? wtNotesOf(r.answers) : null, lost.length ? JSON.stringify(lost) : null);
   }
   return rows.length;
+}
+// The Watchtower names on the guards' logs of the last 9 days that match nobody in Personnel. The hub reads those days again
+// at every look, so a name leaves the list as soon as it is linked or corrected in Personnel.
+function wtStrangers(db2, forms) {
+  wtRespTable(db2);
+  const out = new Map();
+  for (const f of forms) if (f) for (const r of all(db2, "SELECT lost FROM watchtower_responses WHERE form_id = ? AND day >= ? AND lost IS NOT NULL", f.id, addDays(beachToday(), -8))) for (const nm of arTry(() => JSON.parse(r.lost), [])) out.set(wtNmz(nm), nm);
+  return [...out.values()].sort((a, b) => a.localeCompare(b)).slice(0, 20);
 }
 var wtIso = (ms) => new Date(ms).toISOString().replace(/\.\d+Z$/, "Z");
 async function wtPull(db2) {
   const k = wtKeys();
   if (!k.id || !k.secret) return;
   wtRespTable(db2);
+  wtTable(db2);
   const forms = wtGuardForms(db2).filter((f) => /squad|clean/i.test(f.name) || WT_STAND_RE.test(f.name));
   // Master Training Log (Joey 2026-12-21): found by name in Watchtower's form list, its answers are kept for the guards' Training Logs.
   try { const tf = await wtTrainForm(); tf && !forms.some((f) => f.id === tf.id) && forms.push({ ...tf, training: true }); } catch (e) {
@@ -27285,24 +27572,38 @@ async function wtPull(db2) {
     lf && !forms.some((f) => f.id === lf.id) && forms.push({ ...lf, report: LT_FORMS[item].report === true });
   }
   const people = all(db2, "SELECT data FROM app_docs WHERE collection = 'personnel' AND data IS NOT NULL").map((r) => JSON.parse(r.data)).filter((p) => p.lgNumber).sort((a, b) => (b.active !== false) - (a.active !== false));
-  const now = Date.now(), since = wtIso(now - 9 * 864e5), pause = () => new Promise((r) => setTimeout(r, 150));
+  const now = Date.now(), since = wtIso(now - 9 * 864e5), pause = () => new Promise((r) => setTimeout(r, WT_HISTORY_PAUSE));
   const q = (f, extra, page) => `/v2/forms/${encodeURIComponent(f.id)}/responses?${extra}&limit=100&page=${page}`;
   // 1) Recent logs first, every form on its own, so one failing form or the history backfill can never hide today's logs.
   for (const f of forms) {
+    // What this reading shows, for settling sends that got no clear answer (see wtSettle). "full" only when every page
+    // arrived and Watchtower said there were no more.
+    const read = { rows: [], full: false, began: Date.now(), since: now - 9 * 864e5 };
     try {
+      let whole = true;
       for (let page = 1; page <= 10; page++) {
         const d = await wtCall(q(f, `startDate=${encodeURIComponent(since)}`, page));
         wtPullStore(db2, f, people, d);
-        if (!d?.pagination?.hasNextPage) break;
+        if (Array.isArray(d?.data)) read.rows.push(...d.data); else whole = false;
+        if (!d?.pagination?.hasNextPage) { read.full = whole && !(read.rows.length >= 100 && !d?.pagination); break; }
       }
-    } catch (e) { console.warn(`Watchtower pull (recent, ${f.name}) failed:`, e?.message ?? e); }
+      wtPullState.forms.set(f.id, { okAt: Date.now() });
+      wtLastGood(db2, f.id, Date.now());
+    } catch (e) {
+      console.warn(`Watchtower pull (recent, ${f.name}) failed:`, e?.message ?? e);
+      wtPullState.forms.set(f.id, { okAt: wtPullState.forms.get(f.id)?.okAt ?? 0, errAt: Date.now(), badFrom: wtPullState.forms.get(f.id)?.badFrom ?? Date.now() });
+    }
+    if (!f.training) try { wtSettle(db2, f, people, read); } catch (e) { console.warn(`Watchtower check of unclear sends (${f.name}) failed:`, e?.message ?? e); }
     // Training entries edited lately, or saved under an older created date, are missed by startDate: ask for recent changes too.
     if (f.training) try {
+      let whole = true, full = false;
       for (let page = 1; page <= 10; page++) {
         const d = await wtCall(q(f, `modifiedDateTime=${encodeURIComponent(since)}`, page));
         wtPullStore(db2, f, people, d);
-        if (!d?.pagination?.hasNextPage) break;
+        if (Array.isArray(d?.data)) read.rows.push(...d.data); else whole = false;
+        if (!d?.pagination?.hasNextPage) { full = whole && !(d?.data?.length >= 100 && !d?.pagination); break; }
       }
+      wttSettle(db2, f, { ...read, full: read.full && full });
     } catch (e) { console.warn(`Watchtower pull (changes, ${f.name}) failed:`, e?.message ?? e); }
   }
   // 2) Whole history once per form (Joey 2026-12-18), in 14-day windows going back (the API wants modifiedBefore for data older than 14 days).
@@ -27346,7 +27647,9 @@ function wtPullKick(db2, maxAgeMs = 18e4) {
   return wtPullState.busy;
 }
 // Every log for a form: hub sends (day from the form's own date) plus responses pulled from Watchtower that the hub didn't send.
-function wtLogRows(db2, formId, fromDay = addDays(beachToday(), -3)) {
+// A hub send only counts once Watchtower confirmed it. A send with no clear answer ("unknown") or one still on its way
+// ("sending") is not a log: it is left out, unless withOpen asks for it, and then it carries open: true.
+function wtLogRows(db2, formId, fromDay = addDays(beachToday(), -3), withOpen = false) {
   wtTable(db2); wtRespTable(db2);
   const out = [], ids = new Set();
   const pulled = all(db2, "SELECT id, day, at, lg, wt_name, made, towers, named FROM watchtower_responses WHERE form_id = ? AND day >= ?", formId, fromDay);
@@ -27356,7 +27659,8 @@ function wtLogRows(db2, formId, fromDay = addDays(beachToday(), -3)) {
     try { cdt = JSON.parse(r.body ?? "{}").creationDateTime ?? null; } catch {}
     const w = (cdt && wtDayOf(cdt)) || wtDayOf(String(r.at).replace(" ", "T") + "Z");
     if (r.response_id) ids.add(String(r.response_id));
-    w && out.push({ by: String(r.sent_by ?? "").toUpperCase(), day: w.day, at: w.at, src: "hub", key: r.key, sent: r.status === "sent", made: String(r.at).replace(" ", "T") + "Z", towers: towers.get(String(r.response_id)) ?? [] });
+    if (r.status !== "sent" && !withOpen) continue;
+    w && out.push({ by: String(r.sent_by ?? "").toUpperCase(), day: w.day, at: w.at, src: "hub", key: r.key, sent: r.status === "sent", ...r.status === "sent" ? {} : { open: true }, made: String(r.at).replace(" ", "T") + "Z", towers: towers.get(String(r.response_id)) ?? [] });
   }
   for (const r of pulled) {
     if (ids.has(String(r.id))) continue;
@@ -27383,6 +27687,7 @@ async function wtTrainForm(force = false) {
     const forms = [];
     for (let page = 1; page <= 10; page++) {
       const d = await wtGet(`/v2/forms?limit=100&page=${page}`);
+      if (!Array.isArray(d.data)) throw new HttpErr(502, WT_UNREADABLE);
       for (const f of Array.isArray(d.data) ? d.data : []) f && f.id && forms.push({ id: wtStr(f.id, 100), name: wtStr(f.name) });
       if (!d.pagination || !d.pagination.hasNextPage) break;
     }
@@ -27401,6 +27706,7 @@ function wttTables(db2) {
 CREATE INDEX IF NOT EXISTS watchtower_training_lg ON watchtower_training (lg, day);
 CREATE TABLE IF NOT EXISTS watchtower_training_raw (id TEXT PRIMARY KEY, form_id TEXT, day TEXT, at TEXT, matched INTEGER NOT NULL DEFAULT 0, names TEXT, raw TEXT);
 CREATE TABLE IF NOT EXISTS training_wt_sends (src TEXT NOT NULL, log_id INTEGER NOT NULL, guard TEXT, form_id TEXT, status TEXT NOT NULL, response_id TEXT, error TEXT, body TEXT, at TEXT NOT NULL DEFAULT (datetime('now')), PRIMARY KEY (src, log_id));`);
+  try { db2.exec("ALTER TABLE training_wt_sends ADD COLUMN again INTEGER NOT NULL DEFAULT 0"); } catch {}
   wttReady.add(db2);
 }
 var WT_TRAIN_STAFF = /instructor|teacher|trainer|evaluat|proctor|supervis|lead|approv|verif|sign/i;
@@ -27414,13 +27720,13 @@ var wttVal = (v) => {
 // A hub log whose send got no clear answer (timeout, no id back) is recognised by guard + created time once it shows up in
 // Watchtower, so the same training isn't listed twice.
 function wttAdopt(db2, r, lgs) {
-  const t = new Date(r.creationDateTime ?? "").getTime();
+  const t = wtMs(r.creationDateTime);
   if (Number.isNaN(t)) return;
-  const rows = all(db2, "SELECT src, log_id, guard, body FROM training_wt_sends WHERE status IN ('sent', 'unknown', 'sending') AND COALESCE(response_id, '') = ''");
+  const rows = all(db2, "SELECT src, log_id, guard, body FROM training_wt_sends WHERE status IN ('sent', 'unknown', 'sending', 'retry') AND COALESCE(response_id, '') = ''");
   if (!rows.length || get(db2, "SELECT 1 AS x FROM training_wt_sends WHERE response_id = ?", String(r.id))) return;
   const hit = rows.find((x) => {
     if (!lgs.has(String(x.guard ?? "").toUpperCase())) return false;
-    try { return Math.abs(new Date(JSON.parse(x.body ?? "{}").creationDateTime).getTime() - t) < 2e3; } catch { return false; }
+    try { return Math.abs(wtMs(JSON.parse(x.body ?? "{}").creationDateTime) - t) < 2e3; } catch { return false; }
   });
   if (hit) run(db2, "UPDATE training_wt_sends SET status = 'sent', response_id = ?, error = NULL WHERE src = ? AND log_id = ?", String(r.id), hit.src, hit.log_id);
 }
@@ -27528,8 +27834,9 @@ async function wttUserFor(formId, itemId, person) {
   const w = String(person.wtId ?? "").trim();
   const byId = w && list.find((u) => u.id === w || wtNmz(u.name) === wtNmz(w));
   if (byId) return byId.id;
-  const hit = list.find((u) => wtPersonFor([person], { id: u.id, name: u.name }));
-  return hit ? hit.id : null;
+  // The same rule the other way round: exactly this name first, a looser fit only when it is the only one.
+  const same = list.find((u) => wtNmz(u.name) === wtNmz(person.name)), near = same ? [same] : list.filter((u) => wtPersonFor([person], { id: u.id, name: u.name }));
+  return near.length === 1 ? near[0].id : null;
 }
 // One hub log -> { answers, missing[], summary }.
 async function wtTrainAnswers(form, log, person, instructor) {
@@ -27585,14 +27892,36 @@ async function wtTrainAnswers(form, log, person, instructor) {
   return { answers, missing, summary };
 }
 var tlMinStr = (m) => { const h = Math.floor(m / 60), r = m % 60; return h ? r ? `${h}h ${r}m` : `${h}h` : `${r}m`; };
-// Hub logs waiting to be sent: made after sending was switched on, past the 15-minute Undo window, not tried yet.
+// Hub entries whose send into the Master Training Log got no clear answer ("unknown"). When their entry shows up at a
+// reading, wttAdopt ties them to it. When a complete reading that began well after the try has no entry made at that time,
+// the log goes back in the queue ("retry") and the hub's own sender sends it once more. That happens at most once per log
+// by itself; after that an admin decides with Retry. Tries older than 48 hours, or with nothing kept to recognise them
+// by, are left as they are.
+function wttSettle(db2, f, read) {
+  wttTables(db2);
+  const tied = new Set(all(db2, "SELECT response_id FROM training_wt_sends WHERE COALESCE(response_id, '') <> ''").map((r) => String(r.response_id)));
+  const times = read.rows.filter((r) => r && r.id && !r.draft && !tied.has(String(r.id))).map((r) => wtMs(r.creationDateTime));
+  let kept = null;
+  for (const s of all(db2, "SELECT src, log_id, body, at FROM training_wt_sends WHERE form_id = ? AND status = 'unknown' AND COALESCE(response_id, '') = '' AND again < 1 AND at >= datetime('now', '-2 day')", f.id)) {
+    let t = NaN;
+    try { t = wtMs(JSON.parse(s.body ?? "{}").creationDateTime); } catch {}
+    const tried = new Date(String(s.at).replace(" ", "T") + "Z").getTime();
+    if (Number.isNaN(t) || !read.full || read.began - tried < WT_SETTLE_WAIT || t < read.since + 36e5 || t > read.began) continue;
+    if (times.some((x) => Math.abs(x - t) < 2e3)) continue;
+    kept ??= wtTimesKept(all(db2, "SELECT at, response_id, body FROM training_wt_sends WHERE form_id = ? AND status = 'sent' AND COALESCE(response_id, '') <> '' AND at >= datetime('now', '-9 day')", f.id), read);
+    if (!kept) { run(db2, "UPDATE training_wt_sends SET error = ? WHERE src = ? AND log_id = ? AND status = 'unknown'", WT_NO_PROOF, s.src, s.log_id); continue; }
+    run(db2, "UPDATE training_wt_sends SET status = 'retry', again = again + 1, error = ? WHERE src = ? AND log_id = ? AND status = 'unknown'", "Not found in Watchtower, so the hub sends it once more.", s.src, s.log_id);
+  }
+}
+// Hub logs waiting to be sent: made after sending was switched on, past the 15-minute Undo window, not tried yet (or put
+// back in the queue by wttSettle).
 function wttPending(db2, limit = 20) {
   wttTables(db2); tsCols(db2);
   const c = wttCfg(db2);
   if (!c.on || !c.from) return [];
   const from = c.from.replace("T", " ").slice(0, 19);
-  const ph = all(db2, "SELECT 'physical' AS src, id, guard, workout, points, created_at FROM training_logs WHERE created_at >= ? AND created_at <= datetime('now', '-15 minutes') AND id NOT IN (SELECT log_id FROM training_wt_sends WHERE src = 'physical') ORDER BY created_at LIMIT ?", from, limit);
-  const sk = all(db2, "SELECT 'skill' AS src, id, guard, kind, options, note, instructor, day, start_min, end_min, created_at FROM training_skill_logs WHERE created_at >= ? AND created_at <= datetime('now', '-15 minutes') AND id NOT IN (SELECT log_id FROM training_wt_sends WHERE src = 'skill') ORDER BY created_at LIMIT ?", from, limit);
+  const ph = all(db2, "SELECT 'physical' AS src, id, guard, workout, points, created_at FROM training_logs WHERE created_at >= ? AND created_at <= datetime('now', '-15 minutes') AND id NOT IN (SELECT log_id FROM training_wt_sends WHERE src = 'physical' AND status <> 'retry') ORDER BY created_at LIMIT ?", from, limit);
+  const sk = all(db2, "SELECT 'skill' AS src, id, guard, kind, options, note, instructor, day, start_min, end_min, created_at FROM training_skill_logs WHERE created_at >= ? AND created_at <= datetime('now', '-15 minutes') AND id NOT IN (SELECT log_id FROM training_wt_sends WHERE src = 'skill' AND status <> 'retry') ORDER BY created_at LIMIT ?", from, limit);
   return [...ph, ...sk].sort((a, b) => String(a.created_at).localeCompare(String(b.created_at))).slice(0, limit);
 }
 /*bps-tldefaults-start*/
@@ -27636,16 +27965,23 @@ async function wttSweep(db2) {
       const person = people.find((p) => String(p.lgNumber ?? "").toUpperCase() === log.guard) ?? null;
       const ins = log.instructorId ? people.find((p) => String(p.lgNumber ?? "").toUpperCase() === String(log.instructorId).toUpperCase()) ?? null : null;
       if (log.instructorId && !ins) log.instructorText = String(log.instructorId);
-      const mark = (status, extra = {}) => run(db2, "INSERT OR REPLACE INTO training_wt_sends (src, log_id, guard, form_id, status, response_id, error, body) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", log.src, log.id, log.guard, form.id, status, extra.rid ?? null, extra.error ?? null, extra.body ?? null);
+      const again = get(db2, "SELECT again FROM training_wt_sends WHERE src = ? AND log_id = ?", log.src, log.id)?.again ?? 0;
+      const mark = (status, extra = {}) => run(db2, "INSERT OR REPLACE INTO training_wt_sends (src, log_id, guard, form_id, status, response_id, error, body, again) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", log.src, log.id, log.guard, form.id, status, extra.rid ?? null, extra.error ?? null, extra.body ?? null, again);
+      let sentBody = null;
       try {
         const a = await wtTrainAnswers(form, log, person, ins);
         if (a.missing.length) { mark("failed", { error: `Couldn't fill: ${a.missing.slice(0, 5).join(", ")}` }); continue; }
         const out = { answers: a.answers, creationDateTime: log.start_min != null ? wttIso(log.day, log.start_min) : log.at };
-        mark("sending", { body: JSON.stringify(out) });
-        const d = await wtCall(`/v2/forms/${encodeURIComponent(form.id)}/responses`, { method: "POST", body: out, timeout: 3e4 });
-        mark("sent", { rid: wtStr(d?.data?.id ?? d?.id ?? "", 100), body: JSON.stringify(out) });
+        sentBody = JSON.stringify(out);
+        mark("sending", { body: sentBody });
+        const d = await wtCall(`/v2/forms/${encodeURIComponent(form.id)}/responses`, { method: "POST", body: out, timeout: WT_SEND_TIMEOUT });
+        const rid = wtStr(d?.data?.id ?? d?.id ?? "", 100);
+        // "OK" without a record number: the entry may be there. It stays unclear, so the next reading can recognise it.
+        rid || wtNoNumbers(db2, "training_wt_sends") ? mark("sent", { rid, body: sentBody }) : mark("unknown", { error: "Watchtower answered, but did not say which record it made.", body: sentBody });
       } catch (e) {
-        mark(e && e.unknown ? "unknown" : "failed", { error: String(e?.message ?? e).slice(0, 400) });
+        // Unclear only when the entry itself was on its way; what was sent is kept so wttAdopt can recognise it later.
+        const unclear = !!(e && e.unknown && sentBody);
+        mark(unclear ? "unknown" : "failed", { error: String(e?.message ?? e).slice(0, 400), body: unclear ? sentBody : null });
         if (/too many|refused the request/i.test(String(e?.message))) break;
       }
       await new Promise((res) => setTimeout(res, 1200));
@@ -27653,20 +27989,35 @@ async function wttSweep(db2) {
   })().catch((e) => console.warn("Master Training Log send failed:", e?.message ?? e)).finally(() => { wttState.busy = null; });
   return wttState.busy;
 }
+// A send that was on its way when the hub stopped never got its answer: the form may or may not be in Watchtower. At
+// start-up such rows become "unknown" (form sends and Master Training Log sends alike), so they are checked like every
+// other unclear send instead of staying "sending" for good.
+var WT_RESTARTED = "The hub restarted while this was being sent, so it never heard Watchtower's answer.";
+function wtRecover(db2) {
+  try {
+    wtTable(db2); wttTables(db2);
+    run(db2, "UPDATE watchtower_sends SET status = 'unknown', error = ? WHERE status = 'sending'", WT_RESTARTED);
+    run(db2, "UPDATE training_wt_sends SET status = 'unknown', error = ? WHERE status = 'sending'", WT_RESTARTED);
+  } catch (e) { console.warn("Watchtower start-up check failed:", e?.message ?? e); }
+}
 function wttStart(db2) {
+  wtRecover(db2);
   // Watchtower is also read in the background (about every 5 minutes), so new logs arrive even when nobody opens a page.
   const t = setInterval(() => { wttSweep(db2); wtKeys().id && wtPullKick(db2, 285e3); }, Number(process.env.WTT_TICK_MS) || 12e4);
   t.unref?.();
 }
 // Everything one guard has logged: hub workouts and skills, plus Master Training Log entries from Watchtower.
+// A guard can take a log back for 15 minutes (/public/training/undo); after that it may go to Watchtower.
+var TL_LEFT = "900 - (CAST(strftime('%s', 'now') AS INTEGER) - CAST(strftime('%s', created_at) AS INTEGER))";
 function wttHistory(db2, gid, limit = 400) {
   wttTables(db2); tsCols(db2);
   const local = (t) => beachToday(new Date(String(t).replace(" ", "T") + "Z"));
   const sent = new Map(all(db2, "SELECT src, log_id, status, response_id FROM training_wt_sends WHERE guard = ?", gid).map((r) => [`${r.src}|${r.log_id}`, r]));
   const hubRid = new Set(all(db2, "SELECT response_id FROM training_wt_sends WHERE COALESCE(response_id, '') <> ''").map((r) => String(r.response_id)));
   const st = (k) => { const s = sent.get(k); return s ? s.status : null; };
-  const physical = all(db2, "SELECT id, workout, points, created_at FROM training_logs WHERE guard = ? ORDER BY created_at DESC LIMIT ?", gid, limit).map((r) => ({ src: "hub", kind: "physical", id: r.id, workout: r.workout, points: r.points, date: local(r.created_at), at: String(r.created_at).replace(" ", "T") + "Z", wt: st(`physical|${r.id}`) }));
-  const skills = all(db2, "SELECT id, kind, options, note, instructor, day, start_min, end_min, created_at FROM training_skill_logs WHERE guard = ? ORDER BY created_at DESC LIMIT ?", gid, limit).map((r) => ({ src: "hub", kind: "skill", id: r.id, skill: r.kind, options: (() => { try { return JSON.parse(r.options || "[]"); } catch { return []; } })(), note: r.note, instructor: r.instructor, start_min: r.start_min, end_min: r.end_min, date: r.day || local(r.created_at), at: String(r.created_at).replace(" ", "T") + "Z", wt: st(`skill|${r.id}`) }));
+  tlCols(db2);
+  const physical = all(db2, `SELECT id, workout, points, cat, name, created_at, ${TL_LEFT} AS undoS FROM training_logs WHERE guard = ? ORDER BY created_at DESC LIMIT ?`, gid, limit).map((r) => ({ src: "hub", kind: "physical", id: r.id, undoS: Math.max(0, r.undoS), workout: r.workout, points: r.points, cat: r.cat, name: r.name, date: local(r.created_at), at: String(r.created_at).replace(" ", "T") + "Z", wt: st(`physical|${r.id}`) }));
+  const skills = all(db2, `SELECT id, kind, options, note, instructor, day, start_min, end_min, created_at, ${TL_LEFT} AS undoS FROM training_skill_logs WHERE guard = ? ORDER BY created_at DESC LIMIT ?`, gid, limit).map((r) => ({ src: "hub", kind: "skill", id: r.id, undoS: Math.max(0, r.undoS), skill: r.kind, options: (() => { try { return JSON.parse(r.options || "[]"); } catch { return []; } })(), note: r.note, instructor: r.instructor, start_min: r.start_min, end_min: r.end_min, date: r.day || local(r.created_at), at: String(r.created_at).replace(" ", "T") + "Z", wt: st(`skill|${r.id}`) }));
   const wt = all(db2, "SELECT id, form_name, day, at, by_name, items FROM watchtower_training WHERE lg = ? ORDER BY day DESC LIMIT ?", gid, limit).filter((r) => !hubRid.has(String(r.id))).map((r) => ({ src: "wt", kind: "wt", id: r.id, form: r.form_name, date: r.day, at: r.at, by: r.by_name, items: (() => { try { return JSON.parse(r.items || "[]"); } catch { return []; } })() }));
   return [...physical, ...skills, ...wt].sort((a, b) => a.date !== b.date ? (a.date < b.date ? 1 : -1) : String(b.at).localeCompare(String(a.at))).slice(0, limit);
 }
@@ -27689,7 +28040,7 @@ async function wttAdmin(res, db2, method, req) {
     const b = await body(req);
     const c = readDoc(db2, "config", "wttrain") ?? {};
     if (typeof b.on === "boolean") writeDoc(db2, "config", "wttrain", { ...c, on: b.on, from: b.on ? c.on ? c.from : new Date().toISOString() : c.from ?? null });
-    if (b.retry === true) run(db2, "DELETE FROM training_wt_sends WHERE status = 'failed'");
+    if (b.retry === true) run(db2, "DELETE FROM training_wt_sends WHERE status IN ('failed', 'unknown')");
     // "Read history again": forget that the Master Training Log history was read, so the next pull walks it back again.
     if (b.rescan === true) {
       run(db2, "DELETE FROM watchtower_pull_state WHERE form_id LIKE '%#v2'");
@@ -27708,6 +28059,15 @@ async function wttAdmin(res, db2, method, req) {
   }
   const counts = Object.fromEntries(all(db2, "SELECT status, COUNT(*) AS n FROM training_wt_sends GROUP BY status").map((r) => [r.status, r.n]));
   const recent = all(db2, "SELECT src, log_id, guard, status, error, at FROM training_wt_sends ORDER BY at DESC LIMIT 12");
+  tsCols(db2);
+  const open = all(db2, "SELECT src, log_id, guard, status, error, at FROM training_wt_sends WHERE status IN ('unknown', 'failed') ORDER BY at DESC LIMIT 300").map((r) => {
+    let l = null;
+    try {
+      const row = r.src === "physical" ? get(db2, "SELECT 'physical' AS src, id, guard, workout, points, created_at FROM training_logs WHERE id = ?", r.log_id) : get(db2, "SELECT 'skill' AS src, id, guard, kind, options, note, instructor, day, start_min, end_min, created_at FROM training_skill_logs WHERE id = ?", r.log_id);
+      l = row ? wttLog(db2, row) : null;
+    } catch {}
+    return { src: r.src, id: r.log_id, guard: String(r.guard ?? ""), status: r.status, error: r.error, at: r.at, day: l?.day ?? "", title: l ? wtStr(`${l.title}${l.options && l.options.length ? `: ${l.options.join(", ")}` : ""}`, 200) : "" };
+  });
   const pulled = get(db2, "SELECT COUNT(DISTINCT id) AS n FROM watchtower_training")?.n ?? 0;
   const oldest = get(db2, "SELECT MIN(day) AS d FROM watchtower_training_raw")?.d ?? get(db2, "SELECT MIN(day) AS d FROM watchtower_training")?.d ?? null;
   db2.exec("CREATE TABLE IF NOT EXISTS watchtower_pull_state (form_id TEXT PRIMARY KEY, full_at TEXT)");
@@ -27719,7 +28079,7 @@ async function wttAdmin(res, db2, method, req) {
     for (const x of n.length ? n : ["(no name on the entry)"]) um.set(x, (um.get(x) ?? 0) + 1);
   }
   const unmatched = [...um].map(([name, n]) => ({ name, n })).sort((a, b) => b.n - a.n || a.name.localeCompare(b.name)).slice(0, 60);
-  return json(res, 200, { connected: !!(k.id && k.secret), form, fields, error: err, on: c.on, from: c.from, counts, waiting: c.on ? wttPending(db2, 500).length : 0, recent, pulled, oldest, historyAt, reading: !!wtPullState.busy, unmatched }, { "cache-control": "no-store" });
+  return json(res, 200, { connected: !!(k.id && k.secret), form, fields, error: err, on: c.on, from: c.from, counts, waiting: c.on ? wttPending(db2, 500).length : 0, recent, open, pulled, oldest, historyAt, reading: !!wtPullState.busy, unmatched }, { "cache-control": "no-store" });
 }
 // Cleaning Log (Joey 2026-12-18): due from 4 PM (beach time) for every guard working today; one send by anyone marks the day done; more sends are still allowed.
 var WT_CLEAN_HOUR = 16;
@@ -27817,13 +28177,15 @@ function wtCleanToday(db2, gid) {
   if (!form) return null;
   const today = beachToday();
   const L = lsToday(logSched(db2), today).clean;
-  const rows = wtLogRows(db2, form.id).filter((r) => r.day === today);
+  const tries = wtLogRows(db2, form.id, void 0, true).filter((r) => r.day === today);
+  const rows = tries.filter((r) => !r.open), wait = rows.length ? null : tries.filter((r) => r.open).pop() ?? null;
+  const waitWho = wait && all(db2, "SELECT data FROM app_docs WHERE collection = 'personnel' AND data IS NOT NULL").map((r) => JSON.parse(r.data)).find((p) => String(p.lgNumber ?? "").toUpperCase() === wait.by);
   const done = rows.length > 0, works = wtWorksToday(db2, gid, today);
   const by = done ? (rows[0].by || rows[0].wtName || "") : "";
   const who = by && all(db2, "SELECT data FROM app_docs WHERE collection = 'personnel' AND data IS NOT NULL").map((r) => JSON.parse(r.data)).find((p) => String(p.lgNumber ?? "").toUpperCase() === by.toUpperCase());
   const at = done ? rows[0].at : "";
   const src = done ? rows[0].src : "";
-  return { formId: form.id, works, after: L.open, on: L.on, late: L.late, done, by, byName: wtStr(who?.name ?? "", 80), at, src, due: works && L.open && !done };
+  return { formId: form.id, works, after: L.open, on: L.on, late: L.late, done, by, byName: wtStr(who?.name ?? "", 80), at, src, due: works && L.open && !done, pending: wait ? { by: wait.by, byName: wtStr(waitWho?.name ?? "", 80), at: wait.made, mine: wait.by === String(gid ?? "").trim().toUpperCase() } : null };
 }
 // Fleet list for the Cleaning Log (same defaults as the Fleet tab before its first save).
 function wtFleetList(db2) {
@@ -27895,9 +28257,10 @@ function wtStandToday(db2, gid, asg) {
   const need = asg.some(wtAsgStand);
   const since = need ? wtMovedOnto(db2, id, today, wtAsgStand) : "";
   const stands = asg.filter((a) => a.kind === "stand").map((a) => /(\d+)\s*$/.exec(a.label || a.code)?.[1]).filter(Boolean).map((n) => String(Number(n)));
-  const done = wtLogRows(db2, form.id).some((r) => r.by === id && r.day === today && wtAfterMove(r, since, stands));
+  const mine = wtLogRows(db2, form.id, void 0, true).filter((r) => r.by === id && r.day === today && wtAfterMove(r, since, stands));
+  const done = mine.some((r) => !r.open), wait = done ? null : mine.filter((r) => r.open).pop() ?? null;
   const L = lsToday(logSched(db2), today).stand;
-  return { formId: form.id, need, done, due: need && !done && L.open, on: L.on, later: need && !done && L.on && !L.open, late: L.late, moved: since || "" };
+  return { formId: form.id, need, done, due: need && !done && L.open, on: L.on, later: need && !done && L.on && !L.open, late: L.late, moved: since || "", pending: wait ? { at: wait.made } : null };
 }
 // The Fleet unit a Watchtower vehicle name means. The asset number decides, however the name around it is written; units
 // without one in the name match by unit name. Same rule as wtClHit / wtAnoIn in index.html.
@@ -27945,13 +28308,15 @@ function wtGuardToday(db2, gid) {
   const missed = id ? wtMissedDays(db2, id, form, today) : [];
   const sched = lsToday(logSched(db2), today), sc = sched.checkout;
   if (!sq) return { date: today, squad: null, due: false, formId: form?.id ?? "", clean, stand, asg, missed, sched };
-  let done = false;
+  let done = false, wait = null;
   const sqNum = String(sq.squad || sq.code).match(/\d+/)?.[0] ?? "";
   const since = wtMovedOnto(db2, id, today, (a) => a.kind === "medical" && (String(a.code || a.label).match(/\d+/)?.[0] ?? "") === sqNum);
   if (form) {
-    done = wtLogRows(db2, form.id).some((r) => r.by === id && r.day === today && wtAfterMove(r, since));
+    const mine = wtLogRows(db2, form.id, void 0, true).filter((r) => r.by === id && r.day === today && wtAfterMove(r, since));
+    done = mine.some((r) => !r.open);
+    wait = done ? null : mine.filter((r) => r.open).pop() ?? null;
   }
-  return { date: today, squad: sq.squad || sq.code, code: sq.code, formId: form?.id ?? "", due: !!form && !done && sc.open, done, on: sc.on, later: !!form && !done && sc.on && !sc.open, late: sc.late, clean, stand, asg, missed, sched };
+  return { date: today, squad: sq.squad || sq.code, code: sq.code, formId: form?.id ?? "", due: !!form && !done && sc.open, done, on: sc.on, later: !!form && !done && sc.on && !sc.open, late: sc.late, clean, stand, asg, missed, sched, pending: wait ? { at: wait.made } : null };
 }
 // Joey (2026-12-20): a log that stayed due all day is no longer "due" the next day. Instead the guard gets a one-time
 // reminder (client keeps track of what was shown) to back-log it in Watchtower. Looks back 7 days, own logs only.
@@ -27982,7 +28347,7 @@ function wtDisputes(db2, from, to) {
 var WT_MISSED_FROM = process.env.WT_MISSED_FROM || "2026-12-19"; // first day the reminder counts (feature start), so older gaps don't pile up
 function wtMissedDays(db2, id, sqForm, today) {
   const stForm = wtStandForm(db2), from = addDays(today, -7), out = [];
-  const sqRows = sqForm ? wtLogRows(db2, sqForm.id, from) : [], stRows = stForm ? wtLogRows(db2, stForm.id, from) : [];
+  const sqRows = sqForm ? wtLogRows(db2, sqForm.id, from, true) : [], stRows = stForm ? wtLogRows(db2, stForm.id, from, true) : [];
   const disp = new Set(wtDisputes(db2, from, today).filter((d) => d.lg === id).map((d) => `${d.day}:${d.kind}`));
   const S = logSched(db2);
   for (let i = 7; i >= 1; i--) {
@@ -28014,9 +28379,20 @@ async function watchtowerPublic(res, path, url, db2, req, method, sameMe) {
   const allowed = ltItem ? k.id && k.secret ? ltForm(db2, ltItem) : null : forms.find((f) => f.id === formId);
   if (path !== "/public/watchtower/crew" && !allowed) throw new HttpErr(403, "That form isn't available here.");
   if (path === "/public/watchtower/form" && method === "GET") {
+    // "Check now": the hub looks in Watchtower first (at most once every 30 seconds, for everyone together), so a send
+    // that got no clear answer can be settled before the form is opened again.
+    // It names the try it asks about (check=<its key>), so the answer is about that very try: its log may be for another
+    // day, and it may have ended the normal way while another window waited. "last" says how it ended: sent or failed.
+    const ask = ltItem ? "" : url.searchParams.get("check") ?? "";
+    if (ask) await Promise.race([wtPullKick(db2, WT_CHECK_MIN), new Promise((r) => setTimeout(r, 8e3))]);
+    const last = ask ? get(db2, "SELECT key, status FROM watchtower_sends WHERE key = ? AND form_id = ? AND UPPER(sent_by) = ? AND status IN ('sent', 'failed')", ask, formId, gid) : null;
+    // A try that is not confirmed yet (the one asked about, else one for today): the page shows that instead of a fresh form.
+    const stuck = ltItem || !wtReadBack(allowed.name) ? null : (ask && wtOpenTry(db2, formId, gid, null, ask)) || wtOpenTry(db2, formId, gid, beachToday());
+    const more = { ...stuck ? { pending: wtWaitView(formId, stuck) } : {}, ...last ? { last: { key: last.key, status: last.status } } : {} };
+    if (stuck) return json(res, 200, more, { "cache-control": "no-store" });
     const form = await wtFormDetail(formId);
     if (ltItem && (!form.submittable || form.requiresIncident)) throw new HttpErr(409, `Watchtower doesn't let the hub send "${form.name}". Fill it out in Watchtower.`);
-    return json(res, 200, { form: { ...form, lt: ltItem } }, { "cache-control": "no-store" });
+    return json(res, 200, { form: { ...form, lt: ltItem }, ...more }, { "cache-control": "no-store" });
   }
   if (path === "/public/watchtower/options" && method === "GET") {
     const item = String(url.searchParams.get("item") ?? "");
@@ -28108,11 +28484,11 @@ function logReport(db2, pid, me) {
     (logs.get(day)[k] ??= []).push({ at, ...wt ? { wt: 1 } : {}, ...t ? { t } : {} });
   };
   const forms = wtGuardForms(db2), sq = forms.find((f) => /squad/i.test(f.name)), st = wtStandForm(db2), cl = forms.find((f) => /clean/i.test(f.name));
-  const others = [];
+  const others = [], unsure = /* @__PURE__ */ new Set();
   for (const f of forms) {
     const k = f === sq ? "checkout" : st && f.id === st.id ? "stand" : f === cl ? "clean" : `f:${f.id}`;
     if (k.startsWith("f:")) others.push({ k, name: f.name });
-    for (const r of wtLogRows(db2, f.id, "2000-01-01")) if (r.by === lg) add(r.day, k, r.at, r.src === "wt");
+    for (const r of wtLogRows(db2, f.id, "2000-01-01", true)) if (r.by === lg) r.open ? unsure.add(`${r.day}|${k}`) : add(r.day, k, r.at, r.src === "wt");
   }
   const types = new Map(trTypesOf(readDoc(db2, "config", "training")).filter(Boolean).map((t) => [String(t.id), t]));
   const utc = (v) => wtDayOf(String(v).replace(" ", "T") + "Z");
@@ -28163,6 +28539,7 @@ function logReport(db2, pid, me) {
         if (!yes || L[k] || !lsDayOn(LS, k, d)) continue;
         if (skips.has(`${d}|${k}`)) need[k] = "skipped";
         else if (disp.has(`${d}|${k}`)) need[k] = "disputed";
+        else if (unsure.has(`${d}|${k}`)) need[k] = "unconfirmed";
         else if (d === today) need[k] = now >= LS[k].overdue ? "missed" : "due";
         else if (d >= WT_MISSED_FROM) need[k] = "missed";
       }
@@ -28246,7 +28623,7 @@ function skSync(db2, pid, rep = logReport(db2, pid, null)) {
     else if (!due.length) status = "skip";
     else if (d === today && (left.length || skTodayOpen(db2, rep.lg, r.skip))) status = "open";
     else if (!left.length) status = "done";
-    else if (left.every((k) => r.need?.[k] === "disputed")) status = "skip";
+    else if (left.every((k) => r.need?.[k] === "disputed" || r.need?.[k] === "unconfirmed")) status = "skip";
     else status = freeUsed.has(d.slice(0, 7)) ? "missed" : "free";
     if (status === "done") { n++; shifts++; }
     else if (status === "free") freeUsed.add(d.slice(0, 7));
@@ -28429,8 +28806,8 @@ function wtOverview(db2, weekQ) {
   const people = docs("personnel").filter((p) => p.active !== false && p.lgNumber).sort((a, b) => String(a.lgNumber).localeCompare(String(b.lgNumber), void 0, { numeric: true }));
   const form = wtGuardForms(db2).find((f) => /squad/i.test(f.name));
   const sForm = wtStandForm(db2);
-  const sent = new Map(), sSent = new Map(), via = new Map();
-  const fill = (f, m, key) => { if (!f) return; for (const r of wtLogRows(db2, f.id, ws)) { if (!r.by || r.day > days[6]) continue; const k = `${r.by}|${r.day}`; if (!m.has(k)) { m.set(k, r.at); r.src === "wt" && via.set(`${key}|${k}`, 1); } } };
+  const sent = new Map(), sSent = new Map(), via = new Map(), unsure = new Map();
+  const fill = (f, m, key) => { if (!f) return; for (const r of wtLogRows(db2, f.id, ws, true)) { if (!r.by || r.day > days[6]) continue; const k = `${r.by}|${r.day}`; if (r.open) { unsure.set(`${key}|${k}`, r.made); continue; } if (!m.has(k)) { m.set(k, r.at); r.src === "wt" && via.set(`${key}|${k}`, 1); } } };
   fill(sForm, sSent, "stand");
   fill(form, sent, "checkout");
   // Training Log (Joey 2026-12-19): a day counts as done once the guard logs any workout or skill that beach day.
@@ -28463,20 +28840,21 @@ function wtOverview(db2, weekQ) {
         const work = asg.length > 0;
         const squad = mine.some((a) => a.kind === "medical" && WT_CHECKOUT_SQUADS.includes(String(a.displayName || a.code).match(/\d+/)?.[0] ?? ""));
         const stand = mine.some((a) => a.kind === "stand" || /\batv\b/i.test(`${a.displayName ?? ""} ${a.code ?? ""}`));
-        return { date, asg, due: { checkout: squad && !!form && lsDayOn(LS, "checkout", date), stand: work && stand && lsDayOn(LS, "stand", date), training: work && lsDayOn(LS, "training", date) }, sent: { checkout: sent.get(`${lg}|${date}`) ?? null, stand: sSent.get(`${lg}|${date}`) ?? null, training: tSent.get(`${lg}|${date}`) ?? null }, inWt: { checkout: via.has(`checkout|${lg}|${date}`), stand: via.has(`stand|${lg}|${date}`), training: via.has(`training|${lg}|${date}`) } };
+        return { date, asg, due: { checkout: squad && !!form && lsDayOn(LS, "checkout", date), stand: work && stand && lsDayOn(LS, "stand", date), training: work && lsDayOn(LS, "training", date) }, sent: { checkout: sent.get(`${lg}|${date}`) ?? null, stand: sSent.get(`${lg}|${date}`) ?? null, training: tSent.get(`${lg}|${date}`) ?? null }, unsure: { checkout: sent.has(`${lg}|${date}`) ? null : unsure.get(`checkout|${lg}|${date}`) ?? null, stand: sSent.has(`${lg}|${date}`) ? null : unsure.get(`stand|${lg}|${date}`) ?? null }, inWt: { checkout: via.has(`checkout|${lg}|${date}`), stand: via.has(`stand|${lg}|${date}`), training: via.has(`training|${lg}|${date}`) } };
       })
     };
   });
   // Cleaning Log history (Joey 2026-12-19): per day, who sent the Cleaning log and when (one send by anyone = done for the day).
   const cForm = wtGuardForms(db2).find((f) => /clean/i.test(f.name));
   const nameOf = new Map(docs("personnel").filter((p) => p.lgNumber).map((p) => [String(p.lgNumber).toUpperCase(), String(p.name ?? "")]));
-  const cRows = cForm ? wtLogRows(db2, cForm.id, ws).filter((r) => days.includes(r.day)) : [];
+  const cRows = cForm ? wtLogRows(db2, cForm.id, ws, true).filter((r) => days.includes(r.day)) : [];
   const clean = days.map((date) => ({
     date,
     working: entries.filter((e) => e.date === date).reduce((s, e) => s.add(e.personnelId), new Set()).size,
-    logs: cRows.filter((r) => r.day === date).map((r) => ({ by: r.by, name: wtStr(nameOf.get(r.by) || r.wtName || "", 80), at: r.at, src: r.src }))
+    logs: cRows.filter((r) => r.day === date && !r.open).map((r) => ({ by: r.by, name: wtStr(nameOf.get(r.by) || r.wtName || "", 80), at: r.at, src: r.src })),
+    unsure: cRows.filter((r) => r.day === date && r.open).map((r) => ({ by: r.by, name: wtStr(nameOf.get(r.by) || "", 80), at: r.made }))
   }));
-  return { disputes: wtDisputes(db2, days[0], days[6]), skips: skSkips(db2, days[0], days[6]), missedFrom: WT_MISSED_FROM, weekStart: ws, today, days, published, built: { checkout: !!form, stand: !!sForm, training: true, clean: !!cForm }, cleanHour: Number(LS.clean.opens.slice(0, 2)), sched: LS, guards, clean };
+  return { disputes: wtDisputes(db2, days[0], days[6]), skips: skSkips(db2, days[0], days[6]), missedFrom: WT_MISSED_FROM, weekStart: ws, today, days, published, built: { checkout: !!form, stand: !!sForm, training: true, clean: !!cForm }, cleanHour: Number(LS.clean.opens.slice(0, 2)), sched: LS, guards, clean, pull: { ...wtPullView(db2, [form, sForm, cForm]), blind: wtBlind(db2, [form, sForm, cForm, wtTrainFormMemo.form]) }, strangers: days.includes(today) ? wtStrangers(db2, [form, sForm, cForm]) : [] };
 }
 async function watchtowerRoute(res, path, ctx = {}) {
   const { db2, me, req, method = "GET" } = ctx;
@@ -28512,8 +28890,15 @@ async function watchtowerRoute(res, path, ctx = {}) {
   if (path === "/store/watchtower/missing" && method === "GET") return json(res, 200, mpLog(db2), { "cache-control": "no-store" });
   if (path === "/store/watchtower/lost" || path.startsWith("/store/watchtower/lost/")) return lfAdmin(res, path, db2, me, req, method);
   if (path === "/store/watchtower/sends" && method === "GET") {
-    const rows = all(db2, "SELECT key, form_id, form_name, sent_by, at, status, response_id, error, summary FROM watchtower_sends ORDER BY at DESC LIMIT 50");
-    return json(res, 200, { sends: rows.map((r) => ({ key: r.key, formId: r.form_id, formName: r.form_name, by: r.sent_by, at: r.at, status: r.status, responseId: r.response_id, error: r.error, summary: r.summary })) }, { "cache-control": "no-store" });
+    const rows = all(db2, "SELECT key, form_id, form_name, sent_by, at, status, response_id, error, summary FROM watchtower_sends ORDER BY (status = 'unknown' AND at >= datetime('now', '-2 day')) DESC, at DESC LIMIT 50");
+    return json(res, 200, { sends: rows.map((r) => ({ key: r.key, formId: r.form_id, formName: r.form_name, by: r.sent_by, at: r.at, status: r.status, responseId: r.response_id, error: r.error, summary: r.summary, ask: r.status === "unknown" && (WT_ASK.has(r.error) || Date.now() - Date.parse(String(r.at).replace(" ", "T") + "Z") > 6e5) })) }, { "cache-control": "no-store" });
+  }
+  // An admin looked in Watchtower and the form is not there: the try did not arrive, so the guard may send it again.
+  if (path === "/store/watchtower/sends" && method === "POST") {
+    const b = await body(req);
+    const done = run(db2, "UPDATE watchtower_sends SET status = 'failed', error = ? WHERE key = ? AND status = 'unknown'", `${wtStr(me?.identifier, 60) || "An admin"} looked in Watchtower and this form is not there. It can be sent again.`, String(b.notThere ?? ""));
+    if (!done.changes) throw new HttpErr(409, "The hub already knows how this one ended. Load the page again.");
+    return json(res, 200, { ok: true }, { "cache-control": "no-store" });
   }
   const om = path.match(/^\/store\/watchtower\/forms\/([A-Za-z0-9_-]{1,100})\/items\/([A-Za-z0-9_-]{1,100})\/options$/);
   if (om && method === "GET") return json(res, 200, { options: await wtOptions(om[1], om[2]) }, { "cache-control": "no-store" });
@@ -28532,6 +28917,7 @@ async function watchtowerRoute(res, path, ctx = {}) {
     const forms = [];
     for (let page = 1; page <= 10; page++) {
       const d = await wtGet(`/v2/forms?limit=100&page=${page}`);
+      if (!Array.isArray(d.data)) throw new HttpErr(502, WT_UNREADABLE);
       for (const f of Array.isArray(d.data) ? d.data : []) forms.push({ id: wtStr(f.id, 100), name: wtStr(f.name), requiresIncident: wtBool(f.requiresIncident), submittable: wtBool(f.submittable), modified: wtStr(f.modifiedDateTime, 40) });
       if (!d.pagination || !d.pagination.hasNextPage) break;
     }
@@ -28678,13 +29064,17 @@ function pstSet(db2, k, v) {
   run(db2, "INSERT INTO push_state (k, v, at) VALUES (?, ?, datetime('now')) ON CONFLICT(k) DO UPDATE SET v = excluded.v, at = excluded.at", k, JSON.stringify(v));
 }
 var pushForget = (db2, g) => run(db2, "DELETE FROM push_state WHERE k LIKE ? OR k = ?", `d|${g}|%`, `t|${g}`);
+// Alerts about today ("Today: you're on Stand 5", a log that is due) are only right until midnight at the beach. A phone that is
+// off or has no signal until then does not get them the next morning. Everything else is kept for a phone for 24 hours.
+var PUSH_TODAY = /* @__PURE__ */ new Set(["today", "logs", "overdue", "clean", "sv_overdue"]);
+var pushTtl = (type, now = Date.now()) => PUSH_TODAY.has(type) ? Math.max(600, Math.round((Date.parse(wttIso(addDays(beachToday(new Date(now)), 1), 0)) - now) / 1e3)) : 86400;
 // Send one alert to some guards (every phone of theirs that wants this type). Returns the log id or null.
 // Watch-friendly extras (Joey picked style B, 2026-12-19): today/tomorrow alerts replace their older card, one action chip
 // on Android/Wear OS (iPhone ignores it), high urgency for overdue and same-day changes.
 var PUSH_TAG = { today: "today", sched: "tmrw", sv_overdue: "sv_overdue" };
 var PUSH_ACT = { logs: "Open log", overdue: "Open log", clean: "Open log", today: "My schedule", sched: "My schedule", timeoff: "My schedule", sv_fleet: "Open Fleet", sv_daily: "Open schedule", sv_sched: "Open schedule", sv_overdue: "Open Watchtower", sv_tor: "Open requests", sv_dispute: "Open Watchtower", gear: "Sign for it", missing: "Open", incident: "Open", lost: "Open", proj: "Open Projects", task: "Open task", wtlog: "Open" };
 var PUSH_HIGH = /* @__PURE__ */ new Set(["missing", "incident", "overdue", "message", "today", "sv_overdue", "wtlog"]);
-async function pushSend(db2, { type, guards, title, body: text, url = "/", by = "", tag = "", act = "", acts, ttl }) {
+async function pushSend(db2, { type, guards, title, body: text, url = "/", by = "", tag = "", act = "", acts, ttl = pushTtl(type) }) {
   tag = tag || PUSH_TAG[type] || "", act = act || PUSH_ACT[type] || "";
   const R = pushRules(db2), always = type === "message" || type === "test" || type === "missing" || type === "incident";
   if (!always && (!R.enabled || !type.startsWith("sv_") && R.types[type === "clean" ? "logs" : type] === false)) return null;
@@ -28773,6 +29163,13 @@ function lsAlertKeys(db2, S, today) {
   const wtOn = !!(wtKeys().id && wtKeys().secret), trOn = readDoc(db2, "config", "training")?.enabled === true;
   return LS_KEYS.filter((k) => (k === "training" ? trOn : wtOn) && lsDayOn(S, k, today));
 }
+var SV_BLIND = "The hub cannot read Watchtower right now, so some may be done there.";
+// Which logs the hub cannot look up in Watchtower right now (for 10 minutes or more).
+function lsBlind(db2) {
+  const fs = wtGuardForms(db2), form = { checkout: fs.find((f) => /squad/i.test(f.name)), stand: wtStandForm(db2), clean: fs.find((f) => /clean/i.test(f.name)), training: wtTrainFormMemo.form };
+  const bad = new Set(Object.keys(form).filter((k) => wtBlind(db2, [form[k]])));
+  return (k) => bad.has(k);
+}
 async function pushLogsTick(db2, R, guards, today, now, quiet) {
   if (quiet || now >= "20:00") return;
   const S = logSched(db2), keys = lsAlertKeys(db2, S, today);
@@ -28786,6 +29183,7 @@ async function pushLogsTick(db2, R, guards, today, now, quiet) {
   if (!guards.some((g) => todo(g).length)) return;
   if (wtKeys().id && wtKeys().secret) await wtPullKick(db2, 6e4);
   const cap = (x) => x.charAt(0).toUpperCase() + x.slice(1);
+  const blind = lsBlind(db2), also = (ks) => ks.some(blind) ? "If you did it in Watchtower, you can ignore this." : "";
   for (const g of guards) {
     const ev = todo(g);
     if (!ev.length) continue;
@@ -28798,9 +29196,9 @@ async function pushLogsTick(db2, R, guards, today, now, quiet) {
     const grp = (m) => [...new Set(ev.filter((e) => (m === "r" ? e.m.startsWith("r") : e.m === m) && owes(e.k)).map((e) => e.k))];
     const od = grp("overdue"), due = grp("due").filter((k) => !od.includes(k)), rem = grp("r").filter((k) => !od.includes(k) && !due.includes(k));
     const url = (ks) => lk(ks.length === 1 ? lkey(ks[0]) : ""), act = (ks) => ks.length === 1 ? "Open log" : "Open logs";
-    if (od.length) await pushSend(db2, { type: "overdue", guards: [g], tag: "logs", url: url(od), act: act(od), title: od.length === 1 ? `${cap(nm(od[0]))} overdue` : `${od.length} logs overdue`, body: od.length === 1 ? (od[0] === "clean" ? "Fill it in before you leave today." : `Was due by ${by(od[0])}. Open the hub to ${od[0] === "training" ? "log it" : "send it"}.`) : od.map(nm).join(", ") });
+    if (od.length) await pushSend(db2, { type: "overdue", guards: [g], tag: "logs", url: url(od), act: act(od), title: od.length === 1 ? `${cap(nm(od[0]))} overdue` : `${od.length} logs overdue`, body: od.length === 1 ? (od[0] === "clean" ? "Fill it in before you leave today." : `Was due by ${by(od[0])}. Open the hub to ${od[0] === "training" ? "log it" : "send it"}.`) + (also(od) && ` ${also(od)}`) : od.map(nm).join(", ") + (also(od) && `. ${also(od)}`) });
     if (due.length) await pushSend(db2, { type: "logs", guards: [g], tag: "logs", url: url(due), act: act(due), title: due.length === 1 ? `${cap(nm(due[0]))} due` : `${due.length} logs due`, body: due.length === 1 ? (due[0] === "clean" ? "Fill it in before you leave today." : due[0] === "training" ? `Log a workout or skill by ${by(due[0])} today.` : `Send by ${by(due[0])} today.`) : due.map((k) => `${nm(k)} by ${by(k)}`).join(", ") });
-    if (rem.length) await pushSend(db2, { type: "logs", guards: [g], tag: "logs", url: url(rem), act: act(rem), title: rem.length === 1 ? `Reminder: ${nm(rem[0])}` : `Reminder: ${rem.length} logs not ${rem.includes("training") ? "done" : "sent"}`, body: rem.length === 1 ? `Still not ${rem[0] === "training" ? "logged" : "sent"}. ${now >= S[rem[0]].overdue ? "Was due" : "Due"} by ${by(rem[0])}.` : rem.map(nm).join(", ") });
+    if (rem.length) await pushSend(db2, { type: "logs", guards: [g], tag: "logs", url: url(rem), act: act(rem), title: rem.length === 1 ? `Reminder: ${nm(rem[0])}` : `Reminder: ${rem.length} logs not ${rem.includes("training") ? "done" : "sent"}`, body: rem.length === 1 ? `Still not ${rem[0] === "training" ? "logged" : "sent"}. ${now >= S[rem[0]].overdue ? "Was due" : "Due"} by ${by(rem[0])}.${also(rem) && ` ${also(rem)}`}` : rem.map(nm).join(", ") + (also(rem) && `. ${also(rem)}`) });
   }
 }
 async function pushSchedTick(db2, R, guards, today, quiet) {
@@ -29053,11 +29451,15 @@ async function pushAdmin(res, path, url, db2, me, method, req) {
     const text = String(b.text ?? "").trim().slice(0, 300);
     if (!text) throw new HttpErr(400, "Type a message.");
     const ov = pushOverview(db2);
-    let to = b.to === "all" ? ov.guards : b.to === "duty" ? ov.guards.filter((g) => g.duty) : Array.isArray(b.to) ? ov.guards.filter((g) => b.to.map((x) => String(x).toUpperCase()).includes(g.lg)) : [];
+    // Picked guards: 49 means LG49, the way the schedule shows it. Whoever cannot get it is named in the answer.
+    const picked = Array.isArray(b.to) ? [...new Set(b.to.slice(0, 300).map((x) => String(x).trim().toUpperCase()).filter(Boolean).map((x) => ov.guards.find((g) => g.lg === x) ?? (/^\d+$/.test(x) ? ov.guards.find((g) => g.lg === `LG${x}`) : null) ?? x.slice(0, 12)))] : [];
+    const unknown = picked.filter((g) => typeof g === "string"), noAlerts = picked.filter((g) => typeof g !== "string" && !g.phones.length).map((g) => g.lg);
+    let to = b.to === "all" ? ov.guards : b.to === "duty" ? ov.guards.filter((g) => g.duty) : ov.guards.filter((g) => picked.includes(g));
     to = to.filter((g) => g.phones.length);
+    if (!to.length && unknown.length && !noAlerts.length) throw new HttpErr(400, `Nobody has the number ${unknown.join(", ")}.`);
     if (!to.length) throw new HttpErr(400, "None of those guards have alerts on.");
     const id = await pushSend(db2, { type: "message", guards: to.map((g) => g.lg), title: pushClip(`${who}: ${text}`, 40), body: text, url: "/", by: who });
-    return json(res, 200, { ok: true, id, guards: to.length }, nc);
+    return json(res, 200, { ok: true, id, guards: to.length, noAlerts, unknown }, nc);
   }
   if (path === "/store/push/test") {
     const g = String(b.guard ?? "").toUpperCase();
@@ -29197,7 +29599,7 @@ async function pushSvTick(db2, R, today, now, quiet) {
     lines.sort((a, b) => a.localeCompare(b, void 0, { numeric: true }));
     // Cleaning is one log for everyone: say it once instead of listing every guard.
     const cl = svKeys.length === 1 && svKeys[0] === "clean";
-    if (lines.length) await send("sv_overdue", cl ? "Cleaning Log not sent" : `${lines.length} guard${lines.length === 1 ? "" : "s"} overdue`, cl ? `Nobody has sent today's Cleaning Log (due by ${pushTime12(LSv.clean.overdue)}).` : more(lines, 8), "/?pa=wt#watchtower");
+    if (lines.length) await send("sv_overdue", cl ? "Cleaning Log not sent" : `${lines.length} guard${lines.length === 1 ? "" : "s"} overdue`, cl ? `Nobody has sent today's Cleaning Log (due by ${pushTime12(LSv.clean.overdue)}).${svKeys.some(lsBlind(db2)) ? ` ${SV_BLIND}` : ""}` : more(lines, 8) + (svKeys.some(lsBlind(db2)) ? `\n${SV_BLIND}` : ""), "/?pa=wt#watchtower");
   }
 }
 var PUSH_SW = `/* Beach Patrol Hub: push alerts */
@@ -29228,13 +29630,22 @@ self.addEventListener("notificationclick", (e) => {
     }
     if (tok) fetch("/public/push/opened", { method: "POST", headers: { "content-type": "application/json", "x-requested-with": "bps" }, body: JSON.stringify({ tok }) }).catch(() => {});
     const target = new URL(url || "/", self.location.origin).href;
-    const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-    for (const c of wins) {
-      if (new URL(c.url).origin !== self.location.origin) continue;
-      try { await c.navigate(target); } catch (_) { c.postMessage({ pushGo: target }); }
-      return c.focus();
-    }
-    return self.clients.openWindow(target);
+    // Only a window with the Hub itself (never the TV board or another page of this site). It comes to the front and is told
+    // where the alert leads; the page goes there, or asks first when something is being filled in (see pushGo in the page).
+    const wins = (await self.clients.matchAll({ type: "window", includeUncontrolled: true })).filter((w) => { const u = new URL(w.url); return u.origin === self.location.origin && ["/", "/index.html"].includes(u.pathname); });
+    let c = wins.find((w) => w.focused) || wins.find((w) => w.visibilityState === "visible") || wins[0];
+    if (!c) return self.clients.openWindow(target);
+    try { c = (await c.focus()) || c; } catch (_) {}
+    const heard = await new Promise((done) => {
+      const ch = new MessageChannel();
+      ch.port1.onmessage = () => done(true);
+      setTimeout(() => done(false), 4000);
+      c.postMessage({ pushGo: target }, [ch.port2]);
+    });
+    if (heard) return;
+    // No answer: a page opened before this update (it goes there by itself, then this finds nothing) or one that is stuck.
+    c = await self.clients.get(c.id);
+    if (c) try { await c.navigate(target); } catch (_) {}
   })());
 });
 `;
@@ -30779,12 +31190,20 @@ async function paSlice(src, p1, p2) {
   return Buffer.from(await out.save());
 }
 // The last PDF someone looked at stays open for a few minutes, so paging through its protocols doesn't parse it each time.
-var paHeld = null;
+// Opening one takes a moment and several times its size in memory. Everybody who asks meanwhile waits for that same opening
+// (paOpening): one opening each, for a room full of guards at once, was more than the server has.
+var paHeld = null, paOpening = /* @__PURE__ */ new Map();
 async function paDocPdf(db2, doc) {
   if (paHeld?.id !== doc.id) {
-    const f = get(db2, "SELECT data FROM proto_files WHERE sha = ?", doc.sha);
-    if (!f) throw new HttpErr(404, "That PDF isn't in the archive anymore.");
-    paHeld = { id: doc.id, src: await paOpen(Buffer.from(f.data)) };
+    let opening = paOpening.get(doc.id);
+    if (!opening) {
+      const f = get(db2, "SELECT data FROM proto_files WHERE sha = ?", doc.sha);
+      if (!f) throw new HttpErr(404, "That PDF isn't in the archive anymore.");
+      opening = paOpen(Buffer.from(f.data)).finally(() => paOpening.delete(doc.id));
+      paOpening.set(doc.id, opening);
+    }
+    const src = await opening;
+    if (paHeld?.id !== doc.id) paHeld = { id: doc.id, src };
   }
   const held = paHeld;
   clearTimeout(held.timer);
@@ -31263,7 +31682,9 @@ var aclsWhy = (it, bad) => it.game === "mega" ? ACLS.blocked(it.mega, bad) : bad
 var paBookSeen = null;
 async function paBookMap(db2, d) {
   if (paBookSeen?.sha === d.sha) return paBookSeen;
-  const src = await paDocPdf(db2, d), { PDFName, PDFArray, PDFDict, PDFRef, PDFNumber } = await paLib(), N = (s) => PDFName.of(s), pages = src.getPages(), at = new Map(pages.map((p, i) => [p.ref.toString(), i + 1])), links = [];
+  const src = await paDocPdf(db2, d), { PDFName, PDFArray, PDFDict, PDFRef, PDFNumber } = await paLib();
+  if (paBookSeen?.sha === d.sha) return paBookSeen;   // somebody who waited for the same opening has just made it
+  const N = (s) => PDFName.of(s), pages = src.getPages(), at = new Map(pages.map((p, i) => [p.ref.toString(), i + 1])), links = [];
   const sizes = pages.map((p, i) => {
     const b = p.getCropBox(), turn = (p.getRotation().angle % 360 + 360) % 360;
     try {
@@ -31333,6 +31754,7 @@ async function paPublic(res, path, url, db2) {
 }
 async function paRoute(res, path, url, db2, me, method, req) {
   paTable(db2);
+  mtrTable(db2);   // paState also looks at the made training calls
   const nc = { "cache-control": "no-store" }, who = String(me.identifier ?? "").slice(0, 40), now = (/* @__PURE__ */ new Date()).toISOString(), q = url.searchParams;
   const docOf = (id) => { const d = get(db2, "SELECT * FROM proto_docs WHERE id = ? AND off = 0", Number(id) || 0); if (!d) throw new HttpErr(404, "That PDF isn't in the archive anymore. Reload the page."); return d; };
   const out = (extra = {}) => json(res, 200, { ...paState(db2), ...extra }, nc);
@@ -32070,7 +32492,10 @@ function arDaysOff(p, d) {
 // actually worked in the week, Saturday to Friday; sick time is not time worked). The Timecard audit files (arTimecard) and
 // the Archive's overtime rows (arCollect, overtime.csv) are both built from it, so the two cannot disagree. The page's
 // Personnel report follows the same rule (bpoBase / bpoWeekOf, BPO_OT = 40).
+// Paid leave (Vacation, Personal holiday, Comp time, Sick) counts hours only on days the person would have worked, not on
+// their days off of that week (same as bpoWorks on the page). With no days off set every day counts.
 var AR_TC_OLD = { "Stayed late": "Late Out", "Came in early": "Early In" };
+var AR_LEAVE = { vacation: "Vacation", leave: "Personal holiday", comp: "Comp time" };
 // Out reasons under their earlier names (the same list as the page's dcOldReasons): counted like today's names.
 var AR_OUT_OLD = { "Late arrival": "Late In", "Left early": "Early Out", "No call / no show": "No call / No show" };
 function arTcMin(t) {
@@ -32102,10 +32527,13 @@ function arWalk(db2, from, to) {
       const toff = tod.find((t) => t.type !== "extra_workday" && t.type !== "swap_in")?.type ?? "";
       const off = tod.some((t) => t.type === "swap_in") ? false : tod.some((t) => t.type === "swap_off") ? true : arDaysOff(p, d).has(arDow(d));
       const r = { date: d, week: ws, guard: lg, name: arStr(p.name), posts: uniq.map((a) => arStr(a.displayName)).join(", "), lateIn: "", lateInMin: "", earlyIn: "", earlyInMin: "", earlyOut: "", earlyOutMin: "", lateOut: "", lateOutMin: "", otH: 0, sickH: "", vacationH: "", personalHolidayH: "", compH: "", noCallNoShow: "", other: [] };
-      if (toff === "vacation") r.vacationH = hp; else if (toff === "leave") r.personalHolidayH = hp; else if (toff === "comp") r.compH = hp; else if (toff === "training") r.other.push("Training"); else if (toff === "other") r.other.push("Time off");
+      // Scheduled Overtime (an extra day) makes a day off a working day; when they were posted on it, that shift counts and no leave is used.
+      const works = !off || !uniq.length && tod.some((t) => t.type === "extra_workday") && !tod.some((t) => t.type === "swap_off");
+      if (!works && AR_LEAVE[toff]) r.other.push(`${AR_LEAVE[toff]} on a day off (no hours)`);
+      else if (toff === "vacation") r.vacationH = hp; else if (toff === "leave") r.personalHolidayH = hp; else if (toff === "comp") r.compH = hp; else if (toff === "training") r.other.push("Training"); else if (toff === "other") r.other.push("Time off");
       let xt = 0, lost = 0;
       for (const c of chg) {
-        if (c.kind === "sick") { const sh = c.whole === false && Number(c.hours) > 0 ? Math.min(Number(c.hours), hp) : hp; r.sickH = arNum((Number(r.sickH) || 0) + sh); lost += sh; }
+        if (c.kind === "sick") { const sh = c.whole === false && Number(c.hours) > 0 ? Math.min(Number(c.hours), hp) : hp; if (works || uniq.length) r.sickH = arNum((Number(r.sickH) || 0) + sh); else r.other.push("Sick on a day off (no hours)"); lost += sh; }
         else if (c.kind === "out") {
           const why = AR_OUT_OLD[c.reason] ?? (arStr(c.reason) || "Other"), m = arTcMin(c.time);
           if (why === "Late In") { r.lateIn = arStr(c.time); r.lateInMin = m == null ? "" : Math.max(0, m - s0); lost += m == null ? 0 : Math.max(0, m - s0) / 60; }
@@ -32246,7 +32674,7 @@ function arCollect(db2, from, to) {
   const tcfg = readDoc(db2, "config", "training");
   const wName = new Map((Array.isArray(tcfg?.types) ? tcfg.types : []).map((t) => [String(t.id), t]));
   const lo = addDays(from, -7);
-  D.trainingPhysical = arTry(() => all(db2, "SELECT guard, week, workout, points, created_at FROM training_logs WHERE week >= ? AND week <= ? ORDER BY created_at", lo, to), []).map((r) => ({ date: arLocal(r.created_at), at: arStr(r.created_at), week: r.week, guard: arStr(r.guard), name: lgName(r.guard), category: arStr(wName.get(String(r.workout))?.cat), workout: arStr(wName.get(String(r.workout))?.name || r.workout), points: r.points, via: "Hub" })).filter((r) => inR(r.date));
+  D.trainingPhysical = arTry(() => tlCols(db2) ?? all(db2, "SELECT guard, week, workout, points, cat, name, created_at FROM training_logs WHERE week >= ? AND week <= ? ORDER BY created_at", lo, to), []).map((r) => ({ date: arLocal(r.created_at), at: arStr(r.created_at), week: r.week, guard: arStr(r.guard), name: lgName(r.guard), category: arStr(wName.get(String(r.workout))?.cat || r.cat), workout: arStr(wName.get(String(r.workout))?.name || r.name || r.workout), points: r.points, via: "Hub" })).filter((r) => inR(r.date));
   D.trainingSkills = arTry(() => { tsCols(db2); return all(db2, "SELECT guard, week, kind, options, note, instructor, start_min, end_min, created_at FROM training_skill_logs WHERE week >= ? AND week <= ? ORDER BY created_at", lo, to); }, []).map((r) => ({ date: arLocal(r.created_at), at: arStr(r.created_at), week: r.week, guard: arStr(r.guard), name: lgName(r.guard), skill: arStr(r.kind), options: arTry(() => JSON.parse(r.options || "[]").join(", "), ""), note: arStr(r.note), instructor: arStr(r.instructor), start: tsHm(r.start_min), end: tsHm(r.end_min), minutes: r.start_min != null && r.end_min != null ? r.end_min - r.start_min : "", via: "Hub" })).filter((r) => inR(r.date));
   const wtT = arTry(() => wttRows(db2, from, to), { physical: [], skills: [] });
   D.trainingPhysical.push(...wtT.physical.map((r) => ({ date: r.date, at: arStr(r.at), week: r.week, guard: r.guard, name: lgName(r.guard), category: r.cat, workout: r.title, points: 0, via: "Watchtower" })));
@@ -32340,7 +32768,10 @@ function arReadme(title, from, to, sets, pay, parts) {
     ...AR_FILES.filter(([s]) => sets.has(s)).map(([, , f]) => `  ${f}`),
     "  data.json: every row above plus the raw records, for restoring",
     "",
-    "Personnel, certifications and fleet/assets show the roster, records and units as they were when that month was saved."
+    "Personnel, certifications and fleet/assets show the roster, records and units as they were when that month was saved.",
+    "Vacation, personal holiday, comp time and sick hours count only on days the person would have worked, not on their days off.",
+    // Late logs for the last days of a month come in after it was saved: then overtime.csv and the timecard files differ.
+    ...parts.some((p) => p.saved) && sets.has("timecard") ? ["", "The timecard-audit files always show the hub at the moment of this download. Every other file of a saved month shows it as it was on the day it was saved.", "If something in that month was changed since (a late sick call, for example), overtime.csv still has the old hours. Press Save again for that month in Settings > Archive, then download it again."] : []
   ];
   return lines.join("\r\n") + "\r\n";
 }
@@ -32802,7 +33233,29 @@ function roPeople(db2) {
   return { list: [...m.values()], lg: (pid) => arStr(m.get(String(pid))?.lgNumber) };
 }
 var roByLg = (a, b) => a.lg.localeCompare(b.lg, void 0, { numeric: true });
+// For /ro/connection: an address as "private" (used inside a network only), "public", or "other" (not an address), with its first
+// two parts. ::ffff:10.1.2.3 is the IPv4 address 10.1.2.3; a port behind an address is left out.
+function roAddr(v) {
+  let s = String(v ?? "").trim().toLowerCase().replace(/^::ffff:(?=\d+\.)/, "");
+  s = /^\[([^\]]+)\]/.exec(s)?.[1] ?? s.replace(/^(\d+\.\d+\.\d+\.\d+):\d+$/, "$1").replace(/%.*$/, "");
+  const kind = roNet.isIP(s);
+  if (!kind) return { full: "", is: "other", starts: "" };
+  if (kind === 4) {
+    const [a, b] = s.split(".").map(Number);
+    return { full: s, is: a === 10 || a === 127 || a === 0 || a === 172 && b >= 16 && b <= 31 || a === 192 && b === 168 || a === 169 && b === 254 || a === 100 && b >= 64 && b <= 127 ? "private" : "public", starts: `${a}.${b}` };
+  }
+  const [head, tail = ""] = s.split("::"), h = head ? head.split(":") : [], t = tail ? tail.split(":") : [];
+  const g = (s.includes("::") ? [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill("0"), ...t] : h).map((x) => x.replace(/^0+(?=.)/, ""));
+  return { full: g.join(":"), is: /^(f[cd]|fe[89ab])/.test(g[0].padStart(4, "0")) || g.slice(0, 7).every((x) => x === "0") ? "private" : "public", starts: `${g[0]}:${g[1]}` };
+}
 var RO_ROUTES = {
+  "/ro/connection": ["How this one request reached the hub: how many addresses it carries, and what kind each is", (db2, q, req) => {
+    const list = String(req.headers["x-forwarded-for"] ?? "").split(",").map((x) => x.trim()).filter(Boolean), seen = list.map(roAddr), socket = roAddr(req.socket.remoteAddress);
+    const one = ({ is, starts }) => ({ is, starts });
+    // sameAs: which entries of X-Forwarded-For (1 = the first) this header repeats.
+    const head = (name) => { const v = req.headers[name], a = roAddr(v); return v === void 0 ? { there: false } : { there: true, ...one(a), sameAs: seen.flatMap((x, i) => a.full && x.full === a.full ? [i + 1] : []) }; };
+    return { forwardedFor: { count: list.length, entries: seen.slice(0, 20).map((x, i) => ({ n: i + 1, ...one(x) })) }, socket: one(socket), headers: Object.fromEntries(["cf-connecting-ip", "true-client-ip", "x-real-ip"].map((n) => [n, head(n)])) };
+  }],
   "/ro/kits": ["Kits and bags with their audit log", (db2) => {
     const a = readDoc(db2, "config", "invmed")?.assigned ?? {};
     return { kits: Object.fromEntries(["airway", "trauma", "bags"].map((k) => [k, roList(a[k]).map((x) => ({ ...roPick(x, ["id", "name", "desc"]), log: roList(x.log).map((l) => roPick(l, ["at", "by", "t", "res", "text"])) }))])) };
@@ -32855,7 +33308,7 @@ var RO_ROUTES = {
     const types = new Map(roList(trTypesOf(readDoc(db2, "config", "training"))).map((t) => [String(t.id), t]));
     const wt = wttRows(db2, from, to);
     out.physical = [
-      ...all(db2, "SELECT guard, workout, points, created_at FROM training_logs WHERE week >= ? AND week <= ?", lo, to).map((r) => ({ date: arLocal(r.created_at), lg: arStr(r.guard), workout: arStr(types.get(String(r.workout))?.name || r.workout), points: r.points, via: "hub" })),
+      ...all(db2, "SELECT guard, workout, points, name, created_at FROM training_logs WHERE week >= ? AND week <= ?", lo, to).map((r) => ({ date: arLocal(r.created_at), lg: arStr(r.guard), workout: arStr(types.get(String(r.workout))?.name || r.name || r.workout), points: r.points, via: "hub" })),
       ...wt.physical.map((r) => ({ date: arStr(r.date), lg: arStr(r.guard), workout: arStr(r.cat), points: 0, via: "watchtower" }))
     ].filter(ok).sort((a, b) => a.date.localeCompare(b.date) || roByLg(a, b));
     out.skills = [
@@ -32903,7 +33356,7 @@ function roRoute(req, res, path, url, method, opts, conn) {
   if (path === "/ro") return done(200, { today: beachToday(), routes: Object.fromEntries(Object.entries(RO_ROUTES).map(([p, [d]]) => [p, d])) });
   if (!route) return done(404, { error: "Not found. GET /ro lists the addresses." });
   try {
-    return done(200, { today: beachToday(), ...RO_ROUTES[route][1](conn(), url.searchParams) });
+    return done(200, { today: beachToday(), ...RO_ROUTES[route][1](conn(), url.searchParams, req) });
   } catch (err) {
     if (err instanceof HttpErr) return done(err.status, { error: err.message });
     console.error("[ro]", err);
@@ -32959,6 +33412,16 @@ var TV_THEMES = ["shoreline", "water", "dusk", "night", "poster", "reef"], TV_XM
 var tvAuto = () => beachToday() <= TV_XMAS_LAST ? "water" : "shoreline";
 var tvPicked = (db2) => { const t = readDoc(db2, "config", "tvtheme")?.theme; return TV_THEMES.includes(t) ? t : ""; };
 var tvByTime = (a, b) => a.date.localeCompare(b.date) || (a.time || "99").localeCompare(b.time || "99");
+// The day's trainings: first the one typed on the day in the Schedule (the TR note every guard sees), then the ones typed in
+// Settings, TV. The same training typed in both places shows once, the way it was typed for the TV (time, place, who leads).
+function tvTrainings(note, items) {
+  const n = String(note ?? "").replace(/\s+/g, " ").trim(), words = (v) => ` ${wtNmz(v)} `, low = words(n);   // whole words: "PT" is not in "Captain"
+  if (!n || items.some((t) => low.includes(words(t.title)) || words(t.title).includes(low))) return items;
+  // The TV has room for about 46 letters in the big line when it is the day's only training, 28 when there are more. What is
+  // longer goes on in the small line under it.
+  const fit = items.length ? 28 : 46, cut = n.length > fit ? n.lastIndexOf(" ", fit) : 0;
+  return [cut > 0 ? { title: n.slice(0, cut), time: "", where: pushClip(n.slice(cut + 1), items.length ? 38 : 72), lead: "" } : { title: n, time: "", where: "", lead: "" }, ...items];
+}
 function tvDay(db2) {
   const co = callOn(db2), date = co.date, who = /* @__PURE__ */ new Map(), byId = /* @__PURE__ */ new Map(), tint = /* @__PURE__ */ new Map();
   const docs = (c) => all(db2, "SELECT data FROM app_docs WHERE collection = ? AND data IS NOT NULL", c).map((r) => JSON.parse(r.data));
@@ -32978,11 +33441,13 @@ function tvDay(db2) {
     stands: [], units: [], other: []
   };
   if (!co.published) return out;
+  const w = readDoc(db2, "weeks", weekStartOf(date));
+  out.training = tvTrainings(w?.training?.[date], out.training);
   out.stands = [...co.stands.map((s) => ({ n: s.n, guards: s.guards.map(g), ...s.out ? { out: true } : {} })), ...co.off.map((n) => ({ n, guards: [] }))].sort((a, b) => callNum(a.n, b.n));
   for (const s of out.stands) s.beach = AG_BEACH(Number(s.n));
   out.units = co.units.map((u) => ({ label: u.label, guards: u.guards.map(g), ...u.warn ? { out: true } : {} }));
   // Everything that isn't a stand, squad or vessel: events, day assignments, and guards working extra.
-  const w = readDoc(db2, "weeks", weekStartOf(date)), entries = Object.values(w?.entries ?? {}).filter((e) => e && e.date === date);
+  const entries = Object.values(w?.entries ?? {}).filter((e) => e && e.date === date);
   const dc = Object.values(w?.dailyChanges ?? {}).filter((c) => c && c.date === date);
   const gone = new Set(dc.filter((c) => c.kind === "sick" && c.whole !== false).map((c) => String(c.personnelId)));
   for (const a of docs("assignments").filter((a) => a.active !== false && a.kind !== "stand" && !CALL_KINDS.includes(a.kind) && (!a.dayOnly || a.dayOnly === date)).sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0))) {
@@ -33110,6 +33575,7 @@ function createHostedServer(db2, opts) {
   // These tables are otherwise made on first use, which the read-only connection can't do. They come after the main tables:
   // one of the steps adds columns to a main table, which on a brand-new database is not there before this point.
   if (roKey()) for (const make of [wtTable, wtRespTable, wttTables, wtDispTable, tsCols, mpTable, ltTable]) make(db2);
+  try { tlCols(db2); } catch (err) { console.error("[training] could not keep the workout names with the logs:", err); }
   pushStart(db2);
   arStart(db2);
   fbSweep(opts.dbPath);
@@ -33316,6 +33782,11 @@ function createHostedServer(db2, opts) {
           for (const r of all(db2, "SELECT workout, SUM(points) AS p FROM training_logs WHERE guard = ? AND week = ? GROUP BY workout", gid, week)) out[r.workout] = r.p;
           return out;
         };
+        const gone = () => {
+          tlCols(db2);
+          const on = new Set((types && types.length ? types : TL_DEFAULTS).map((x) => x.id));
+          return all(db2, "SELECT workout, MAX(cat) AS cat, MAX(name) AS name FROM training_logs WHERE guard = ? AND week = ? GROUP BY workout", gid, week).filter((r) => !on.has(r.workout));
+        };
         if (gid || method === "POST") {
           const people = all(db2, "SELECT data FROM app_docs WHERE collection = 'personnel' AND data IS NOT NULL").map((r) => JSON.parse(r.data));
           if (!gid || !people.some((p) => p.active && String(p.lgNumber ?? "").toUpperCase() === gid)) return json(res, 404, { error: "We couldn't find that ID.", found: false }, { "cache-control": "no-store" });
@@ -33332,7 +33803,8 @@ function createHostedServer(db2, opts) {
           const units = all(db2, "SELECT data FROM app_docs WHERE collection = 'personnel' AND data IS NOT NULL").map((r) => JSON.parse(r.data)).filter((p) => p.active && /^B\d/i.test(String(p.lgNumber ?? ""))).map((p) => { const id = String(p.lgNumber).toUpperCase(); return { id, name: String(p.name ?? ""), required: rq(grq[id]) ?? rq(tr.required) ?? 40 }; }).sort((a, b) => a.id.localeCompare(b.id, void 0, { numeric: true }));
           const ids = new Set(units.map((u) => u.id));
           const local = (t) => beachToday(new Date(String(t).replace(" ", "T") + "Z"));
-          const physical = all(db2, "SELECT guard, workout, points, created_at FROM training_logs WHERE week = ? ORDER BY created_at", wk).filter((r) => ids.has(String(r.guard).toUpperCase())).map((r) => ({ guard: String(r.guard).toUpperCase(), workout: r.workout, points: r.points, date: local(r.created_at) }));
+          tlCols(db2);
+          const physical = all(db2, "SELECT guard, workout, points, cat, name, created_at FROM training_logs WHERE week = ? ORDER BY created_at", wk).filter((r) => ids.has(String(r.guard).toUpperCase())).map((r) => ({ guard: String(r.guard).toUpperCase(), workout: r.workout, points: r.points, cat: r.cat, name: r.name, date: local(r.created_at) }));
           let skills = [];
           try { tsCols(db2); skills = all(db2, "SELECT guard, kind, options, note, instructor, day, start_min, end_min, created_at FROM training_skill_logs WHERE week = ? ORDER BY created_at", wk).filter((r) => ids.has(String(r.guard).toUpperCase())).map((r) => ({ guard: String(r.guard).toUpperCase(), kind: r.kind, options: (() => { try { return JSON.parse(r.options || "[]"); } catch { return []; } })(), note: r.note, instructor: r.instructor, start_min: r.start_min, end_min: r.end_min, date: r.day || local(r.created_at) })); } catch {}
           await Promise.race([wtPullKick(db2, 6e4), new Promise((r) => setTimeout(r, 5e3))]);
@@ -33354,7 +33826,8 @@ function createHostedServer(db2, opts) {
           if (!t2) throw new HttpErr(400, "That workout isn't on the list anymore. Reload the page.");
           const n = get(db2, "SELECT COUNT(*) AS n FROM training_logs WHERE guard = ? AND week = ?", gid, week).n;
           if (n >= 200) throw new HttpErr(429, "That's a lot of logs for one week. Ask a supervisor.");
-          run(db2, "INSERT INTO training_logs (guard, week, workout, points) VALUES (?, ?, ?, ?)", gid, week, wid, t2.points);
+          tlCols(db2);
+          run(db2, "INSERT INTO training_logs (guard, week, workout, points, cat, name) VALUES (?, ?, ?, ?, ?, ?)", gid, week, wid, t2.points, t2.cat, t2.name);
           const logId = get(db2, "SELECT last_insert_rowid() AS id").id;
           return json(res, 200, { ok: true, logId, added: t2.points, week, earned: earned() }, { "cache-control": "no-store" });
         }
@@ -33404,13 +33877,13 @@ function createHostedServer(db2, opts) {
           return json(res, 200, { ok: true, logId, week, skills: skills(), skTime: skTime() }, { "cache-control": "no-store" });
         }
         if (path === "/public/training/undo" && b2.skill) {
-          const r = get(db2, "SELECT id FROM training_skill_logs WHERE id = ? AND guard = ? AND week = ? AND created_at >= datetime('now', '-15 minutes')", Number(b2.logId) || 0, gid, week);
+          const r = get(db2, "SELECT id FROM training_skill_logs WHERE id = ? AND guard = ? AND created_at >= datetime('now', '-15 minutes')", Number(b2.logId) || 0, gid);
           if (!r) throw new HttpErr(409, "That log can't be undone anymore.");
           run(db2, "DELETE FROM training_skill_logs WHERE id = ?", r.id);
           return json(res, 200, { ok: true, week, skills: skills(), skTime: skTime() }, { "cache-control": "no-store" });
         }
         if (path === "/public/training/undo") {
-          const r = get(db2, "SELECT id FROM training_logs WHERE id = ? AND guard = ? AND week = ? AND created_at >= datetime('now', '-15 minutes')", Number(b2.logId) || 0, gid, week);
+          const r = get(db2, "SELECT id FROM training_logs WHERE id = ? AND guard = ? AND created_at >= datetime('now', '-15 minutes')", Number(b2.logId) || 0, gid);
           if (!r) throw new HttpErr(409, "That log can't be undone anymore.");
           run(db2, "DELETE FROM training_logs WHERE id = ?", r.id);
           return json(res, 200, { ok: true, week, earned: earned() }, { "cache-control": "no-store" });
@@ -33420,7 +33893,7 @@ function createHostedServer(db2, opts) {
         const required = (gid && reqOf(gr[gid])) ?? reqOf(tr.required) ?? 40;
         const minOf = (v, d) => { const n = Math.round(Number(v)); return v !== "" && v != null && Number.isFinite(n) && n >= 0 && n <= 1e3 ? n : d; };
         const instructors = all(db2, "SELECT data FROM app_docs WHERE collection = 'personnel' AND data IS NOT NULL").map((r) => JSON.parse(r.data)).filter((p) => p.active && /^B\d/i.test(String(p.lgNumber ?? ""))).map((p) => ({ id: String(p.lgNumber).toUpperCase(), name: String(p.name ?? "") })).sort((a, b) => a.id.localeCompare(b.id, void 0, { numeric: true }));
-        return json(res, 200, { types, required, landMin: minOf(tr.landMin, 12), aquaMin: minOf(tr.aquaMin, 18), week, earned: earned(), skills: skills(), skTime: skTime(), instructors, captain }, { "cache-control": "no-store" });
+        return json(res, 200, { types, required, landMin: minOf(tr.landMin, 12), aquaMin: minOf(tr.aquaMin, 18), week, earned: earned(), gone: gone(), skills: skills(), skTime: skTime(), instructors, captain }, { "cache-control": "no-store" });
       }
       const week = url.searchParams.get("week");
       if (week && !/^\d{4}-\d{2}-\d{2}$/.test(week)) throw new HttpErr(400, "Bad week.");
@@ -33591,7 +34064,8 @@ function createHostedServer(db2, opts) {
       const aid = String(me?.identifier ?? "").toUpperCase(), aids = new Set([aid, aid.replace(/^BEACH\s*0*(\d+)$/, "B$1")]);
       const capt = all(db2, "SELECT data FROM app_docs WHERE collection = 'personnel' AND data IS NOT NULL").map((r) => JSON.parse(r.data)).some((p) => p.active !== false && p.captain === true && aids.has(String(p.lgNumber ?? "").toUpperCase()));
       const seeRow = (r) => capt || !/^B\d/i.test(String(r.guard ?? ""));
-      const physical = all(db2, "SELECT id, guard, week, workout, points, created_at FROM training_logs WHERE week >= ? AND week <= ? ORDER BY created_at", wLo, to).filter(inRange).filter(seeRow);
+      tlCols(db2);
+      const physical = all(db2, "SELECT id, guard, week, workout, points, cat, name, created_at FROM training_logs WHERE week >= ? AND week <= ? ORDER BY created_at", wLo, to).filter(inRange).filter(seeRow);
       let skills = [];
       try { tsCols(db2); skills = all(db2, "SELECT id, guard, week, kind, options, note, instructor, start_min, end_min, created_at FROM training_skill_logs WHERE week >= ? AND week <= ? ORDER BY created_at", wLo, to).filter(inRange).filter(seeRow).map((r) => ({ ...r, options: (() => { try { return JSON.parse(r.options || "[]"); } catch { return []; } })() })); } catch {}
       await Promise.race([wtPullKick(db2, 6e4), new Promise((r) => setTimeout(r, 5e3))]);
@@ -33693,6 +34167,7 @@ function createHostedServer(db2, opts) {
         if (id === me.id && next.active === false) throw new HttpErr(409, "You cannot deactivate your own account.");
       }
       if (col === "config" && id === "invmed") next = medKeepCats(existing, next);
+      if (col === "personnel") oneNumber(db2, id, existing, next);
       return writeDoc(db2, col, id, next);
     });
     // Your own new password: this device gets a fresh sign-in so the page can log the change, then the page signs out.

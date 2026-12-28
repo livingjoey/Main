@@ -33,6 +33,9 @@ h1{left:60px;top:42px;font-size:66px;line-height:1;white-space:nowrap}
 .bt h2{font-size:27px;line-height:32px;color:#9ed3ff;margin-bottom:8px;font-weight:600}.bt h2 small{font-size:24px;float:right}
 .ln{font-size:30px;height:42px;line-height:42px;white-space:nowrap;display:flex;justify-content:space-between}
 .ln>span:first-child{overflow:hidden;text-overflow:ellipsis;padding-right:24px;min-width:0}.ln>span:last-child{flex:none}
+/* A short name (Rescue Boat 11) stays whole; the guard's name beside it gives way. */
+.ln.sh>span:first-child{flex:none}
+.ln.sh>span:last-child{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .g{margin-left:18px}.g:first-child{margin-left:0}.g b{margin-right:9px}.g.n b{margin:0}
 .ln .oos{color:#ffb4ab;font-weight:600;font-size:27px}
 .tr1{font-size:44px;line-height:1.1;max-height:98px;overflow:hidden}.trs{font-size:29px;margin-top:8px;color:#dbe9f6;line-height:1.2;max-height:70px;overflow:hidden}
@@ -76,9 +79,9 @@ return '<svg width="150" height="196" viewBox="0 0 150 196"><g stroke="'+b+'" st
 function tint(g){return ' c-'+(/^[a-z_]+$/.test(g.color)?g.color:'white')}
 function crew(l){return l.map(function(g){return '<span class="g'+tint(g)+(l.length>1?' n':'')+'"><b>'+esc(g.id)+'</b>'+(l.length>1?'':esc(g.name))+'</span>'}).join('')}
 /* Lists longer than 4 lines take turns, so nobody is left off. A big crew is split over several lines. */
-function lines(l){var o=[];l.forEach(function(u){var g=u.guards.slice(),first=true;do{o.push({label:first?u.label+(u.start?', '+hm(u.start):''):'',guards:g.splice(0,!first?5:(u.label.length+(u.start?10:0))>14?2:3),out:u.out&&first});first=false}while(g.length)});return o}
+function lines(l){var o=[];l.forEach(function(u){var g=u.guards.slice(),first=true;do{o.push({label:first?(u.start?hm(u.start)+' ':'')+u.label:'',guards:g.splice(0,!first?5:(u.label.length+(u.start?10:0))>14?2:3),out:u.out&&first});first=false}while(g.length)});return o}
 function list(title,l,left,w){if(!l.length)return '';var a=lines(l),n=Math.ceil(a.length/4),p=S.pg%n;
-return '<section style="left:'+left+'px;width:'+w+'px"><h2>'+(n>1?'<small>'+(p+1)+' of '+n+'</small>':'')+title+'</h2>'+a.slice(p*4,p*4+4).map(function(u){return '<div class="ln"><span>'+esc(u.label)+(u.out?' <span class="oos">Out of service</span>':'')+'</span><span>'+crew(u.guards)+'</span></div>'}).join('')+'</section>'}
+return '<section style="left:'+left+'px;width:'+w+'px"><h2>'+(n>1?'<small>'+(p+1)+' of '+n+'</small>':'')+title+'</h2>'+a.slice(p*4,p*4+4).map(function(u){return '<div class="ln'+(u.label.length<17&&!u.out?' sh':'')+'"><span>'+esc(u.label)+(u.out?' <span class="oos">Out of service</span>':'')+'</span><span>'+crew(u.guards)+'</span></div>'}).join('')+'</section>'}
 function training(l,left,w){var h='<section style="left:'+left+'px;width:'+w+'px"><h2>Training today</h2>',sub=function(t){return [hm(t.time),t.where].filter(Boolean).join(' at ')};
 if(!l.length)return h+'<div class="ln"><span>Nothing planned</span></div></section>';
 if(l.length===1){var t=l[0];return h+'<div class="d tr1">'+esc(t.title)+'</div><div class="trs">'+[sub(t),t.lead?'with '+t.lead:''].filter(Boolean).map(esc).join('<br>')+'</div></section>'}

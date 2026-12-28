@@ -49,6 +49,14 @@ const $ = i => document.getElementById(i), esc = s => String(s ?? '').replace(/[
 const MARK = { E: 'EMT', P: 'Paramedic', CP: 'Charge paramedic', CM: 'Community paramedic', CR: 'Credentialed only' };
 const badge = lv => MARK[lv] ? `<b class="lv ${lv}">${lv}<span class="sr"> ${MARK[lv]}</span></b>` : '';
 const pgs = d => !d.p1 ? '' : d.p2 > d.p1 ? `pages ${d.p1} to ${d.p2}` : `page ${d.p1}`;
+// In the hub every screen of the book is a place of the hub's own (bpsBack in index.html): the phone's Back button steps through them, and none is left behind when the book is closed. On its own page the book uses the browser's history.
+const H = parent !== self && parent.bpsBack ? {
+  s: [null],
+  get state() { return this.s[this.s.length - 1]; },
+  replaceState(v) { this.s[this.s.length - 1] = v; },
+  pushState(v) { const n = this.s.push(v); parent.bpsBack(() => this.s.length >= n && !!frameElement?.isConnected, () => this.back()); },
+  back() { if (this.s.length > 1) this.s.pop(); dispatchEvent(new PopStateEvent('popstate')); parent.bpsWinSweep(); },
+} : history;
 let L = [], D = null, q = '', sec = '', tab = 'page', top0 = 0, turn = 0, task = null; const files = new Map();
 const ls = k => { try { return localStorage.getItem(k) || ''; } catch { return ''; } };
 // The guard's own number and PIN, the ones the guard viewer signed in with.
@@ -101,7 +109,7 @@ async function paint(b) {
 }
 const jump = n => { const e = $('bk').children[n - 1], f = $('find'); if (e) scrollTo(0, e.getBoundingClientRect().top + scrollY - f.offsetHeight - document.querySelector('header').offsetHeight - 10); $('bk').scrollLeft = 0; };
 function book() {
-  turn++; task?.destroy(); task = null; D = null; $('home').hidden = $('one').hidden = true; $('back').hidden = !history.state?.pg; $('one').innerHTML = ''; $('book').hidden = false; $('h').textContent = 'Protocols'; wait('');
+  turn++; task?.destroy(); task = null; D = null; $('home').hidden = $('one').hidden = true; $('back').hidden = !H.state?.pg; $('one').innerHTML = ''; $('book').hidden = false; $('h').textContent = 'Protocols'; wait('');
   document.documentElement.style.setProperty('--hd', document.querySelector('header').offsetHeight + 'px'); scrollTo(0, bTop); count(); if (B) paint(B);
 }
 async function lists() {
@@ -182,12 +190,12 @@ document.addEventListener('click', e => {
   }
   const b = e.target.closest('button'); if (!b) return;
   if (b.id === 'shut') return parent === self ? history.back() : parent.postMessage({ book: 1, do: 'close' }, location.origin);
-  if (b.id === 'back') return history.state ? history.back() : B?.doc ? book() : home();
-  if (b.id === 'go') { history.replaceState({ ...history.state, y: scrollY }, ''); history.pushState({ list: 1 }, ''); lists().then(() => { if (!$('home').hidden) $('q').focus({ preventScroll: true }); }); return; }
+  if (b.id === 'back') return H.state ? H.back() : B?.doc ? book() : home();
+  if (b.id === 'go') { H.replaceState({ ...H.state, y: scrollY }, ''); H.pushState({ list: 1 }, ''); lists().then(() => { if (!$('home').hidden) $('q').focus({ preventScroll: true }); }); return; }
   // A link inside the book: Back returns to the spot it was tapped on.
-  if (b.dataset.go) { history.replaceState({ ...history.state, y: scrollY }, ''); history.pushState({ pg: +b.dataset.go }, ''); $('back').hidden = false; jump(+b.dataset.go); count(); return; }
+  if (b.dataset.go) { H.replaceState({ ...H.state, y: scrollY }, ''); H.pushState({ pg: +b.dataset.go }, ''); $('back').hidden = false; jump(+b.dataset.go); count(); return; }
   if (b.dataset.again) { const n = +b.dataset.again; $('bk').children[n - 1].querySelector('span').textContent = `Page ${n}`; B.drawn.delete(n); return paint(B); }
-  if (b.dataset.id) { top0 = scrollY; history.pushState({ id: +b.dataset.id }, ''); return open(+b.dataset.id); }
+  if (b.dataset.id) { top0 = scrollY; H.pushState({ id: +b.dataset.id }, ''); return open(+b.dataset.id); }
   if (b.dataset.sec !== undefined) { sec = b.dataset.sec; q = $('q').value = ''; return list(); }
   if (b.dataset.tab) { tab = b.dataset.tab; show(); }
 });
@@ -197,10 +205,10 @@ document.addEventListener('keydown', e => {
 });
 $('q').oninput = e => { q = e.target.value; list(); };
 // The phone's own back button goes from a protocol to the list.
-addEventListener('popstate', () => { const id = history.state?.id; id ? open(id) : history.state?.list || !B?.doc ? lists() : (history.state?.y !== undefined && (bTop = history.state.y), book()); });
-$('docs').onchange = e => { history.replaceState(null, ''); start(+e.target.value); };
+addEventListener('popstate', () => { const id = H.state?.id; id ? open(id) : H.state?.list || !B?.doc ? lists() : (H.state?.y !== undefined && (bTop = H.state.y), book()); });
+$('docs').onchange = e => { H.replaceState(null, ''); start(+e.target.value); };
 addEventListener('scroll', () => { if (!count.on) { count.on = true; requestAnimationFrame(() => { count.on = false; count(); }); } }, { passive: true });
-if (history.state) history.replaceState(null, '');
+if (H.state) H.replaceState(null, '');
 start();
 }
 </script></body></html>
