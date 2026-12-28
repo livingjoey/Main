@@ -25403,16 +25403,45 @@ var tsReady = /* @__PURE__ */ new WeakSet();
 function tsCols(db2) {
   if (tsReady.has(db2)) return;
   for (const c of ["day TEXT", "start_min INTEGER", "end_min INTEGER"]) try { db2.exec(`ALTER TABLE training_skill_logs ADD COLUMN ${c}`); } catch {}
-  tsReady.add(db2);
+  // Done is remembered only once the columns are really there: if the table did not exist yet, the next call tries again.
+  const have = new Set(db2.prepare("SELECT name FROM pragma_table_info('training_skill_logs')").all().map((r) => r.name));
+  if (["day", "start_min", "end_min"].every((c) => have.has(c))) tsReady.add(db2);
 }
 function tsHm(m) {
   if (m == null || m === "") return "";
   const h = Math.floor(m / 60), mm = m % 60;
   return `${h % 12 || 12}:${String(mm).padStart(2, "0")} ${h < 12 || h === 24 ? "AM" : "PM"}`;
 }
-function beachToday(now = /* @__PURE__ */ new Date(), timeZone = "America/New_York") {
-  return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+/*bps-dates-start*/
+// Date formatters are built once and kept. Building one costs about 60 times as much as using it and holds memory outside
+// the JavaScript heap that is given back late; one per call (as it was) ran the host out of memory once a year of
+// Watchtower logs had to be dated for a Log Report, the nightly streak count or the archive.
+var dtfKept, beachDayKept;
+// The kept formatter for this locale and these options.
+function dtf(locale, options) {
+  const kept = dtfKept ??= /* @__PURE__ */ new Map(), key = `${locale}|${JSON.stringify(options)}`;
+  let f = kept.get(key);
+  if (!f) {
+    if (kept.size >= 64) kept.clear();
+    kept.set(key, f = new Intl.DateTimeFormat(locale, options));
+  }
+  return f;
 }
+// What d.toLocaleString(locale, options), d.toLocaleDateString(...) and d.toLocaleTimeString(...) answer when the options
+// name the fields to show (every call in the hub does), from the kept formatter.
+function dtfText(d, locale, options) {
+  return Number.isNaN(d.getTime()) ? "Invalid Date" : dtf(locale, options).format(d);
+}
+function beachToday(now = /* @__PURE__ */ new Date(), timeZone = "America/New_York") {
+  const kept = beachDayKept ??= /* @__PURE__ */ new Map();
+  let f = kept.get(timeZone);
+  if (!f) {
+    if (kept.size >= 64) kept.clear();
+    kept.set(timeZone, f = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }));
+  }
+  return f.format(now);
+}
+/*bps-dates-end*/
 function publicWeekGrid(input) {
   const nav = weekNav(input.weeks, input.today, input.week);
   const w = input.weeks.get(nav.weekStart);
@@ -25534,6 +25563,22 @@ function writeDoc(db2, col, id, data) {
   );
   return seq;
 }
+// The version a record has right now (0 = never saved). Every save answers with the version it was laid on ("was"), so
+// the page can tell that someone else saved in between.
+var docSeq = (db2, col, id) => get(db2, "SELECT seq FROM app_docs WHERE collection = ? AND id = ?", col, id)?.seq ?? 0;
+// A save can say which version of a record it was worked out from: { data, ifSeq } (DELETE: ?ifSeq=). When someone
+// else has saved a newer version since, the save is refused with 409 and the answer carries the record as it is now,
+// so one admin's change can no longer silently wipe out another's. Saves that send no ifSeq work as before.
+function staleCheck(db2, col, id, ifSeq) {
+  if (ifSeq === void 0 || ifSeq === null) return;
+  const n = Number(ifSeq);
+  if (typeof ifSeq === "boolean" || ifSeq === "" || !Number.isFinite(n) || n < 0) throw new HttpErr(400, "Bad ifSeq.");
+  const row = get(db2, "SELECT data, seq FROM app_docs WHERE collection = ? AND id = ?", col, id);
+  if (!row || row.seq <= n) return;
+  const e = new HttpErr(409, "Someone else changed this a moment ago, so your change was not saved. The latest is on screen now.");
+  e.extra = { stale: true, seq: row.seq, data: row.data ? publicView(col, JSON.parse(row.data)) : null };
+  throw e;
+}
 var liveAdmins = (db2) => all(db2, "SELECT id, data FROM app_docs WHERE collection = 'admins' AND data IS NOT NULL").map((r) => ({ ...JSON.parse(r.data), id: r.id }));
 function publicView(col, data) {
   if (!data || col !== "admins") return data;
@@ -25637,7 +25682,7 @@ async function bwxGet(url, kind = "json") {
   }
 }
 function bwxParts(d) {
-  const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: BWX.tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(d).map((x) => [x.type, x.value]));
+  const p = Object.fromEntries(dtf("en-US", { timeZone: BWX.tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(d).map((x) => [x.type, x.value]));
   return { date: `${p.year}-${p.month}-${p.day}`, hour: Number(p.hour), min: Number(p.minute) };
 }
 function bwxDur(s) {
@@ -26445,17 +26490,33 @@ function aiKeyDrop(db2, me) {
   aiAudit(db2, String(me?.identifier ?? "?"), "Turned off the Siri key for Melvin", "");
   return aiKeyInfo(db2, me);
 }
+/*bps-aikeyfails-start*/
+// Wrong Siri keys are counted per visitor address for 15 minutes. The list cannot grow without end: when it is full, the
+// addresses whose 15 minutes are over are dropped, and if it is still full the oldest go.
+var AI_KEY_FAILS_MAX = 5e3;
 var aiKeyFails = new Map();
+function aiKeyFailed(ip, now) {
+  const f = aiKeyFails.get(ip);
+  if (!f && aiKeyFails.size >= AI_KEY_FAILS_MAX) {
+    for (const [k, v] of aiKeyFails) if (v.until <= now) aiKeyFails.delete(k);
+    for (const k of aiKeyFails.keys()) {
+      if (aiKeyFails.size < AI_KEY_FAILS_MAX) break;
+      aiKeyFails.delete(k);
+    }
+  }
+  aiKeyFails.set(ip, { n: (f && f.until > now ? f.n : 0) + 1, until: now + 15 * 6e4 });
+}
+/*bps-aikeyfails-end*/
 function aiKeyAdmin(db2, req) {
   aiKeyTable(db2);
-  const ip = String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "").split(",").pop().trim(), now = Date.now();
+  const ip = String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "").split(",").pop().trim().slice(0, 64), now = Date.now();
   const f = aiKeyFails.get(ip);
   if (f && f.n >= 10 && f.until > now) throw new HttpErr(429, "Too many wrong keys. Wait 15 minutes.");
   const m = /^Bearer\s+(askhub_[A-Za-z0-9_-]{20,60})\s*$/.exec(String(req.headers.authorization ?? ""));
   const r = m ? get(db2, "SELECT admin FROM ai_keys WHERE hash = ?", aiKeyHash(m[1])) : null;
   const a = r ? readDoc(db2, "admins", r.admin) : null;
   if (!a || !a.active) {
-    aiKeyFails.set(ip, { n: (f && f.until > now ? f.n : 0) + 1, until: now + 15 * 6e4 });
+    aiKeyFailed(ip, now);
     throw new HttpErr(401, "Melvin didn't accept this Siri key. Make a new one in the hub: Melvin, Siri.");
   }
   run(db2, "UPDATE ai_keys SET last_used = datetime('now') WHERE admin = ?", r.admin);
@@ -26532,7 +26593,7 @@ function pjNotify(db2, ids, title, text, by) {
   if (!guards.length) return;
   Promise.resolve().then(() => pushSend(db2, { type: "proj", guards, title, body: text, url: "/#projects", by })).catch((e) => console.error("projects push", e));
 }
-var pjDueTxt = (d) => d ? ` \xB7 due ${new Date(d + "T12:00:00Z").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" })}` : "";
+var pjDueTxt = (d) => d ? ` \xB7 due ${dtfText(new Date(d + "T12:00:00Z"), "en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" })}` : "";
 // ---- Guard tasks ("Assign to Guard", Joey 2026-12-22) ----
 var pjIsLg = (p) => p.active !== false && /^LG\d/i.test(String(p.lgNumber ?? ""));
 // Lifeguards a task can go to, with where each one is posted on that day (from the published week; pub false = not posted yet).
@@ -26849,6 +26910,73 @@ function gpRow(db2, pid) {
 }
 var gpInfo = (r) => r ? { state: r.state, assignedBy: r.assigned_by, assignedAt: r.assigned_at, expiresAt: r.expires_at, setAt: r.set_at, setBy: r.set_by ?? null, lastUsed: r.last_used } : { state: "none" };
 var gpHashOk = (pin, r) => !!r && checkPassword(pin, r.salt, r.hash);
+/*bps-pinseen-start*/
+// A PIN the slow check has just accepted is remembered for five minutes, so a guard's page pays for the slow check once
+// every few minutes and not on every request (opening the hub makes 8 to 10 of them).
+// Only the guard sign-in gate in handle() asks here. Approving an Unpublish or a Replace, signing a form and setting a PIN
+// go through gpVerify / gpSetup, which always run the slow check. A wrong PIN is never remembered: it takes the slow check
+// every time.
+// What is kept is never the PIN. It is an HMAC of (person, stored salt, stored hash, the PIN sent) under a key made at
+// start-up, with the time it runs out. A changed, reset or replaced PIN has another salt and hash, and a removed PIN has
+// no row to ask with, so an old entry can never be matched again. Nothing is written to disk; a restart forgets it all.
+var GP_SEEN_MS = 5 * 6e4, GP_SEEN_MAX = 4e3;
+var gpSeenKey, gpSeen = /* @__PURE__ */ new Map(), gpSeenSwept = 0;
+function gpSeenTag(r, pin) {
+  return createHmac("sha256", gpSeenKey ??= randomBytes3(32)).update(JSON.stringify([String(r.person), String(r.salt), String(r.hash), String(pin)])).digest("base64");
+}
+// True when exactly this PIN was accepted for this person, with this stored salt and hash, less than five minutes ago.
+function gpSeenHas(r, pin, now = Date.now()) {
+  return (gpSeen.get(gpSeenTag(r, pin)) ?? 0) > now;
+}
+// Remembers a PIN the slow check has just accepted. What has run out is dropped once a minute; over the cap the oldest go.
+function gpSeenAdd(r, pin, now = Date.now()) {
+  const tag = gpSeenTag(r, pin);
+  if (gpSeen.size >= GP_SEEN_MAX || now - gpSeenSwept >= 6e4) {
+    gpSeenSwept = now;
+    for (const [k, until] of gpSeen) if (until <= now) gpSeen.delete(k);
+    for (const k of gpSeen.keys()) { if (gpSeen.size < GP_SEEN_MAX) break; gpSeen.delete(k); }
+  }
+  gpSeen.delete(tag);
+  gpSeen.set(tag, now + GP_SEEN_MS);
+}
+/*bps-pinseen-end*/
+/*bps-gatelimit-start*/
+// Who is counted at the guard sign-in gate, one minute at a time (reworked 2026-12-28).
+//   A request that PASSES the PIN check is counted for that guard only (GATE_GUARD a minute; a page sends about 10 when it
+//   opens and 2 to 4 a minute after that) and never against the address it came from, so a whole roll call behind one
+//   station Wi-Fi address shares nothing.
+//   A request with a WRONG PIN is a failed try of the address it came from.
+//   After GATE_FAILS failed tries in a minute the slow check is no longer run for that address: a request is
+//   served only if its PIN was accepted in the last five minutes, anything else is refused at once and is one more try.
+//   After GATE_TRIES tries nothing from that address is looked at until the minute is over, not even a remembered PIN,
+//   so one address can test at most GATE_TRIES PINs a minute, the same as before.
+//   A request that tests no PIN (no PIN or no number sent, a number nobody has, a guard who has no PIN yet or whose
+//   temporary PIN ran out) has its own count per address (GATE_BLANK a minute) and cannot use up anybody's sign-in. The page
+//   sends about four requests for one mistyped number, and a first roll call has many of those.
+// No guard's number is ever locked, however many wrong PINs arrive for it (Joey, 2026-12-18): only an address is held back.
+var GATE_FAILS = 100, GATE_TRIES = 120, GATE_BLANK = 240, GATE_GUARD = 300, GATE_KEYS = 5e3;
+function gateCounter() {
+  const m = /* @__PURE__ */ new Map();
+  // How many were counted under this key in the minute that is running.
+  const seen = (key, now) => {
+    const h = m.get(key);
+    return h && h.until > now ? h.n : 0;
+  };
+  // Counts one more and answers the new total. The list stays small: what has run out goes first, then the oldest.
+  const add = (key, now) => {
+    const h = m.get(key);
+    if (h && h.until > now) return ++h.n;
+    m.delete(key);
+    if (m.size >= GATE_KEYS) {
+      for (const [k, v] of m) if (v.until <= now) m.delete(k);
+      for (const k of m.keys()) { if (m.size < GATE_KEYS) break; m.delete(k); }
+    }
+    m.set(key, { n: 1, until: now + 6e4 });
+    return 1;
+  };
+  return { seen, add, size: () => m.size };
+}
+/*bps-gatelimit-end*/
 // Joey (2026-12-18): no PIN lockouts. gpLock/gpMiss are kept as no-ops.
 function gpLock(key) {}
 function gpMiss(key) {}
@@ -27015,6 +27143,8 @@ function wtRespTable(db2) {
   // named = other guards picked in the log's Name question (Daily Check Out only).
   // notes = what the guard typed about the tower and the vehicle (see wtNotesOf).
   for (const c of ["answers", "units", "made", "towers", "named", "notes"]) try { db2.exec(`ALTER TABLE watchtower_responses ADD COLUMN ${c} TEXT`); } catch {}
+  // Every guard's schedule request reads one form's logs from a day on (wtLogRows): found by form and day, not by reading the whole table.
+  db2.exec("CREATE INDEX IF NOT EXISTS wr_form_day ON watchtower_responses(form_id, day)");
   wtRespReady.add(db2);
 }
 var wtNmz = (v) => String(v ?? "").toLowerCase().replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
@@ -27311,7 +27441,7 @@ function wttRowOf(r) {
   const note = plain.filter(has(NOTE)).map((i) => i.value).join(" · ");
   const title = topics[0]?.value || ticks.join(", ") || "";
   const hay = [...topics.map((i) => i.value), ...ticks].join(" | ") || note;
-  const mod = (i) => { const w = i && /T\d{2}:\d{2}/.test(i.value) && wtDayOf(i.value); if (!w) return null; const [h, m] = new Intl.DateTimeFormat("en-GB", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(w.at)).split(":"); return +h * 60 + +m; };
+  const mod = (i) => { const w = i && /T\d{2}:\d{2}/.test(i.value) && wtDayOf(i.value); if (!w) return null; const [h, m] = dtf("en-GB", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(w.at)).split(":"); return +h * 60 + +m; };
   const dts = items.filter((i) => i.type === "dateTime");
   let start = mod(dts.find(has(/start|begin|\bfrom\b|time in/i))), end = mod(dts.find(has(/end|finish|stop|\bto\b|time out/i))), mins = null;
   if (start == null || end == null || end <= start) {
@@ -27373,7 +27503,7 @@ var wttCfg = (db2) => { const c = readDoc(db2, "config", "wttrain") ?? {}; retur
 function wttIso(day, min) {
   const [y, mo, d] = day.split("-").map(Number), h = Math.floor(min / 60), m = min % 60;
   const guess = Date.UTC(y, mo - 1, d, h, m);
-  const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).formatToParts(new Date(guess)).map((x) => [x.type, x.value]));
+  const p = Object.fromEntries(dtf("en-US", { timeZone: "America/New_York", hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).formatToParts(new Date(guess)).map((x) => [x.type, x.value]));
   const seen = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour % 24, +p.minute);
   return new Date(guess + (guess - seen)).toISOString();
 }
@@ -27465,12 +27595,23 @@ function wttPending(db2, limit = 20) {
   const sk = all(db2, "SELECT 'skill' AS src, id, guard, kind, options, note, instructor, day, start_min, end_min, created_at FROM training_skill_logs WHERE created_at >= ? AND created_at <= datetime('now', '-15 minutes') AND id NOT IN (SELECT log_id FROM training_wt_sends WHERE src = 'skill') ORDER BY created_at LIMIT ?", from, limit);
   return [...ph, ...sk].sort((a, b) => String(a.created_at).localeCompare(String(b.created_at))).slice(0, limit);
 }
+/*bps-tldefaults-start*/
+// The workouts a guard sees when no list was saved yet: the page's placeholder list (TL_DEFAULTS in index.html), copied exactly.
+// A test compares the two. The page falls back to it when the saved list is missing or empty (tlTypes there), and so does the
+// server: a Submit is checked against it, and its names are used wherever the server puts a name to a log.
+var TL_DEFAULTS = [["land", ["Run 1 mile", "Run 2 miles", "Run 3 miles", "Sprint intervals", "Soft sand run", "Stairs or bleachers", "Circuit 1", "Circuit 2", "Circuit 3", "Push-ups and sit-ups", "Pull-ups", "Core workout", "CPR practice", "First aid scenario", "Stretch and mobility"]], ["swim", ["Pool swim 500 m", "Pool swim 1,000 m", "Ocean swim", "Run-swim-run", "Rescue tube swim", "Surf entry drill", "Sprint intervals", "Underwater swim", "Treading water", "Victim carry drill", "Fins swim", "Buoy turn swim", "Dolphin dives", "Spinal rescue drill", "Multiple victim drill"]], ["paddle", ["Prone paddle 500 m", "Prone paddle 1 mile", "Long paddle 2 miles", "Paddle sprints", "Surf zone paddle", "Board rescue drill", "Rescue board launch", "Two-person board rescue", "Knee paddle", "Stand-up paddle", "Board turn drill", "Paddle relay", "Paddle and swim combo", "Paddle-run-paddle", "Paddle intervals"]]].flatMap(([c, l]) => l.map((n, i) => ({ id: `${c[0]}${i + 1}`, cat: c, name: n, points: 2, max: 6, desc: "" })));
+// The saved workout list, or the placeholder list when none was saved.
+function trTypesOf(tr) {
+  const a = tr && Array.isArray(tr.types) ? tr.types : null;
+  return a && a.length ? a : TL_DEFAULTS;
+}
+/*bps-tldefaults-end*/
 var WTT_CATS = { land: "Land", swim: "Swim", paddle: "Paddle" };
 var WTT_SK = { rescue: "Rescues", dive: "Dive", medical: "Medical", vehicle: "Vehicle / Vessel", swift: "Swiftwater", other: "Other" };
 function wttLog(db2, r) {
   const at = String(r.created_at).replace(" ", "T") + "Z";
   if (r.src === "physical") {
-    const t = ((readDoc(db2, "config", "training") ?? {}).types ?? []).find((x) => String(x.id) === String(r.workout));
+    const t = trTypesOf(readDoc(db2, "config", "training")).find((x) => String(x.id) === String(r.workout));
     const cat = ["land", "swim", "paddle"].includes(t?.cat) ? t.cat : "land";
     return { src: "physical", id: r.id, guard: String(r.guard).toUpperCase(), title: String(t?.name ?? r.workout), cat, catName: WTT_CATS[cat], points: r.points, at, day: beachToday(new Date(at)) };
   }
@@ -27622,7 +27763,7 @@ function logSched(db2) {
 }
 var lsDow = (date) => (/* @__PURE__ */ new Date(`${date}T12:00:00Z`)).getUTCDay();
 var lsDayOn = (S, k, date) => !!(S[k] && S[k].on && S[k].days[lsDow(date)]);
-var lsNowHM = () => new Intl.DateTimeFormat("en-GB", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(/* @__PURE__ */ new Date());
+var lsNowHM = () => dtf("en-GB", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(/* @__PURE__ */ new Date());
 // Today's state of each log: on (scheduled today), open (past its opening time), late (past overdue).
 function lsToday(S, date = beachToday(), now = lsNowHM()) {
   const o = {};
@@ -27904,6 +28045,10 @@ function wtTable(db2) {
   db2.exec("CREATE TABLE IF NOT EXISTS watchtower_sends (key TEXT PRIMARY KEY, form_id TEXT NOT NULL, form_name TEXT, sent_by TEXT, at TEXT NOT NULL DEFAULT (datetime('now')), status TEXT NOT NULL, response_id TEXT, error TEXT, summary TEXT, body TEXT)");
   try { db2.exec("ALTER TABLE watchtower_sends ADD COLUMN attest TEXT"); } catch {}
   try { db2.exec("ALTER TABLE watchtower_sends ADD COLUMN meta TEXT"); } catch {}
+  // wtLogRows reads one form's sends from a time on, and one form's sends that Watchtower answered with an id.
+  // ws_form_resp covers every send on purpose (no WHERE): limited to sends with an id, SQLite also picks it for the notes list, which gets slower.
+  db2.exec("CREATE INDEX IF NOT EXISTS ws_form_at ON watchtower_sends(form_id, at)");
+  db2.exec("CREATE INDEX IF NOT EXISTS ws_form_resp ON watchtower_sends(form_id, response_id, key)");
   wtReady.add(db2);
 }
 function wtSquadCrew(db2, date) {
@@ -27969,7 +28114,7 @@ function logReport(db2, pid, me) {
     if (k.startsWith("f:")) others.push({ k, name: f.name });
     for (const r of wtLogRows(db2, f.id, "2000-01-01")) if (r.by === lg) add(r.day, k, r.at, r.src === "wt");
   }
-  const types = new Map((readDoc(db2, "config", "training")?.types ?? []).filter(Boolean).map((t) => [String(t.id), t]));
+  const types = new Map(trTypesOf(readDoc(db2, "config", "training")).filter(Boolean).map((t) => [String(t.id), t]));
   const utc = (v) => wtDayOf(String(v).replace(" ", "T") + "Z");
   for (const r of all(db2, "SELECT workout, created_at FROM training_logs WHERE UPPER(guard) = ? ORDER BY created_at", lg)) {
     const w = utc(r.created_at);
@@ -28502,7 +28647,7 @@ async function pushOne(db2, sub, payload, urgency = "normal", ttl = 86400) {
   return "failed";
 }
 var pushPrefs = (s) => { try { return JSON.parse(s.prefs || "{}") ?? {}; } catch { return {}; } };
-var pushHM = (d = /* @__PURE__ */ new Date()) => new Intl.DateTimeFormat("en-GB", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(d);
+var pushHM = (d = /* @__PURE__ */ new Date()) => dtf("en-GB", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(d);
 var pushHMok = (v, d) => /^([01]\d|2[0-3]):[0-5]\d$/.test(String(v ?? "")) ? String(v) : d;
 var pushQuiet = (R, t) => R.quietFrom === R.quietTo ? false : R.quietFrom > R.quietTo ? t >= R.quietFrom || t < R.quietTo : t >= R.quietFrom && t < R.quietTo;
 function pushTime12(hm) {
@@ -28512,7 +28657,7 @@ function pushTime12(hm) {
 }
 function pushDay(iso) {
   const d = /* @__PURE__ */ new Date(`${iso}T12:00:00Z`);
-  return `${d.toLocaleDateString("en-US", { weekday: "short", timeZone: "UTC" })} ${d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}`;
+  return `${dtfText(d, "en-US", { weekday: "short", timeZone: "UTC" })} ${dtfText(d, "en-US", { month: "short", day: "numeric", timeZone: "UTC" })}`;
 }
 function pushRules(db2) {
   const c = readDoc(db2, "config", "push") ?? {};
@@ -29194,7 +29339,7 @@ function mpWearing(i) {
   return t ? t.charAt(0).toUpperCase() + t.slice(1) : "";
 }
 var mpSeen = (i) => [i.stand ? `Stand ${i.stand}` : "", i.loc].filter(Boolean).join(", ");
-var mpTime = (t) => new Date(mpIso(t)).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/New_York" });
+var mpTime = (t) => dtfText(new Date(mpIso(t)), "en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/New_York" });
 function mpView(db2, r) {
   const i = JSON.parse(r.info);
   return {
@@ -29392,7 +29537,7 @@ function incEdit(db2, r, b, gid) {
   if (end) set("ended", r.ended, end, "ended = ?", end);
   if (b.place) { const p = incPlace(b.place); if (p.stand || p.loc) set("where", mpSeen(r), mpSeen(p), "stand = ?, loc = ?, lat = ?, lon = ?", p.stand, p.loc, p.lat, p.lon); }
   if (b.people != null) { const n = Math.round(Number(b.people)); if (n >= 0 && n <= 999) set("people", String(r.people ?? ""), String(n), "people = ?", n); }
-  const t = Date.parse(String(b.at ?? "")), hm = (x) => new Date(x).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/New_York" });
+  const t = Date.parse(String(b.at ?? "")), hm = (x) => dtfText(new Date(x), "en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/New_York" });
   if (t > Date.now() - 864e5 && t <= Date.now() + 6e4) set("time", hm(r.at), hm(t), "at = ?", new Date(t).toISOString());
   let added = [];
   if (Array.isArray(b.res)) {
@@ -29528,7 +29673,7 @@ async function lfPublic(res, path, db2, req, method, gid, sup, duty) {
   const photo = b.img ? mpPhotoSave(b.img, lfDir()) : null, at = new Date(t).toISOString();
   const id = Number(run(db2, "INSERT INTO lost_items (key, by, at, stand, loc, note, photo, kind, owner, phone, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", key, gid, at, stand, loc, note, photo, lost ? "lost" : "found", owner, phone, lost ? "looking" : "holding").lastId);
   const to = duty.sv.filter((g) => g !== gid), phones = new Set(all(db2, "SELECT DISTINCT guard FROM push_subs").map((x) => x.guard));
-  const on = pushRules(db2).enabled !== false, day = beachToday(new Date(at)), when = new Date(at).toLocaleString("en-US", { ...day === beachToday() ? {} : { month: "short", day: "numeric" }, hour: "numeric", minute: "2-digit", timeZone: "America/New_York" });
+  const on = pushRules(db2).enabled !== false, day = beachToday(new Date(at)), when = dtfText(new Date(at), "en-US", { ...day === beachToday() ? {} : { month: "short", day: "numeric" }, hour: "numeric", minute: "2-digit", timeZone: "America/New_York" });
   pushSend(db2, { type: "lost", guards: to, title: pushClip(`${lost ? "Lost item" : "Lost and found"}: ${mpSeen({ stand, loc })}`, 110), body: pushClip(lost ? `${note}. Lost around ${when}. Reported by ${gid}.` : `${note || "Open to see the picture"}. Reported by ${gid}, ${when}.`, 300), url: `/?pa=lost&ev=${id}`, by: gid, tag: `lost-${id}` }).catch((e) => console.warn("Lost and found alert failed:", e?.message ?? e));
   return json(res, 200, { id, sent: on ? to.filter((g) => phones.has(g)).length : 0 }, nc);
 }
@@ -29621,7 +29766,7 @@ async function mpPublic(res, path, db2, req, method, gid) {
     const s = pst(db2, mprKey(gid)), hm = pushHM(), row = get(db2, "SELECT * FROM incident_notes WHERE key = ?", key), who = incInfo(row).who ?? {};
     // Units with no guard on them, or whose guards have no phone signed up for alerts: the submitter should radio them.
     const phones = new Set(all(db2, "SELECT DISTINCT guard FROM push_subs").map((x) => x.guard)), silent = Object.keys(who).filter((n) => !who[n].some((g) => phones.has(g)));
-    return state({ inc: row.id, silent, when: hm < MPR_FROM ? "4:45 PM" : hm < MPR_TO ? new Date(Math.max(s?.next || 0, Date.now() + 6e4)).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/New_York" }) : null });
+    return state({ inc: row.id, silent, when: hm < MPR_FROM ? "4:45 PM" : hm < MPR_TO ? dtfText(new Date(Math.max(s?.next || 0, Date.now() + 6e4)), "en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/New_York" }) : null });
   }
   if (path === "/public/missing/incundo") {
     // Only inside the undo window: after that people have been alerted.
@@ -31867,7 +32012,7 @@ function arTable(db2) {
   db2.exec(AR_SCHEMA);
   arReady.add(db2);
 }
-var arBeachHour = (d = /* @__PURE__ */ new Date()) => Number(new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "numeric", hourCycle: "h23" }).format(d));
+var arBeachHour = (d = /* @__PURE__ */ new Date()) => Number(dtf("en-US", { timeZone: "America/New_York", hour: "numeric", hourCycle: "h23" }).format(d));
 var arMonthEnd = (m) => addDays(`${arNextMonth(m)}-01`, -1);
 function arNextMonth(m) {
   let [y, mo] = m.split("-").map(Number);
@@ -31919,22 +32064,28 @@ function arDaysOff(p, d) {
 }
 // ---------- Timecard audit (Joey, 2026-12-20) ----------
 // Per guard per day: Late in / Early out (Daily changes "out", minutes vs the shift), Early in / Late out (Daily changes "extra"),
-// Sick, Vacation / Personal holiday (Time off), No call / No show, overtime (same rules as D.overtime). Weekly rows add the
+// Sick, Vacation / Personal holiday (Time off), No call / No show, overtime. Weekly rows add the
 // admin's "Timecard audit" sign-off (personnel doc tcAudit[weekStart] = { by, at }). Always read live when a zip is built.
+// arWalk is the ONE day-by-day walk for hours worked and overtime (Joey 2026-12-21: overtime starts only after 40 hours
+// actually worked in the week, Saturday to Friday; sick time is not time worked). The Timecard audit files (arTimecard) and
+// the Archive's overtime rows (arCollect, overtime.csv) are both built from it, so the two cannot disagree. The page's
+// Personnel report follows the same rule (bpoBase / bpoWeekOf, BPO_OT = 40).
 var AR_TC_OLD = { "Stayed late": "Late Out", "Came in early": "Early In" };
+// Out reasons under their earlier names (the same list as the page's dcOldReasons): counted like today's names.
+var AR_OUT_OLD = { "Late arrival": "Late In", "Left early": "Early Out", "No call / no show": "No call / No show" };
 function arTcMin(t) {
   const m = /^\s*(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m?\.?\s*$/i.exec(t || "");
   if (m) return (+m[1] % 12 + (m[3].toLowerCase() === "p" ? 12 : 0)) * 60 + Number(m[2] ?? 0);
   return /^\d{1,2}:\d{2}$/.test(t || "") ? arMin(t) : null;
 }
-function arTimecard(db2, from, to) {
+function arWalk(db2, from, to) {
   const people = arDocs(db2, "personnel").filter((p) => p.lgNumber);
   const slotInfo = new Map();
   for (const a of arDocs(db2, "assignments")) for (const sl of Array.isArray(a.slots) ? a.slots : []) slotInfo.set(String(sl.id), a);
   const allToff = arDocs(db2, "timeoff").filter((t) => t.startDate <= to && t.endDate >= weekStartOf(from));
   const wmap = new Map();
   for (let ws = weekStartOf(from); ws <= to; ws = addDays(ws, 7)) { const w = readDoc(db2, "weeks", ws); if (w) wmap.set(ws, w); }
-  const days = [], weeks = new Map();
+  const days = [], weeks = new Map(), overtime = [];
   for (const p of people) {
     const lg = String(p.lgNumber);
     const mine = allToff.filter((t) => String(t.personnelId) === String(p.id));
@@ -31956,7 +32107,7 @@ function arTimecard(db2, from, to) {
       for (const c of chg) {
         if (c.kind === "sick") { const sh = c.whole === false && Number(c.hours) > 0 ? Math.min(Number(c.hours), hp) : hp; r.sickH = arNum((Number(r.sickH) || 0) + sh); lost += sh; }
         else if (c.kind === "out") {
-          const why = arStr(c.reason) || "Other", m = arTcMin(c.time);
+          const why = AR_OUT_OLD[c.reason] ?? (arStr(c.reason) || "Other"), m = arTcMin(c.time);
           if (why === "Late In") { r.lateIn = arStr(c.time); r.lateInMin = m == null ? "" : Math.max(0, m - s0); lost += m == null ? 0 : Math.max(0, m - s0) / 60; }
           else if (why === "Early Out") { r.earlyOut = arStr(c.time); r.earlyOutMin = m == null ? "" : Math.max(0, s1 - m); lost += m == null ? 0 : Math.max(0, s1 - m) / 60; }
           else if (why === "No call / No show") { r.noCallNoShow = "yes"; lost += hp; }
@@ -31982,6 +32133,14 @@ function arTimecard(db2, from, to) {
       r.otH = p.partTime ? 0 : arNum(Math.max(0, cum - 40) - Math.max(0, before - 40));
       r.scheduledH = off || p.active === false ? 0 : hp;
       if (pre) continue;
+      if (uniq.length || xt || r.workedH) {
+        const rate = arRateOn(p, d);
+        const why = [];
+        if (r.compH) why.push(`Comp time (${r.compH} h) counts toward the 40 h`);
+        if (r.otH > 0) why.push(`Over 40 h worked this week (${cum} h by ${AR_DOW[arDow(d)]})`);
+        else if (p.partTime && r.workedH > 0 && cum > 40) why.push("Part time: not overtime");
+        overtime.push({ date: d, guard: lg, name: arStr(p.name), posts: r.posts, dayOff: off ? "yes" : "", scheduledH: r.scheduledH, workedH: r.workedH, otH: r.otH, why: why.join("; "), $hourly: rate ?? "", $otRate: rate == null ? "" : arOt(rate), $otPaid: rate == null || !r.otH ? "" : Math.round(r.otH * Math.round(arOt(rate) * 100)) / 100 });
+      }
       r.other = r.other.join("; ");
       const any = r.lateIn || r.earlyIn || r.earlyInMin || r.earlyOut || r.lateOut || r.lateOutMin || r.otH || r.sickH || r.vacationH || r.personalHolidayH || r.compH || r.noCallNoShow || r.other;
       const k = `${lg}|${ws}`;
@@ -32007,7 +32166,12 @@ function arTimecard(db2, from, to) {
   }
   const timecardWeeks = [...weeks.values()].filter((W) => W._act || W.audited === "yes").map(({ _act, ...W }) => W).sort((a, b) => a.week.localeCompare(b.week) || a.guard.localeCompare(b.guard, void 0, { numeric: true }));
   days.sort((a, b) => a.date.localeCompare(b.date) || a.guard.localeCompare(b.guard, void 0, { numeric: true }));
-  return { timecardWeeks, timecardDays: days };
+  overtime.sort((a, b) => a.date.localeCompare(b.date) || a.guard.localeCompare(b.guard, void 0, { numeric: true }));
+  return { timecardWeeks, timecardDays: days, overtime };
+}
+function arTimecard(db2, from, to) {
+  const { timecardWeeks, timecardDays } = arWalk(db2, from, to);
+  return { timecardWeeks, timecardDays };
 }
 // Everything for one date range, as plain rows. Dated rows carry `date` (or `from`/`to`) so a week can be cut out of a month.
 function arCollect(db2, from, to) {
@@ -32058,35 +32222,9 @@ function arCollect(db2, from, to) {
   // Time off + requests
   D.timeOff = toffs.map((t) => ({ from: t.startDate, to: t.endDate, guard: lgOf(t.personnelId), name: nameOf(t.personnelId), type: arStr(t.type), note: arStr(t.note), by: arStr(t.createdBy), swap: t.swapId ? "yes" : "" })).sort((a, b) => a.from.localeCompare(b.from));
   D.requests = arTry(() => all(db2, "SELECT * FROM time_off_requests WHERE start <= ? AND end >= ? ORDER BY start", to, from), []).map((r) => ({ from: r.start, to: r.end, guard: arStr(r.guard), name: lgName(r.guard), type: arStr(r.type), note: arStr(r.note), status: arStr(r.status), reason: arStr(r.reason), answer: arStr(r.answer), answeredBy: arStr(r.by), asked: arStr(r.created_at), answered: arStr(r.answered_at) }));
-  // Overtime (same rules as the Personnel report)
-  D.overtime = [];
-  const wmap = new Map(weeks);
-  for (const p of people) {
-    if (!p.lgNumber) continue;
-    const mine = allToff.filter((t) => String(t.personnelId) === String(p.id));
-    for (let d = from; d <= to; d = addDays(d, 1)) {
-      const w = wmap.get(weekStartOf(d)), sh = shiftOn(p, d);
-      const posts = w ? [...Object.values(w.entries ?? {}), ...offEntries(w, d, p.id)].filter((e) => e && e.date === d && String(e.personnelId) === String(p.id)).map((e) => slotInfo.get(String(e.slotId))?.a).filter(Boolean) : [];
-      const uniq = [...new Map(posts.map((a) => [String(a.id), a])).values()];
-      const chg = w ? Object.values(w.dailyChanges ?? {}).filter((c) => c && c.date === d && String(c.personnelId) === String(p.id)) : [];
-      const xt = arNum(chg.filter((c) => c.kind === "extra").reduce((s, c) => s + (Number(c.hours) || 0), 0));
-      if (!uniq.length && !xt) continue;
-      const tod = mine.filter((t) => t.startDate <= d && t.endDate >= d);
-      const off = tod.some((t) => t.type === "swap_in") ? false : tod.some((t) => t.type === "swap_off") ? true : arDaysOff(p, d).has(arDow(d));
-      const ev = uniq.filter((a) => a.kind === "extra").map((a) => w?.eventTimes?.[`${a.id}|${d}`]);
-      const onShift = uniq.some((a) => a.kind !== "extra") || ev.some((e) => e?.whole);
-      const s = uniq.length ? arHours(sh, onShift, ev) : { hours: 0, extra: 0 };
-      let ot = 0;
-      const why = [];
-      if (off && s.hours > 0) { ot += s.hours; why.push(`Worked a regular day off (${arNum(s.hours)} h)`); }
-      else if (onShift && s.extra > 0) { ot += s.extra; why.push(`Event time outside the shift (${arNum(s.extra)} h)`); }
-      if (xt > 0) { ot += xt; why.push(`Extra time (${xt} h)`); }
-      if (p.partTime && ot > 0) { ot = 0; why.length = 0; why.push("Part time: not overtime"); }
-      const rate = arRateOn(p, d);
-      D.overtime.push({ date: d, guard: arStr(p.lgNumber), name: arStr(p.name), posts: uniq.map((a) => arStr(a.displayName)).join(", "), dayOff: off ? "yes" : "", scheduledH: off || !p.active ? 0 : sh.hoursPerShift, workedH: arNum(s.hours + xt), otH: arNum(ot), why: why.join("; "), $hourly: rate ?? "", $otRate: rate == null ? "" : arOt(rate), $otPaid: rate == null || !ot ? "" : Math.round(ot * Math.round(arOt(rate) * 100)) / 100 });
-    }
-  }
-  D.overtime.sort((a, b) => a.date.localeCompare(b.date) || a.guard.localeCompare(b.guard, void 0, { numeric: true }));
+  // Overtime: after 40 hours actually worked in the week, from the same walk as the Timecard audit (arWalk).
+  const walk = arWalk(db2, from, to);
+  D.overtime = walk.overtime;
   // Fleet
   const fc = readDoc(db2, "config", "fleet");
   const sd = readDoc(db2, "config", "stands");
@@ -32131,7 +32269,8 @@ function arCollect(db2, from, to) {
   D.pushAlerts = plog.map((r) => { const ds = dBy.get(r.id) ?? []; return { date: r.day, at: arStr(r.at), type: arStr(r.type), title: arStr(r.title), message: arStr(r.body), by: arStr(r.by), guards: new Set(ds.map((x) => x.guard)).size, delivered: ds.filter((x) => x.status === "sent").length, opened: ds.filter((x) => x.opened_at).length }; });
   D.pushDeliveries = plog.flatMap((r) => (dBy.get(r.id) ?? []).map((x) => ({ date: r.day, alertAt: arStr(r.at), title: arStr(r.title), guard: arStr(x.guard), name: lgName(x.guard), status: arStr(x.status), opened: arStr(x.opened_at) })));
   // Timecard audit (same rules as the Personnel profile Timecard card)
-  Object.assign(D, arTimecard(db2, from, to));
+  D.timecardWeeks = walk.timecardWeeks;
+  D.timecardDays = walk.timecardDays;
   // Personnel (state when saved)
   D.personnel = people.slice().sort((a, b) => arStr(a.lgNumber).localeCompare(arStr(b.lgNumber), void 0, { numeric: true })).map((p) => ({ id: arStr(p.lgNumber), name: arStr(p.name), active: p.active === false ? "no" : "yes", certs: (p.certs || []).join(" "), daysOff: [...arDaysOff(p, to)].sort().map((i) => AR_DOW[i]).join(" "), shiftsPerWeek: p.shiftsPerWeek ?? "", shiftHours: ((t) => `${t.start}-${t.end}`)(shiftOn(p, to)), partTime: p.partTime ? "yes" : "", newHire: p.newHire ? "yes" : "", captain: p.captain ? "yes" : "", watchtowerId: arStr(p.wtId), $hourly: arRateOn(p, to) ?? "", $otRate: arRateOn(p, to) == null ? "" : arOt(arRateOn(p, to)), $rateHistory: Array.isArray(p.rateHistory) ? p.rateHistory.map((x) => `${x.from} ${x.rate}`).join("; ") : "" }));
   // Certification records from Personnel > Certifications (hand-entered, separate from the schedule certs)
@@ -32370,7 +32509,7 @@ async function arRoute(res, path, url, db2, me, method) {
       today, current: cur, first: arFirstMonth(db2), saveHour: AR_SAVE_HOUR,
       next: { month: cur, on: `${arNextMonth(cur)}-01` },
       months: months.map((r) => ({ month: r.month, kind: r.kind, size: r.size, rows: r.rows, at: r.created_at })),
-      archiveBytes: total, pdfBytes, disk: arDisk(), sets: AR_SETS
+      archiveBytes: total, pdfBytes, disk: arDisk(), sets: AR_SETS, fullBackup: fbInfo(db2)
     }, { "cache-control": "no-store" });
   }
   if (path === "/store/archive/zip" && method === "GET") {
@@ -32409,6 +32548,224 @@ async function arRoute(res, path, url, db2, me, method) {
     return json(res, 200, arSave(db2, month, "manual"));
   }
   throw new HttpErr(404, "Not found.");
+}
+
+// ---------- Full backup (pre-rollout review, 2026-12-28) ----------
+// Settings > Archive > "Download full backup": one download with what is needed to bring the hub back after the data
+// disk is lost. It is a .zip written file by file with nothing compressed, so it is never held in memory:
+//   beach-patrol.db   a consistent copy of the WHOLE database (every table: sign-ins, PINs, logs, saved PDFs, the archive)
+//   lost-photos/      the Lost and Found pictures, which are files beside the database (lfDir)
+//   README.txt        what is inside, what is not, and where the restore steps are (DEPLOY.md)
+// NOT inside, on purpose: the photo on an open Missing Person report. It is deleted when the search ends and is never
+// put in an export (Joey 2026-12-24, see mpPhotoSave). The keys kept in the host's Environment page are not data and
+// are not inside either.
+// How: POST /store/backup/full makes the copy with VACUUM INTO a temporary file beside the database. That runs on a
+// worker thread with its own read-only connection, so other requests keep being answered. GET /store/backup/full?id=
+// then streams the .zip. The temporary file is deleted when the download ends or is cut off, after FB_WAIT_MS if it is
+// never fetched, and at start if a crash left one behind. One backup at a time.
+// FULL_BACKUP_WAIT_MS is only for tests (a shorter wait).
+var fbThreads = require("node:worker_threads");
+var FB_WAIT_MS = Number(process.env.FULL_BACKUP_WAIT_MS) || 10 * 6e4, FB_STALL_MS = 2 * 6e4, FB_CHUNK = 1 << 20, FB_ZIP_MAX = 4294967295 - (1 << 24);
+var FB_TMP = /^full-backup-[0-9a-f]{16}\.tmp(-journal|-wal|-shm)?$/, FB_PIC = /^[0-9a-f]{32}\.jpg$/;
+var fbState = { busy: false, pending: null };
+var fbDbDir = (dbPath) => arPath.dirname(arPath.resolve(dbPath));
+function fbRm(file) {
+  for (const x of ["", "-journal", "-wal", "-shm"]) { try { arFs.rmSync(file + x, { force: true }); } catch (e) { console.warn("[backup] could not remove the temporary copy:", e?.message ?? e); } }
+}
+// At start: a temporary copy left behind by a crash or a restart in the middle of a backup is removed.
+function fbSweep(dbPath) {
+  if (dbPath === ":memory:") return;
+  try {
+    const dir = fbDbDir(dbPath);
+    for (const f of arFs.existsSync(dir) ? arFs.readdirSync(dir) : []) if (FB_TMP.test(f)) { arFs.rmSync(arPath.join(dir, f), { force: true }); console.log("[backup] removed a leftover temporary copy: " + f); }
+  } catch (e) { console.warn("[backup] cleanup:", e?.message ?? e); }
+}
+// The Lost and Found pictures as they are on disk now.
+function fbPics() {
+  try { return arFs.readdirSync(lfDir()).filter((f) => FB_PIC.test(f)).sort().map((f) => ({ name: f, size: arTry(() => arFs.statSync(arPath.join(lfDir(), f)).size, 0) })); } catch { return []; }
+}
+// For the Archive page: the last full backup that was downloaded, whether one is being made, and about how big the next one is
+// (the database pages in use, since the copy leaves out free pages, plus the pictures).
+function fbInfo(db2) {
+  const last = readDoc(db2, "config", "fullbackup");
+  const n = (q) => Number(Object.values(get(db2, q) ?? {})[0]) || 0;
+  const dbBytes = arTry(() => (n("PRAGMA page_count") - n("PRAGMA freelist_count")) * n("PRAGMA page_size"), 0) || arDisk().db;
+  return { last: last && last.at ? { at: last.at, by: arStr(last.by), bytes: Number(last.bytes) || 0, pictures: Number(last.pictures) || 0 } : null, busy: fbState.busy, about: dbBytes + fbPics().reduce((s, f) => s + f.size, 0) };
+}
+// Runs on its own thread: copies the database with VACUUM INTO, then reads the copy once for its size and checksum.
+var FB_WORKER = `
+const { workerData, parentPort } = require("node:worker_threads");
+const { DatabaseSync } = require("node:sqlite");
+const fs = require("node:fs"), zlib = require("node:zlib");
+const src = new DatabaseSync(workerData.src, { readOnly: true });
+try {
+  src.exec("PRAGMA busy_timeout = 5000");
+  src.exec("VACUUM INTO '" + workerData.dest.replace(/'/g, "''") + "'");
+} finally { src.close(); }
+const fd = fs.openSync(workerData.dest, "r"), buf = Buffer.allocUnsafe(1 << 20);
+let crc = 0, size = 0, n;
+try { while ((n = fs.readSync(fd, buf, 0, buf.length, null)) > 0) { crc = zlib.crc32(buf.subarray(0, n), crc); size += n; } } finally { fs.closeSync(fd); }
+parentPort.postMessage({ size, crc });
+`;
+function fbCopy(src, dest) {
+  return new Promise((resolve, reject) => {
+    const w = new fbThreads.Worker(FB_WORKER, { eval: true, workerData: { src, dest } });
+    let out = null;
+    w.once("message", (m) => { out = m; });
+    w.once("error", reject);
+    w.once("exit", (code) => out ? resolve(out) : reject(new Error("the backup copy stopped early (" + code + ")")));
+  });
+}
+function fbReadme(p) {
+  return [
+    "Beach Patrol Hub: full backup",
+    "Made: " + p.made + " by " + p.by,
+    "",
+    "Keep this file somewhere safe. It holds everyone's sign-in records.",
+    "Admin passwords and guard PINs are stored scrambled, not as typed. Even so, anyone who has this file can read",
+    "everything the hub knows and could work out short PINs. Treat it like a key to the hub.",
+    "",
+    "Inside:",
+    "  beach-patrol.db   the hub's whole database (" + p.size + " bytes): schedules, people, pay rates, time off, training,",
+    "                    Watchtower logs, saved PDFs and reports, the monthly archive, tasks, alerts, admin sign-ins and guard PINs.",
+    "  lost-photos/      the Lost and Found pictures (" + p.pics.length + ").",
+    "",
+    "Not inside:",
+    "  - The photo on an open Missing Person report. That photo is deleted when the search ends and is never copied anywhere.",
+    "  - The keys typed into the host's Environment page (Watchtower, Claude, the read-only key, the setup code).",
+    "    They stay with the host. Type them in again if you ever build the hub on a new server.",
+    "",
+    "To put this backup back, follow \"Restoring from a full backup\" in DEPLOY.md.",
+    "Check the file first:  node restore-check.mjs <this .zip>",
+  ].join("\r\n") + "\r\n";
+}
+// What the .zip will hold and exactly how long it will be: each file as it is, plus its two small headers, plus the
+// closing record. The browser is told the length, so it can show progress and can tell a cut-off file from a whole one.
+function fbPlan(p) {
+  const readme = Buffer.from(fbReadme(p), "utf8");
+  const files = [["README.txt", readme.length], ["beach-patrol.db", p.size], ...p.pics.map((f) => ["lost-photos/" + f.name, f.size])];
+  return { readme, bytes: files.reduce((s, [name, size]) => s + 76 + 2 * Buffer.byteLength(name) + size, 22) };
+}
+// Writes the .zip to the response as it goes. Each file is stored as it is (method 0); the big database copy is sent in
+// pieces and waits whenever the browser is not keeping up. Returns how many bytes and pictures were sent.
+async function fbSend(res, p, readme) {
+  const now = new Date();
+  const dt = (((now.getFullYear() - 1980) << 25) | ((now.getMonth() + 1) << 21) | (now.getDate() << 16) | (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1)) >>> 0;
+  const central = [];
+  let sent = 0, entries = 0, pictures = 0;
+  const put = (buf) => new Promise((resolve, reject) => {
+    if (res.destroyed || res.writableEnded) return reject(new Error("cut off"));
+    sent += buf.length;
+    if (res.write(buf)) return resolve();
+    const done = (err) => { clearTimeout(timer); res.off("drain", ok); res.off("close", bad); err ? reject(err) : resolve(); };
+    const ok = () => done(null), bad = () => done(new Error("cut off"));
+    const timer = setTimeout(() => { res.destroy(); done(new Error("stalled")); }, FB_STALL_MS);
+    timer.unref?.();
+    res.once("drain", ok);
+    res.once("close", bad);
+  });
+  const head = async (name, crc, size) => {
+    const nm = Buffer.from(name, "utf8"), lh = Buffer.alloc(30), ch = Buffer.alloc(46);
+    lh.writeUInt32LE(67324752, 0); lh.writeUInt16LE(20, 4); lh.writeUInt16LE(2048, 6); lh.writeUInt16LE(0, 8); lh.writeUInt32LE(dt, 10);
+    lh.writeUInt32LE(crc, 14); lh.writeUInt32LE(size, 18); lh.writeUInt32LE(size, 22); lh.writeUInt16LE(nm.length, 26); lh.writeUInt16LE(0, 28);
+    ch.writeUInt32LE(33639248, 0); ch.writeUInt16LE(20, 4); ch.writeUInt16LE(20, 6); ch.writeUInt16LE(2048, 8); ch.writeUInt16LE(0, 10); ch.writeUInt32LE(dt, 12);
+    ch.writeUInt32LE(crc, 16); ch.writeUInt32LE(size, 20); ch.writeUInt32LE(size, 24); ch.writeUInt16LE(nm.length, 28); ch.writeUInt32LE(sent, 42);
+    central.push(ch, nm);
+    entries++;
+    await put(Buffer.concat([lh, nm]));
+  };
+  const small = async (name, data) => { await head(name, arZlib.crc32(data) >>> 0, data.length); await put(data); };
+  await small("README.txt", readme);
+  // The database copy: its size and checksum were worked out when it was made; it is read again here piece by piece.
+  await head("beach-patrol.db", p.crc >>> 0, p.size);
+  const fh = await arFs.promises.open(p.tmp, "r");
+  try {
+    const buf = Buffer.allocUnsafe(FB_CHUNK);
+    let left = p.size;
+    while (left > 0) {
+      const { bytesRead } = await fh.read(buf, 0, Math.min(FB_CHUNK, left), null);
+      if (!bytesRead) throw new Error("the temporary copy ended early");
+      left -= bytesRead;
+      await put(Buffer.from(buf.subarray(0, bytesRead)));
+    }
+  } finally { await fh.close(); }
+  // The Lost and Found pictures that were there when the copy was made, one at a time.
+  for (const f of p.pics) {
+    const data = await arFs.promises.readFile(arPath.join(lfDir(), f.name));
+    if (data.length !== f.size) throw new Error("a picture changed while it was being sent");
+    await small("lost-photos/" + f.name, data);
+    pictures++;
+  }
+  const cd = Buffer.concat(central), end = Buffer.alloc(22);
+  end.writeUInt32LE(101010256, 0); end.writeUInt16LE(entries, 8); end.writeUInt16LE(entries, 10); end.writeUInt32LE(cd.length, 12); end.writeUInt32LE(sent, 16);
+  await put(cd);
+  await put(end);
+  // Done when the last piece has left the hub. A browser that stops taking the file is cut off after FB_STALL_MS.
+  await new Promise((resolve, reject) => {
+    if (res.destroyed) return reject(new Error("cut off"));
+    const timer = setTimeout(() => res.destroy(), FB_STALL_MS);
+    timer.unref?.();
+    res.once("finish", () => { clearTimeout(timer); resolve(); });
+    res.once("close", () => { clearTimeout(timer); res.writableFinished ? resolve() : reject(new Error("cut off")); });
+    res.end();
+  });
+  return { bytes: sent, pictures };
+}
+function fbDrop(p) {
+  if (fbState.pending !== p) return;
+  clearTimeout(p.timer);
+  fbRm(p.tmp);
+  fbState.pending = null;
+  fbState.busy = false;
+}
+async function fbRoute(req, res, url, db2, me, method, dbPath) {
+  const who = arStr(me.identifier || me.displayName || "admin");
+  if (method === "POST") {
+    if (fbState.busy) throw new HttpErr(409, "A backup is already being made. Wait a few minutes, then try again.");
+    if (dbPath === ":memory:") throw new HttpErr(400, "This hub keeps nothing on disk, so there is nothing to back up.");
+    fbState.busy = true;
+    const tmp = arPath.join(fbDbDir(dbPath), "full-backup-" + randomBytes3(8).toString("hex") + ".tmp");
+    try {
+      const disk = arDisk();
+      if (disk.free != null && disk.free < disk.db + (16 << 20)) throw new HttpErr(507, "The server's disk does not have enough free space to make a backup copy. Free up space or make the disk bigger, then try again.");
+      const { size, crc } = await fbCopy(arPath.resolve(dbPath), tmp);
+      try { arFs.chmodSync(tmp, 0o600); } catch {}
+      const p = { id: randomBytes3(16).toString("hex"), tmp, size, crc, by: who, made: new Date().toISOString(), name: "beach-patrol-full-backup-" + beachToday() + ".zip", pics: fbPics(), sending: false, timer: null };
+      const bytes = fbPlan(p).bytes;
+      if (bytes > FB_ZIP_MAX || p.pics.length > 65000) throw new HttpErr(413, "The hub's data is too large for one download (over 4 GB). The copy has to be taken on the server instead.");
+      p.timer = setTimeout(() => { if (fbState.pending === p && !p.sending) { console.log("[backup] the full backup made for " + p.by + " was not downloaded; the temporary copy was removed"); fbDrop(p); } }, FB_WAIT_MS);
+      p.timer.unref?.();
+      fbState.pending = p;
+      return json(res, 200, { id: p.id, name: p.name, bytes, databaseBytes: size, pictures: p.pics.length }, { "cache-control": "no-store" });
+    } catch (e) {
+      fbRm(tmp);
+      fbState.busy = false;
+      if (e instanceof HttpErr) throw e;
+      console.error("[backup] the full backup could not be made:", e?.message ?? e);
+      throw new HttpErr(500, /disk is full|ENOSPC/i.test(String(e?.message ?? "")) ? "The server's disk filled up while the backup copy was being made. Free up space or make the disk bigger, then try again." : "The backup could not be made. Try again in a minute.");
+    }
+  }
+  if (method === "GET") {
+    const p = fbState.pending;
+    if (!p || p.id !== (url.searchParams.get("id") ?? "") || p.sending) throw new HttpErr(404, "That backup is no longer waiting. Go back to Settings, Archive and press Download full backup again.");
+    p.sending = true;
+    clearTimeout(p.timer);
+    try {
+      // A picture the hub deleted since the copy was made is left out, so the length told to the browser is exact.
+      p.pics = p.pics.filter((f) => arTry(() => arFs.statSync(arPath.join(lfDir(), f.name)).size, -1) === f.size);
+      const plan = fbPlan(p);
+      res.writeHead(200, { "content-type": "application/zip", "content-length": String(plan.bytes), "content-disposition": "attachment; filename=\"" + p.name + "\"", "cache-control": "no-store" });
+      const out = await fbSend(res, p, plan.readme);
+      const at = new Date().toISOString();
+      console.log("[backup] full backup downloaded by " + who + " at " + at + ": " + out.bytes + " bytes (database " + p.size + " bytes, " + out.pictures + " Lost and Found pictures)");
+      writeDoc(db2, "config", "fullbackup", { at, by: who, bytes: out.bytes, databaseBytes: p.size, pictures: out.pictures });
+    } catch (e) {
+      console.log("[backup] the full backup download for " + who + " did not finish (" + (e?.message ?? e) + "); the temporary copy was removed");
+      if (!res.destroyed) res.destroy();
+    } finally { fbDrop(p); }
+    return;
+  }
+  throw new HttpErr(405, "Method not allowed.");
 }
 
 // ---------- Read-only key (Joey 2026-12-22): lets Claude look at live hub data, never change it ----------
@@ -32495,7 +32852,7 @@ var RO_ROUTES = {
   "/ro/training": ["Training logs, B units left out; ?from=&to=", (db2, q) => {
     const { from, to } = roRange(q), lo = addDays(from, -7), out = { from, to, physical: [], skills: [] };
     const ok = (r) => r.date >= from && r.date <= to && !/^B\s*\d/i.test(r.lg);
-    const types = new Map(roList(readDoc(db2, "config", "training")?.types).map((t) => [String(t.id), t]));
+    const types = new Map(roList(trTypesOf(readDoc(db2, "config", "training"))).map((t) => [String(t.id), t]));
     const wt = wttRows(db2, from, to);
     out.physical = [
       ...all(db2, "SELECT guard, workout, points, created_at FROM training_logs WHERE week >= ? AND week <= ?", lo, to).map((r) => ({ date: arLocal(r.created_at), lg: arStr(r.guard), workout: arStr(types.get(String(r.workout))?.name || r.workout), points: r.points, via: "hub" })),
@@ -32748,18 +33105,20 @@ function createHostedServer(db2, opts) {
     return roDb = c;
   };
   const roSet = (process.env.HUB_READ_KEY ?? "").trim();
-  // These tables are otherwise made on first use, which the read-only connection can't do.
-  if (roKey()) for (const make of [wtTable, wtRespTable, wttTables, wtDispTable, tsCols, mpTable, ltTable]) make(db2);
   console.log(`[ro] Read-only key: ${roKey() ? "on" : roSet ? `off, HUB_READ_KEY is shorter than ${RO_MIN_KEY} characters` : "off"}`);
   db2.exec(HOSTED_SCHEMA);
+  // These tables are otherwise made on first use, which the read-only connection can't do. They come after the main tables:
+  // one of the steps adds columns to a main table, which on a brand-new database is not there before this point.
+  if (roKey()) for (const make of [wtTable, wtRespTable, wttTables, wtDispTable, tsCols, mpTable, ltTable]) make(db2);
   pushStart(db2);
   arStart(db2);
+  fbSweep(opts.dbPath);
   wttStart(db2);
   skStart(db2);
   mpPhotoStart(db2);
   lfPhotoStart(db2);
   const attempts = /* @__PURE__ */ new Map();
-  const lookups = /* @__PURE__ */ new Map();
+  const lookups = gateCounter();
   const pinFails = /* @__PURE__ */ new Map();
   const sessionCookie = (value, maxAge) => `${COOKIE}=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${opts.secureCookies ? "; Secure" : ""}`;
   // A sign-in is tied to the password it was made with, so changing the password ends it on every device (Joey 2026-12-25).
@@ -32812,7 +33171,8 @@ function createHostedServer(db2, opts) {
     }
     const tile = method === "GET" && path.match(/^\/map\/(1[3-6])\/(\d{1,5})\/(\d{1,5})$/);
     if (tile) return incTile(res, Number(tile[1]), Number(tile[2]), Number(tile[3]));
-    if (method === "GET" && (path === "/" || path === "/index.html")) {
+    // HEAD (uptime checks, link previews) is answered like GET, without the page itself.
+    if ((method === "GET" || method === "HEAD") && (path === "/" || path === "/index.html")) {
       if (!existsSync2(opts.pagePath)) return json(res, 500, { error: "The web app has not been built. Run npm run build:web." });
       const page = appPage(opts.pagePath);
       const head = { "cache-control": "no-cache", etag: `"${page.v}"`, "content-security-policy": PAGE_CSP };
@@ -32823,7 +33183,7 @@ function createHostedServer(db2, opts) {
         return;
       }
       res.writeHead(200, { "content-type": "text/html; charset=utf-8", ...head });
-      res.end(page.html);
+      res.end(method === "HEAD" ? void 0 : page.html);
       return;
     }
     if (method === "GET" && path === "/oncall") { res.writeHead(302, { location: `/oncall/${url.search}` }); return res.end(); }
@@ -32853,14 +33213,12 @@ function createHostedServer(db2, opts) {
     }
     if ((path === "/public/protocols" || path === "/public/protocols/item" || path === "/public/protocols/page" || path === "/public/protocols/book" || path === "/public/schedule" || path === "/public/agency" || path === "/public/week" || path === "/public/training" || path === "/public/training/captain" || path === "/public/training/history" || path === "/public/training/medical" || path === "/public/watchtower/form" || path === "/public/watchtower/options" || path === "/public/watchtower/crew" || path === "/public/watchtower/last" || path === "/public/watchtower/fleet" || path === "/public/watchtower/me") && method === "GET" || path === "/public/pin" && method === "GET" || path.startsWith("/public/push/") && (method === "GET" || method === "POST") || (path === "/public/tor" || path === "/public/tor/new" || path === "/public/tor/cancel") && (method === "GET" || method === "POST") || path === "/public/gear" && method === "GET" || path === "/public/gear/sign" && method === "POST" || path === "/public/gtasks" && method === "GET" || /^\/public\/gtasks\/(seen|check|done)$/.test(path) && method === "POST" || (path === "/public/ltcheck" || path === "/public/ltcheck/staffing" || path === "/public/ltcheck/callon" || path === "/public/ltcheck/log" || path === "/public/ltcheck/report") && method === "GET" || /^\/public\/ltcheck\/(item|done)$/.test(path) && method === "POST" || (path === "/public/missing" || path === "/public/missing/photo" || path === "/public/missing/lost" || path === "/public/missing/lostpic") && method === "GET" || /^\/public\/missing\/(photo|report|update|found|reopen|close|remind|incident|incundo|incedit|logmark|lost)$/.test(path) && method === "POST" || (path === "/public/training/log" || path === "/public/training/skill" || path === "/public/training/medical/quiz" || path === "/public/training/medical/game" || path === "/public/training/medical/acls" || path === "/public/training/medical/signoff" || path === "/public/training/undo" || path === "/public/watchtower/send" || path === "/public/watchtower/dispute" || path === "/public/streak" || path === "/public/pin/setup") && method === "POST" || path === "/public/conditions" && method === "GET") {
       if (method === "POST" && req.headers["x-requested-with"] !== "bps") throw new HttpErr(403, "Request refused.");
-      const ip = String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "").split(",").pop().trim();
+      // The address failed tries are counted against: the last X-Forwarded-For entry (the one the host's proxy adds).
+      const ip = String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "").split(",").pop().trim().slice(0, 64);
       const now = Date.now();
-      const hit = lookups.get(ip);
-      if (hit && hit.until > now && hit.n >= 120) throw new HttpErr(429, "Too many lookups. Wait a minute and try again.");
-      lookups.set(ip, hit && hit.until > now ? { n: hit.n + 1, until: hit.until } : { n: 1, until: now + 6e4 });
-      if (lookups.size > 5e3) {
-        for (const [k, v] of lookups) if (v.until < now) lookups.delete(k);
-      }
+      const tooMany = () => new HttpErr(429, "Too many lookups. Wait a minute and try again.");
+      const tries = lookups.seen(`a|${ip}`, now);
+      if (tries >= GATE_TRIES) throw tooMany();
       // meId = the guard whose PIN was just checked. Everything below acts for this guard and nobody else:
       // a different number in the address or the body is refused (sameMe), never trusted.
       let meId = "";
@@ -32873,13 +33231,41 @@ function createHostedServer(db2, opts) {
         // Every guard signs in with their own PIN; the shared Quick Access PIN is gone (Joey, 2026-12-18).
         const pin = String(req.headers["x-access-pin"] ?? "");
         const gid = normaliseId(String(req.headers["x-guard-id"] ?? url.searchParams.get("id") ?? "").slice(0, 12));
-        if (!pin || !gid) return json(res, 401, { error: gid ? "Enter your PIN." : "Enter your number and your PIN.", pinRequired: true }, { "cache-control": "no-store" });
+        if (!pin || !gid) {
+          if (lookups.add(`n|${ip}`, now) > GATE_BLANK) throw tooMany();
+          return json(res, 401, { error: gid ? "Enter your PIN." : "Enter your number and your PIN.", pinRequired: true }, { "cache-control": "no-store" });
+        }
+        // No PIN was tested: counted with the requests that have no PIN, then answered.
+        const untested = (error, more) => {
+          if (lookups.add(`n|${ip}`, now) > GATE_BLANK) throw tooMany();
+          return json(res, 401, { error, pinRequired: true, ...more }, { "cache-control": "no-store" });
+        };
         const person = gpPersonByLg(db2, gid);
         const r = person ? gpRow(db2, gpKey(person)) : null;
-        if (person && !r) return json(res, 401, { error: "You don't have a PIN yet. Ask a supervisor to give you one.", pinRequired: true, wrongPin: true }, { "cache-control": "no-store" });
-        if (r && r.state === "expired") return json(res, 401, { error: "Your temporary PIN expired. Ask a supervisor for a new one.", pinRequired: true, wrongPin: true }, { "cache-control": "no-store" });
-        const ok = /^\d{4}$/.test(pin) && !!r && (r.state === "set" || r.state === "temp") && gpHashOk(pin, r);
-        if (!ok) return json(res, 401, { error: "That PIN is not right.", pinRequired: true, wrongPin: true }, { "cache-control": "no-store" });
+        // Nobody on the active list has this number. Say so, and not "wrong PIN", so the guard checks the number first.
+        // Only a tidied number is repeated back, never the text as it was sent.
+        if (!person) return untested(`We couldn't find ${/^[A-Z]{1,3}\d{1,4}$/.test(gid) ? gid : "that number"}. Check your number.`);
+        if (!r) return untested("You don't have a PIN yet. Ask a supervisor to give you one.", { wrongPin: true });
+        if (r.state === "expired") return untested("Your temporary PIN expired. Ask a supervisor for a new one.", { wrongPin: true });
+        // A PIN accepted in the last five minutes is not put through the slow check again. Everything else is, every time.
+        const fits = /^\d{4}$/.test(pin) && !!r && (r.state === "set" || r.state === "temp");
+        let ok = fits && gpSeenHas(r, pin, now);
+        if (!ok && tries >= GATE_FAILS) {
+          // This address has used its failed tries for the minute: no slow check, and this request is one more try.
+          lookups.add(`a|${ip}`, now);
+          throw tooMany();
+        }
+        if (!ok && fits && gpHashOk(pin, r)) {
+          ok = true;
+          gpSeenAdd(r, pin, now);
+        }
+        if (!ok) {
+          // A wrong PIN is a failed try of the address it came from.
+          lookups.add(`a|${ip}`, now);
+          return json(res, 401, { error: "That PIN is not right.", pinRequired: true, wrongPin: true }, { "cache-control": "no-store" });
+        }
+        // Passed: counted for this guard only.
+        if (lookups.add(`g|${gpKey(person)}`, now) > GATE_GUARD) throw tooMany();
         meId = gid;
       }
       if (path === "/public/conditions") {
@@ -32963,7 +33349,7 @@ function createHostedServer(db2, opts) {
         }
         if (path === "/public/training/log") {
           const wid = String(b2.workout ?? "");
-          const list = types ?? [];
+          const list = types && types.length ? types : TL_DEFAULTS;
           const t2 = list.find((x) => x.id === wid);
           if (!t2) throw new HttpErr(400, "That workout isn't on the list anymore. Reload the page.");
           const n = get(db2, "SELECT COUNT(*) AS n FROM training_logs WHERE guard = ? AND week = ?", gid, week).n;
@@ -33166,21 +33552,22 @@ function createHostedServer(db2, opts) {
     if (path === "/store/tv" || path.startsWith("/store/tv/")) return tvAdmin(res, path, db2, me, method, req);
     if (path.startsWith("/store/push/")) return pushAdmin(res, path, url, db2, me, method, req);
     if (path === "/store/archive" || path.startsWith("/store/archive/")) return arRoute(res, path, url, db2, me, method);
+    if (path === "/store/backup/full") return fbRoute(req, res, url, db2, me, method, opts.dbPath);
     if (path === "/store/snapshot" && method === "GET") {
-      const rows = all(db2, "SELECT collection, id, data FROM app_docs WHERE data IS NOT NULL");
+      const rows = all(db2, "SELECT collection, id, data, seq FROM app_docs WHERE data IS NOT NULL");
       const seq2 = get(db2, "SELECT COALESCE(MAX(seq), 0) AS s FROM app_docs").s;
-      return json(res, 200, { seq: seq2, docs: rows.map((r) => ({ collection: r.collection, id: r.id, data: publicView(r.collection, JSON.parse(r.data)) })) });
+      return json(res, 200, { seq: seq2, docs: rows.map((r) => ({ collection: r.collection, id: r.id, seq: r.seq, data: publicView(r.collection, JSON.parse(r.data)) })) });
     }
     if (path === "/store/changes" && method === "GET") {
       const since = Number(url.searchParams.get("since") ?? 0) || 0;
       const rows = all(db2, "SELECT collection, id, data, seq FROM app_docs WHERE seq > ? ORDER BY seq", since);
       const seq2 = rows.length ? rows[rows.length - 1].seq : since;
-      return json(res, 200, { seq: seq2, docs: rows.map((r) => ({ collection: r.collection, id: r.id, data: r.data ? publicView(r.collection, JSON.parse(r.data)) : null })) });
+      return json(res, 200, { seq: seq2, docs: rows.map((r) => ({ collection: r.collection, id: r.id, seq: r.seq, data: r.data ? publicView(r.collection, JSON.parse(r.data)) : null })) });
     }
     if (path === "/store/backup" && method === "GET") {
       const rows = all(db2, "SELECT collection, id, data FROM app_docs WHERE data IS NOT NULL ORDER BY collection, id");
       const day = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
-      return json(res, 200, { app: "beach-patrol-scheduler", exportedAt: (/* @__PURE__ */ new Date()).toISOString(), docs: rows.map((r) => ({ collection: r.collection, id: r.id, data: publicView(r.collection, JSON.parse(r.data)) })) }, { "content-disposition": `attachment; filename="beach-patrol-backup-${day}.json"` });
+      return json(res, 200, { app: "beach-patrol-scheduler", exportedAt: (/* @__PURE__ */ new Date()).toISOString(), note: "Only the records the schedule pages share: admins (without passwords), people, stands, criteria, weeks, time off, layouts, settings and the admin log. No PINs, training, Watchtower logs, saved PDFs, archive or pictures. This is not a full backup. For one, use Settings > Archive > Download full backup.", docs: rows.map((r) => ({ collection: r.collection, id: r.id, data: publicView(r.collection, JSON.parse(r.data)) })) }, { "content-disposition": `attachment; filename="beach-patrol-backup-${day}.json"` });
     }
     if (path === "/store/pdf" && method === "POST") {
       const week = url.searchParams.get("week") ?? "";
@@ -33277,22 +33664,27 @@ function createHostedServer(db2, opts) {
       const d = readDoc(db2, col, id);
       return json(res, 200, { exists: !!d, data: publicView(col, d) });
     }
+    let was = 0;
     const seq = tx(db2, () => {
       const existing = readDoc(db2, col, id);
+      was = docSeq(db2, col, id);
       if (method === "DELETE") {
         if (col === "admins" && id === me.id) throw new HttpErr(409, "You cannot delete your own account.");
+        staleCheck(db2, col, id, url.searchParams.get("ifSeq"));
         return existing ? writeDoc(db2, col, id, null) : nextSeq(db2) - 1;
       }
       if (method !== "PUT" && method !== "PATCH") throw new HttpErr(405, "Method not allowed.");
       return null;
     });
-    if (seq !== null) return json(res, 200, { seq });
+    if (seq !== null) return json(res, 200, { seq, was });
     const b = await body(req);
     const data = b.data;
     if (!data || typeof data !== "object" || Array.isArray(data)) throw new HttpErr(400, "Send { data: { \u2026 } }.");
     const out = tx(db2, () => {
       const existing = readDoc(db2, col, id);
       if (method === "PATCH" && !existing) throw new HttpErr(404, "That record does not exist.");
+      staleCheck(db2, col, id, b.ifSeq);
+      was = docSeq(db2, col, id);
       let next = method === "PATCH" ? merge(existing, data) : data;
       if (col === "admins") {
         if (!existing && liveAdmins(db2).length >= MAX_ADMINS2) throw new HttpErr(409, `The scheduler allows at most ${MAX_ADMINS2} admin accounts.`);
@@ -33305,7 +33697,7 @@ function createHostedServer(db2, opts) {
     });
     // Your own new password: this device gets a fresh sign-in so the page can log the change, then the page signs out.
     const ownPw = col === "admins" && id === me.id && pwMark(readDoc(db2, col, id)) !== pwMark(me);
-    return json(res, 200, { seq: out }, ownPw ? { "set-cookie": startSession(id) } : {});
+    return json(res, 200, { seq: out, was }, ownPw ? { "set-cookie": startSession(id) } : {});
   }
   return createServer2((req, res) => {
     handle(req, res).catch((err) => {
@@ -33321,6 +33713,9 @@ function createHostedServer(db2, opts) {
 loadDotEnv();
 var cfg = loadConfig();
 var db = openDb(cfg.dbPath);
+// The main tables are made here, before the one-time steps below: on a brand-new database those steps then run at the first
+// start, before anyone can type anything in, and not at the second start on top of what was typed in meanwhile.
+db.exec(HOSTED_SCHEMA);
 var production = process.env.NODE_ENV === "production";
 function findPage() {
   const candidates = [process.env.PAGE_PATH, fileURLToPath(new URL("./index.html", import.meta.url)), fileURLToPath(new URL("../web/dist/index.html", import.meta.url))];
