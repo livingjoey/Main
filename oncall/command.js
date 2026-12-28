@@ -58,7 +58,7 @@ const back = a => { go(a, a.home, null); a.task.t = 'back'; };
 
 /* radio */
 let AC, mute = false; const beep = (f, d = .1, g = .12) => { if (!AC || mute) return; const o = AC.createOscillator(), k = AC.createGain(), t = AC.currentTime; o.frequency.value = f; k.gain.setValueAtTime(g, t); k.gain.exponentialRampToValueAtTime(.001, t + d); o.connect(k); k.connect(AC.destination); o.start(t); o.stop(t + d); };
-const say = (who, t, loud) => { lines.push([who, t]); lines = lines.slice(-3); $('radio').innerHTML = lines.map(l => `<p><b>${esc(l[0])}:</b> ${esc(l[1])}</p>`).join(''); if (loud) { beep(880, .1); setTimeout(() => beep(1180, .14), 110); if (!mute && AC && window.speechSynthesis) { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(t); u.rate = 1.12; speechSynthesis.speak(u); } } };
+const say = (who, t, loud) => { lines.push([who, t]); lines = lines.slice(-3); $('radio').innerHTML = lines.map(l => `<p><b>${esc(l[0])}:</b> ${esc(l[1])}</p>`).join(''); if (loud) { beep(880, .1); setTimeout(() => beep(1180, .14), 110); if (!mute && AC && window.speechSynthesis) { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(t); u.rate = 1.12; if (who === 'ECC') VOICE.dress(u); speechSynthesis.speak(u); } } };
 const mark = (ok, t, pts = 0, crit = 0) => marks.push({ ok, t, pts, crit });
 
 /* what happens */

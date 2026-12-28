@@ -25,7 +25,7 @@ const hiss = (d = .16) => { if (!AC || mute) return; const n = AC.sampleRate * d
 /* the walkie talkie chirp when the guard keys up (Joey's sound); a plain beep if the file did not load */
 let chirpy = null; const loadChirp = () => { if (!AC || chirpy) return; chirpy = fetch('chirp.wav').then(r => r.ok ? r.arrayBuffer() : Promise.reject()).then(b => AC.decodeAudioData(b)).then(b => chirpy = b).catch(() => chirpy = null); };
 const chirp = () => { if (!AC || mute) return; if (!(chirpy instanceof AudioBuffer)) return tone(1250, .09); const s = AC.createBufferSource(); s.buffer = chirpy; s.connect(AC.destination); s.start(); };
-const voices = {}; const speakIt = (who, text) => { if (mute || !window.speechSynthesis) return; const u = new SpeechSynthesisUtterance(text); u.rate = 1.12; u.pitch = voices[who] ??= .8 + (who.length * 7 + who.charCodeAt(who.length - 1)) % 6 * .1; speechSynthesis.speak(u); };
+const voices = {}; const speakIt = (who, text) => { if (mute || !window.speechSynthesis) return; const u = new SpeechSynthesisUtterance(text); u.rate = 1.12; u.pitch = voices[who] ??= .8 + (who.length * 7 + who.charCodeAt(who.length - 1)) % 6 * .1; if (who === 'ECC') VOICE.dress(u); speechSynthesis.speak(u); };
 
 /* one call at a time */
 let mode = 'learn', at = -1, C = null, built = [], order = [], phase = 'menu', air = null, tries = null, results = [], lines = [], spoken = '', tx = null, hidden = false;
