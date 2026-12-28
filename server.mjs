@@ -27156,7 +27156,7 @@ function wtAttestCheck(db2, b, by, guard) {
   if (!String(a.pin ?? "")) throw new HttpErr(400, "Enter your PIN to sign.");
   let p;
   try { p = gpVerify(db2, as, a.pin); } catch (e) {
-    if (e && e.extra && e.extra.pinSetup) throw new HttpErr(409, "That's a temporary PIN. Set up your own PIN first: tap the logo to open your guard view.");
+    if (e && e.extra && e.extra.pinSetup) throw new HttpErr(409, "That's a temporary PIN. Set up your own PIN first in your guard view: the life ring at the top left opens it.");
     throw e;
   }
   return JSON.stringify({ v: WT_ATTEST_V, at: new Date().toISOString(), by: String(by ?? ""), as: String(p.lgNumber ?? as), name: String(p.name ?? ""), pinChecked: true, personal: true });
@@ -34006,7 +34006,7 @@ function createHostedServer(db2, opts) {
       if (!a) throw new HttpErr(403, "That admin identifier is not right.");
       if (!gpPersonByLg(db2, identifier)) throw new HttpErr(403, `${a.identifier} isn't linked to anyone in Personnel, so it has no PIN. Ask another admin to approve this.`);
       try { gpVerify(db2, identifier, b2.pin); } catch (e) {
-        if (e?.extra?.pinSetup) throw new HttpErr(409, "That's a temporary PIN. Set up your own PIN first: tap the logo to open your guard view.");
+        if (e?.extra?.pinSetup) throw new HttpErr(409, "That's a temporary PIN. Set up your own PIN first in your guard view: the life ring at the top left opens it.");
         throw e;
       }
       return json(res, 200, { ok: true, identifier: a.identifier });
