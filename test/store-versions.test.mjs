@@ -79,3 +79,23 @@ test("a version that is not a number is refused clearly", async () => {
     assert.equal(r.status, 400, `ifSeq ${JSON.stringify(bad)}`);
   }
 });
+
+test("every save says which version it was laid on, so the page can tell that someone else saved in between", async () => {
+  const person = String(hub.people[3].id);
+  const mine = await seqOf("personnel", person);
+  // Nobody in between: laid on exactly the version this page knows.
+  const first = await hub.admin(`/store/personnel/${person}`, "PATCH", { data: { name: "One" } });
+  assert.equal(first.body.was, mine);
+  // Another admin saves, then this page saves one field without having seen that change.
+  const theirs = await hub.admin(`/store/personnel/${person}`, "PATCH", { data: { certs: ["BASIC", "EMT"] } });
+  const after = await hub.admin(`/store/personnel/${person}`, "PATCH", { data: { name: "Two" } });
+  assert.equal(after.body.was, theirs.body.seq);
+  assert.ok(after.body.was > first.body.seq, "newer than what this page had seen");
+  // A whole-record save and a removal answer the same way, and a record nobody has made yet was version 0.
+  const whole = await hub.admin(`/store/personnel/${person}`, "PUT", { data: (await hub.admin(`/store/personnel/${person}`)).body.data });
+  assert.equal(whole.body.was, after.body.seq);
+  const made = await hub.admin("/store/presets/7002", "PUT", { data: { id: 7002, name: "New" } });
+  assert.equal(made.body.was, 0);
+  const gone = await hub.admin("/store/presets/7002", "DELETE");
+  assert.equal(gone.body.was, made.body.seq);
+});

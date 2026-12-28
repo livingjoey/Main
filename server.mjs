@@ -25563,6 +25563,9 @@ function writeDoc(db2, col, id, data) {
   );
   return seq;
 }
+// The version a record has right now (0 = never saved). Every save answers with the version it was laid on ("was"), so
+// the page can tell that someone else saved in between.
+var docSeq = (db2, col, id) => get(db2, "SELECT seq FROM app_docs WHERE collection = ? AND id = ?", col, id)?.seq ?? 0;
 // A save can say which version of a record it was worked out from: { data, ifSeq } (DELETE: ?ifSeq=). When someone
 // else has saved a newer version since, the save is refused with 409 and the answer carries the record as it is now,
 // so one admin's change can no longer silently wipe out another's. Saves that send no ifSeq work as before.
@@ -33447,8 +33450,10 @@ function createHostedServer(db2, opts) {
       const d = readDoc(db2, col, id);
       return json(res, 200, { exists: !!d, data: publicView(col, d) });
     }
+    let was = 0;
     const seq = tx(db2, () => {
       const existing = readDoc(db2, col, id);
+      was = docSeq(db2, col, id);
       if (method === "DELETE") {
         if (col === "admins" && id === me.id) throw new HttpErr(409, "You cannot delete your own account.");
         staleCheck(db2, col, id, url.searchParams.get("ifSeq"));
@@ -33457,7 +33462,7 @@ function createHostedServer(db2, opts) {
       if (method !== "PUT" && method !== "PATCH") throw new HttpErr(405, "Method not allowed.");
       return null;
     });
-    if (seq !== null) return json(res, 200, { seq });
+    if (seq !== null) return json(res, 200, { seq, was });
     const b = await body(req);
     const data = b.data;
     if (!data || typeof data !== "object" || Array.isArray(data)) throw new HttpErr(400, "Send { data: { \u2026 } }.");
@@ -33465,6 +33470,7 @@ function createHostedServer(db2, opts) {
       const existing = readDoc(db2, col, id);
       if (method === "PATCH" && !existing) throw new HttpErr(404, "That record does not exist.");
       staleCheck(db2, col, id, b.ifSeq);
+      was = docSeq(db2, col, id);
       let next = method === "PATCH" ? merge(existing, data) : data;
       if (col === "admins") {
         if (!existing && liveAdmins(db2).length >= MAX_ADMINS2) throw new HttpErr(409, `The scheduler allows at most ${MAX_ADMINS2} admin accounts.`);
@@ -33477,7 +33483,7 @@ function createHostedServer(db2, opts) {
     });
     // Your own new password: this device gets a fresh sign-in so the page can log the change, then the page signs out.
     const ownPw = col === "admins" && id === me.id && pwMark(readDoc(db2, col, id)) !== pwMark(me);
-    return json(res, 200, { seq: out }, ownPw ? { "set-cookie": startSession(id) } : {});
+    return json(res, 200, { seq: out, was }, ownPw ? { "set-cookie": startSession(id) } : {});
   }
   return createServer2((req, res) => {
     handle(req, res).catch((err) => {
