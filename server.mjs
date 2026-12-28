@@ -25534,6 +25534,19 @@ function writeDoc(db2, col, id, data) {
   );
   return seq;
 }
+// A save can say which version of a record it was worked out from: { data, ifSeq } (DELETE: ?ifSeq=). When someone
+// else has saved a newer version since, the save is refused with 409 and the answer carries the record as it is now,
+// so one admin's change can no longer silently wipe out another's. Saves that send no ifSeq work as before.
+function staleCheck(db2, col, id, ifSeq) {
+  if (ifSeq === void 0 || ifSeq === null) return;
+  const n = Number(ifSeq);
+  if (typeof ifSeq === "boolean" || ifSeq === "" || !Number.isFinite(n) || n < 0) throw new HttpErr(400, "Bad ifSeq.");
+  const row = get(db2, "SELECT data, seq FROM app_docs WHERE collection = ? AND id = ?", col, id);
+  if (!row || row.seq <= n) return;
+  const e = new HttpErr(409, "Someone else changed this a moment ago, so your change was not saved. The latest is on screen now.");
+  e.extra = { stale: true, seq: row.seq, data: row.data ? publicView(col, JSON.parse(row.data)) : null };
+  throw e;
+}
 var liveAdmins = (db2) => all(db2, "SELECT id, data FROM app_docs WHERE collection = 'admins' AND data IS NOT NULL").map((r) => ({ ...JSON.parse(r.data), id: r.id }));
 function publicView(col, data) {
   if (!data || col !== "admins") return data;
@@ -33167,15 +33180,15 @@ function createHostedServer(db2, opts) {
     if (path.startsWith("/store/push/")) return pushAdmin(res, path, url, db2, me, method, req);
     if (path === "/store/archive" || path.startsWith("/store/archive/")) return arRoute(res, path, url, db2, me, method);
     if (path === "/store/snapshot" && method === "GET") {
-      const rows = all(db2, "SELECT collection, id, data FROM app_docs WHERE data IS NOT NULL");
+      const rows = all(db2, "SELECT collection, id, data, seq FROM app_docs WHERE data IS NOT NULL");
       const seq2 = get(db2, "SELECT COALESCE(MAX(seq), 0) AS s FROM app_docs").s;
-      return json(res, 200, { seq: seq2, docs: rows.map((r) => ({ collection: r.collection, id: r.id, data: publicView(r.collection, JSON.parse(r.data)) })) });
+      return json(res, 200, { seq: seq2, docs: rows.map((r) => ({ collection: r.collection, id: r.id, seq: r.seq, data: publicView(r.collection, JSON.parse(r.data)) })) });
     }
     if (path === "/store/changes" && method === "GET") {
       const since = Number(url.searchParams.get("since") ?? 0) || 0;
       const rows = all(db2, "SELECT collection, id, data, seq FROM app_docs WHERE seq > ? ORDER BY seq", since);
       const seq2 = rows.length ? rows[rows.length - 1].seq : since;
-      return json(res, 200, { seq: seq2, docs: rows.map((r) => ({ collection: r.collection, id: r.id, data: r.data ? publicView(r.collection, JSON.parse(r.data)) : null })) });
+      return json(res, 200, { seq: seq2, docs: rows.map((r) => ({ collection: r.collection, id: r.id, seq: r.seq, data: r.data ? publicView(r.collection, JSON.parse(r.data)) : null })) });
     }
     if (path === "/store/backup" && method === "GET") {
       const rows = all(db2, "SELECT collection, id, data FROM app_docs WHERE data IS NOT NULL ORDER BY collection, id");
@@ -33281,6 +33294,7 @@ function createHostedServer(db2, opts) {
       const existing = readDoc(db2, col, id);
       if (method === "DELETE") {
         if (col === "admins" && id === me.id) throw new HttpErr(409, "You cannot delete your own account.");
+        staleCheck(db2, col, id, url.searchParams.get("ifSeq"));
         return existing ? writeDoc(db2, col, id, null) : nextSeq(db2) - 1;
       }
       if (method !== "PUT" && method !== "PATCH") throw new HttpErr(405, "Method not allowed.");
@@ -33293,6 +33307,7 @@ function createHostedServer(db2, opts) {
     const out = tx(db2, () => {
       const existing = readDoc(db2, col, id);
       if (method === "PATCH" && !existing) throw new HttpErr(404, "That record does not exist.");
+      staleCheck(db2, col, id, b.ifSeq);
       let next = method === "PATCH" ? merge(existing, data) : data;
       if (col === "admins") {
         if (!existing && liveAdmins(db2).length >= MAX_ADMINS2) throw new HttpErr(409, `The scheduler allows at most ${MAX_ADMINS2} admin accounts.`);
