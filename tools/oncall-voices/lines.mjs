@@ -5,6 +5,8 @@ import { readFileSync } from "node:fs";
 const read = (f) => readFileSync(new URL(`../../oncall/${f}`, import.meta.url), "utf8");
 export const roleOf = (who) => who === "ECC" ? "e" : who === "Partner" ? "p" : /^(Medic|EMS|PD)$/.test(who) ? "m" : /^(Stand|Squad|UTV|Ski) \d/.test(who) ? "g" + parseInt(who.match(/\d+/)[0]) % 3 : who === "Rescue Boat" ? "g0" : "x";
 const N = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], beach = (n) => n === 1 ? "Manatee Beach" : n < 5 ? "Cortez Beach" : "Coquina Beach";
+// The same rule as VOICE.aloud in oncall/voice.js: a unit that answers says only "Squad 4 copies."
+const aloud = (who, t) => who !== "ECC" && who !== "Stand 9" && t.match(/^((?:[A-Z]\w* ){0,2}\d+ copies|Rescue Boat copies)[.,]/)?.[1].concat(".") || t;
 const STR = String.raw`'((?:\\.|[^'\\])*)'|"((?:\\.|[^"\\])*)"`, strings = (s) => [...s.matchAll(new RegExp(STR, "g"))].map((m) => (m[1] ?? m[2]).replace(/\\(.)/g, "$1"));
 
 export function lines() {
@@ -15,8 +17,9 @@ export function lines() {
   for (const [, f, a, b] of calls.matchAll(new RegExp(String.raw`\b(tone|copy|ack|update|arrive|aboard): (?:${STR})`, "g"))) {
     const t = (a ?? b).replace(/\\(.)/g, "$1");
     if (f === "arrive" || f === "aboard") { const [who, ...rest] = t.split(": "); add("game", roleOf(who), rest.join(": ")); continue; }
-    const role = f === "copy" ? "p" : "e"; if (!t.includes("{P}")) { add("game", role, t); continue; }
-    const [head, tail] = t.split("{P}"), mark = tail[0]; add("game", role, places.map((p) => head + p + mark), tail.slice(1).trim());
+    if (f === "copy") { add("game", "p", aloud("Partner", t)); continue; }
+    if (!t.includes("{P}")) { add("game", "e", t); continue; }
+    const [head, tail] = t.split("{P}"), mark = tail[0]; add("game", "e", places.map((p) => head + p + mark), tail.slice(1).trim());
   }
   const units = [...calls.match(/const UNITS = \{[^]*?\};/)[0].matchAll(/short: '([^']+)'/g)].map((m) => m[1]);
   for (const u of ["Squad 4", "UTV 4", "Ski 4"]) add("game", "e", `${u}, copy.`, `${u}, do you need EMS?`);
@@ -37,7 +40,7 @@ export function lines() {
     N.flatMap((n) => [`by Stand ${n}.`, `second caller at Stand ${n}, the patient is much worse.`, `the dog by Stand ${n} bit a patron. EMS is on the way.`, `callers report a fight by Stand ${n}.`]));
   // Radio training: the nine built-in drills
   const DRILLS = new Function(`${read("drills.js").replace(/^const DRILLS/m, "var DRILLS")}\nreturn DRILLS;`)();
-  for (const d of DRILLS.FIRST) { if (d.line) add("comms", roleOf(d.who), d.line); for (const r of d.reply) add("comms", roleOf(r.who), r.t); }
+  for (const d of DRILLS.FIRST) { if (d.line) add("comms", roleOf(d.who), aloud(d.who, d.line)); for (const r of d.reply) add("comms", roleOf(r.who), aloud(r.who, r.t)); }
   for (const n of N) if (n !== 9) add("comms", "g0", `${n} from 9,`); add("comms", "g0", "say again. I did not get all of that.");
   return out;
 }

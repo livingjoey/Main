@@ -30,6 +30,8 @@ const VOICE = (() => {
   const roleOf = who => who === 'ECC' ? 'e' : who === 'Partner' ? 'p' : /^(Medic|EMS|PD)$/.test(who) ? 'm' : /^(Stand|Squad|UTV|Ski) \d/.test(who) ? 'g' + parseInt(who.match(/\d+/)[0]) % 3 : who === 'Rescue Boat' ? 'g0' : 'x';
   // The recordings that make up a line, the longest pieces first ("9 from 6," + "do you copy?"), or null when some of it was never recorded.
   const pieces = (who, text) => { const said = LINES?.[roleOf(who)], w = text.trim().split(/\s+/), out = []; if (!said) return null; for (let i = 0; i < w.length;) { let j = w.length; while (j > i && !Object.hasOwn(said, w.slice(i, j).join(' '))) j--; if (j === i) return null; const t = w.slice(i, j).join(' '); out.push([t, ...said[t]]); i = j; } return out; };
+  // A guard or unit answering says only "Squad 4 copies"; the rest of the line is there to read (Joey, Dec 28). ECC and Stand 9 give orders, so they are heard in full.
+  const aloud = (who, text) => who !== 'ECC' && who !== 'Stand 9' && text.match(/^((?:[A-Z]\w* ){0,2}\d+ copies|Rescue Boat copies)[.,]/)?.[1].concat('.') || text;
   let bin = null, ctx = null, plain = false, job = 0, busy = false, playing = []; const ready = new Map();
   const load = () => bin ??= fetch(`voice-${PACK}.bin`).then(r => r.ok ? r.arrayBuffer() : Promise.reject()).catch(() => { bin = null; throw 0; });
   if (LINES) load().catch(() => {});
@@ -38,11 +40,11 @@ const VOICE = (() => {
   const clip = async ([t, at, n]) => { if (ready.has(at)) return ready.get(at); const b = await ctx.decodeAudioData((await load()).slice(at, at + n)), d = b.getChannelData(0); let a = 0, z = d.length - 1; while (a < z && Math.abs(d[a]) < .012) a++; while (z > a && Math.abs(d[z]) < .012) z--; // mp3 adds silence at both ends
     const c = { b, from: Math.max(0, a / b.sampleRate - .02), to: Math.min(b.duration, z / b.sampleRate + .05), gap: /[.?!]$/.test(t) ? .16 : /[,:]$/.test(t) ? .07 : 0 }; ready.set(at, c); return c; };
   const stop = () => { job++; busy = false; for (const s of playing) try { s.stop(); } catch {} playing = []; try { synth()?.cancel(); } catch {} };
-  const speak = async (who, text) => { stop(); const me = job, p = who === 'ECC' && pick !== 'auto' || plain ? null : pieces(who, text); if (!p) return read(who, text); wake(); if (!ctx) return read(who, text); busy = true;
+  const speak = async (who, text) => { text = aloud(who, text); stop(); const me = job, p = who === 'ECC' && pick !== 'auto' || plain ? null : pieces(who, text); if (!p) return read(who, text); wake(); if (!ctx) return read(who, text); busy = true;
     try { const c = await Promise.race([Promise.all(p.map(clip)), new Promise((_, no) => setTimeout(no, 4000))]); if (me !== job) return; let t = ctx.currentTime + .03; playing = c.map(c => { const s = ctx.createBufferSource(); s.buffer = c.b; s.connect(ctx.destination); s.start(t, c.from, c.to - c.from); t += c.to - c.from + c.gap; return s; }); playing.at(-1).onended = () => { if (me === job) busy = false; }; }
     catch { if (me === job) { busy = false; read(who, text); } } };
   // One call, one set of voices: if any of its radio lines was never recorded, the whole call is read by the device.
-  const cast = said => plain = said.some(([who, t]) => t && !pieces(who, t));
+  const cast = said => plain = said.some(([who, t]) => t && !pieces(who, aloud(who, t)));
 
   /* the row on the start screen: a list and a button to hear it. Phones load their voices late, so the list fills in when they come. */
   const options = () => { const seen = new Set(); return [['auto', LINES ? 'Lifelike, female' : 'Female, best on this device'], ...known(WOMEN).map(v => [v.voiceURI, label(v)]).filter(([, l]) => !seen.has(l) && seen.add(l)), ...synth() ? [['device', 'This device\u2019s own voice']] : []]; };
@@ -52,5 +54,5 @@ const VOICE = (() => {
   const hear = () => { plain = false; speak('ECC', 'Beach Patrol from ECC, stand by for a call.'); };
   const wire = () => { const s = document.getElementById('vpick'); if (!s) return; fill(); s.onchange = () => { set(s.value); hear(); }; document.getElementById('vhear').onclick = hear; };
   synth()?.addEventListener?.('voiceschanged', fill);
-  return { speak, stop, cast, pieces, device, options, set, row, wire, get busy() { return busy || !!synth()?.speaking; }, get playing() { return busy; } };
+  return { speak, stop, cast, aloud, pieces, device, options, set, row, wire, get busy() { return busy || !!synth()?.speaking; }, get playing() { return busy; } };
 })();

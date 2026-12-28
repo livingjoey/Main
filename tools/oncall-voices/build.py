@@ -1,15 +1,18 @@
 """Records the On Call voices: lines.mjs -> oncall/voice-<pack>.bin (the clips, one after the other) and oncall/voice-lines.js (where each one is).
 
-  python3 -m venv v && v/bin/pip install kokoro-onnx soundfile     (needs ffmpeg too)
+  python3.12 -m venv v && v/bin/pip install "misaki[en]" kokoro-onnx soundfile pyworld "setuptools<80"     (needs ffmpeg too)
+  v/bin/pip install https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl
+  v/bin/pip uninstall spacy-curated-transformers     (not used, and it stops misaki from loading beside a new torch)
   download kokoro-v1.0.onnx and voices-v1.0.bin from github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.0 into WORK
   v/bin/python build.py WORK           only lines that are not in WORK/clips yet are recorded
 
 The voices are Kokoro 82M (Apache 2.0), made by computer: nobody's real voice."""
-import hashlib, json, os, re, subprocess, sys
+import hashlib, json, os, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
-import numpy as np, soundfile as sf
+import numpy as np, pyworld, soundfile as sf
 import onnxruntime as ort
 from kokoro_onnx import Kokoro
+from misaki import en, espeak
 
 here, work = os.path.dirname(os.path.abspath(__file__)), os.path.abspath(sys.argv[1])
 part, parts = (int(x) for x in sys.argv[2].split('/')) if len(sys.argv) > 2 else (0, 0)  # "0/2" records half of the lines and stops
@@ -17,11 +20,17 @@ clips, game = os.path.join(work, 'clips'), os.path.join(here, '..', '..', 'oncal
 os.makedirs(clips, exist_ok=True)
 VOICE = {'e': ('af_heart', 1.04), 'p': ('am_michael', 1.04), 'm': ('am_fenrir', 1.04), 'g0': ('am_fenrir', 1.06), 'g1': ('am_puck', 1.06), 'g2': ('am_michael', 1.06)}
 PATIENT = {'It feels like someone is sitting on my chest.': 'af_bella', 'My foot is on fire, and my throat feels tight.': 'af_sarah'}  # the women; the kayaker is a man
-SPELL = [(r'[ˈˌ]ɛmz', 'ˌiːˌɛmˈɛs'), (r'[ˈˌ]ʌɾiːv[ˈˌ]iː', 'jˌuːtˌiːvˈiː'), (r'[ˈˌ]ɛk(?![\w])', 'ˌiːsˌiːsˈiː')]  # EMS, UTV and ECC are said letter by letter
+ROBOT = .4  # ECC, halfway between a person and a machine (Joey, Dec 28): how much of the ups and downs of the voice is kept. 1 is the plain recording, 0 one flat note.
+
+def robot(a, sr, keep):
+    x = a.astype(np.float64); f0, t = pyworld.harvest(x, sr, f0_floor=90, f0_ceil=400); on = f0 > 0
+    if not on.any(): return a
+    mid = np.median(f0[on]); flat = np.where(on, mid * (np.maximum(f0, 1) / mid) ** keep, 0)
+    return pyworld.synthesize(flat, pyworld.cheaptrick(x, f0, t, sr), pyworld.d4c(x, f0, t, sr), sr).astype(np.float32)
 
 def who(role, text): return VOICE.get(role) or (PATIENT.get(text, 'am_puck'), 1.0)
 def path(role, text):
-    return os.path.join(clips, hashlib.sha256(json.dumps([who(role, text), text]).encode()).hexdigest()[:20] + '.wav')
+    return os.path.join(clips, hashlib.sha256(json.dumps([who(role, text), ROBOT if role == 'e' else 1, 'misaki', text]).encode()).hexdigest()[:20] + '.wav')
 
 lines = json.loads(subprocess.check_output(['node', os.path.join(here, 'lines.mjs')]))
 todo = sorted({(path(r, t), r, t) for l in lines.values() for r, t in l if not os.path.exists(path(r, t))})
@@ -29,10 +38,12 @@ if parts: todo = todo[part::parts]
 if todo:
     o = ort.SessionOptions(); o.intra_op_num_threads = max(1, (os.cpu_count() or 2) // (parts or 1))
     k = Kokoro.from_session(ort.InferenceSession(os.path.join(work, 'kokoro-v1.0.onnx'), o, providers=['CPUExecutionProvider']), os.path.join(work, 'voices-v1.0.bin'))
+    # Kokoro learned its words from misaki. Plain espeak spelling made it say "copies" and "check" oddly.
+    g2p = en.G2P(trf=False, british=False, fallback=espeak.EspeakFallback(british=False))
     for i, (f, r, t) in enumerate(todo):
-        ph = k.tokenizer.phonemize(t.replace('911', 'nine one one'), 'en-us')
-        for a, b in SPELL: ph = re.sub(a, b, ph)
+        ph = g2p(t.replace('911', 'nine one one'))[0].replace('ˈOpə', 'ˌOpˌiˈA')  # OPA is said letter by letter
         v, speed = who(r, t); a, sr = k.create(ph, voice=v, speed=speed, is_phonemes=True)
+        if r == 'e': a = robot(a, sr, ROBOT)
         on = np.flatnonzero(np.abs(a) > .012); a = a[max(0, on[0] - int(.03 * sr)):on[-1] + int(.07 * sr)]  # no dead air around it
         loud = np.sqrt(np.mean(a[np.abs(a) > .02] ** 2)); a = a * min(.13 / loud, .95 / np.abs(a).max())  # every clip as loud as the next
         n = int(.01 * sr); a[:n] *= np.linspace(0, 1, n); a[-n:] *= np.linspace(1, 0, n)

@@ -68,14 +68,15 @@ $('mute').onclick = () => { mute = !mute; audio(); if (master) master.gain.value
 const until = f => new Promise(r => waits.push({ f, r, run })), wait = s => { const t = T + s; return until(() => T >= t); }, rest = s => { const t = RT + s; return until(() => RT >= t); };
 
 /* radio */
-let line = null;
-function say(who, text, voice = true) { return new Promise(r => { line?.r(); line = { who, text, at: RT, r, run }; if (who === 'ECC') lastRadio = text; $('rad').hidden = false; $('rwho').textContent = who; $('rtx').textContent = ''; $('rad').className = who === 'ECC' ? 'ecc' : who === 'You' ? 'me' : ''; if (who === 'ECC') { beep(980, .09); setTimeout(() => beep(1240, .12), 90); } if (voice && who !== 'You') speak(text, who); }); }
-$('rad').onclick = () => { if (line) { line.at = -99; VOICE.stop(); } };
-const radioStep = () => { if (!line) return; const n = (RT - line.at) * 48 | 0; $('rtx').textContent = line.text.slice(0, n); if (n > line.text.length + 40) { const r = line.r; line = null; r(); } };
+let line = null, kept = null; // kept: dispatch stays on the screen until it is tapped (Joey, Dec 28). `first` is the call itself, shown above whatever is said after it
+const keep = k => { kept = k; const f = k?.first; $('rpin').hidden = !f || f.text === line?.text; $('rpin').textContent = f ? f.text : ''; $('rtap').hidden = !k; };
+function say(who, text, voice = true) { return new Promise(r => { line?.r(); keep(null); line = { who, text, at: RT, r, run, hold: voice && VOICE.aloud(who, text) !== text ? text.length * 1.6 : 40 }; /* what is not said out loud stays up long enough to read */ if (who === 'ECC') lastRadio = text; $('rad').hidden = false; $('rwho').textContent = who; $('rtx').textContent = ''; $('rad').className = who === 'ECC' ? 'ecc' : who === 'You' ? 'me' : ''; if (who === 'ECC') { beep(980, .09); setTimeout(() => beep(1240, .12), 90); } if (voice && who !== 'You') speak(text, who); }); }
+$('rad').onclick = () => { if (kept) { keep(null); $('rad').hidden = true; } if (line) { line.at = -99; VOICE.stop(); } };
+const radioStep = () => { if (!line) return; const n = (RT - line.at) * 48 | 0; $('rtx').textContent = line.text.slice(0, n); if (n > line.text.length + line.hold) { const r = line.r; line = null; r(); } };
 let hideAt = 0;
 // Radio traffic you only listen to (Joey, Dec 25: the guard drives while hearing the radio): one line after the other, each waiting for its voice to finish. Arriving cuts it short.
 let air = Promise.resolve();
-const hear = (who, text) => { const s = S, r = run; air = air.then(async () => { if (run !== r || s.quiet) return; const t = RT; await say(who, text); await until(() => mute || !VOICE.busy || RT > t + 2 + text.length / 11); await rest(.35); }); };
+const hear = (who, text) => { const s = S, r = run; air = air.then(async () => { if (run !== r || s.quiet) return; const t = RT, was = kept?.run === r ? kept : null, said = say(who, text); keep({ run: r, first: was ? was.first : { text } }); await said; await until(() => mute || !VOICE.busy || RT > t + 2 + text.length / 11); await rest(.35); }); };
 const quiet = () => { if (S) S.quiet = true; if (line) { const r = line.r; line = null; r(); } $('rad').hidden = true; VOICE.stop(); };
 
 /* bottom sheet */
@@ -701,7 +702,7 @@ function wake(dt, o = { x: P.x, z: P.z, h: P.h, v: P.v, back: 4.6, size: 1 }) { 
 function step(dt) {
   if (mode === 'fail') { failT += dt; dt *= failT < 3 ? .2 : 0; }
   const real = dt, slow = study && choosing() ? SLOMO : 1; ts = calm || Math.abs(ts - slow) < .003 ? slow : ease(ts, slow, slow < ts ? 6 : 9, real); dt *= ts; RT += real; T += dt; slowUi(); // the game clock slows while a choice is up; captions, hints and the camera keep real time
-  W.water.uniforms.t.value = calm ? 0 : T; radioStep(); if (toastT && RT > toastT) { $('toast').className = ''; toastT = 0; } if (!line && !$('rad').hidden && RT > hideAt) $('rad').hidden = true; if (line) hideAt = RT + .6;
+  W.water.uniforms.t.value = calm ? 0 : T; radioStep(); if (toastT && RT > toastT) { $('toast').className = ''; toastT = 0; } if (!line && !$('rad').hidden && RT > hideAt && !(kept?.run === run && S?.phase === 'drive')) $('rad').hidden = true; if (line) hideAt = RT + .6;
   legs(); on4(); { const on = String(blowing()); if ($('horn').getAttribute('aria-pressed') !== on) $('horn').setAttribute('aria-pressed', on); } const live = !paused && $('map').hidden; if (live) { if (mode === 'drive') drive(dt); else if (mode === 'menu') P.v = 0; else if (mode === 'fail') { P.v *= Math.exp(-4 * dt); if (P.boat) P.x += P.vx * dt * .3, P.z += P.vz * dt * .3; } traffic(dt); walkers(dt); units(dt); if (mode === 'drive') rules(dt); }
   surf(live ? dt : 0);
   if (mode === 'walk') onFoot(dt);
