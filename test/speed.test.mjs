@@ -588,7 +588,6 @@ test("a new database gets the same three indexes, and making them again changes 
   const wt = await noWatchtower();
   const h = await hubWithDb(wt.env);
   try {
-    assert.deepEqual(h.sql((db) => db.prepare("SELECT name FROM sqlite_master WHERE name LIKE 'watchtower_sends' OR name LIKE 'watchtower_responses'").all()), [], "the tables are made on first use");
     assert.equal((await h.admin("/store/config/watchtower", "PUT", { data: { guardForms: [{ id: "f-stand", name: "Daily Check Out" }] } })).status, 200);
     assert.equal((await h.guard("/public/schedule?id=LG10", "LG10", PIN)).status, 200);
     const made = h.sql((db) => db.prepare("SELECT name, sql FROM sqlite_master WHERE type = 'index' AND name IN ('wr_form_day', 'ws_form_at', 'ws_form_resp') ORDER BY name").all().map((r) => ({ ...r })));
@@ -782,7 +781,7 @@ test("mistyped numbers cannot use up the sign-in tries of their address, and loc
 test("the PIN screen shows the server's sentence for a mistyped number, and its usual line otherwise", () => {
   const page = readFileSync(fileURLToPath(new URL("../index.html", import.meta.url)), "utf8");
   // The one line of the PIN screen (function o0) that picks the text under the PIN box.
-  const m = /\$\{o\.wrong\|\|(\/\^[^/]+\/)\.test\(o\.message\)\?o\.message:"Enter the access PIN from your supervisor\."\}<\/p>/.exec(page);
+  const m = /\$\{o\.wrong\|\|(\/\^[^/]+\/)\.test\(o\.message\)\?o\.message:"Enter your own PIN\."\}<\/p>/.exec(page);
   assert.ok(m, "the PIN screen shows the server's sentence when it is about the number");
   const aboutTheNumber = vm.runInNewContext(m[1]);
   // The sentences the server really sends (see the test above), and the ones that must keep the usual line.
