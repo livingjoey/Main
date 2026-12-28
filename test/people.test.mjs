@@ -343,7 +343,7 @@ test("time off: the override form remembers who was picked, and its button says 
 
 // The days-off card's own buttons (function hk of the page), pressed on rows that are drawn once and not drawn again:
 // that is what an admin on a slow connection has in front of them.
-const rowsSrc = `${cut("var un=e=>e.daysOffCycle", "var $c=(e,t,r)=>P.weeks")}\n${cut("function hk(e,t){let r=un(t),", "function bpcalInit(root){")}`;
+const rowsSrc = `${cut("var un=e=>e.daysOffCycle", "var $c=(e,t,r)=>")}\n${cut("function hk(e,t){let r=un(t),", "function bpcalInit(root){")}`;
 assert.ok(rowsSrc.length > 1500, "the days-off card's code is in the page");
 async function weeksCard(id, slowMs) {
   const page = await pageFor({ slowMs }), key = `personnel/${id}`, said = [], btn = {};
@@ -356,7 +356,8 @@ async function weeksCard(id, slowMs) {
   };
   Object.assign(page.box, {
     P: { personnel: { get: () => page.cache.get(key) } }, X: (t, k = "ok") => said.push(`${k}: ${t}`), Y: (sel) => sets[sel] ?? [], D: () => null,
-    ne: () => {}, Q: () => "B1", ll: () => hub.today, Et: () => hub.today, lt: ["sat", "sun", "mon", "tue", "wed", "thu", "fri"], bc: () => 0, setTimeout, Ec: null
+    ne: () => {}, Q: () => "B1", ll: () => hub.today, Et: () => hub.today, lt: ["sat", "sun", "mon", "tue", "wed", "thu", "fri"], bc: () => 0, setTimeout, Ec: null,
+    tofsPattern: (pid, save) => save() // the message about posts that stay (test/off5.test.mjs)
   });
   vm.runInContext(rowsSrc, page.box);
   page.box.hk({}, page.cache.get(key));

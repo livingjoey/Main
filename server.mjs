@@ -1,5 +1,7 @@
-import './oncall/drills.js'; // globalThis.DRILLS, shared with the radio training and its editor
-import './oncall/acls-book.js'; // globalThis.ACLS, shared with the ACLS training: how it reads the protocol book, and the rules for a mega code
+// Two files of the On Call training the server uses too: globalThis.DRILLS, shared with the radio training and its editor, and
+// globalThis.ACLS, shared with the ACLS training: how it reads the protocol book, and the rules for a mega code. A slip in one of
+// them switches off that training (see ocDown), never the hub.
+for (const f of ["drills.js", "acls-book.js"]) try { await import(`./oncall/${f}`); } catch (e) { console.error(`[on call] oncall/${f} could not be loaded, its training is off:`, e); }
 import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);
 var __create = Object.create;
 var __defProp = Object.defineProperty;
@@ -22251,7 +22253,8 @@ function tx(db2, fn) {
     db2.exec(depth === 0 ? "COMMIT" : `RELEASE ${name}`);
     return result;
   } catch (err) {
-    db2.exec(depth === 0 ? "ROLLBACK" : `ROLLBACK TO ${name}; RELEASE ${name}`);
+    // A full disk ends the transaction by itself: then there is nothing to take back, and the first error is the one that counts.
+    try { db2.exec(depth === 0 ? "ROLLBACK" : `ROLLBACK TO ${name}; RELEASE ${name}`); } catch {}
     throw err;
   } finally {
     txDepth.set(db2, depth);
@@ -25280,7 +25283,7 @@ function buildWeekGrid(input) {
       }
       if ((c.band === "Boats" || c.band === "Jet Skis") && c.ids.every((a) => !isOpen2(a, date2))) return { kind: "closed" };
       const boats = c.ids.filter((a) => isOpen2(a, date2) && ((a.minGuards ?? a.slots.length) > 0 || a.slots.some((s) => bySlot.has(`${date2}|${s.id}`)))).map((a) => {
-        const et = a.kind === "extra" ? week?.eventTimes?.[`${a.id}|${date2}`] : null;
+        const et = a.kind === "extra" ? evTimeOf(week, a, date2) : null;
         return { name: `${a.short ?? a.displayName}${et?.whole ? " \xB7 Whole shift" : et ? ` \xB7 ${et.start.replace(":", "")}\u2013${et.end.replace(":", "")}` : ""}`, chips: shown(a, date2, a.kind === "boat") };
       });
       return { kind: "boats", boats };
@@ -25311,6 +25314,19 @@ function weekNav(weeks, today, week) {
   return { currentWeek, weekStart, prevWeek, nextWeek, isCurrent: weekStart === currentWeek };
 }
 var hhmm = (t) => t ? t.replace(":", "") : null;
+// The time an event runs on a day. A time set on the Schedule for that day counts; without one, the time typed for the event
+// in Settings > Assign. A published week keeps the Assign time it went out with: timeWas holds the earlier ones, each with the
+// moment it was replaced. A day that was over by then (05:00 UTC, about midnight at the beach) keeps the old time also when its week
+// is corrected later. A week published before the event had any time gets the first one that was typed.
+// The page follows the same rule (bpEvTime in index.html).
+function evTimeOf(w, a, date) {
+  const set = w?.eventTimes?.[`${a.id}|${date}`];
+  if (set || a.kind !== "extra") return set ?? null;
+  const was = (Array.isArray(a.timeWas) ? a.timeWas : []).find((x) => x.until > `${addDays(date, 1)}T05` || w?.status === "published" && x.until > (w.publishedAt ?? ""));
+  const { start, end } = was ?? { start: a.startTime, end: a.endTime };
+  const ok = (x) => /^\d{2}:\d{2}$/.test(x ?? "");
+  return ok(start) && ok(end) && start !== end ? { start, end } : null;
+}
 function personalWeek(input) {
   const id = normaliseId(input.id);
   const person = input.people.find((p) => p.active && p.lgNumber.toUpperCase() === id) ?? input.people.find((p) => p.active && normaliseId(p.lgNumber) === id);
@@ -25337,6 +25353,14 @@ function personalWeek(input) {
   const days = weekDates(weekStart).map((date2) => {
     const mine = w ? Object.values(w.entries).filter((e) => !!e && e.date === date2 && e.personnelId === person.id) : [];
     const placed = mine.map((e) => slotTo.get(e.slotId)).filter((x) => !!x);
+    // Called in from a day off (Stand changes), with or without a post: the hours that were logged are the whole day.
+    const mineLog = w ? Object.values(w.dailyChanges ?? {}).filter((c) => c && c.date === date2 && String(c.personnelId) === String(person.id)) : [];
+    const calledIn = mineLog.some((c) => c.kind === "sick" && c.whole !== false) ? [] : mineLog.filter((c) => c.kind === "extra" && c.called);
+    const calledDay = () => {
+      const at = (k) => calledIn.map((c) => c[k]).filter((x) => /^\d{2}:\d{2}$/.test(x ?? "")).sort();
+      const hours = Math.round(calledIn.reduce((s, c) => s + (Number(c.hours) || 0), 0) * 100) / 100;
+      return { start: hhmm(at("from")[0] ?? null), end: hhmm(at("to").at(-1) ?? null), hours, eventHours: 0 };
+    };
     if (placed.length) {
       const stands = placed.filter((x) => x.a.kind === "stand").sort((x, y) => lgCompare(x.a.code, y.a.code));
       const units = placed.filter((x) => x.a.kind !== "stand");
@@ -25351,7 +25375,7 @@ function personalWeek(input) {
         }).filter((v) => !!v).sort(lgCompare);
         return { where: x.a.kind === "stand" ? x.a.displayName : unitName(x), ids: [...new Set(ids)] };
       }).filter((g) => g.ids.length);
-      const evTime = (a) => w.eventTimes?.[`${a.id}|${date2}`] ?? null;
+      const evTime = (a) => evTimeOf(w, a, date2);
       const onShift = placed.some((x) => x.a.kind !== "extra");
       const events = units.filter((x) => x.a.kind === "extra");
       const t = shiftOn(person, date2);
@@ -25375,10 +25399,13 @@ function personalWeek(input) {
         end: main ? (t.custom ? null : hhmm(main.endTime)) ?? hhmm(t.end) : wholeEv ? hhmm(t.end) : firstEv ? hhmm(firstEv.end) : null,
         hours: h.hours,
         eventHours: h.extra,
+        ...calledIn.length ? calledDay() : {},
         ...extras(date2),
         partners
       };
     }
+    // Called in without a post ("No post, log the hours only"): a working day too.
+    if (calledIn.length) return { date: date2, weekday: weekdayName(date2), status: "work", stands: [], units: ["Called in"], ...calledDay(), ...extras(date2), partners: [] };
     const av = availability(ctx, date2);
     const reason = av.available ? "off" : av.reason === "vacation" || av.reason === "leave" || av.reason === "training" || av.reason === "other" ? av.reason : "off";
     return { date: date2, weekday: weekdayName(date2), status: reason, stands: [], units: [], start: null, end: null, hours: 0, eventHours: 0, ...extras(date2), partners: [] };
@@ -25585,15 +25612,167 @@ var docSeq = (db2, col, id) => get(db2, "SELECT seq FROM app_docs WHERE collecti
 // A save can say which version of a record it was worked out from: { data, ifSeq } (DELETE: ?ifSeq=). When someone
 // else has saved a newer version since, the save is refused with 409 and the answer carries the record as it is now,
 // so one admin's change can no longer silently wipe out another's. Saves that send no ifSeq work as before.
+/*bps-number-start*/
 // One ID number, one person. The page checks this too, but two admins who add a lifeguard at the same moment are both offered
 // the same next number. Only a new or changed number is looked at, so older records can always be saved. The page saves numbers
 // without a zero in front; an older LG07 beside LG7 stays possible (gpPersonByLg tells them apart).
-function oneNumber(db2, id, existing, next) {
-  const num = (p) => String(p?.lgNumber ?? "").trim().toUpperCase(), lg = num(next);
-  if (!lg || num(existing) === lg) return;
-  const other = all(db2, "SELECT data FROM app_docs WHERE collection = 'personnel' AND data IS NOT NULL AND id <> ?", id).map((r) => JSON.parse(r.data)).find((p) => num(p) === lg);
-  if (other) throw new HttpErr(409, `${lg} already belongs to ${other.name || "someone else"}. Pick another number.`);
+//
+// ---------- A number changes hands, the records stay with the person (Joey, 2026-12-28) ----------
+// Nearly everything a guard does is stored under their NUMBER (LG12), and some 40 places look a person up by it. So the
+// lookups stay as they are and the records move: numMove() writes one number over another in every place listed here, in the
+// same transaction as the Personnel save, so all of it happens or nothing.
+// A new table that keeps a guard's number belongs in this list (test/people5.test.mjs fails when a column called guard, lg, by
+// and the like is not in it). Settings kept per number are at the end of numMove(): no test finds a new one, add it there.
+var NUM_COLS = {
+  training_logs: ["guard"], training_skill_logs: ["guard", "instructor"], training_wt_sends: ["guard"], watchtower_training: ["lg"], medtrain_tries: ["instructor", "by"],
+  watchtower_sends: ["sent_by"], watchtower_responses: ["lg"], watchtower_disputes: ["lg"], log_streaks: ["guard"], log_streak_days: ["guard"],
+  push_subs: ["guard"], push_guard: ["guard"], push_deliv: ["guard"],
+  missing_events: ["by", "found_by", "closed_by", "photo_by"], missing_updates: ["by"], incident_notes: ["by"], incident_parts: ["by"], incident_edits: ["by"],
+  lost_items: ["by", "status_by"], lost_updates: ["by"], lt_checks: ["by"], time_off_requests: ["guard"], gear_issues: ["guard"]
+};
+// Numbers inside a longer text: [table, column, key columns, what the text looks like after the move].
+var numSwap = (list, from, to) => Array.isArray(list) ? [...new Set(list.map((g) => g === from ? to : g))] : list;
+var numKey = (o, from, to) => o && typeof o === "object" && Object.hasOwn(o, from) ? Object.fromEntries(Object.entries(o).map(([k, v]) => [k === from ? to : k, v])) : o;
+var NUM_TEXT = [
+  // The guards named on a Daily Check Out: "LG12,LG20".
+  ["watchtower_responses", "named", ["id"], (t, from, to) => numSwap(t.split(","), from, to).join(",")],
+  // Who signed a form.
+  ["watchtower_sends", "attest", ["key"], (t, from, to) => { const a = JSON.parse(t); for (const k of ["by", "as"]) if (String(a[k] ?? "").toUpperCase() === from) a[k] = to; return JSON.stringify(a); }],
+  // The guards added to an incident, unit by unit.
+  ["incident_notes", "info", ["id"], (t, from, to) => { const i = JSON.parse(t); if (i.who) i.who = Object.fromEntries(Object.entries(i.who).map(([n, g]) => [n, numSwap(g, from, to)])); return JSON.stringify(i); }],
+  // Guard tasks: who is on it, and how far each of them is.
+  ["pj_items", "data", ["id"], (t, from, to) => { const x = JSON.parse(t); return Array.isArray(x.gd) ? JSON.stringify({ ...x, gd: numSwap(x.gd, from, to), prog: numKey(x.prog, from, to) }) : t; }],
+  // Alert memory (d, t, L, M) and the picked look (gth): "d|LG12|2027-01-02", "gth|LG12".
+  ["push_state", "k", ["k"], (t, from, to) => { const p = t.split("|"); return ["d", "t", "L", "M", "gth"].includes(p[0]) && p[1] === from ? [p[0], to, ...p.slice(2)].join("|") : t; }],
+  // The posts the alert "Week edited" compares with ("2027-01-02|LG12|Stand 5"): a new number is not an edited schedule.
+  ["push_state", "v", ["k"], (t, from, to) => t.split(`|${from}|`).join(`|${to}|`)]
+];
+var numOf = (p) => String(p?.lgNumber ?? "").trim().toUpperCase();
+// Records whose person is no longer in Personnel: the number they lie under, and who that was.
+function numTable(db2) {
+  db2.exec("CREATE TABLE IF NOT EXISTS number_left (number TEXT PRIMARY KEY, person TEXT NOT NULL DEFAULT '', name TEXT NOT NULL DEFAULT '', at TEXT NOT NULL DEFAULT (datetime('now')))");
 }
+// Answers how many places were changed. With no `to` it only counts, and leaves out the alerts (nobody misses those).
+function numMove(db2, from, to) {
+  const have = new Set(all(db2, "SELECT name FROM sqlite_master WHERE type = 'table'").map((r) => r.name).filter((t) => to || !t.startsWith("push_")));
+  let n = 0;
+  for (const [t, cols] of Object.entries(NUM_COLS)) if (have.has(t)) for (const c of cols) {
+    n += to ? run(db2, `UPDATE OR REPLACE ${t} SET ${c} = ? WHERE UPPER(${c}) = ?`, to, from).changes : get(db2, `SELECT COUNT(*) AS n FROM ${t} WHERE UPPER(${c}) = ?`, from).n;
+  }
+  for (const [t, c, keys, swap] of NUM_TEXT) if (have.has(t)) for (const r of all(db2, `SELECT ${[...new Set([...keys, c])].join(", ")} FROM ${t} WHERE instr(${c}, ?) > 0`, from)) {
+    let next = r[c];
+    try { next = swap(r[c], from, to ?? "?"); } catch {}
+    if (next === r[c]) continue;
+    n++;
+    if (to) run(db2, `UPDATE OR REPLACE ${t} SET ${c} = ? WHERE ${keys.map((k) => `${k} = ?`).join(" AND ")}`, next, ...keys.map((k) => r[k]));
+  }
+  // Settings kept per number: which alerts a supervisor gets (Settings > Alerts), and a guard's own weekly training points.
+  for (const [doc, key, fits] of to ? [["push", "svg", /^B\d{1,4}$/], ["training", "guardRequired", /./]] : []) {
+    const d = readDoc(db2, "config", doc);
+    if (!d?.[key] || !Object.hasOwn(d[key], from)) continue;
+    const { [from]: mine, ...rest } = d[key];
+    writeDoc(db2, "config", doc, { ...d, [key]: fits.test(to) ? { ...rest, [to]: mine } : rest });
+    n++;
+  }
+  return n;
+}
+// The number as it is typed in Personnel, and the way the guard's sign-in tidies it (LG07 signs in as LG7). Not a number that
+// somebody else works under: in older lists an inactive person can still have the number of somebody active.
+var numBoth = (db2, id, n) => [...new Set([n, normaliseId(n)])].filter((x, i) => x && !gpPeople(db2).some((p) => p._id !== id && numOf(p) === x && (i || p.active !== false)));
+// Someone who is inactive, deleted or gone gets no more alerts: their phones, what the hub knows about them, their alert rules.
+function numPhonesOff(db2, n) {
+  db2.exec(PUSH_SCHEMA);
+  const push = readDoc(db2, "config", "push");
+  if (push?.svg && Object.hasOwn(push.svg, n)) { const { [n]: _, ...svg } = push.svg; writeDoc(db2, "config", "push", { ...push, svg }); }
+  return run(db2, "DELETE FROM push_subs WHERE UPPER(guard) = ?", n).changes + run(db2, "DELETE FROM push_guard WHERE UPPER(guard) = ?", n).changes;
+}
+// Once at every start: phones that signed up under a number no active person has now (people who left before this was built).
+function numPhonesSweep(db2) {
+  return tx(db2, () => {
+    db2.exec(PUSH_SCHEMA);
+    const on = new Set(gpPeople(db2).filter((p) => p.active !== false).flatMap((p) => [numOf(p), normaliseId(numOf(p))]));
+    if (!on.size) return 0;
+    const seen = new Set([...all(db2, "SELECT guard FROM push_subs UNION SELECT guard FROM push_guard").map((r) => String(r.guard).toUpperCase()), ...Object.keys(readDoc(db2, "config", "push")?.svg ?? {})]);
+    return [...seen].filter((g) => !g.startsWith("ADMIN:") && !on.has(g)).map((g) => numPhonesOff(db2, g)).reduce((a, b) => a + b, 0);
+  });
+}
+// What happens when this person gets this number:
+//   { name }                    someone active has it: no
+//   { old, name, gone }         someone had it before (inactive, or gone = deleted): their records are kept as `old`
+//   {}                          free, no records under it (own: what is stored there is this person's own); free = where a
+//                               setting or an alert that is left under it goes
+// name: only for somebody who is typed in as new.
+function numAsk(db2, id, lg, name) {
+  numTable(db2);
+  const people = gpPeople(db2);
+  if (!lg || people.some((p) => p._id === id && numOf(p) === lg)) return { own: true };
+  const same = people.filter((p) => p._id !== id && (numOf(p) === lg || p.active === false && normaliseId(numOf(p)) === lg));
+  const live = same.find((p) => p.active !== false);
+  if (live) return { name: live.name || "someone else" };
+  const left = get(db2, "SELECT person, name FROM number_left WHERE number = ?", lg);
+  // Someone who was deleted, or whose number was changed before the records moved along, comes back to their own records. So does
+  // somebody who was deleted by mistake and typed in again: a new record, but the same name and number.
+  const own = !same.length && (left ? left.person === id || !!wtNmz(name) && wtNmz(name) === wtNmz(left.name) : arTry(() => get(db2, "SELECT person FROM log_streak_days WHERE guard = ? ORDER BY day DESC LIMIT 1", lg)?.person === id, false));
+  // An older LG07 signs in as LG7, so what is stored under LG7 is theirs: it is left alone.
+  if (own || people.some((p) => p._id !== id && p.active !== false && normaliseId(numOf(p)) === lg)) return { own: true };
+  const used = new Set([...people.map(numOf), ...all(db2, "SELECT number FROM number_left").map((r) => r.number)]);
+  let old = `${lg}-OLD`;
+  for (let i = 2; used.has(old); i++) old = `${lg}-OLD${i}`;
+  if (!same.length && !numMove(db2, lg)) return { free: old };
+  return { old, name: same[0]?.name || left?.name || "", gone: !same.length, who: same };
+}
+// Called for every save of a person, inside its transaction. takeOver: the admin was told who had the number and said yes; when it
+// is the id of the person who has the number now, that person leaves in this same save ("A new person takes over LG12").
+// (Pages from before this update never say it: for them a number of an inactive person is taken, as it was.)
+function numSave(db2, id, existing, next, takeOver) {
+  numTable(db2);
+  const lg = numOf(next), on = next.active !== false, back = existing ? null : get(db2, "SELECT number FROM number_left WHERE person = ?", id);
+  const was = existing ? numOf(existing) : back?.number ?? "", wasOn = !!existing && existing.active !== false, who = next.name || "this person";
+  if (on && /-OLD\d*$/.test(lg) && (!wasOn || was !== lg)) throw new HttpErr(409, `${lg} is an old number. Give ${who} a new number first, then make them active.`);
+  if (on && !wasOn && lg && was === lg) {
+    const other = gpPeople(db2).find((p) => p._id !== id && p.active !== false && numOf(p) === lg);
+    if (other) throw new HttpErr(409, `${lg} belongs to ${other.name || "someone else"} now. Give ${who} another number first, then make them active.`);
+  }
+  if (lg && lg !== was) {
+    const leaves = typeof takeOver === "string" && takeOver !== id ? readDoc(db2, "personnel", takeOver) : null;
+    if (leaves && leaves.active !== false && numOf(leaves) === lg) writeDoc(db2, "personnel", takeOver, { ...leaves, active: false });
+    const t = numAsk(db2, id, lg, existing ? "" : next.name);
+    if (!t.old && t.name || t.who?.length && !takeOver) throw new HttpErr(409, `${lg} already belongs to ${t.name || "someone else"}. Pick another number.`);
+    if (!t.own) {
+      let old = t.old ?? t.free;
+      const moved = numMove(db2, lg, old);
+      numPhonesOff(db2, old);
+      for (const [i, { _id, ...p }] of (t.who ?? []).entries()) {
+        for (const x of i ? [] : numBoth(db2, _id, numOf(p)).filter((x2) => x2 !== lg)) numMove(db2, x, old);
+        for (let k = 2; i && gpPeople(db2).some((q) => numOf(q) === old); k++) old = `${lg}-OLD${k}`;
+        writeDoc(db2, "personnel", _id, { ...p, lgNumber: old, madeRoom: { lg, for: id, at: new Date().toISOString() } });
+      }
+      if (moved && !t.who?.length) {
+        run(db2, "UPDATE number_left SET number = ? WHERE number = ?", old, lg);
+        run(db2, "INSERT OR IGNORE INTO number_left (number) VALUES (?)", old);
+      }
+    }
+    for (const x of was ? numBoth(db2, id, was) : []) if (x !== lg) numMove(db2, x, lg);
+    // Typed wrong and changed again within a day: whoever had to make room for this person gets the number back.
+    const q = was && gpPeople(db2).find((p) => p.active === false && p.madeRoom?.for === id && p.madeRoom.lg === was && numOf(p).startsWith(`${was}-OLD`) && Date.now() - Date.parse(p.madeRoom.at) < 864e5);
+    if (q && !gpPeople(db2).some((p) => p._id !== id && numOf(p) === was)) {
+      const { _id, madeRoom, ...p } = q;
+      numMove(db2, numOf(p), was);
+      writeDoc(db2, "personnel", _id, { ...p, lgNumber: was });
+    }
+  }
+  run(db2, "DELETE FROM number_left WHERE person = ? OR number = ?", id, lg);
+  if (!on) for (const x of lg ? numBoth(db2, id, lg) : []) numPhonesOff(db2, x);
+}
+// A person is deleted: no more alerts, and their records wait under the number until somebody else gets it.
+function numGone(db2, id, p) {
+  const lg = numOf(p);
+  if (!lg || gpPeople(db2).some((x) => x._id !== id && numOf(x) === lg)) return;
+  numTable(db2);
+  run(db2, "INSERT OR REPLACE INTO number_left (number, person, name) VALUES (?, ?, ?)", lg, id, String(p.name ?? ""));
+  for (const x of numBoth(db2, id, lg)) numPhonesOff(db2, x);
+}
+/*bps-number-end*/
 function staleCheck(db2, col, id, ifSeq) {
   if (ifSeq === void 0 || ifSeq === null) return;
   const n = Number(ifSeq);
@@ -26279,9 +26458,86 @@ function aiMerge(props) {
 // Times that never repeat, so Undo all can put back changes saved in the same moment in the right order.
 var aiLastAt = 0;
 var aiNow = () => new Date(aiLastAt = Math.max(aiLastAt + 1, Date.now())).toISOString();
-function aiAudit(db2, admin, action, detail) {
-  const day = beachToday(), id = aiId(), d = readDoc(db2, "audit", day) ?? {};
-  writeDoc(db2, "audit", day, { ...d, events: { ...d.events ?? {}, [id]: { id: Number(id), at: (/* @__PURE__ */ new Date()).toISOString(), admin, action, detail: String(detail).slice(0, 300) } } });
+// ---- The change log: one record a day, audit/<day> (Joey, 2026-12-28) ----
+// It can only be added to: no request changes or removes an entry. The hub writes the time and the name itself. What decides who
+// may do what (sign-ins, admin accounts, PINs, Captain Privileges, names) is written by the hub where it happens: /auth/login,
+// auChange and gpAdminRoute. AU_HUB has the words of those entries. When a page sends one of them (a page from before this rule
+// that is still open does), there is nothing to add, so nothing is in the log twice.
+var AU_HUB = /* @__PURE__ */ new Set(["signed in", "added admin", "deleted admin", "activated admin", "deactivated admin", "changed override permission", "changed admin id", "changed admin name", "reset password", "changed own password", "gave captain privileges", "removed captain privileges", "changed name", "set temporary pin", "set official pin", "removed pin"]);
+var auLast = 0;
+function aiAudit(db2, admin, action, detail = "", ref = null) {
+  const day = beachToday(), d = readDoc(db2, "audit", day) ?? {}, events = { ...d.events ?? {} }, now = Date.now();
+  // The number of an entry is its time on the hub's clock: the page sorts the list by it.
+  let id = Math.max(now * 1e3, auLast + 1);
+  while (events[id]) id++;
+  auLast = id;
+  events[id] = { id, at: new Date(now).toISOString(), admin, action, detail: String(detail).slice(0, 300), ...ref ? { ref } : {} };
+  return writeDoc(db2, "audit", day, { ...d, events });
+}
+// Approvals with a PIN (/auth/verify), kept in memory for 10 minutes: this sign-in -> the admins who approved something on it.
+var AU_OK_MS = Number(process.env.APPROVAL_MS) || 6e5, auOks = /* @__PURE__ */ new Map();
+var auSignIn = (req) => createHashAi("sha256").update(cookies(req)[COOKIE] ?? "").digest("base64url");
+function auApprove(req, identifier) {
+  const now = Date.now(), k = auSignIn(req);
+  for (const [s, m2] of auOks) {
+    for (const [a, ok] of m2) if (ok.until <= now) m2.delete(a);
+    if (!m2.size) auOks.delete(s);
+  }
+  if (!auOks.has(k)) auOks.set(k, /* @__PURE__ */ new Map());
+  auOks.get(k).set(String(identifier).toUpperCase(), { name: String(identifier), until: now + AU_OK_MS });
+}
+function auApproved(req, identifier) {
+  const ok = auOks.get(auSignIn(req))?.get(String(identifier ?? "").trim().toUpperCase());
+  return ok && ok.until > Date.now() ? ok.name : null;
+}
+// Entries a page sends (PUT or PATCH of audit/<day>, one new entry at a time). Only new ones are added, under the hub's own day.
+// Another admin's name stays only when that admin approved with their PIN on this sign-in, and it says on whose sign-in it was.
+async function auRoute(req, res, db2, me, id, method) {
+  if (method === "DELETE") throw new HttpErr(403, "The change log can only be added to. Nothing was removed.");
+  if (method !== "PUT" && method !== "PATCH") throw new HttpErr(405, "Method not allowed.");
+  const data = (await body(req)).data;
+  if (!data || typeof data !== "object" || Array.isArray(data)) throw new HttpErr(400, "Send { data: { \u2026 } }.");
+  const mine = String(me.identifier ?? "?"), sent = Object.entries(data.events && typeof data.events === "object" ? data.events : {});
+  if (sent.length > 20) throw new HttpErr(400, "Send one entry at a time.");
+  let was = 0;
+  const seq = tx(db2, () => {
+    let out = 0;
+    was = docSeq(db2, "audit", id);
+    for (const [ref, e] of sent) {
+      const action = String(e?.action ?? "").trim().slice(0, 80);
+      if (!action || AU_HUB.has(action.toLowerCase())) continue;
+      const other = String(e.admin ?? "").trim().toUpperCase() === mine.toUpperCase() ? null : auApproved(req, e.admin), name = other ? `${other}, on ${mine}'s sign-in` : mine;
+      // The page tries again when no answer came: an entry that is there already is not added a second time.
+      const there = { ...readDoc(db2, "audit", id)?.events ?? {}, ...readDoc(db2, "audit", beachToday())?.events ?? {} };
+      if (there[ref] || Object.values(there).some((x) => x?.ref === ref && x.admin === name)) continue;
+      let detail = String(e.detail ?? "");
+      // Unpublish and Replace name the approver in the text.
+      if (/^(unpublished|replaced published) week$/i.test(action)) detail = detail.replace(/\bapproved by ([A-Za-z0-9_-]{2,20})/, (t, who) => auApproved(req, who) ? t : `${t} (the hub saw no PIN)`);
+      out = aiAudit(db2, name, action, detail, ref.slice(0, 40));
+    }
+    // The page put its own version on its screen: the record is sent out again as it really is.
+    const d = readDoc(db2, "audit", id);
+    return d && (!out || id !== beachToday()) ? writeDoc(db2, "audit", id, d) : out;
+  });
+  return json(res, 200, { seq, was });
+}
+// What saving or deleting an admin account or a person changes that belongs in the log. was = null: new, next = null: deleted.
+// Never a password or a PIN, only that there is a new one.
+function auChange(db2, me, col, id, was, next) {
+  const say = (action, detail) => aiAudit(db2, String(me.identifier ?? "?"), action, detail), s = (v) => String(v ?? "").trim();
+  if (col === "personnel" && next) {
+    if (was && s(was.name) !== s(next.name)) say("Changed name", `${s(next.lgNumber)}: ${s(was.name) || "no name"} \u2192 ${s(next.name) || "no name"}`);
+    if ((was?.captain === true) !== (next.captain === true)) say(next.captain === true ? "Gave Captain Privileges" : "Removed Captain Privileges", s(next.lgNumber));
+  }
+  if (col !== "admins") return;
+  const who = s((next ?? was).identifier);
+  if (!was) return say("Added admin", `${who}${next.canOverride ? " \xB7 can approve overrides" : ""}`);
+  if (!next) return say("Deleted admin", who);
+  if (s(was.identifier) !== who) say("Changed admin ID", `${s(was.identifier)} \u2192 ${who}`);
+  if (s(was.displayName) !== s(next.displayName)) say("Changed admin name", `${who}: ${s(was.displayName) || "no name"} \u2192 ${s(next.displayName) || "no name"}`);
+  if (was.salt !== next.salt || was.hash !== next.hash) id === me.id ? say("Changed own password") : say("Reset password", who);
+  if (!!was.active !== !!next.active) say(next.active ? "Activated admin" : "Deactivated admin", who);
+  if (!!was.canOverride !== !!next.canOverride) say("Changed override permission", `${who}: ${next.canOverride ? "yes" : "no"}`);
 }
 function aiApply(db2, pr, me) {
   const by = String(me?.identifier ?? "?");
@@ -26542,7 +26798,7 @@ function aiKeyFailed(ip, now) {
 /*bps-aikeyfails-end*/
 function aiKeyAdmin(db2, req) {
   aiKeyTable(db2);
-  const ip = String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "").split(",").pop().trim().slice(0, 64), now = Date.now();
+  const ip = visitorIp(req), now = Date.now();
   const f = aiKeyFails.get(ip);
   if (f && f.n >= 10 && f.until > now) throw new HttpErr(429, "Too many wrong keys. Wait 15 minutes.");
   const m = /^Bearer\s+(askhub_[A-Za-z0-9_-]{20,60})\s*$/.exec(String(req.headers.authorization ?? ""));
@@ -26610,6 +26866,9 @@ var PJ_LIMIT = { title: 200, notes: 4000, label: 40, comment: 2000, list: 40, co
 function pjTables(db2) {
   db2.exec("CREATE TABLE IF NOT EXISTS pj_items (id TEXT PRIMARY KEY, owner TEXT NOT NULL, data TEXT NOT NULL, updated TEXT NOT NULL DEFAULT (datetime('now')))");
 }
+// The one rule for "is this admin a captain". Also decides who sees what B units trained: the training ledger, the Log Report
+// and the Archive .zip (bUnitRow = a training row of a B unit).
+var bUnitRow = (r) => /^B\d/i.test(String(r?.guard ?? ""));
 function pjIsCaptain(db2, me) {
   const aid = String(me?.identifier ?? "").toUpperCase(), aids = new Set([aid, aid.replace(/^BEACH\s*0*(\d+)$/, "B$1")]);
   return all(db2, "SELECT data FROM app_docs WHERE collection = 'personnel' AND data IS NOT NULL").map((r) => JSON.parse(r.data)).some((p) => p.active !== false && p.captain === true && aids.has(String(p.lgNumber ?? "").toUpperCase()));
@@ -26656,7 +26915,7 @@ function pjTellGuards(db2, it, lgs, title, by) {
   // One alert per guard, so a tap opens their own My schedule with this task on top.
   Promise.resolve().then(async () => {
     const due = it.due ? `${pjDueTxt(it.due)}${it.time ? `, ${pjTime12(it.time)}` : ""}` : "";
-    for (const lg of lgs) await pushSend(db2, { type: "task", guards: [lg], title, body: `${it.title}${due}`, url: `/?task=${encodeURIComponent(it.id)}#my/${lg}`, by, tag: `task-${it.id}` });
+    for (const lg of lgs) await pushOut(db2, { type: "task", guards: [lg], title, body: `${it.title}${due}`, url: `/?task=${encodeURIComponent(it.id)}#my/${lg}`, by, tag: `task-${it.id}` });
   }).catch((e) => console.error("guard task push", e));
 }
 function pjSaveGuardTask(db2, x, old, me, nm) {
@@ -26902,6 +27161,8 @@ function wtNeverLeft(err) {
 }
 var WT_UNREADABLE = "Watchtower answered with something the hub could not read. Try again in a minute.";
 var WT_UNCLEAR = "Watchtower didn't answer in time. The form may or may not have gone through: check Watchtower before sending it again.";
+// When a call last got no answer at all, or an error of Watchtower's own; 0 again as soon as one gets through.
+var wtDownAt = 0;
 async function wtCall(pathAndQuery, init = {}) {
   const k = wtKeys();
   if (!k.id || !k.secret) throw new HttpErr(503, "Watchtower isn't connected yet. Add WATCHTOWER_CLIENT_ID and WATCHTOWER_CLIENT_SECRET in Render, then redeploy.");
@@ -26909,12 +27170,14 @@ async function wtCall(pathAndQuery, init = {}) {
   try {
     r = await fetch(`${WT_BASE}${pathAndQuery}`, { method: init.method ?? "GET", headers: { "x-client-id": k.id, "x-client-secret": k.secret, accept: "application/json", ...(init.body ? { "content-type": "application/json" } : {}) }, body: init.body ? JSON.stringify(init.body) : void 0, signal: AbortSignal.timeout(init.timeout ?? 15e3) });
   } catch (err) {
+    wtDownAt = Date.now();
     // Nothing left the hub: a plain failure, the same send can simply be tried again.
     if (wtNeverLeft(err)) throw new HttpErr(502, init.method === "POST" ? "Watchtower could not be reached. Nothing was sent. Try again in a minute." : "Couldn't reach Watchtower. Try again in a minute.");
     const e = new HttpErr(502, init.method === "POST" ? WT_UNCLEAR : "Couldn't reach Watchtower. Try again in a minute.");
     e.unknown = true;
     throw e;
   }
+  wtDownAt = r.status >= 500 ? Date.now() : 0;
   let data = null;
   try { data = await r.json(); } catch {}
   if (r.ok) {
@@ -26935,7 +27198,7 @@ async function wtCall(pathAndQuery, init = {}) {
   if (r.status === 400 || r.status === 422) throw new HttpErr(422, `Watchtower didn't accept the answers${why || "."}`);
   // These come from a gateway in front of Watchtower that got no answer itself. A form it passed on may well be stored.
   if (init.method === "POST" && [502, 504, 520, 524].includes(r.status)) throw Object.assign(new HttpErr(502, WT_UNCLEAR), { unknown: true });
-  throw new HttpErr(502, `Watchtower answered with an error (${r.status}).`);
+  throw new HttpErr(502, `Watchtower had a problem${init.method === "POST" ? " and did not take it" : ""} (error ${r.status}). Try again in a minute.`);
 }
 var wtGet = (p) => wtCall(p);
 var wtBool = (v) => v === true;
@@ -26964,7 +27227,6 @@ function gpTable(db2) {
   try { db2.exec("ALTER TABLE guard_pins ADD COLUMN set_by TEXT"); } catch {}
   gpReady.add(db2);
 }
-var gpFails = /* @__PURE__ */ new Map();
 var gpWeak = (p) => /^(\d)\1{3}$/.test(p) || ["1234", "2345", "3456", "4567", "5678", "6789", "0123", "4321", "9876", "1212", "6969", "1004", "2580"].includes(p);
 var gpPeople = (db2) => all(db2, "SELECT id, data FROM app_docs WHERE collection = 'personnel' AND data IS NOT NULL").map((r) => ({ ...JSON.parse(r.data), _id: r.id }));
 function gpPersonByLg(db2, lg) {
@@ -26987,8 +27249,7 @@ var gpHashOk = (pin, r) => !!r && checkPassword(pin, r.salt, r.hash);
 // A PIN the slow check has just accepted is remembered for five minutes, so a guard's page pays for the slow check once
 // every few minutes and not on every request (opening the hub makes 8 to 10 of them).
 // Only the guard sign-in gate in handle() asks here. Approving an Unpublish or a Replace, signing a form and setting a PIN
-// go through gpVerify / gpSetup, which always run the slow check. A wrong PIN is never remembered: it takes the slow check
-// every time.
+// go through gpVerify / gpSetup, which always run the slow check. A wrong PIN is not kept here but by gpMiss further down.
 // What is kept is never the PIN. It is an HMAC of (person, stored salt, stored hash, the PIN sent) under a key made at
 // start-up, with the time it runs out. A changed, reset or replaced PIN has another salt and hash, and a removed PIN has
 // no row to ask with, so an old entry can never be matched again. Nothing is written to disk; a restart forgets it all.
@@ -27050,9 +27311,124 @@ function gateCounter() {
   return { seen, add, size: () => m.size };
 }
 /*bps-gatelimit-end*/
-// Joey (2026-12-18): no PIN lockouts. gpLock/gpMiss are kept as no-ops.
-function gpLock(key) {}
-function gpMiss(key) {}
+/*bps-pinguess-start*/
+// Somebody goes through PINs for one number (Joey, 2026-12-28). No number is ever locked (Joey, 2026-12-18):
+//   Counted are the DIFFERENT wrong PINs for a number in the last 15 minutes. A phone with an old PIN sends the same wrong one
+//   with each of its 8 to 10 requests, and that is one. A PIN found wrong in that time gets its answer without the slow check.
+//   From GUESS_FREE on the admins are told (gpTell, gpWarn), and tries for that number from phones that never signed in with it
+//   take turns: one at a time, a wrong one keeps its answer and the turn for GUESS_WAIT, a right one is answered at once. In
+//   line are one try for each address and GUESS_LINE for the number; anybody on top of that is asked to try again in a few
+//   seconds. An address with fewer wrong tries goes first, so somebody who keeps guessing does not stand in front of the guard
+//   who has a new phone. The requests of one page carry the same PIN and are one try. After GUESS_HOLD a request is told to ask
+//   again, because a page takes 15 seconds without an answer for a lost connection: the try itself keeps its place in the line.
+//   A phone that has signed in with the number before is never slowed (pinKnown in handle()), and no other number is touched.
+// Kept in memory only, and never the PIN: gpSeenTag makes an HMAC of it. A new PIN from an admin starts the count again.
+var GUESS_FREE = Number(process.env.PIN_FREE_TRIES) || 10, GUESS_WAIT = Number(process.env.PIN_WAIT_MS) || 3e3;
+var GUESS_MS = 15 * 6e4, GUESS_AFTER = 36e5, GUESS_LINE = 10, GUESS_JOIN = 20, GUESS_KEEP = 400, GUESS_HOLD = Number(process.env.PIN_HOLD_MS) || 1e4;
+var gpGuess = /* @__PURE__ */ new Map(), gpTold = /* @__PURE__ */ new Map();
+function gpGuessOf(pid) {
+  let g = gpGuess.get(pid);
+  if (!g) gpGuess.set(pid, g = { wrong: /* @__PURE__ */ new Map(), from: /* @__PURE__ */ new Map(), line: [], turn: null, had: [], lg: "", since: 0, until: 0, tell: false });
+  return g;
+}
+// How many different wrong PINs this person's number got in the last 15 minutes.
+function gpGuessed(pid, now = Date.now()) {
+  const g = gpGuess.get(pid);
+  if (!g) return 0;
+  for (const [tag, at] of g.wrong) { if (at > now - GUESS_MS) break; g.wrong.delete(tag); }
+  if (!g.wrong.size && !g.line.length && !g.turn && g.until <= now && !g.tell) gpGuess.delete(pid);
+  return g.wrong.size;
+}
+var gpWrongHas = (r, pin, now = Date.now()) => (gpGuess.get(String(r.person))?.wrong.get(gpSeenTag(r, pin)) ?? 0) > now - GUESS_MS;
+// A PIN the slow check has just refused. Anything that is not 4 digits can never be a PIN and is no guess.
+function gpMiss(db2, person, r, pin, now = Date.now(), ip = "") {
+  if (!/^\d{4}$/.test(String(pin)) || gpWrongHas(r, pin, now)) return;
+  const pid = String(r.person), n = gpGuessed(pid, now), g = gpGuessOf(pid);
+  if (n >= GUESS_KEEP) g.wrong.delete(g.wrong.keys().next().value);
+  g.wrong.set(gpSeenTag(r, pin), now);
+  if (ip) {
+    if (g.from.size >= GUESS_KEEP && !g.from.has(ip)) g.from.delete(g.from.keys().next().value);
+    g.from.set(ip, (g.from.get(ip) ?? 0) + 1);
+  }
+  if (g.wrong.size < GUESS_FREE) return;
+  if (now - g.since >= 36e5) { g.since = now; g.tell = true; } // the first time, and again each hour while it goes on
+  g.until = now + GUESS_AFTER;
+  g.lg = String(person.lgNumber ?? "").toUpperCase();
+  try { gpTell(db2, now); } catch (e) { console.warn("Alert about wrong PINs failed:", e?.message ?? e); }
+}
+var gpBusy = () => Object.assign(new HttpErr(429, "Wait a few seconds and try again."), { extra: { turn: true } });
+// One try for a number that is being guessed, from a phone nobody knows. Comes back when it had its turn: the PIN is then
+// remembered as right (gpSeenAdd) or as wrong (gpMiss), and whoever asked goes on as always.
+function gpTurn(db2, person, r, pin, ip) {
+  const g = gpGuessOf(String(r.person)), tag = gpSeenTag(r, pin);
+  g.had = g.had.filter((t) => t.at > Date.now() - 2 * GUESS_HOLD);
+  const same = [g.turn, ...g.line, ...g.had].find((t) => t && t.ip === ip && t.tag === tag);
+  if (same) return gpHold(same);
+  if (g.line.some((t) => t.ip === ip)) throw gpBusy();
+  const tries = g.from.get(ip) ?? 0;
+  if (g.line.length >= GUESS_LINE) {
+    const last = g.line.reduce((a, b) => b.tries >= a.tries ? b : a);
+    if (last.tries <= tries) throw gpBusy();
+    g.line.splice(g.line.indexOf(last), 1);
+    last.no(gpBusy());
+  }
+  const t = { ip, tag, tries, asks: 0, check: () => {
+    const now = gpRow(db2, String(r.person));
+    if (!now || now.state === "expired") return true; // nothing left to guess: the answer is not about the PIN
+    if (gpHashOk(pin, now)) { gpSeenAdd(now, pin); return true; }
+    gpMiss(db2, person, now, pin, Date.now(), ip);
+    return false;
+  } };
+  t.done = new Promise((ok, no) => { t.ok = ok; t.no = no; });
+  g.line.push(t);
+  if (!g.turn) gpTurns(g);
+  return gpHold(t);
+}
+// One request that waits for a try, not longer than GUESS_HOLD. A right PIN that had its turn is found again for a moment (had).
+function gpHold(t) {
+  if (t.asks >= GUESS_JOIN) throw gpBusy();
+  t.asks++;
+  return new Promise((ok, no) => {
+    const late = setTimeout(() => no(gpBusy()), GUESS_HOLD);
+    t.done.then(ok, no).then(() => clearTimeout(late));
+  }).finally(() => t.asks--);
+}
+async function gpTurns(g) {
+  while (g.line.length) {
+    const t = g.turn = g.line.reduce((a, b) => b.tries < a.tries ? b : a);
+    g.line.splice(g.line.indexOf(t), 1);
+    try {
+      if (!t.check()) await new Promise((r) => setTimeout(r, GUESS_WAIT));
+      else g.had = [...g.had, { ...t, at: Date.now(), asks: 0 }].slice(-GUESS_KEEP);
+      t.ok();
+    } catch (e) { t.no(e); }
+    await new Promise((r) => setImmediate(r));
+  }
+  g.turn = null;
+}
+// The alert: once an hour for a number, to the browsers and phones of the admins and to the supervisors who take supervisor
+// alerts. In the quiet hours it waits until they are over (pushTick asks again), and says then when it was.
+function gpTell(db2, now = Date.now()) {
+  const due = [...gpGuess].filter(([, g]) => g.tell);
+  if (!due.length) return;
+  const R = pushRules(db2);
+  if (pushQuiet(R, pushHM(new Date(now)))) return;
+  for (const [pid, g] of due) {
+    g.tell = false;
+    if (now - (gpTold.get(pid) ?? 0) < 36e5) continue;
+    gpTold.set(pid, now);
+    const admins = liveAdmins(db2).filter((a) => a.active !== false);
+    const guards = [...admins.map((a) => `ADMIN:${a.id}`), ...admins.map(pjB), ...Object.keys(R.svg)].filter(Boolean);
+    const who = now - g.since > 6e5 ? `At ${pushTime12(pushHM(new Date(g.since)))} someone` : "Someone";
+    pushOut(db2, { type: "pins", guards, title: `Wrong PINs for ${g.lg}`, body: `${who} typed ${GUESS_FREE} wrong PINs for ${g.lg} in 15 minutes. If it was not ${g.lg}, give them a new PIN in Personnel. Nobody is locked out.`, url: "/#personnel" });
+  }
+}
+// For the line on the admin pages: the numbers that are being guessed, and for an hour after the last try.
+function gpWarn(now = Date.now()) {
+  const pins = [...gpGuess.values()].filter((g) => g.until > now).map((g) => ({ lg: g.lg, since: g.since, n: GUESS_FREE }));
+  return pins.length ? { pins: pins.sort((a, b) => a.lg.localeCompare(b.lg, void 0, { numeric: true })) } : {};
+}
+/*bps-pinguess-end*/
 function gpAssign(db2, pid, by, typed, official) {
   gpTable(db2);
   // Admins type the PIN themselves (Joey, 2026-12-18: no random PINs). Temporary = guard must swap it;
@@ -27064,7 +27440,7 @@ function gpAssign(db2, pid, by, typed, official) {
   const now = new Date().toISOString();
   if (official) run(db2, "INSERT OR REPLACE INTO guard_pins (person, state, salt, hash, assigned_by, assigned_at, expires_at, set_at, set_by, last_used) VALUES (?, 'set', ?, ?, ?, ?, NULL, ?, ?, NULL)", pid, salt, pbkdf2(pin, salt), String(by ?? ""), now, now, String(by ?? ""));
   else run(db2, "INSERT OR REPLACE INTO guard_pins (person, state, salt, hash, assigned_by, assigned_at, expires_at, set_at, set_by, last_used) VALUES (?, 'temp', ?, ?, ?, ?, ?, NULL, NULL, NULL)", pid, salt, pbkdf2(pin, salt), String(by ?? ""), now, new Date(Date.now() + GP_TEMP_DAYS * 864e5).toISOString());
-  gpFails.delete(pid);
+  gpGuess.delete(pid);
   return pin;
 }
 // Guard swaps the temporary PIN for their own.
@@ -27072,13 +27448,12 @@ function gpSetup(db2, lg, temp, pin) {
   const person = gpPersonByLg(db2, lg);
   if (!person) throw new HttpErr(404, "We couldn't find that ID.");
   const pid = gpKey(person);
-  gpLock(pid);
   const r = gpRow(db2, pid);
   if (!r || r.state === "set") throw new HttpErr(409, "There's no temporary PIN waiting. Ask a supervisor for one.");
   if (r.state === "expired") throw new HttpErr(410, "That temporary PIN expired. Ask a supervisor for a new one.");
   temp = String(temp ?? "");
   if (!/^\d{4}$/.test(temp) || !gpHashOk(temp, r)) {
-    gpMiss(pid);
+    if (r) gpMiss(db2, person, r, temp);
     throw new HttpErr(422, "That temporary PIN is not right.");
   }
   pin = String(pin ?? "");
@@ -27087,7 +27462,6 @@ function gpSetup(db2, lg, temp, pin) {
   if (gpWeak(pin)) throw new HttpErr(400, "That PIN is too easy to guess. Pick another.");
   const salt = randomBytes3(16).toString("hex");
   run(db2, "UPDATE guard_pins SET state = 'set', salt = ?, hash = ?, expires_at = NULL, set_at = ?, set_by = NULL WHERE person = ?", salt, pbkdf2(pin, salt), new Date().toISOString(), pid);
-  gpFails.delete(pid);
   return { ok: true, state: "set" };
 }
 // Checks a guard's own PIN (attestation). Returns the person, or throws.
@@ -27095,25 +27469,23 @@ function gpVerify(db2, lg, pin) {
   const person = gpPersonByLg(db2, lg);
   if (!person) throw new HttpErr(404, "We couldn't find that ID.");
   const pid = gpKey(person);
-  gpLock(pid);
   const r = gpRow(db2, pid);
   pin = String(pin ?? "").slice(0, 32);
   if (!r) throw new HttpErr(403, "You don't have a PIN yet. Ask a supervisor to assign one.");
   if (r.state === "expired") throw new HttpErr(403, "Your temporary PIN expired. Ask a supervisor for a new one.");
   if (r.state === "temp") {
-    if (/^\d{4}$/.test(pin) && gpHashOk(pin, r)) {
+    if (/^\d{4}$/.test(pin) && !gpWrongHas(r, pin) && gpHashOk(pin, r)) {
       const e = new HttpErr(409, "Create your own PIN first.");
       e.extra = { pinSetup: true };
       throw e;
     }
-    gpMiss(pid);
+    gpMiss(db2, person, r, pin);
     throw new HttpErr(422, "That PIN is not right.");
   }
-  if (!/^\d{4}$/.test(pin) || !gpHashOk(pin, r)) {
-    gpMiss(pid);
+  if (!/^\d{4}$/.test(pin) || gpWrongHas(r, pin) || !gpHashOk(pin, r)) {
+    gpMiss(db2, person, r, pin);
     throw new HttpErr(422, "That PIN is not right.");
   }
-  gpFails.delete(pid);
   run(db2, "UPDATE guard_pins SET last_used = ? WHERE person = ?", new Date().toISOString(), pid);
   return person;
 }
@@ -27126,15 +27498,22 @@ async function gpAdminRoute(res, path, db2, me, method, req) {
   }
   const m = path.match(/^\/store\/guard-pins\/([A-Za-z0-9_-]{1,80})(\/assign)?$/);
   if (!m) throw new HttpErr(404, "Not found.");
-  const pid = m[1];
-  if (!gpPeople(db2).some((p) => gpKey(p) === pid)) throw new HttpErr(404, "That person isn't in Personnel.");
+  const pid = m[1], person = gpPeople(db2).find((p) => gpKey(p) === pid);
+  if (!person) throw new HttpErr(404, "That person isn't in Personnel.");
+  // The change log says who gave or removed a PIN, never the PIN.
+  const log = (action) => aiAudit(db2, String(me?.identifier ?? "?"), action, String(person.lgNumber || person.name || ""));
   if (m[2] && method === "POST") {
     const b2 = await body(req);
-    const pin = gpAssign(db2, pid, me?.identifier, b2 && b2.pin, !!(b2 && b2.official));
+    const pin = tx(db2, () => {
+      const given = gpAssign(db2, pid, me?.identifier, b2 && b2.pin, !!(b2 && b2.official));
+      log(b2.official ? "Set official PIN" : "Set temporary PIN");
+      return given;
+    });
     return json(res, 200, { pin, info: gpInfo(gpRow(db2, pid)) }, { "cache-control": "no-store" });
   }
   if (!m[2] && method === "DELETE") {
-    run(db2, "DELETE FROM guard_pins WHERE person = ?", pid);
+    tx(db2, () => run(db2, "DELETE FROM guard_pins WHERE person = ?", pid).changes && log("Removed PIN"));
+    gpGuess.delete(pid);
     return json(res, 200, { info: gpInfo(null) }, { "cache-control": "no-store" });
   }
   throw new HttpErr(405, "Method not allowed.");
@@ -27646,6 +28025,11 @@ function wtPullKick(db2, maxAgeMs = 18e4) {
   wtPullState.busy = wtPull(db2).catch((e) => console.warn("Watchtower pull failed:", e?.message ?? e)).finally(() => { wtPullState.busy = null; });
   return wtPullState.busy;
 }
+// A fresh look at Watchtower that nobody waits for longer than ms: the look goes on by itself.
+var wtPullSoon = (db2, ms) => {
+  let t;
+  return Promise.race([wtPullKick(db2, 6e4), new Promise((r) => { t = setTimeout(r, ms); })]).finally(() => clearTimeout(t));
+};
 // Every log for a form: hub sends (day from the form's own date) plus responses pulled from Watchtower that the hub didn't send.
 // A hub send only counts once Watchtower confirmed it. A send with no clear answer ("unknown") or one still on its way
 // ("sending") is not a log: it is left out, unless withOpen asks for it, and then it carries open: true.
@@ -27785,12 +28169,21 @@ function wtTrainStore(db2, f, people, r, when) {
     }
   }
   // Names or LG numbers typed into a plain text question.
+  const typed = new Set();
   if (!names.size) for (const i of items) {
     if (i.type !== "text" || !/name|member|trainee|employee|guard|attend|participant|personnel/i.test(i.label ?? "") || /training|topic|course|class/i.test(i.label ?? "") || WT_TRAIN_STAFF.test(i.label ?? "")) continue;
     for (const t of (Array.isArray(i.value) ? i.value : [i.value]).flatMap((v) => String(v ?? "").split(/[,;\n&\/]|\band\b/i))) {
       const id = /\b(LG|B)\s*-?\s*0*(\d{1,4})\b/i.exec(t);
-      add(id ? people.find((p) => String(p.lgNumber).toUpperCase() === `${id[1].toUpperCase()}${id[2]}`) : wtPersonFor(people, { name: t }));
+      id ? typed.add(`${id[1].toUpperCase()}${id[2]}`) : add(wtPersonFor(people, { name: t }));
     }
+  }
+  if (typed.size) {
+    // A typed number is the person who had it then. The hub reads the same entry many times and the number may be somebody
+    // else's by now: an entry that did not change stays with those it was given to (their records move with them, numMove).
+    const seen = get(db2, "SELECT raw FROM watchtower_training_raw WHERE id = ?", wtStr(r.id, 100))?.raw;
+    const had = seen && arTry(() => JSON.stringify(JSON.parse(seen).answers), "") === JSON.stringify(r.answers) ? all(db2, "SELECT lg FROM watchtower_training WHERE id = ?", wtStr(r.id, 100)) : [];
+    if (had.length) for (const x of had) lgs.add(x.lg);
+    else for (const n of typed) add(people.find((p) => String(p.lgNumber).toUpperCase() === n));
   }
   // The sender only counts when the entry names nobody: a trainee we can't match must not land on the supervisor who sent it.
   if (!lgs.size && !names.size) add(wtPersonFor(people, r.submittedBy));
@@ -28336,7 +28729,7 @@ async function wtDispute(db2, gid, person, b) {
   run(db2, "INSERT OR REPLACE INTO watchtower_disputes (lg, day, kind, text, name, at) VALUES (?, ?, ?, ?, ?, datetime('now'))", gid, day, kind, text, wtStr(person.name ?? "", 120));
   try {
     const sups = all(db2, "SELECT DISTINCT guard FROM push_subs").map((r) => r.guard).filter(pushIsSv);
-    if (sups.length) await pushSend(db2, { type: "sv_dispute", guards: sups, title: `${gid} disputes a missed ${WT_DISPUTE_K[kind]}`, body: `${pushDay(day)}: ${text}`, url: "/?pa=wt#watchtower", by: gid });
+    if (sups.length) await pushOut(db2, { type: "sv_dispute", guards: sups, title: `${gid} disputes a missed ${WT_DISPUTE_K[kind]}`, body: `${pushDay(day)}: ${text}`, url: "/?pa=wt#watchtower", by: gid });
   } catch (e) { console.warn("Dispute alert failed:", e?.message ?? e); }
   return { ok: true };
 }
@@ -28474,8 +28867,7 @@ function logReport(db2, pid, me) {
   const lg = String(p.lgNumber ?? "").toUpperCase(), today = beachToday(), now = lsNowHM(), LS = logSched(db2);
   const isMe = (e) => e && String(e.personnelId) === String(pid);
   // What B units trained is only for captains (same rule as the training ledger); other admins see that a log was made.
-  const aid = String(me?.identifier ?? "").toUpperCase(), aids = new Set([aid, aid.replace(/^BEACH\s*0*(\d+)$/, "B$1")]);
-  const detail = !/^B\d/.test(lg) || people.some((x) => x.active !== false && x.captain === true && aids.has(String(x.lgNumber ?? "").toUpperCase()));
+  const detail = !/^B\d/.test(lg) || pjIsCaptain(db2, me);
   // Logs: day -> kind -> [{ at, wt, t }]
   const logs = new Map();
   const add = (day, k, at, wt, t = "") => {
@@ -28905,7 +29297,11 @@ async function watchtowerRoute(res, path, ctx = {}) {
   const lm = path.match(/^\/store\/watchtower\/forms\/([A-Za-z0-9_-]{1,100})\/last$/);
   if (lm && method === "GET") return json(res, 200, { recent: wtLast(db2, lm[1]) }, { "cache-control": "no-store" });
   const sm = path.match(/^\/store\/watchtower\/forms\/([A-Za-z0-9_-]{1,100})\/responses$/);
-  if (sm && method === "POST") return json(res, 200, await wtSend(db2, sm[1], await body(req), me?.identifier));
+  if (sm && method === "POST") {
+    const b = await body(req);
+    if (b?.attest?.as && !ltItemOf(db2, sm[1])) await req.pinTurn(normaliseId(String(b.attest.as).slice(0, 12)), b.attest.pin);
+    return json(res, 200, await wtSend(db2, sm[1], b, me?.identifier));
+  }
   if (path === "/store/watchtower/training" && (method === "GET" || method === "POST")) return wttAdmin(res, db2, method, req);
   if (path === "/store/watchtower/logsched" && (method === "GET" || method === "POST")) return logSchedRoute(res, db2, method, req);
   if (method !== "GET") throw new HttpErr(405, "Method not allowed.");
@@ -29009,13 +29405,16 @@ function pushEncrypt(sub, payload) {
   head[20] = as.length;
   return Buffer.concat([head, as, ct]);
 }
-async function pushOne(db2, sub, payload, urgency = "normal", ttl = 86400) {
+// One try at one phone. "sent": its push service took the alert. "gone": the phone no longer takes alerts and is forgotten.
+// "refused": the service said no for good. "failed": it was busy or broken, did not answer, or could not be reached.
+async function pushOne(db2, sub, payload, urgency = "normal", ttl = 86400, limit = 15e3) {
+  let no = "failed";
   try {
     const r = await fetch(sub.endpoint, {
       method: "POST",
       headers: { "content-encoding": "aes128gcm", "content-type": "application/octet-stream", ttl: String(ttl), urgency, authorization: `vapid t=${pushJwt(db2, sub.endpoint)}, k=${pushKeys(db2).pub}` },
       body: pushEncrypt(sub, JSON.stringify(payload)),
-      signal: AbortSignal.timeout(15e3)
+      signal: AbortSignal.timeout(limit)
     });
     if (r.status === 404 || r.status === 410) {
       run(db2, "DELETE FROM push_subs WHERE id = ?", sub.id);
@@ -29025,12 +29424,51 @@ async function pushOne(db2, sub, payload, urgency = "normal", ttl = 86400) {
       run(db2, "UPDATE push_subs SET last_ok = datetime('now'), fails = 0 WHERE id = ?", sub.id);
       return "sent";
     }
+    if (r.status < 500 && r.status !== 429 && r.status !== 408) no = "refused";
     console.warn("Push refused:", r.status, (await r.text().catch(() => "")).slice(0, 200));
   } catch (e) {
     console.warn("Push failed:", e?.message ?? e);
   }
-  run(db2, "UPDATE push_subs SET last_fail = datetime('now'), fails = fails + 1 WHERE id = ?", sub.id);
-  return "failed";
+  // Two tries of the same alert count as one failure.
+  run(db2, "UPDATE push_subs SET last_fail = datetime('now'), fails = fails + ? WHERE id = ?", payload.again ? 0 : 1, sub.id);
+  return no;
+}
+// A push service gets PUSH_LIMIT to answer. One that is only slow answers in that time, so its phones are not sent the alert
+// again. When a try failed, the second and last one goes out PUSH_AGAIN later: always within 2 minutes of the first.
+var PUSH_LIMIT = Number(process.env.PUSH_LIMIT_MS) || 6e4, PUSH_AGAIN = Number(process.env.PUSH_AGAIN_MS) || 2e4;
+var pushOpen = /* @__PURE__ */ new Set(); // alerts that may still get their second try: { sub, tag }
+var pushWay = /* @__PURE__ */ new Set(); // every alert that is not over yet; again() starts a waiting second try at once
+// The hub is stopping (an update): second tries go out now, and it waits for the push services, a few seconds at most.
+async function pushEnd(ms = 8e3) {
+  for (const end = Date.now() + ms; pushWay.size && Date.now() < end; await new Promise((r) => setTimeout(r, 50))) for (const o of pushWay) o.again?.();
+}
+// One alert to one phone. Resolves when the first try is settled; a second one goes out by itself, and nobody waits for it.
+// The second try carries the same token and "again", so a phone that has the first one (its answer got lost on the way to the
+// hub) puts the second in its place without a sound.
+async function pushTo(db2, s, { logId, type, tag, ttl, payload, fresh }) {
+  const tok = pushCr.randomBytes(12).toString("base64url"), t0 = Date.now(), high = PUSH_HIGH.has(type) ? "high" : "normal";
+  const limit = type === "missing" || type === "test" ? 15e3 : PUSH_LIMIT;
+  const id = run(db2, "INSERT INTO push_deliv (log_id, guard, sub_id, status, tok) VALUES (?, ?, ?, 'wait', ?)", logId, s.guard, s.id, tok).lastId;
+  const note = (st) => run(db2, "UPDATE push_deliv SET status = ? WHERE id = ?", st === "refused" ? "failed" : st, id);
+  // A newer alert with the same tag takes the place of the older one on the phone, so the older one is not sent again after it.
+  for (const o of pushOpen) if (o.sub === s.id && o.tag === tag) pushOpen.delete(o);
+  const open = { sub: s.id, tag };
+  pushOpen.add(open), pushWay.add(open);
+  const st = await pushOne(db2, s, { ...payload, tok, tag }, high, ttl, limit);
+  if (st !== "failed" || type === "test") { note(st); pushWay.delete(open); return pushOpen.delete(open); }
+  // Until the second try is over the alert counts as still being sent ("wait").
+  open.again = async () => {
+    clearTimeout(wait), open.again = null;
+    try {
+      if (!pushOpen.delete(open)) return note("failed");
+      if (get(db2, "SELECT opened_at FROM push_deliv WHERE id = ?", id)?.opened_at) return note("sent"); // tapped, so it did arrive
+      const now = get(db2, "SELECT * FROM push_subs WHERE id = ?", s.id), left = ttl - Math.round((Date.now() - t0) / 1e3);
+      if (now?.guard !== s.guard || left <= 0) return note("failed");
+      note(await pushOne(db2, now, { ...payload, ...fresh?.(), tok, tag, again: 1 }, high, left, Math.min(limit, 4e4)));
+    } catch (e) { console.warn("Second try of an alert failed:", e?.message ?? e); } finally { pushWay.delete(open); }
+  };
+  const wait = setTimeout(open.again, type === "missing" ? 3e3 : PUSH_AGAIN);
+  wait.unref?.();
 }
 var pushPrefs = (s) => { try { return JSON.parse(s.prefs || "{}") ?? {}; } catch { return {}; } };
 var pushHM = (d = /* @__PURE__ */ new Date()) => dtf("en-GB", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(d);
@@ -29072,9 +29510,11 @@ var pushTtl = (type, now = Date.now()) => PUSH_TODAY.has(type) ? Math.max(600, M
 // Watch-friendly extras (Joey picked style B, 2026-12-19): today/tomorrow alerts replace their older card, one action chip
 // on Android/Wear OS (iPhone ignores it), high urgency for overdue and same-day changes.
 var PUSH_TAG = { today: "today", sched: "tmrw", sv_overdue: "sv_overdue" };
-var PUSH_ACT = { logs: "Open log", overdue: "Open log", clean: "Open log", today: "My schedule", sched: "My schedule", timeoff: "My schedule", sv_fleet: "Open Fleet", sv_daily: "Open schedule", sv_sched: "Open schedule", sv_overdue: "Open Watchtower", sv_tor: "Open requests", sv_dispute: "Open Watchtower", gear: "Sign for it", missing: "Open", incident: "Open", lost: "Open", proj: "Open Projects", task: "Open task", wtlog: "Open" };
+var PUSH_ACT = { logs: "Open log", overdue: "Open log", clean: "Open log", today: "My schedule", sched: "My schedule", timeoff: "My schedule", sv_fleet: "Open Fleet", sv_daily: "Open schedule", sv_sched: "Open schedule", sv_overdue: "Open Watchtower", sv_tor: "Open requests", sv_dispute: "Open Watchtower", pins: "Open Personnel", gear: "Sign for it", missing: "Open", incident: "Open", lost: "Open", proj: "Open Projects", task: "Open task", wtlog: "Open" };
 var PUSH_HIGH = /* @__PURE__ */ new Set(["missing", "incident", "overdue", "message", "today", "sv_overdue", "wtlog"]);
-async function pushSend(db2, { type, guards, title, body: text, url = "/", by = "", tag = "", act = "", acts, ttl = pushTtl(type) }) {
+// It comes back when every phone's push service has answered, or after a few seconds: the rest is still on its way (status "wait").
+// fresh() gives the title and text once more for the second try, for an alert whose words may be wrong by then.
+async function pushSend(db2, { type, guards, title, body: text, url = "/", by = "", tag = "", act = "", acts, ttl = pushTtl(type), fresh }) {
   tag = tag || PUSH_TAG[type] || "", act = act || PUSH_ACT[type] || "";
   const R = pushRules(db2), always = type === "message" || type === "test" || type === "missing" || type === "incident";
   if (!always && (!R.enabled || !type.startsWith("sv_") && R.types[type === "clean" ? "logs" : type] === false)) return null;
@@ -29086,19 +29526,20 @@ async function pushSend(db2, { type, guards, title, body: text, url = "/", by = 
   const use = subs.filter((s) => always || !pref || pushPrefs(s)[pref] !== false);
   if (!use.length) return null;
   const logId = run(db2, "INSERT INTO push_log (day, type, title, body, url, by) VALUES (?, ?, ?, ?, ?, ?)", beachToday(), type, title.slice(0, 120), text.slice(0, 400), url, String(by ?? "").slice(0, 80)).lastId;
-  await Promise.all(use.map(async (s) => {
-    const tok = pushCr.randomBytes(12).toString("base64url");
-    const send = () => pushOne(db2, s, { title, body: text, url, tok, tag, act, acts }, PUSH_HIGH.has(type) ? "high" : "normal", ttl);
-    let st = await send();
-    // A missing person alert gets a second try. If the first one did land, the same tag replaces it on the phone.
-    if (st === "failed" && type === "missing") {
-      await new Promise((r) => setTimeout(r, 3e3));
-      st = await send();
-    }
-    run(db2, "INSERT INTO push_deliv (log_id, guard, sub_id, status, tok) VALUES (?, ?, ?, ?, ?)", logId, s.guard, s.id, st, tok);
-  }));
+  // Every alert has a tag of its own when it needs none, so a second try can only take the place of the first on the phone.
+  const job = { logId, type, tag: tag || `alert-${logId}`, ttl, payload: { title, body: text, url, act, acts }, fresh };
+  let t;
+  await Promise.race([Promise.all(use.map((s) => pushTo(db2, s, job))), new Promise((r) => { t = setTimeout(r, type === "test" ? 16e3 : 6e3); })]);
+  clearTimeout(t);
   return logId;
 }
+// For everybody who does not need the result (the alert timer, a guard's request, an admin's answer): hand the alert over and go
+// on, so one push service that does not answer holds up neither the other phones nor the page. The short pause lets the hub
+// answer other requests between two alerts.
+var pushOut = (db2, a) => {
+  pushSend(db2, a).catch((e) => console.warn("Alert failed:", e?.message ?? e));
+  return new Promise((r) => setImmediate(r));
+};
 // Per-tick snapshot of the schedule docs, so each guard's day is cheap to look up.
 function pushCtx(db2) {
   const docs = (c) => all(db2, "SELECT data FROM app_docs WHERE collection = ? AND data IS NOT NULL", c).map((r) => JSON.parse(r.data));
@@ -29113,7 +29554,7 @@ function pushCtx(db2) {
     // Why a guard has no post: they were logged Sick or Out / Other and came off their stand (Joey 2026-12-22).
     offWhy(p, date) {
       const c = Object.values(weeks.get(weekStartOf(date))?.dailyChanges ?? {}).find((x) => x && x.off && x.date === date && String(x.personnelId) === String(p.id));
-      return !c ? "" : c.kind === "sick" ? "You're logged as sick." : `You're logged as ${c.reason === "Other" || !c.reason ? "out" : c.reason}${c.time ? ` (${c.time})` : ""}.${c.reason === "Late In" ? " Check with your supervisor for your post when you arrive." : ""}`;
+      return !c ? "" : c.kind === "sick" ? "You're logged as sick." : c.reason === "Time off" ? "You have time off." : `You're logged as ${c.reason === "Other" || !c.reason ? "out" : c.reason}${c.time ? ` (${c.time})` : ""}.${c.reason === "Late In" ? " Check with your supervisor for your post when you arrive." : ""}`;
     },
     asg(p, date) {
       const ws = weekStartOf(date);
@@ -29181,7 +29622,7 @@ async function pushLogsTick(db2, R, guards, today, now, quiet) {
   const seen = (g, k, m) => pst(db2, `L|${g}|${k}|${m}|${today}`) || old(g, k, m) || m.startsWith("r") && Array.from({ length: S[k].remind.max - Number(m.slice(1)) }, (_, i) => `r${Number(m.slice(1)) + i + 1}`).some((x) => pst(db2, `L|${g}|${k}|${x}|${today}`));
   const todo = (g) => keys.flatMap((k) => ms.get(k).filter((m) => !seen(g, k, m)).map((m) => ({ k, m })));
   if (!guards.some((g) => todo(g).length)) return;
-  if (wtKeys().id && wtKeys().secret) await wtPullKick(db2, 6e4);
+  if (wtKeys().id && wtKeys().secret) await wtPullSoon(db2, 8e3);
   const cap = (x) => x.charAt(0).toUpperCase() + x.slice(1);
   const blind = lsBlind(db2), also = (ks) => ks.some(blind) ? "If you did it in Watchtower, you can ignore this." : "";
   for (const g of guards) {
@@ -29196,9 +29637,9 @@ async function pushLogsTick(db2, R, guards, today, now, quiet) {
     const grp = (m) => [...new Set(ev.filter((e) => (m === "r" ? e.m.startsWith("r") : e.m === m) && owes(e.k)).map((e) => e.k))];
     const od = grp("overdue"), due = grp("due").filter((k) => !od.includes(k)), rem = grp("r").filter((k) => !od.includes(k) && !due.includes(k));
     const url = (ks) => lk(ks.length === 1 ? lkey(ks[0]) : ""), act = (ks) => ks.length === 1 ? "Open log" : "Open logs";
-    if (od.length) await pushSend(db2, { type: "overdue", guards: [g], tag: "logs", url: url(od), act: act(od), title: od.length === 1 ? `${cap(nm(od[0]))} overdue` : `${od.length} logs overdue`, body: od.length === 1 ? (od[0] === "clean" ? "Fill it in before you leave today." : `Was due by ${by(od[0])}. Open the hub to ${od[0] === "training" ? "log it" : "send it"}.`) + (also(od) && ` ${also(od)}`) : od.map(nm).join(", ") + (also(od) && `. ${also(od)}`) });
-    if (due.length) await pushSend(db2, { type: "logs", guards: [g], tag: "logs", url: url(due), act: act(due), title: due.length === 1 ? `${cap(nm(due[0]))} due` : `${due.length} logs due`, body: due.length === 1 ? (due[0] === "clean" ? "Fill it in before you leave today." : due[0] === "training" ? `Log a workout or skill by ${by(due[0])} today.` : `Send by ${by(due[0])} today.`) : due.map((k) => `${nm(k)} by ${by(k)}`).join(", ") });
-    if (rem.length) await pushSend(db2, { type: "logs", guards: [g], tag: "logs", url: url(rem), act: act(rem), title: rem.length === 1 ? `Reminder: ${nm(rem[0])}` : `Reminder: ${rem.length} logs not ${rem.includes("training") ? "done" : "sent"}`, body: rem.length === 1 ? `Still not ${rem[0] === "training" ? "logged" : "sent"}. ${now >= S[rem[0]].overdue ? "Was due" : "Due"} by ${by(rem[0])}.${also(rem) && ` ${also(rem)}`}` : rem.map(nm).join(", ") + (also(rem) && `. ${also(rem)}`) });
+    if (od.length) await pushOut(db2, { type: "overdue", guards: [g], tag: "logs", url: url(od), act: act(od), title: od.length === 1 ? `${cap(nm(od[0]))} overdue` : `${od.length} logs overdue`, body: od.length === 1 ? (od[0] === "clean" ? "Fill it in before you leave today." : `Was due by ${by(od[0])}. Open the hub to ${od[0] === "training" ? "log it" : "send it"}.`) + (also(od) && ` ${also(od)}`) : od.map(nm).join(", ") + (also(od) && `. ${also(od)}`) });
+    if (due.length) await pushOut(db2, { type: "logs", guards: [g], tag: "logs", url: url(due), act: act(due), title: due.length === 1 ? `${cap(nm(due[0]))} due` : `${due.length} logs due`, body: due.length === 1 ? (due[0] === "clean" ? "Fill it in before you leave today." : due[0] === "training" ? `Log a workout or skill by ${by(due[0])} today.` : `Send by ${by(due[0])} today.`) : due.map((k) => `${nm(k)} by ${by(k)}`).join(", ") });
+    if (rem.length) await pushOut(db2, { type: "logs", guards: [g], tag: "logs", url: url(rem), act: act(rem), title: rem.length === 1 ? `Reminder: ${nm(rem[0])}` : `Reminder: ${rem.length} logs not ${rem.includes("training") ? "done" : "sent"}`, body: rem.length === 1 ? `Still not ${rem[0] === "training" ? "logged" : "sent"}. ${now >= S[rem[0]].overdue ? "Was due" : "Due"} by ${by(rem[0])}.${also(rem) && ` ${also(rem)}`}` : rem.map(nm).join(", ") + (also(rem) && `. ${also(rem)}`) });
   }
 }
 async function pushSchedTick(db2, R, guards, today, quiet) {
@@ -29240,7 +29681,7 @@ async function pushSchedTick(db2, R, guards, today, quiet) {
           if (!cur.length) title = "Off tomorrow", text = `${pushDay(d)}. Taken off ${L(old)}. ${ctx.offWhy(p, d)}`.trim();
           else title = `Tomorrow: ${L(cur)}`, text = `${pushDay(d)}.${old.length ? ` Was ${L(old)}.` : ""}`;
         }
-        await pushSend(db2, { type: isToday ? "today" : "sched", guards: [g], url, title, body: text, by: by() });
+        await pushOut(db2, { type: isToday ? "today" : "sched", guards: [g], url, title, body: text, by: by() });
       });
     }
     const toff = ctx.timeoff.filter((x) => x.personnelId === p.id && String(x.endDate ?? "") >= today).map((x) => ({ t: String(x.type ?? "other"), s: String(x.startDate ?? ""), e: String(x.endDate ?? "") })).sort((a, b) => `${a.s}${a.t}`.localeCompare(`${b.s}${b.t}`));
@@ -29259,27 +29700,30 @@ async function pushSchedTick(db2, R, guards, today, quiet) {
       };
       const lines = [...add.map((x) => line(x, true)), ...del.map((x) => line(x, false))];
       const one = lines.length === 1 ? lines[0] : null;
-      await pushSend(db2, { type: "timeoff", guards: [g], url, title: one ? one[0] : `Time Off: ${lines.length} changes`, body: one ? one[1] : lines.map((l) => l[0]).join("\n"), by: by() });
+      await pushOut(db2, { type: "timeoff", guards: [g], url, title: one ? one[0] : `Time Off: ${lines.length} changes`, body: one ? one[1] : lines.map((l) => l[0]).join("\n"), by: by() });
     });
   }
 }
 async function pushTick(db2) {
   if (pushBusy) return;
   pushBusy = true;
+  // One step that fails does not take the others with it.
+  const step = async (f) => { try { await f(); } catch (e) { console.warn("Push alerts tick failed:", e?.message ?? e); } };
   try {
     const today = beachToday();
     run(db2, "DELETE FROM push_state WHERE (k LIKE 'd|%' OR k LIKE 'L|%' OR k LIKE 'M|%') AND substr(k, -10) < ?", today);
-    incDue(db2);
+    await step(() => incDue(db2));
     const R = pushRules(db2);
     if (!R.enabled) return;
     const guards = all(db2, "SELECT DISTINCT guard FROM push_subs WHERE guard NOT LIKE 'ADMIN:%'").map((r) => r.guard);
     const now = pushHM(), quiet = pushQuiet(R, now);
-    await mpRemindTick(db2, today, now, quiet);
+    await step(() => mpRemindTick(db2, today, now, quiet));
     if (guards.length) {
-      await pushLogsTick(db2, R, guards, today, now, quiet);
-      await pushSchedTick(db2, R, guards, today, quiet);
+      await step(() => pushLogsTick(db2, R, guards, today, now, quiet));
+      await step(() => pushSchedTick(db2, R, guards, today, quiet));
     }
-    await pushSvTick(db2, R, today, now, quiet);
+    await step(() => pushSvTick(db2, R, today, now, quiet));
+    await step(() => gpTell(db2));
   } catch (e) {
     console.warn("Push alerts tick failed:", e?.message ?? e);
   } finally {
@@ -29289,6 +29733,8 @@ async function pushTick(db2) {
 var pushDailyClean = "";
 function pushStart(db2) {
   db2.exec(PUSH_SCHEMA);
+  // Alerts that were on their way when the hub stopped: nobody knows, so they do not count as sent.
+  run(db2, "UPDATE push_deliv SET status = 'failed' WHERE status = 'wait'");
   const t = setInterval(() => {
     pushTick(db2);
     const d = beachToday();
@@ -29357,7 +29803,7 @@ async function pushPublic(res, path, url, db2, req, method, gid) {
     const s = mine(url.searchParams.get("endpoint")), dev = String(url.searchParams.get("device") ?? "").slice(0, 60);
     if (s && dev && s.device !== dev) run(db2, "UPDATE push_subs SET device = ? WHERE id = ?", dev, s.id);
     const g = get(db2, "SELECT state, at, remind FROM push_guard WHERE guard = ?", gid);
-    return json(res, 200, { key: pushKeys(db2).pub, enabled: R.enabled, sup: R.svg[gid] ?? null, cardDays: R.cardDays, on: !!s, prefs: s ? pushPrefIn(pushPrefs(s)) : null, remind: !!g?.remind, state: g?.state ?? null, phones: get(db2, "SELECT COUNT(*) AS n FROM push_subs WHERE guard = ?", gid).n, theme: guardTheme(db2, gid), skins: guardSkins(db2, gid) }, nc);
+    return json(res, 200, { key: pushKeys(db2).pub, enabled: R.enabled, sup: R.svg[gid] ?? null, cardDays: R.cardDays, on: !!s, prefs: s ? pushPrefIn(pushPrefs(s)) : null, remind: !!g?.remind, state: g?.state ?? null, phones: get(db2, "SELECT COUNT(*) AS n FROM push_subs WHERE guard = ?", gid).n, app: !!get(db2, "SELECT 1 AS n FROM push_subs WHERE guard = ? AND device = ?", gid, `${dev} (Home Screen)`), theme: guardTheme(db2, gid), skins: guardSkins(db2, gid) }, nc);
   }
   if (method !== "POST") throw new HttpErr(405, "Method not allowed.");
   if (path === "/public/push/theme") {
@@ -29404,7 +29850,7 @@ function pushOverview(db2) {
   const R = pushRules(db2), today = beachToday(), ctx = pushCtx(db2);
   const subs = all(db2, "SELECT id, guard, device, prefs, last_ok, last_fail, fails, created_at FROM push_subs");
   const gs = new Map(all(db2, "SELECT guard, state, device, at, remind FROM push_guard").map((r) => [r.guard, r]));
-  const last = new Map(all(db2, `SELECT d.guard, l.at, l.title, l.type, MAX(d.opened_at IS NOT NULL) AS opened, MAX(d.status = 'sent') AS ok FROM push_deliv d JOIN push_log l ON l.id = d.log_id
+  const last = new Map(all(db2, `SELECT d.guard, l.at, l.title, l.type, MAX(d.opened_at IS NOT NULL) AS opened, MAX(d.status = 'sent') AS ok, MAX(d.status = 'wait') AS wait FROM push_deliv d JOIN push_log l ON l.id = d.log_id
     WHERE l.id IN (SELECT MAX(l2.id) FROM push_log l2 JOIN push_deliv d2 ON d2.log_id = l2.id WHERE l2.type != 'test' GROUP BY d2.guard) AND l.type != 'test' GROUP BY d.guard, l.id`).map((r) => [r.guard, r]));
   const guards = ctx.people.filter((p) => p.active !== false && p.lgNumber).map((p) => {
     const g = String(p.lgNumber).toUpperCase(), mine = subs.filter((s) => s.guard === g), st = gs.get(g);
@@ -29418,10 +29864,10 @@ function pushOverview(db2) {
       sup: pushIsSv(g),
       svRule: R.svg[g] ?? null,
       prefs: { logs: prefs.some((x) => x.logs), today: prefs.some((x) => x.today), sched: prefs.some((x) => x.sched), sv: prefs.some((x) => x.sv_fleet || x.sv_daily || x.sv_sched || x.sv_overdue || x.sv_tor || x.sv_dispute) },
-      last: last.get(g) ? { at: last.get(g).at, title: last.get(g).title, type: last.get(g).type, opened: !!last.get(g).opened, ok: !!last.get(g).ok } : null
+      last: last.get(g) ? { at: last.get(g).at, title: last.get(g).title, type: last.get(g).type, opened: !!last.get(g).opened, ok: !!last.get(g).ok, wait: !!last.get(g).wait } : null
     };
   }).sort((a, b) => a.lg.localeCompare(b.lg, void 0, { numeric: true }));
-  const t = get(db2, `SELECT COUNT(DISTINCT l.id) AS alerts, COUNT(d.id) AS sent, SUM(d.opened_at IS NOT NULL) AS opened, SUM(d.status = 'failed') AS failed FROM push_log l LEFT JOIN push_deliv d ON d.log_id = l.id WHERE l.day = ? AND l.type != 'test'`, today);
+  const t = get(db2, `SELECT COUNT(DISTINCT l.id) AS alerts, SUM(d.status = 'sent') AS sent, SUM(d.opened_at IS NOT NULL) AS opened, SUM(d.status = 'failed') AS failed FROM push_log l LEFT JOIN push_deliv d ON d.log_id = l.id WHERE l.day = ? AND l.type != 'test'`, today);
   const failedWho = all(db2, "SELECT DISTINCT d.guard FROM push_deliv d JOIN push_log l ON l.id = d.log_id WHERE l.day = ? AND d.status = 'failed'", today).map((r) => r.guard);
   return { rules: R, today, guards, stats: { alerts: t.alerts || 0, sent: t.sent || 0, opened: t.opened || 0, failed: t.failed || 0, failedWho } };
 }
@@ -29430,9 +29876,10 @@ async function pushAdmin(res, path, url, db2, me, method, req) {
   if (path === "/store/push/overview" && method === "GET") return json(res, 200, pushOverview(db2), nc);
   if (path === "/store/push/log" && method === "GET") {
     const day = /^\d{4}-\d{2}-\d{2}$/.test(url.searchParams.get("day") ?? "") ? url.searchParams.get("day") : beachToday();
-    const rows = all(db2, `SELECT l.*, COUNT(d.id) AS n, SUM(d.status = 'sent') AS sent, SUM(d.status = 'failed') AS failed, SUM(d.opened_at IS NOT NULL) AS opened, GROUP_CONCAT(DISTINCT d.guard) AS gs
+    const rows = all(db2, `SELECT l.*, COUNT(d.id) AS n, SUM(d.status = 'sent') AS sent, SUM(d.status = 'failed') AS failed, SUM(d.status = 'wait') AS waiting, SUM(d.opened_at IS NOT NULL) AS opened, GROUP_CONCAT(DISTINCT d.guard) AS gs
       FROM push_log l LEFT JOIN push_deliv d ON d.log_id = l.id WHERE l.day = ? GROUP BY l.id ORDER BY l.id DESC LIMIT 500`, day);
-    return json(res, 200, { day, rows: rows.map((r) => ({ id: r.id, at: r.at, type: r.type, title: r.title, body: r.body, by: r.by, to: String(r.gs ?? "").split(",").filter(Boolean).map((g) => g.startsWith("ADMIN:") ? "You" : g), phones: r.n, sent: r.sent || 0, failed: r.failed || 0, opened: r.opened || 0 })) }, nc);
+    const adm = new Map(liveAdmins(db2).map((a) => [`ADMIN:${a.id}`, String(a.id) === String(me.id) ? "You" : String(a.identifier ?? "Admin")]));
+    return json(res, 200, { day, rows: rows.map((r) => ({ id: r.id, at: r.at, type: r.type, title: r.title, body: r.body, by: r.by, to: String(r.gs ?? "").split(",").filter(Boolean).map((g) => g.startsWith("ADMIN:") ? r.type === "pins" ? adm.get(g) ?? "Admin" : "You" : g), phones: r.n, sent: r.sent || 0, failed: r.failed || 0, waiting: r.waiting || 0, opened: r.opened || 0 })) }, nc);
   }
   if (method !== "POST" && method !== "PUT") throw new HttpErr(405, "Method not allowed.");
   if (req.headers["x-requested-with"] !== "bps") throw new HttpErr(403, "Request refused.");
@@ -29459,7 +29906,11 @@ async function pushAdmin(res, path, url, db2, me, method, req) {
     if (!to.length && unknown.length && !noAlerts.length) throw new HttpErr(400, `Nobody has the number ${unknown.join(", ")}.`);
     if (!to.length) throw new HttpErr(400, "None of those guards have alerts on.");
     const id = await pushSend(db2, { type: "message", guards: to.map((g) => g.lg), title: pushClip(`${who}: ${text}`, 40), body: text, url: "/", by: who });
-    return json(res, 200, { ok: true, id, guards: to.length, noAlerts, unknown }, nc);
+    // What really went out, guard by guard: one phone that took it is enough. "waiting": no answer yet, or the second try is still
+    // to come. "gone": the phone's push service said no for good.
+    const got = all(db2, "SELECT guard, MAX(status = 'sent') AS ok, MAX(status = 'wait') AS more FROM push_deliv WHERE log_id = ? GROUP BY guard", id);
+    const by = (f) => got.filter(f).map((r) => r.guard).sort((a, b2) => a.localeCompare(b2, void 0, { numeric: true }));
+    return json(res, 200, { ok: true, id, guards: by((r) => r.ok).length, waiting: by((r) => !r.ok && r.more), gone: by((r) => !r.ok && !r.more), noAlerts, unknown }, nc);
   }
   if (path === "/store/push/test") {
     const g = String(b.guard ?? "").toUpperCase();
@@ -29516,7 +29967,7 @@ async function pushSvTick(db2, R, today, now, quiet) {
   run(db2, "DELETE FROM push_state WHERE (k LIKE 'sv|w|%' OR k LIKE 'sv|dc|%') AND substr(k, -10) < ?", weekStartOf(today));
   const wait = R.waitMin * 6e4, by = () => pushEditor && Date.now() - pushEditor.at < 30 * 6e4 ? pushEditor.name : "";
   const sups = all(db2, "SELECT DISTINCT guard FROM push_subs").map((r) => r.guard).filter(pushIsSv);
-  const send = (type, title, text, url, who = "") => sups.length ? pushSend(db2, { type, guards: sups, title, body: text, url, by: who }) : null;
+  const send = (type, title, text, url, who = "") => sups.length ? pushOut(db2, { type, guards: sups, title, body: text, url, by: who }) : null;
   // One item per line, so a watch shows a short list instead of one run-on sentence.
   const more = (lines, n = 4) => lines.length > n ? `${lines.slice(0, n).join("\n")}\nand ${lines.length - n} more` : lines.join("\n");
   // Fleet: new entries in the Fleet change log (config/fleetlog-YYYY-MM).
@@ -29586,7 +30037,7 @@ async function pushSvTick(db2, R, today, now, quiet) {
   const svKeys = lsAlertKeys(db2, LSv, today).filter((k) => LSv[k].sv && now >= LSv[k].overdue && !pst(db2, `L|SV|ov|${k}|${today}`) && !((k === "checkout" || k === "stand") && pst(db2, `L|SV|overdue|${today}`)));
   if (S.overdue && !quiet && now < "20:00" && svKeys.length) {
     for (const k of svKeys) pstSet(db2, `L|SV|ov|${k}|${today}`, 1);
-    if (wtKeys().id && wtKeys().secret) await wtPullKick(db2, 6e4);
+    if (wtKeys().id && wtKeys().secret) await wtPullSoon(db2, 8e3);
     const lines = [];
     for (const p of ctx.people) {
       if (p.active === false || !p.lgNumber) continue;
@@ -29605,6 +30056,18 @@ async function pushSvTick(db2, R, today, now, quiet) {
 var PUSH_SW = `/* Beach Patrol Hub: push alerts */
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
+// The hub sends an alert a second time when it did not hear that the first one arrived (same tok, and again). A phone that has
+// the first one puts the second in its place without a sound. A first one is shown at once and noted afterwards.
+const show = async (d, o) => {
+  const k = "/alert-had/" + d.tok;
+  try { if (d.again && d.tok && await (await caches.open("bps-alerts")).match(k)) { o.silent = true; o.renotify = false; } } catch (_) {}
+  await self.registration.showNotification(d.title || "Beach Patrol", o);
+  if (d.tok) try {
+    const c = await caches.open("bps-alerts");
+    await c.put(k, new Response(""));
+    for (const x of (await c.keys()).slice(0, -50)) await c.delete(x);
+  } catch (_) {}
+};
 self.addEventListener("push", (e) => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch (_) { d = { body: e.data ? e.data.text() : "" }; }
@@ -29612,7 +30075,7 @@ self.addEventListener("push", (e) => {
   if (d.act) o.actions = [{ action: "open", title: d.act }];
   if (d.acts) { o.actions = d.acts; o.requireInteraction = true; o.data.keep = { title: d.title, body: o.body, tag: d.tag }; }
   if (d.tag) { o.tag = d.tag; o.renotify = true; }
-  e.waitUntil(self.registration.showNotification(d.title || "Beach Patrol", o));
+  e.waitUntil(show(d, o));
   self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((ws) => ws.forEach((c) => c.postMessage({ pushNew: true }))).catch(() => {});
 });
 self.addEventListener("notificationclick", (e) => {
@@ -29677,7 +30140,8 @@ function mpTable(db2) {
   db2.exec("CREATE TABLE IF NOT EXISTS incident_edits (id INTEGER PRIMARY KEY AUTOINCREMENT, incident INTEGER NOT NULL, by TEXT NOT NULL, at TEXT NOT NULL DEFAULT (datetime('now')), field TEXT NOT NULL, was TEXT NOT NULL, now TEXT NOT NULL)");
   // One photo per event, only while it is open (Joey 2026-12-24). photo = the file's random name in mpDir().
   const ev = new Set(all(db2, "PRAGMA table_info(missing_events)").map((c) => c.name));
-  for (const c of ["photo", "photo_by", "photo_at"]) if (!ev.has(c)) db2.exec(`ALTER TABLE missing_events ADD COLUMN ${c} TEXT`);
+  // close_how: how it ended, 'found' or 'notfound' (see mpEnd). Empty on events closed before it was kept.
+  for (const c of ["photo", "photo_by", "photo_at", "close_how"]) if (!ev.has(c)) db2.exec(`ALTER TABLE missing_events ADD COLUMN ${c} TEXT`);
   mpReady.add(db2);
 }
 // The photo is a plain file beside the database, never inside it: SQLite keeps deleted bytes around, a deleted file is
@@ -29751,11 +30215,26 @@ function mpWearing(i) {
 }
 var mpSeen = (i) => [i.stand ? `Stand ${i.stand}` : "", i.loc].filter(Boolean).join(", ");
 var mpTime = (t) => dtfText(new Date(mpIso(t)), "en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/New_York" });
+// How an event ended (Joey 2026-12-28). A supervisor closes it as found, or without finding anyone (a duplicate or a mistake)
+// with a note that says why. Only "found" tells people to stop searching, and not while another event is open: then it says
+// who is still missing. Events closed before that day, and those a page opened before it closes, are "found", as they always
+// were. The alert and the pop-up in the hub use the same words; open = the other events that are not closed.
+var mpHow = (r) => r.status !== "closed" ? "" : r.close_how === "notfound" ? "notfound" : "found";
+function mpEnd(r, open, at = "") {
+  const who = mpWho(JSON.parse(r.info)), live = open.filter((e) => e.status === "live"), rest = live.length ? live : open;
+  const names = rest.slice(0, 3).map((e) => { const i = JSON.parse(e.info); return mpWho(i) + (i.stand ? `, Stand ${i.stand}` : ""); }).join("; ") + (rest.length > 3 ? ` and ${rest.length - 3} more` : "");
+  const still = live.length ? `Still missing: ${names}. Keep searching.` : rest.length ? `Still open: ${names}, marked found.` : "";
+  const said = `${r.closed_by} closed ${still || mpHow(r) === "notfound" ? "this" : "the"} event${at}`;
+  // Who is still missing comes first: a lock screen or a watch shows only the beginning. "For this person", because a phone
+  // without signal can get this alert after a newer report.
+  if (mpHow(r) === "notfound") return { title: `Closed, not found: ${who}`, text: `${still && `${still} `}${said}: ${/[.!?…]$/.test(r.close_note) ? r.close_note : `${r.close_note}.`}` };
+  return { title: `Closed: ${who}, found`, text: still ? `${still} ${said}.` : `${said}. Stop searching for this person.` };
+}
 function mpView(db2, r) {
   const i = JSON.parse(r.info);
   return {
     id: r.id, status: r.status, by: r.by, at: mpIso(r.at), who: mpWho(i), name: i.name, swim: i.swim, wearing: mpWearing(i), special: mpWear(i, "sp"), stand: i.stand, loc: i.loc,
-    foundBy: r.found_by, foundAt: mpIso(r.found_at), foundWhere: r.found_where || "", closedBy: r.closed_by, closedAt: mpIso(r.closed_at), closeNote: r.close_note || "",
+    foundBy: r.found_by, foundAt: mpIso(r.found_at), foundWhere: r.found_where || "", closedBy: r.closed_by, closedAt: mpIso(r.closed_at), closeNote: r.close_note || "", how: mpHow(r),
     updates: all(db2, "SELECT by, at, kind, text FROM missing_updates WHERE event = ? ORDER BY id DESC LIMIT 60", r.id).map((u) => ({ by: u.by, at: mpIso(u.at), kind: u.kind, text: u.text }))
   };
 }
@@ -29786,7 +30265,8 @@ function mpDuty(db2) {
     const mine = chg.filter((c) => String(c.personnelId) === String(p.id)), sick = mine.find((c) => c.kind === "sick"), out = mine.find((c) => c.kind === "out");
     if (sick && sick.whole !== false) return false;
     if (a.length || sick || mine.some((c) => c.kind === "extra")) return true;
-    if (out) return out.reason === "Late In" ? !out.time || now >= out.time : out.reason === "Early Out" ? !out.time || now < out.time : false;
+    // The page writes the time as "9:30 AM", Melvin as "09:30": both are read as minutes, never compared as text.
+    if (out) { const t = arTcMin(out.time); return out.reason === "Late In" ? t == null || arMin(now) >= t : out.reason === "Early Out" ? t == null || arMin(now) < t : false; }
     if (!mpCmd(lg(p))) return false;
     const off = regularDaysOff({ daysOff: new Set(p.daysOff ?? []), daysOffCycle: p.daysOffCycle?.length > 1 ? p.daysOffCycle.map((d) => new Set(d)) : void 0, cycleStart: p.cycleStart }, today);
     return !off.has(weekdayIndex(today)) && !ctx.timeoff.some((t) => String(t.personnelId) === String(p.id) && torAbsent(t) && t.startDate <= today && t.endDate >= today);
@@ -29797,9 +30277,10 @@ function mpDuty(db2) {
   return { all: [.../* @__PURE__ */ new Set([...ids, ...sv])], sv, on: ids };
 }
 // silent = who has no phone signed up for alerts, so the sender knows who to radio.
-function mpAlert(db2, r, guards, title, text, by) {
+function mpAlert(db2, r, guards, title, text, by, again) {
   const to = guards.filter((g) => g !== by);
-  pushSend(db2, { type: "missing", guards: to, title: pushClip(title, 110), body: pushClip(text, 300), url: `/?pa=missing&ev=${r.id}`, by, tag: `missing-${r.id}` }).catch((e) => console.warn("Missing person alert failed:", e?.message ?? e));
+  const words = (t, x) => ({ title: pushClip(t, 110), body: pushClip(x, 300) }), fresh = again && (() => { const e = again(); return words(e.title, e.text); });
+  pushSend(db2, { type: "missing", guards: to, ...words(title, text), url: `/?pa=missing&ev=${r.id}`, by, tag: `missing-${r.id}`, fresh }).catch((e) => console.warn("Missing person alert failed:", e?.message ?? e));
   const phones = new Set(all(db2, "SELECT DISTINCT guard FROM push_subs").map((x) => x.guard)), silent = to.filter((g) => !phones.has(g)).sort((a, b) => a.localeCompare(b, void 0, { numeric: true }));
   return { people: to.length, phones: to.length - silent.length, silent };
 }
@@ -29809,6 +30290,12 @@ function mpAlert(db2, r, guards, title, text, by) {
 // midnight. State per guard per day in push_state, M|guard|date: next = not before (ms), sent = reminders so far,
 // snooze = card hidden until then.
 var INC_CATS = ["Contact", "Enforcement", "Medical", "Rescue", "Prevention", "Other"];
+// INCIDENT REPORTS: THE ONE SWITCH (Joey 2026-12-28). false = "Coming soon": the hub refuses new incident reports and changes to
+// them, and the page shows them locked. To release them change false to true here; nothing else, the page asks the hub.
+// Tests open them with INCIDENT_REPORTS=on. What is already stored stays in the guard's Log and in the 4:45 PM reminder.
+// Missing Person and Lost and found are not incidents: this switch does not touch them.
+var INCIDENT_REPORTS_OPEN = false || process.env.INCIDENT_REPORTS === "on";
+var INC_SOON_TEXT = "Report Incident is coming soon. For now, enter incidents in Watchtower.";
 var MPR_FROM = "16:45", MPR_TO = "20:00", MPR_MS = 5 * 6e4;
 var MPR_ACTS = [{ action: "done", title: "Already Done" }, { action: "snooze", title: "Remind me (5 mins)" }];
 var mprKey = (gid) => `M|${gid}|${beachToday()}`;
@@ -29822,7 +30309,7 @@ function mprLog(db2, gid) {
     const i = JSON.parse(r.info), sp = mpWear(i, "sp"), wear = mpWearing(i);
     return { k: `m${r.id}`, cat: "Missing Person", at: mpIso(r.at), where: mpSeen(i), done: sub("m", r.id), text: dot([
       cap(mpWho(i)), i.name ? `Name: ${i.name}` : "", wear ? `Wearing: ${wear}` : "", i.swim === "no" ? "Not a swimmer" : i.swim === "yes" ? "Swimmer" : "", sp ? `Special considerations: ${sp}` : "",
-      r.found_at ? `Found ${mpTime(r.found_at)}${r.found_where ? `, ${r.found_where}` : ""}` : "", r.status === "closed" ? `Closed ${mpTime(r.closed_at)} by ${r.closed_by}${r.close_note ? `: ${r.close_note}` : ""}` : r.found_at ? "" : "Still missing"]) };
+      r.found_at ? `${mpHow(r) === "notfound" ? "Marked found" : "Found"} ${mpTime(r.found_at)}${r.found_where ? `, ${r.found_where}` : ""}` : "", r.status === "closed" ? `Closed${mpHow(r) === "notfound" ? ", not found," : r.close_how && !r.found_at ? ", found," : ""} ${mpTime(r.closed_at)} by ${r.closed_by}${r.close_note ? `: ${r.close_note}` : ""}` : r.found_at ? "" : "Still missing"]) };
   });
   const notes = all(db2, "SELECT * FROM incident_notes WHERE by = ? AND day = ? ORDER BY at, id", gid, today).map((r) => ({ k: `i${r.id}`, cat: r.cat, at: r.at, where: mpSeen(r), text: incText(db2, r), done: sub("i", r.id), late: incLate(db2, r.id) }));
   return [...missing, ...notes];
@@ -30003,7 +30490,7 @@ async function mpRemindTick(db2, today, now, quiet) {
     // Saved before sending, so a tap that lands mid-send isn't overwritten. Half a tick early keeps it at 5 minutes.
     pstSet(db2, r.k, { ...s, sent: (s.sent || 0) + 1, next: Date.now() + MPR_MS - 15e3, snooze: false });
     // Short ttl: a phone that was off gets the latest reminder, not a pile of old ones.
-    await pushSend(db2, { type: "wtlog", guards: [g], tag: "wtlog", ttl: 300, acts: MPR_ACTS, url: `/?pa=wtlog#my/${g}`, title: "Log your Incidents in Watchtower", body: `${mprText(owed)}: ${mprCounts(owed).map((x) => `${x.n} ${x.c}`).join(", ")}.` });
+    await pushOut(db2, { type: "wtlog", guards: [g], tag: "wtlog", ttl: 300, acts: MPR_ACTS, url: `/?pa=wtlog#my/${g}`, title: "Log your Incidents in Watchtower", body: `${mprText(owed)}: ${mprCounts(owed).map((x) => `${x.n} ${x.c}`).join(", ")}.` });
   }
 }
 // ---------- Lost and found (Joey 2026-12-27): swipe up on the Missing Person button ----------
@@ -30065,6 +30552,8 @@ async function lfPublic(res, path, db2, req, method, gid, sup, duty) {
   if (method === "GET") {
     const r = get(db2, "SELECT * FROM lost_items WHERE id = ?", Number(new URL(req.url ?? "/", "http://x").searchParams.get("ev")) || 0);
     if (!r || !sup && r.by !== gid) return json(res, 404, { error: "We couldn't find that item." }, nc);
+    // A deleted report is kept for the admins' log only: no owner, phone or picture on a phone any more.
+    if (r.status === "deleted") return json(res, 404, { error: "This report was deleted." }, nc);
     return path === "/public/missing/lostpic" ? lfPic(res, r) : json(res, 200, { item: lfView(r) }, nc);
   }
   const b = await body(req), key = String(b.key ?? "");
@@ -30134,13 +30623,19 @@ async function mpPublic(res, path, db2, req, method, gid) {
   const sup = pushIsSv(gid), duty = mpDuty(db2);
   const sees = (r) => sup || duty.on.has(gid) || r.by === gid;
   const state = (extra = {}) => {
-    const open = all(db2, "SELECT * FROM missing_events WHERE status != 'closed' ORDER BY id DESC LIMIT 20").filter(sees).map((r) => ({ ...mpView(db2, r), photo: r.photo ? { v: r.photo.slice(0, 8), by: r.photo_by, at: mpIso(r.photo_at) } : null }));
-    const closed = all(db2, "SELECT * FROM missing_events WHERE status = 'closed' AND closed_at >= datetime('now', '-30 minutes') ORDER BY id DESC LIMIT 10").filter(sees).map((r) => ({ id: r.id, who: mpWho(JSON.parse(r.info)), closedBy: r.closed_by, closedAt: mpIso(r.closed_at) }));
+    // every = also those this guard does not see (they are off duty and reported one themselves): nobody reads "stop searching" while one is open.
+    const every = all(db2, "SELECT * FROM missing_events WHERE status != 'closed' ORDER BY id DESC"), rows = every.filter(sees).slice(0, 20);
+    const open = rows.map((r) => ({ ...mpView(db2, r), photo: r.photo ? { v: r.photo.slice(0, 8), by: r.photo_by, at: mpIso(r.photo_at) } : null }));
+    // The last one closed comes last, so its pop-up is the one that stays.
+    const done = all(db2, "SELECT * FROM missing_events WHERE status = 'closed' AND closed_at >= datetime('now', '-30 minutes') ORDER BY closed_at DESC, id DESC LIMIT 10").filter(sees).reverse();
+    const ended = done.map((r) => ({ id: r.id, by: r.closed_by, ...mpEnd(r, every, ` at ${mpTime(r.closed_at)}`) }));
+    // A page opened before Dec 28 2026 reads "closed" and says "found, stop searching" for each one: it only gets those where that is right.
+    const closed = every.length ? [] : done.filter((r) => mpHow(r) === "found").map((r) => ({ id: r.id, who: mpWho(JSON.parse(r.info)), closedBy: r.closed_by, closedAt: mpIso(r.closed_at) }));
     const num = (a) => Number(String(a.displayName ?? a.label ?? a.code ?? "").match(/(\d+)\s*$/)?.[1] ?? 0);
     const stands = [...new Set(all(db2, "SELECT data FROM app_docs WHERE collection = 'assignments' AND data IS NOT NULL").map((r) => JSON.parse(r.data)).filter((a) => a.active !== false && a.kind === "stand").map(num).filter(Boolean))].sort((a, b) => a - b);
     const mine = wtGuardAsg(db2, gid, beachToday()).find((a) => a.kind === "stand");
     const log = mprLog(db2, gid), names = (u) => ({ stands: u.stands.map((x) => x.n), units: u.units.map((x) => x.n), cmd: u.cmd.map((x) => x.n), mine: [...u.stands, ...u.units, ...u.cmd].filter((x) => x.g.includes(gid)).map((x) => x.n) });
-    return json(res, 200, { me: gid, sup, open, closed, stands, stand: mine ? num(mine) || null : null, log, remind: mprView(db2, gid, log), incs: incMine(db2, gid), units: names(incUnits(db2)), ...extra }, nc);
+    return json(res, 200, { me: gid, sup, open, closed, ended, stands, stand: mine ? num(mine) || null : null, log, remind: mprView(db2, gid, log), incOpen: INCIDENT_REPORTS_OPEN, incs: incMine(db2, gid), units: names(incUnits(db2)), ...extra }, nc);
   };
   if (path === "/public/missing/photo" && method === "GET") {
     // Same people as the event itself: on duty, a supervisor, or whoever reported it. Never cached.
@@ -30155,6 +30650,7 @@ async function mpPublic(res, path, db2, req, method, gid) {
   if (method === "GET") return state();
   const b = await body(req);
   if (path === "/public/missing/remind") { const answer = mprAnswer(db2, gid, b.act); return state({ answer }); }
+  if (!INCIDENT_REPORTS_OPEN && ["incident", "incundo", "incedit"].includes(path.slice(16))) throw new HttpErr(403, INC_SOON_TEXT);
   if (path === "/public/missing/incident") {
     const key = String(b.key ?? ""), cat = String(b.cat ?? "");
     if (!/^[A-Za-z0-9-]{8,60}$/.test(key)) throw new HttpErr(400, "Reload the page and try again.");
@@ -30219,7 +30715,11 @@ async function mpPublic(res, path, db2, req, method, gid) {
   }
   const r = get(db2, "SELECT * FROM missing_events WHERE id = ?", Number(b.id) || 0);
   if (!r || !sees(r)) throw new HttpErr(404, "We couldn't find that report.");
-  if (r.status === "closed") throw new HttpErr(409, `${r.closed_by} already closed this event.`);
+  if (r.status === "closed") {
+    // The answer to the first try was lost on the way: it is closed just as this supervisor wanted.
+    if (path === "/public/missing/close" && r.closed_by === gid && mpHow(r) === (b.how == null ? "found" : b.how)) return state();
+    throw new HttpErr(409, `${r.closed_by === gid ? "You" : r.closed_by} already closed this event as ${mpHow(r) === "notfound" ? "not found" : "found"}.`);
+  }
   const who = mpWho(JSON.parse(r.info));
   if (path === "/public/missing/update") {
     if (b.look === true) {
@@ -30263,12 +30763,24 @@ async function mpPublic(res, path, db2, req, method, gid) {
     mpAlert(db2, r, duty.all, `Still missing: ${who}`, `${gid} reopened the search. Keep looking.`, gid);
     return state();
   }
-  const text = mpStr(b.note, 300);
-  const n = run(db2, "UPDATE missing_events SET status = 'closed', closed_by = ?, closed_at = datetime('now'), close_note = ? WHERE id = ? AND status != 'closed'", gid, text, r.id).changes;
+  // Closing. No choice sent = a page opened before there were two: found.
+  const text = mpStr(b.note, 300), how = b.how == null ? "found" : String(b.how);
+  if (how !== "found" && how !== "notfound") throw new HttpErr(400, "Pick how it ended first.");
+  if (how === "notfound" && !text) throw new HttpErr(400, "Say why you are closing it. Everyone on duty gets your note.");
+  // Two supervisors can close each other's duplicate at the same moment, and then nobody is searched for any more. The page names the
+  // other events its supervisor saw open (others): one that ended without finding anyone since then is said first, sliding again closes.
+  if (how === "notfound" && Array.isArray(b.others)) {
+    const o = all(db2, "SELECT * FROM missing_events WHERE status = 'closed' AND close_how = 'notfound' ORDER BY closed_at DESC, id DESC LIMIT 50").find((e) => e.closed_by !== gid && b.others.includes(e.id));
+    if (o) { const i = JSON.parse(o.info); throw new HttpErr(409, `${o.closed_by} just closed ${mpWho(i)}${i.stand ? `, Stand ${i.stand}` : ""} as not found too. Slide again only if nobody is missing.`); }
+  }
+  const n = run(db2, "UPDATE missing_events SET status = 'closed', closed_by = ?, closed_at = datetime('now'), close_note = ?, close_how = ? WHERE id = ? AND status != 'closed'", gid, text, how, r.id).changes;
   if (n) {
     note(r.id, "close", text);
     if (r.photo) { mpPhotoDrop(db2, r); note(r.id, "photoend"); }
-    mpAlert(db2, r, [.../* @__PURE__ */ new Set([...duty.all, r.by])], `Closed: ${who}, found`, `${gid} closed the event. Stop searching.`, gid);
+    // A long note is cut in the alert, so that who is still missing always fits behind it.
+    // Written again when a phone gets it on the second try: somebody reported in between is still missing.
+    const say = () => mpEnd({ ...r, status: "closed", closed_by: gid, close_note: pushClip(text, 150), close_how: how }, all(db2, "SELECT * FROM missing_events WHERE status != 'closed' ORDER BY id DESC")), end = say();
+    mpAlert(db2, r, [.../* @__PURE__ */ new Set([...duty.all, r.by])], end.title, end.text, gid, say);
   }
   return state();
 }
@@ -30713,7 +31225,7 @@ async function torPublic(res, path, url, db2, req, method, gid) {
   const shifts = Object.keys(torWork(db2, person, s, e)).length;
   try {
     const sups = gpPeople(db2).filter((p) => p.active !== false && /^B\d/i.test(String(p.lgNumber ?? ""))).map((p) => String(p.lgNumber).toUpperCase());
-    if (sups.length) await pushSend(db2, { type: "sv_tor", guards: sups, url: "/?pa=tor#timeoff", title: `${gid} asks for ${TOR_TYPES[type].toLowerCase()}`, body: `${torWhen(s, e)}. ${shifts ? `${shifts} shift${shifts === 1 ? "" : "s"}.` : "No shifts."}${note ? ` "${pushClip(note, 80)}"` : ""}`, by: gid });
+    if (sups.length) await pushOut(db2, { type: "sv_tor", guards: sups, url: "/?pa=tor#timeoff", title: `${gid} asks for ${TOR_TYPES[type].toLowerCase()}`, body: `${torWhen(s, e)}. ${shifts ? `${shifts} shift${shifts === 1 ? "" : "s"}.` : "No shifts."}${note ? ` "${pushClip(note, 80)}"` : ""}`, by: gid });
   } catch (err) { console.error(err); }
   return json(res, 200, { ok: true, id, mine: mine() }, nc);
 }
@@ -30761,10 +31273,14 @@ var OC_CALLS = {
   "skill-asa": { name: "On Call: Aspirin skill", scene: "Two patients have chest pain. Give each one the right amount of aspirin.", steps: ["Ask about allergies and bleeding", "Ask if ECC already had them take some", "4 baby aspirin, or 2 if ECC started it", "Have them chew it"] },
   "skill-ecg": { name: "On Call: 12 and 15 lead skill", scene: "A stable patient has chest pain. Get a 12-lead, and a 15-lead if he needs it.", steps: ["Put all ten leads in the right spots", "Print the 12-lead within five minutes, marked A", "Read it and decide on a 15-lead", "Send it to the hospital right away if a STEMI is suspected"] }
 };
+// What stands in for a training file that could not be loaded (see the top of this file).
+var ocDown = (what) => new Proxy({ RHYTHMS: {} }, { get: (t, k) => t[k] ?? (() => { throw new HttpErr(503, `The ${what} training has a fault and is off for now. Everything else works.`); }) });
+globalThis.DRILLS ??= ocDown("radio");
+globalThis.ACLS ??= ocDown("ACLS");
 // ACLS rhythms (Joey 2026-12-26), played in oncall/acls.html: acls-<id>, <id> is the key in ACLS.RHYTHMS. Each can be assigned at BLS or ALS.
 // Their steps and doses come from the protocol archive when they are opened, so nothing here or on the page says them.
 for (const [id, scene] of Object.entries({ vf: "A man is found down near the dunes. Nobody saw him fall.", pvt: "A man collapses at the volleyball nets in front of you.", tors: "A woman is slumped over at a picnic table.", pea: "A man collapses at the restrooms after days of being sick.", asys: "A man is found in a parked car at the beach access.", brady: "A man nearly passes out on the boardwalk.", svt: "A woman's heart has been racing since her swim.", afib: "A man has had a flutter in his chest since breakfast.", vt: "A man has crushing chest pain and a racing heart.", rosc: "A man has a pulse again after cardiac arrest." }))
-  OC_CALLS[`acls-${id}`] = { name: `ACLS: ${ACLS.RHYTHMS[id][0]}`, scene, steps: ["Check the pulse and read the monitor", "Do each step in the order of the protocol page", "Pick the right medication, dose and energy for your level", "No unsafe moves, such as shocking a patient with a pulse"], sub: "ACLS", both: true };
+  if (ACLS.RHYTHMS?.[id]) OC_CALLS[`acls-${id}`] = { name: `ACLS: ${ACLS.RHYTHMS[id][0]}`, scene, steps: ["Check the pulse and read the monitor", "Do each step in the order of the protocol page", "Pick the right medication, dose and energy for your level", "No unsafe moves, such as shocking a patient with a pulse"], sub: "ACLS", both: true };
 var aclsIs = (it) => it.game === "mega" || String(it.game ?? "").startsWith("acls-");
 var ocOn = (db2) => readDoc(db2, "config", "oncall")?.enabled === true;
 // The "On Call" subcategory, made when it is first needed.
@@ -32218,6 +32734,7 @@ async function mtrPublic(res, path, db2, req, method, gid) {
   if (path === "/public/training/medical/signoff") {
     const it = mtrItem(db2, b.item, "scenario"), ins = mtrInstructor(db2, b.instructor);
     if (it.game) throw new HttpErr(400, "On Call games are scored by the game.");
+    await req.pinTurn(mtrLg(ins), b.pin);
     gpVerify(db2, mtrLg(ins), b.pin);
     const passed = mtrRunSave(db2, it, pid, b, mtrLg(ins), mtrLg(ins));
     return json(res, 200, { ...mine(), passed }, nc);
@@ -32311,7 +32828,7 @@ async function giAdmin(res, path, url, db2, me, method, req) {
       for (const p of guards) run(db2, "INSERT INTO gear_issues (batch, pid, guard, name, items, note, by) VALUES (?, ?, ?, ?, ?, ?, ?)", batch, String(p.id ?? p._id), String(p.lgNumber ?? "").toUpperCase(), String(p.name ?? "").slice(0, 80), JSON.stringify(items), note || null, who);
     });
     try {
-      for (const p of guards) { const lg = String(p.lgNumber ?? "").toUpperCase(); await pushSend(db2, { type: "gear", guards: [lg], url: `/?gear=1#my/${lg}`, title: "Gear issued to you", body: `${pushClip(giText(items), 160)}. Sign for it with your PIN.`, by: who, act: "Sign for it" }); }
+      for (const p of guards) { const lg = String(p.lgNumber ?? "").toUpperCase(); await pushOut(db2, { type: "gear", guards: [lg], url: `/?gear=1#my/${lg}`, title: "Gear issued to you", body: `${pushClip(giText(items), 160)}. Sign for it with your PIN.`, by: who, act: "Sign for it" }); }
     } catch (err) { console.error(err); }
     return json(res, 200, { ok: true, batch, inv: giInv(db2).lists, issues: list() }, nc);
   }
@@ -32390,12 +32907,12 @@ async function torAdmin(res, path, url, db2, me, method, req) {
       run(db2, "UPDATE time_off_requests SET status = 'approved', type = ?, by = ?, answered_at = datetime('now'), toff_id = ? WHERE id = ?", type, who, String(tid), r.id);
     });
     torSnapAdd(db2, r.guard, doc);
-    try { await pushSend(db2, { type: "timeoff", guards: [r.guard], url: `/?tor=1#my/${r.guard}`, title: `Approved: ${TOR_TYPES[type]} ${torWhen(r.start, r.end)}`, body: `Your time off request was approved by ${who}.`, by: who }); } catch (err) { console.error(err); }
+    try { await pushOut(db2, { type: "timeoff", guards: [r.guard], url: `/?tor=1#my/${r.guard}`, title: `Approved: ${TOR_TYPES[type]} ${torWhen(r.start, r.end)}`, body: `Your time off request was approved by ${who}.`, by: who }); } catch (err) { console.error(err); }
   } else {
     const reason = TOR_REASONS.includes(b.reason) ? b.reason : "Other";
     const note = String(b.note ?? "").replace(/\s+/g, " ").trim().slice(0, 300);
     run(db2, "UPDATE time_off_requests SET status = 'denied', reason = ?, answer = ?, by = ?, answered_at = datetime('now') WHERE id = ?", reason, note || null, who, r.id);
-    try { await pushSend(db2, { type: "timeoff", guards: [r.guard], url: `/?tor=1#my/${r.guard}`, title: `Denied: ${label} ${torWhen(r.start, r.end)}`, body: `${reason}${note ? `: ${note}` : ""}`, by: who }); } catch (err) { console.error(err); }
+    try { await pushOut(db2, { type: "timeoff", guards: [r.guard], url: `/?tor=1#my/${r.guard}`, title: `Denied: ${label} ${torWhen(r.start, r.end)}`, body: `${reason}${note ? `: ${note}` : ""}`, by: who }); } catch (err) { console.error(err); }
   }
   return json(res, 200, { ok: true, requests: list() }, nc);
 }
@@ -32475,6 +32992,22 @@ function arHours(sh, onShift, evs) {
   return { hours: arQ((onShift ? sh.hoursPerShift : 0) + o / 60), extra: arQ(o / 60) };
 }
 var arNum = (h) => Math.round((Number(h) || 0) * 100) / 100;
+// Hours of a day's event times that do not count for a guard, by one log of that day: the guard was away by then (sick, no show,
+// late, left early), or extra time was logged for the same minutes and counts by itself. Only time outside the shift: what is
+// lost of the shift itself is taken off in arWalk. The page follows the same rule (bpEvLost in index.html).
+function arEvLost(c, sh, onShift, evs) {
+  const hm = (x) => /^\d{2}:\d{2}$/.test(x ?? "") ? arMin(x) : null, f = hm(c.from), u = hm(c.to), all = [0, 9999];
+  let w = null;
+  if (c.kind === "sick") w = c.whole !== false ? all : !onShift ? null : f != null ? [f, u == null || u >= arMin(sh.end) ? 9999 : u] : c.off ? all : null; // hours only, no clock time: as long as the guard is off the event
+  else if (c.kind === "out") {
+    const r = AR_OUT_OLD[c.reason] ?? c.reason, m = arTcMin(c.time);
+    w = r === "No call / No show" || r === "Time off" ? all : !onShift || m == null ? null : r === "Late In" ? [0, m] : r === "Early Out" ? [m, 9999] : null;
+  } else if (c.kind === "extra" && f != null && u != null) w = [f, u <= f ? u + 1440 : u];
+  if (!w) return 0;
+  const at = (m) => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}`;
+  const cut = evs.filter((x) => x && !x.whole).map((x) => { const a = arMin(x.start); let b = arMin(x.end); if (b <= a) b += 1440; return [Math.max(a, w[0]), Math.min(b, w[1])]; }).filter(([a, b]) => a < b);
+  return arHours(sh, onShift, cut.map(([a, b]) => ({ start: at(a), end: at(b) }))).extra;
+}
 function arDaysOff(p, d) {
   const cyc = Array.isArray(p.daysOffCycle) && p.daysOffCycle.length > 1 ? p.daysOffCycle : null;
   if (cyc && p.cycleStart) {
@@ -32539,7 +33072,7 @@ function arWalk(db2, from, to) {
           if (why === "Late In") { r.lateIn = arStr(c.time); r.lateInMin = m == null ? "" : Math.max(0, m - s0); lost += m == null ? 0 : Math.max(0, m - s0) / 60; }
           else if (why === "Early Out") { r.earlyOut = arStr(c.time); r.earlyOutMin = m == null ? "" : Math.max(0, s1 - m); lost += m == null ? 0 : Math.max(0, s1 - m) / 60; }
           else if (why === "No call / No show") { r.noCallNoShow = "yes"; lost += hp; }
-          else r.other.push(`Out: ${why}${c.details ? ` (${c.details})` : ""}`);
+          else { if (why === "Time off") lost += hp; r.other.push(`Out: ${why}${c.details ? ` (${c.details})` : ""}`); } // Time off: the post was taken off, nothing was worked (same as bpoBase)
         } else if (c.kind === "extra") {
           const why = AR_TC_OLD[c.reason] ?? arStr(c.reason), mins = Math.round((Number(c.hours) || 0) * 60), fr = /^\d{2}:\d{2}$/.test(c.from || "") ? arMin(c.from) : null;
           xt += Number(c.hours) || 0;
@@ -32550,11 +33083,11 @@ function arWalk(db2, from, to) {
         }
       }
       xt = arNum(xt);
-      const ev = uniq.filter((a) => a.kind === "extra").map((a) => w?.eventTimes?.[`${a.id}|${d}`]);
+      const ev = uniq.filter((a) => a.kind === "extra").map((a) => evTimeOf(w, a, d));
       const onShift = uniq.some((a) => a.kind !== "extra") || ev.some((e) => e?.whole);
       // A guard called in from a day off: the logged hours are the whole day, not on top of a shift (same as bpoBase).
       const s = uniq.length && !chg.some((c) => c.kind === "extra" && c.called) ? arHours(sh, onShift, ev) : { hours: 0, extra: 0 };
-      lost = s.hours > 0 ? Math.min(s.hours, lost) : 0;
+      lost = s.hours > 0 ? Math.min(s.hours, lost + chg.reduce((n, c) => n + arEvLost(c, sh, onShift, ev), 0)) : 0;
       r.workedH = arNum(Math.max(0, s.hours - lost) + xt + (Number(r.compH) || 0));
       const before = cum;
       cum = arNum(cum + r.workedH);
@@ -32601,6 +33134,15 @@ function arTimecard(db2, from, to) {
   const { timecardWeeks, timecardDays } = arWalk(db2, from, to);
   return { timecardWeeks, timecardDays };
 }
+// Day notes and the training (TR) typed on the Schedule: one row for each day that has either.
+function arDayNotes(weeks, from, to) {
+  const out = [];
+  for (const [ws, w] of weeks) for (let i = 0; i < 7; i++) {
+    const d = addDays(ws, i), note = arStr(w?.notes?.[d]).trim(), training = arStr(w?.training?.[d]).trim();
+    if (d >= from && d <= to && (note || training)) out.push({ date: d, week: ws, published: w.status === "published" ? "yes" : "no", note, training });
+  }
+  return out;
+}
 // Everything for one date range, as plain rows. Dated rows carry `date` (or `from`/`to`) so a week can be cut out of a month.
 function arCollect(db2, from, to) {
   const people = arDocs(db2, "personnel");
@@ -32628,6 +33170,7 @@ function arCollect(db2, from, to) {
     D.schedule.push({ date: e.date, week: ws, published: w.status === "published" ? "yes" : "no", post: arStr(si?.a.displayName || si?.a.code), kind: arStr(si?.a.kind), slot: arStr(si?.sl.name), guard: lgOf(e.personnelId), name: nameOf(e.personnelId), source: arStr(e.source), backup: e.backup ? "yes" : "", override: arStr(e.overrideReason), by: arStr(e.by) });
   }
   D.schedule.sort((a, b) => a.date.localeCompare(b.date) || a.post.localeCompare(b.post, void 0, { numeric: true }) || a.slot.localeCompare(b.slot, void 0, { numeric: true }));
+  D.dayNotes = arDayNotes(weeks, from, to);
   D.adminChanges = [];
   for (let d = from; d <= to; d = addDays(d, 1)) {
     const a = readDoc(db2, "audit", d);
@@ -32720,7 +33263,7 @@ function arCollect(db2, from, to) {
   return { from, to, savedAt: (/* @__PURE__ */ new Date()).toISOString(), data: D, raw };
 }
 var AR_FILES = [
-  ["schedules", "weeks", "schedules/weeks.csv"], ["schedules", "schedule", "schedules/schedule.csv"], ["schedules", "adminChanges", "schedules/admin-changes.csv"], ["schedules", "scheduleNotes", "schedules/schedule-notes.csv"],
+  ["schedules", "weeks", "schedules/weeks.csv"], ["schedules", "schedule", "schedules/schedule.csv"], ["schedules", "dayNotes", "schedules/day-notes.csv"], ["schedules", "adminChanges", "schedules/admin-changes.csv"], ["schedules", "scheduleNotes", "schedules/schedule-notes.csv"],
   ["daily", "daily", "daily-changes.csv"], ["swaps", "swaps", "shift-swaps.csv"], ["timeoff", "timeOff", "time-off.csv"], ["timeoff", "requests", "time-off-requests.csv"],
   ["overtime", "overtime", "overtime.csv"], ["fleet", "fleetAssets", "fleet/assets.csv"], ["fleet", "fleetLog", "fleet/change-log.csv"], ["fleet", "fleetNotes", "fleet/notes.csv"], ["fleet", "standRepairs", "stands/repairs.csv"], ["fleet", "standLog", "stands/change-log.csv"],
   ["watchtower", "wtSends", "watchtower-sends.csv"], ["watchtower", "logStreaks", "log-streaks.csv"], ["cleaning", "cleaning", "cleaning-log.csv"],
@@ -32729,6 +33272,12 @@ var AR_FILES = [
   ["timecard", "timecardWeeks", "timecard-audit/weeks.csv"], ["timecard", "timecardDays", "timecard-audit/days.csv"]
 ];
 var AR_STATE = /* @__PURE__ */ new Set(["fleetAssets", "standRepairs", "personnel", "certRecords", "medicalLibrary"]);
+// Text that begins with = + - or @ is a formula to a spreadsheet program: an apostrophe in front keeps it text. A plain
+// number (-5, +2.5) and a phone number (+1 386 555 0100) are left as they are. The same rule as bpCsvText on the page.
+function csvText(s) {
+  if (!/^\s*[=+\-@\uFF1D\uFF0B\uFF0D\uFF20]|^[\t\r\n]/.test(s)) return s;
+  return /^[+-]?(\d[\d.,]*|\.\d+)%?$/.test(s) || /^\+\d{1,3}[ (](?=(?:\D*\d){7})[\d ().-]+$/.test(s) ? s : "'" + s;
+}
 // Columns that start with $ are pay: left out unless the admin ticks "Include pay rates".
 function arCsv(rows, pay) {
   const cols = [];
@@ -32736,8 +33285,7 @@ function arCsv(rows, pay) {
   const cell = (v) => {
     if (v == null) return "";
     if (typeof v === "number" || typeof v === "boolean") return String(v);
-    let s = typeof v === "object" ? JSON.stringify(v) : String(v);
-    if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; // keep Excel from running typed text as a formula
+    const s = csvText(typeof v === "object" ? JSON.stringify(v) : String(v));
     return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   const head = cols.map((c) => c.replace(/^\$/, "")).map(cell).join(",");
@@ -32754,20 +33302,24 @@ function arSlice(snap, from, to, sets) {
   for (const [set, key] of AR_FILES) if (sets.has(set)) D[key] = AR_STATE.has(key) ? snap.data[key] ?? [] : (snap.data[key] ?? []).filter(keep);
   return D;
 }
-function arReadme(title, from, to, sets, pay, parts) {
+function arReadme(title, from, to, sets, pay, parts, capt) {
+  // Beach time: the hub's own clock runs in UTC and has tomorrow's date in the evening.
+  const at = (t) => { const s = String(t), d = new Date(s.includes("T") ? s : s.replace(" ", "T") + "Z"); return isNaN(+d) ? s : dtf("en-US", { timeZone: "America/New_York", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }).format(d); };
   const lines = [
     `Beach Patrol Hub archive: ${title}`,
     `Dates: ${from} to ${to}`,
-    `Made: ${(/* @__PURE__ */ new Date()).toISOString()}`,
+    `Made: ${at((/* @__PURE__ */ new Date()).toISOString())}`,
     `Pay rates included: ${pay ? "yes" : "no"}`,
+    ...sets.has("training") ? [capt ? "B units' training: included, because a captain downloaded this. Other admins' downloads leave it out." : "B units' training: left out. Only a captain's download has it."] : [],
     "",
     "Where each part came from:",
-    ...parts.map((p) => `  ${p.month}: ${p.saved ? `saved copy from ${p.savedAt}` : "live data (month not saved yet)"}`),
+    ...parts.map((p) => `  ${p.month}: ${p.saved ? `saved copy from ${at(p.savedAt)}` : "live data (month not saved yet)"}`),
     "",
     "Files (CSV files open in Excel):",
     ...AR_FILES.filter(([s]) => sets.has(s)).map(([, , f]) => `  ${f}`),
     "  data.json: every row above plus the raw records, for restoring",
     "",
+    "Columns named date, from, to and week are beach days. Clock times such as at, asked and answered are in UTC (5 hours ahead of the beach in winter, 4 in summer), so in the evening they show the next day.",
     "Personnel, certifications and fleet/assets show the roster, records and units as they were when that month was saved.",
     "Vacation, personal holiday, comp time and sick hours count only on days the person would have worked, not on their days off.",
     // Late logs for the last days of a month come in after it was saved: then overtime.csv and the timecard files differ.
@@ -32790,7 +33342,8 @@ function arZip(files) {
   for (const f of files) {
     const name = Buffer.from(f.name, "utf8");
     const raw = Buffer.isBuffer(f.data) ? f.data : Buffer.from(f.data, "utf8");
-    const comp = arZlib.deflateRawSync(raw, { level: 6 });
+    // A PDF is packed already: it goes in as it is, which saves half the memory and most of the wait of a large download.
+    const comp = /\.pdf$/.test(f.name) ? raw : arZlib.deflateRawSync(raw, { level: 6 });
     const useStore = comp.length >= raw.length;
     const body = useStore ? raw : comp, crc = arCrc(raw);
     const lh = Buffer.alloc(30);
@@ -32826,6 +33379,8 @@ function arLoad(db2, month) {
   if (!r) return null;
   const snap = JSON.parse(arZlib.gunzipSync(Buffer.from(r.data)).toString("utf8"));
   snap.savedAt = r.created_at;
+  // Months saved before day notes had their own rows still hold them inside the weeks.
+  snap.data.dayNotes ??= arDayNotes(Object.entries(snap.raw?.weeks ?? {}), snap.from, snap.to);
   return snap;
 }
 // First month that has anything in it: earliest week, time off, training, Watchtower send or alert.
@@ -32879,6 +33434,15 @@ function arDisk() {
   for (const x of ["", "-wal", "-shm"]) { try { db += arFs.statSync(p + x).size; } catch {} }
   return { total, free, used: total != null && free != null ? total - free : null, db };
 }
+// How full the hub's disk is, in percent, for the note on the admin pages: only from AR_FULL on, else nothing. Looked up once a minute.
+var AR_FULL = Number(process.env.DISK_WARN_PCT) || 85, arFullSeen = { at: 0, pct: 0 };
+function arFull() {
+  if (Date.now() - arFullSeen.at > 6e4) {
+    const d = arDisk();
+    arFullSeen = { at: Date.now(), pct: d.total ? Math.round(d.used / d.total * 100) : 0 };
+  }
+  return arFullSeen.pct >= AR_FULL ? { full: arFullSeen.pct } : {};
+}
 // The parts (months) a range needs: a month that was saved comes from its saved copy, anything else from live data.
 function arParts(db2, from, to) {
   const cur = beachToday().slice(0, 7), out = [];
@@ -32890,20 +33454,35 @@ function arParts(db2, from, to) {
   }
   return out;
 }
+// The .zip is made in memory, so a download of a year or of everything has a limit. This adds up what is stored for the range:
+// the saved PDFs and training files as they are, and the saved months, which take about ten times their stored size once open.
+var AR_ZIP_MAX = Number(process.env.ARCHIVE_ZIP_MAX) || 100 * 1048576;
+function arZipBytes(db2, from, to, sets) {
+  const m1 = from.slice(0, 7), m2 = to.slice(0, 7), sum = (sql, ...a) => arTry(() => Number(get(db2, sql, ...a).s) || 0, 0);
+  return (sets.has("schedules") ? sum("SELECT SUM(size) AS s FROM week_pdfs WHERE week >= ? AND week <= ?", weekStartOf(from), to) + sum("SELECT SUM(size) AS s FROM month_reports WHERE month >= ? AND month <= ?", m1, m2) : 0) +
+    (sets.has("training") ? sum("SELECT SUM(size) AS s FROM training_reports WHERE month >= ? AND month <= ?", m1, m2) : 0) +
+    10 * sum("SELECT SUM(size) AS s FROM archive_months WHERE month >= ? AND month <= ?", m1, m2);
+}
 function arPdfs(db2, from, to, sets, prefix = "") {
-  const f = [];
+  const f = [], buf = (u) => Buffer.from(u.buffer, u.byteOffset, u.byteLength); // no second copy in memory
   if (sets.has("schedules")) {
-    for (const r of arTry(() => all(db2, "SELECT week, version, data FROM week_pdfs WHERE week >= ? AND week <= ? ORDER BY week, version, created_at", weekStartOf(from), to), [])) f.push({ name: `${prefix}schedules/published-versions/schedule-${r.week}-v${r.version}.pdf`, data: Buffer.from(r.data) });
+    for (const r of arTry(() => all(db2, "SELECT week, version, data FROM week_pdfs WHERE week >= ? AND week <= ? ORDER BY week, version, created_at", weekStartOf(from), to), [])) f.push({ name: `${prefix}schedules/published-versions/schedule-${r.week}-v${r.version}.pdf`, data: buf(r.data) });
   }
   const months = [];
   for (let m = from.slice(0, 7); m <= to.slice(0, 7); m = arNextMonth(m)) if (`${m}-01` >= from && arMonthEnd(m) <= to) months.push(m);
-  if (months.length && sets.has("schedules")) for (const r of arTry(() => all(db2, `SELECT month, data FROM month_reports WHERE month IN (${months.map(() => "?").join(",")})`, ...months), [])) f.push({ name: `${prefix}schedules/monthly-report-${r.month}.pdf`, data: Buffer.from(r.data) });
-  if (months.length && sets.has("training")) for (const r of arTry(() => all(db2, `SELECT month, kind, fmt, data FROM training_reports WHERE month IN (${months.map(() => "?").join(",")})`, ...months), [])) f.push({ name: `${prefix}training/${r.kind}-training-${r.month}.${r.fmt}`, data: Buffer.from(r.data) });
+  if (months.length && sets.has("schedules")) for (const r of arTry(() => all(db2, `SELECT month, data FROM month_reports WHERE month IN (${months.map(() => "?").join(",")})`, ...months), [])) f.push({ name: `${prefix}schedules/monthly-report-${r.month}.pdf`, data: buf(r.data) });
+  if (months.length && sets.has("training")) for (const r of arTry(() => all(db2, `SELECT month, kind, fmt, data FROM training_reports WHERE month IN (${months.map(() => "?").join(",")})`, ...months), [])) f.push({ name: `${prefix}training/${r.kind}-training-${r.month}.${r.fmt}`, data: buf(r.data) });
   return f;
 }
 // Build the zip for a range. One flat set of files for a week or a month; one folder per month for a year or all.
-function arBuild(db2, from, to, sets, pay, title, perMonth) {
+// capt = a captain is downloading. What B units trained is left out for every other admin, as on the Training tab, from the .csv
+// files and from data.json, also for months that were saved earlier (the saved copy itself keeps everything). The monthly PDF and
+// Excel files list lifeguards only, whoever's page saved them (tlaPeriod on the page).
+function arBuild(db2, from, to, sets, pay, title, perMonth, capt) {
   const parts = arParts(db2, from, to);
+  if (!capt) for (const p of parts) for (const k of ["trainingPhysical", "trainingSkills"]) if (p.snap.data[k]) p.snap.data[k] = p.snap.data[k].filter((r) => !bUnitRow(r));
+  // The change log says what somebody's rate was and is now. Without pay rates the entry stays and the amounts are left out.
+  if (!pay) for (const p of parts) p.snap.data.adminChanges = (p.snap.data.adminChanges ?? []).map((r) => /^rate (updated|replaced)$/i.test(r.action) ? { ...r, detail: String(r.detail).replace(/\$\d[\d.,]*/g, "(pay left out)") } : r);
   const files = [];
   const filesFor = (part, lo, hi, prefix) => {
     const D = arSlice(part.snap, lo, hi, sets);
@@ -32926,7 +33505,7 @@ function arBuild(db2, from, to, sets, pay, title, perMonth) {
     }
     filesFor({ snap: merged, saved: parts.every((p) => p.saved), savedAt: parts.map((p) => p.savedAt).filter(Boolean).join(", ") }, from, to, "");
   }
-  files.unshift({ name: "README.txt", data: arReadme(title, from, to, sets, pay, parts) });
+  files.unshift({ name: "README.txt", data: arReadme(title, from, to, sets, pay, parts, capt) });
   return arZip(files);
 }
 async function arRoute(res, path, url, db2, me, method) {
@@ -32967,7 +33546,12 @@ async function arRoute(res, path, url, db2, me, method) {
     if (from > to) throw new HttpErr(400, "Nothing to download for dates in the future.");
     const fm = arFirstMonth(db2);
     if (perMonth && fm && from < `${fm}-01`) from = `${fm}-01`;
-    const zip = arBuild(db2, from, to, sets, pay, title, perMonth);
+    const big = perMonth ? arZipBytes(db2, from, to, sets) : 0;
+    if (big > AR_ZIP_MAX) {
+      const one = range === "all" ? "year" : "month";
+      return json(res, 413, { error: `${range === "all" ? "Everything together" : title} is too large for one download. Download it one ${one} at a time.`, instead: one });
+    }
+    const zip = arBuild(db2, from, to, sets, pay, title, perMonth, pjIsCaptain(db2, me));
     res.writeHead(200, { "content-type": "application/zip", "content-length": zip.length, "content-disposition": `attachment; filename="${name}.zip"`, "cache-control": "no-store" });
     res.end(zip);
     return;
@@ -33233,7 +33817,8 @@ function roPeople(db2) {
   return { list: [...m.values()], lg: (pid) => arStr(m.get(String(pid))?.lgNumber) };
 }
 var roByLg = (a, b) => a.lg.localeCompare(b.lg, void 0, { numeric: true });
-// For /ro/connection: an address as "private" (used inside a network only), "public", or "other" (not an address), with its first
+/*bps-visitorip-start*/
+// For /ro/connection and visitorIp: an address as "private" (used inside a network only), "public", or "other" (not an address), with its first
 // two parts. ::ffff:10.1.2.3 is the IPv4 address 10.1.2.3; a port behind an address is left out.
 function roAddr(v) {
   let s = String(v ?? "").trim().toLowerCase().replace(/^::ffff:(?=\d+\.)/, "");
@@ -33248,6 +33833,25 @@ function roAddr(v) {
   const g = (s.includes("::") ? [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill("0"), ...t] : h).map((x) => x.replace(/^0+(?=.)/, ""));
   return { full: g.join(":"), is: /^(f[cd]|fe[89ab])/.test(g[0].padStart(4, "0")) || g.slice(0, 7).every((x) => x === "0") ? "private" : "public", starts: `${g[0]}:${g[1]}` };
 }
+// The address a visitor's wrong tries are counted under. A visitor can write anything into X-Forwarded-For, but every machine on the
+// way adds its own entry behind that, so the list is read from the end. The live hub has Cloudflare in front of it (seen with
+// /ro/connection on 2026-12-28): there the last entry is one of Cloudflare's own addresses, the same for many visitors, and the
+// entry before it, written by Cloudflare, is the visitor's. Cloudflare's addresses: https://www.cloudflare.com/ips/ (list of
+// Sep 28, 2023). With any other last entry it is that one that counts.
+// Somebody with IPv6 has a whole block of addresses to choose from, so there the block counts (the first half).
+var CF_NETS = new roNet.BlockList();
+for (const [net, bits] of [
+  ["173.245.48.0", 20], ["103.21.244.0", 22], ["103.22.200.0", 22], ["103.31.4.0", 22], ["141.101.64.0", 18], ["108.162.192.0", 18], ["190.93.240.0", 20], ["188.114.96.0", 20],
+  ["197.234.240.0", 22], ["198.41.128.0", 17], ["162.158.0.0", 15], ["104.16.0.0", 13], ["104.24.0.0", 14], ["172.64.0.0", 13], ["131.0.72.0", 22],
+  ["2400:cb00::", 32], ["2606:4700::", 32], ["2803:f800::", 32], ["2405:b500::", 32], ["2405:8100::", 32], ["2a06:98c0::", 29], ["2c0f:f248::", 32]
+]) CF_NETS.addSubnet(net, bits, net.includes(":") ? "ipv6" : "ipv4");
+function visitorIp(req) {
+  const list = String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "").split(",").map((x) => x.trim());
+  const last = roAddr(list.at(-1)).full, front = last && CF_NETS.check(last, last.includes(":") ? "ipv6" : "ipv4");
+  const own = front && list.length > 1 ? list.at(-2) : list.at(-1), { full } = roAddr(own);
+  return full.includes(":") ? `${full.split(":").slice(0, 4).join(":")}::` : full || own.slice(0, 64);
+}
+/*bps-visitorip-end*/
 var RO_ROUTES = {
   "/ro/connection": ["How this one request reached the hub: how many addresses it carries, and what kind each is", (db2, q, req) => {
     const list = String(req.headers["x-forwarded-for"] ?? "").split(",").map((x) => x.trim()).filter(Boolean), seen = list.map(roAddr), socket = roAddr(req.socket.remoteAddress);
@@ -33326,7 +33930,7 @@ var RO_ROUTES = {
     return { items: LT_ITEMS.map(([id, label]) => ({ id, label })), days };
   }],
   "/ro/missing-persons": ["Missing person events: times, stand and who handled them only", (db2) => ({
-    events: all(db2, "SELECT id, status, by, at, info, found_by, found_at, closed_by, closed_at FROM missing_events ORDER BY id DESC LIMIT 200").map((r) => ({ id: r.id, status: r.status, by: r.by, at: mpIso(r.at), stand: arTry(() => JSON.parse(r.info).stand, null) ?? null, foundBy: r.found_by, foundAt: mpIso(r.found_at), closedBy: r.closed_by, closedAt: mpIso(r.closed_at), updates: all(db2, "SELECT by, at, kind FROM missing_updates WHERE event = ? AND kind NOT LIKE 'photo%' ORDER BY id", r.id).map((u) => ({ by: u.by, at: mpIso(u.at), kind: u.kind })) }))
+    events: all(db2, "SELECT id, status, by, at, info, found_by, found_at, closed_by, closed_at, close_how FROM missing_events ORDER BY id DESC LIMIT 200").map((r) => ({ id: r.id, status: r.status, by: r.by, at: mpIso(r.at), stand: arTry(() => JSON.parse(r.info).stand, null) ?? null, foundBy: r.found_by, foundAt: mpIso(r.found_at), closedBy: r.closed_by, closedAt: mpIso(r.closed_at), closedAs: { found: "found", notfound: "not found" }[mpHow(r)] ?? null, updates: all(db2, "SELECT by, at, kind FROM missing_updates WHERE event = ? AND kind NOT LIKE 'photo%' ORDER BY id", r.id).map((u) => ({ by: u.by, at: mpIso(u.at), kind: u.kind })) }))
   })],
   "/ro/protocols": ["Protocol archive: files and counts only, no protocol text", (db2) => {
     if (!get(db2, "SELECT 1 AS x FROM sqlite_master WHERE name = 'proto_docs'")) return { files: [], live: 0, waiting: 0, retired: 0 };
@@ -33336,7 +33940,7 @@ var RO_ROUTES = {
   "/ro/push-rules": ["Alert rules", (db2) => ({ rules: roPick(pushRules(db2), [...Object.keys(PUSH_DEF), "svg"]) })]
 };
 function roRoute(req, res, path, url, method, opts, conn) {
-  const ip = String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "").split(",").pop().trim(), now = Date.now();
+  const ip = visitorIp(req), now = Date.now();
   const key = roKey(), route = Object.hasOwn(RO_ROUTES, path) ? path : path === "/ro" ? "/ro" : "";
   // The access log never holds the key, the query or a mistyped address (someone could paste the key there).
   const done = (status, value, headers) => { console.log(`[ro] ${method === "GET" ? "GET" : "other method"} ${route || "(unknown address)"} ${status} from ${ip}`); return json(res, status, value, headers); };
@@ -33453,7 +34057,7 @@ function tvDay(db2) {
   for (const a of docs("assignments").filter((a) => a.active !== false && a.kind !== "stand" && !CALL_KINDS.includes(a.kind) && (!a.dayOnly || a.dayOnly === date)).sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0))) {
     const ids = new Set((Array.isArray(a.slots) ? a.slots : []).map((s) => String(s.id)));
     const guards = [...new Set(entries.filter((e) => ids.has(String(e.slotId)) && !gone.has(String(e.personnelId))).map((e) => byId.get(String(e.personnelId))).filter(Boolean))];
-    const label = wtStr(a.displayName || a.short || a.code || "", 60), time = w.eventTimes?.[`${a.id}|${date}`]?.start;
+    const label = wtStr(a.displayName || a.short || a.code || "", 60), time = evTimeOf(w, a, date)?.start;
     if (!guards.length || !label) continue;
     const start = /^\d\d:\d\d$/.test(time ?? "") ? time : "", same = out.other.find((o) => o.label.toLowerCase() === label.toLowerCase() && o.start === start);
     if (same) same.guards.push(...guards.filter((x) => !same.guards.some((y) => y.id === x)).map(g));
@@ -33471,7 +34075,7 @@ var tvWx = (d) => d && ({
 });
 async function tvPublic(res, path, db2, req, method, admin, setCookie) {
   const send = (code, o, h = {}) => json(res, code, o, { "cache-control": "no-store", ...h });
-  const ip = String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "").split(",").pop().trim(), now = Date.now(), hit = tvHits.get(ip);
+  const ip = visitorIp(req), now = Date.now(), hit = tvHits.get(ip);
   if (hit && hit.until > now && hit.n >= 240) throw new HttpErr(429, "Too many requests. Wait a minute.");
   tvHits.set(ip, hit && hit.until > now ? { n: hit.n + 1, until: hit.until } : { n: 1, until: now + 6e4 });
   if (tvHits.size > 5e3) for (const [k, v] of tvHits) if (v.until < now) tvHits.delete(k);
@@ -33589,21 +34193,51 @@ function createHostedServer(db2, opts) {
   const sessionCookie = (value, maxAge) => `${COOKIE}=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${opts.secureCookies ? "; Secure" : ""}`;
   // A sign-in is tied to the password it was made with, so changing the password ends it on every device (Joey 2026-12-25).
   const pwMark = (a) => createHmac("sha256", opts.authSecret).update(`pw|${a.hash}`).digest("base64url").slice(0, 22);
+  // Sign out ends that sign-in on the hub too (Joey, 2026-12-28), and only that one. The sign-ins that were signed out are kept until
+  // their two weeks would have been over, also through a restart. A sign-in goes by the part of its cookie that is signed (as a
+  // hash): the signature behind it can be written in more than one way, and all of them are the same sign-in.
+  db2.exec("CREATE TABLE IF NOT EXISTS signed_out (id TEXT PRIMARY KEY, until INTEGER NOT NULL)");
+  const signedOut = new Map(all(db2, "SELECT id, until FROM signed_out").map((r) => [r.id, r.until]));
+  const signInId = (token) => createHashAi("sha256").update(token.split(".").slice(0, 2).join(".")).digest("base64url");
+  function signOut(req) {
+    const token = cookies(req)[COOKIE], payload = token ? verifyToken(token, opts.authSecret) : null;
+    if (!payload) return;
+    const now = Math.floor(Date.now() / 1e3), id = signInId(token), until = Math.ceil(payload.exp);
+    run(db2, "INSERT OR REPLACE INTO signed_out (id, until) VALUES (?, ?)", id, until);
+    signedOut.set(id, until);
+    run(db2, "DELETE FROM signed_out WHERE until < ?", now);
+    for (const [k, t] of signedOut) if (t < now) signedOut.delete(k);
+  }
   function currentAdmin(req) {
     const token = cookies(req)[COOKIE];
     const payload = token ? verifyToken(token, opts.authSecret) : null;
-    if (!payload) return null;
+    if (!payload || signedOut.has(signInId(token))) return null;
     const a = readDoc(db2, "admins", String(payload.sub));
     return a && a.active && payload.pw === pwMark(a) ? { ...a, id: String(payload.sub) } : null;
   }
+  // A phone that has signed in with a guard's PIN carries a mark that names nobody (an HMAC of the person and the stored salt and
+  // hash), for the last eight guards who signed in on it. It opens nothing: such a phone is only never slowed while somebody
+  // guesses that number (gpTurn). A new PIN has another salt and hash, so the phone is unknown until it signs in with that one.
+  const KNOWN_COOKIE = "bps_known";
+  const pinMark = (r) => createHmac("sha256", opts.authSecret).update(JSON.stringify(["known", String(r.person), String(r.salt), String(r.hash)])).digest("base64url").slice(0, 22);
+  const pinMarks = (req) => (/(?:^|;\s*)bps_known=([\w.-]{1,400})/.exec(String(req.headers.cookie ?? ""))?.[1] ?? "").split(".").filter((x) => x.length === 22).slice(0, 8);
+  const pinKnown = (req, r) => pinMarks(req).includes(pinMark(r));
+  const pinKnownCookie = (req, r) => `${KNOWN_COOKIE}=${[pinMark(r), ...pinMarks(req)].slice(0, 8).join(".")}; Path=/; HttpOnly; SameSite=Strict; Max-Age=34560000${opts.secureCookies ? "; Secure" : ""}`;
   const adminInfo = (a) => ({ id: a.id, identifier: a.identifier, displayName: a.displayName, canOverride: !!a.canOverride });
   const setupNeeded = () => liveAdmins(db2).length === 0;
-  const startSession = (adminId) => sessionCookie(signToken({ sub: Number(adminId), pw: pwMark(readDoc(db2, "admins", String(adminId))) }, opts.authSecret, opts.tokenTtlHours), Math.round(opts.tokenTtlHours * 3600));
+  const startSession = (adminId) => sessionCookie(signToken({ sub: Number(adminId), pw: pwMark(readDoc(db2, "admins", String(adminId))), id: randomBytes3(12).toString("base64url") }, opts.authSecret, opts.tokenTtlHours), Math.round(opts.tokenTtlHours * 3600));
   async function handle(req, res) {
     const url = new URL(req.url ?? "/", "http://localhost");
     const path = url.pathname;
     const method = req.method ?? "GET";
     for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.setHeader(k, v);
+    // Every place that is about to look at a PIN waits for this first. It comes back at once, unless the number is being guessed
+    // and this phone never signed in with it: then when this try had its turn (gpTurn), or it says "try again".
+    req.pinTurn = async (lg, pin) => {
+      const person = gpPersonByLg(db2, lg), r = person ? gpRow(db2, gpKey(person)) : null;
+      if (!r || r.state === "expired" || !/^\d{4}$/.test(String(pin ?? "")) || gpGuessed(String(r.person)) < GUESS_FREE || pinKnown(req, r) || gpWrongHas(r, pin)) return;
+      await gpTurn(db2, person, r, String(pin), visitorIp(req));
+    };
     if (path === "/healthz") return json(res, 200, { ok: true });
     if (path === "/ro" || path.startsWith("/ro/")) return roRoute(req, res, path, url, method, opts, roConn);
     if (method === "GET" && path === "/public/version") return json(res, 200, { v: existsSync2(opts.pagePath) ? appPage(opts.pagePath).v : null });
@@ -33679,9 +34313,9 @@ function createHostedServer(db2, opts) {
     }
     if ((path === "/public/protocols" || path === "/public/protocols/item" || path === "/public/protocols/page" || path === "/public/protocols/book" || path === "/public/schedule" || path === "/public/agency" || path === "/public/week" || path === "/public/training" || path === "/public/training/captain" || path === "/public/training/history" || path === "/public/training/medical" || path === "/public/watchtower/form" || path === "/public/watchtower/options" || path === "/public/watchtower/crew" || path === "/public/watchtower/last" || path === "/public/watchtower/fleet" || path === "/public/watchtower/me") && method === "GET" || path === "/public/pin" && method === "GET" || path.startsWith("/public/push/") && (method === "GET" || method === "POST") || (path === "/public/tor" || path === "/public/tor/new" || path === "/public/tor/cancel") && (method === "GET" || method === "POST") || path === "/public/gear" && method === "GET" || path === "/public/gear/sign" && method === "POST" || path === "/public/gtasks" && method === "GET" || /^\/public\/gtasks\/(seen|check|done)$/.test(path) && method === "POST" || (path === "/public/ltcheck" || path === "/public/ltcheck/staffing" || path === "/public/ltcheck/callon" || path === "/public/ltcheck/log" || path === "/public/ltcheck/report") && method === "GET" || /^\/public\/ltcheck\/(item|done)$/.test(path) && method === "POST" || (path === "/public/missing" || path === "/public/missing/photo" || path === "/public/missing/lost" || path === "/public/missing/lostpic") && method === "GET" || /^\/public\/missing\/(photo|report|update|found|reopen|close|remind|incident|incundo|incedit|logmark|lost)$/.test(path) && method === "POST" || (path === "/public/training/log" || path === "/public/training/skill" || path === "/public/training/medical/quiz" || path === "/public/training/medical/game" || path === "/public/training/medical/acls" || path === "/public/training/medical/signoff" || path === "/public/training/undo" || path === "/public/watchtower/send" || path === "/public/watchtower/dispute" || path === "/public/streak" || path === "/public/pin/setup") && method === "POST" || path === "/public/conditions" && method === "GET") {
       if (method === "POST" && req.headers["x-requested-with"] !== "bps") throw new HttpErr(403, "Request refused.");
-      // The address failed tries are counted against: the last X-Forwarded-For entry (the one the host's proxy adds).
-      const ip = String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "").split(",").pop().trim().slice(0, 64);
-      const now = Date.now();
+      // The address failed tries are counted against: the visitor's own (visitorIp).
+      const ip = visitorIp(req);
+      let now = Date.now();
       const tooMany = () => new HttpErr(429, "Too many lookups. Wait a minute and try again.");
       const tries = lookups.seen(`a|${ip}`, now);
       if (tries >= GATE_TRIES) throw tooMany();
@@ -33706,8 +34340,8 @@ function createHostedServer(db2, opts) {
           if (lookups.add(`n|${ip}`, now) > GATE_BLANK) throw tooMany();
           return json(res, 401, { error, pinRequired: true, ...more }, { "cache-control": "no-store" });
         };
-        const person = gpPersonByLg(db2, gid);
-        const r = person ? gpRow(db2, gpKey(person)) : null;
+        let person = gpPersonByLg(db2, gid);
+        let r = person ? gpRow(db2, gpKey(person)) : null;
         // Nobody on the active list has this number. Say so, and not "wrong PIN", so the guard checks the number first.
         // Only a tidied number is repeated back, never the text as it was sent.
         if (!person) return untested(`We couldn't find ${/^[A-Z]{1,3}\d{1,4}$/.test(gid) ? gid : "that number"}. Check your number.`);
@@ -33715,23 +34349,41 @@ function createHostedServer(db2, opts) {
         if (r.state === "expired") return untested("Your temporary PIN expired. Ask a supervisor for a new one.", { wrongPin: true });
         // A PIN accepted in the last five minutes is not put through the slow check again. Everything else is, every time.
         const fits = /^\d{4}$/.test(pin) && !!r && (r.state === "set" || r.state === "temp");
-        let ok = fits && gpSeenHas(r, pin, now);
+        // Found wrong before this request came: a repeat, not another guess.
+        const repeat = fits && gpWrongHas(r, pin, now);
+        // The number is being guessed and this phone never signed in with it: nothing is said about the PIN, not even that it is a
+        // remembered one, before this try had its turn.
+        if (fits && tries < GATE_FAILS && gpGuessed(String(r.person), now) >= GUESS_FREE) {
+          try { await req.pinTurn(gid, pin); } catch (e) {
+            if (e?.status === 429 && lookups.add(`n|${ip}`, now) > GATE_BLANK) throw tooMany();
+            throw e;
+          }
+          now = Date.now();
+          person = gpPersonByLg(db2, gid);
+          r = person ? gpRow(db2, gpKey(person)) : null;
+          if (!r || r.state === "expired") return untested("Enter your number and your PIN.");
+        }
+        const wrong = fits && gpWrongHas(r, pin, now), known = pinKnown(req, r);
+        let ok = fits && !wrong && gpSeenHas(r, pin, now) && (known || tries < GATE_FAILS || gpGuessed(String(r.person), now) < GUESS_FREE);
         if (!ok && tries >= GATE_FAILS) {
           // This address has used its failed tries for the minute: no slow check, and this request is one more try.
           lookups.add(`a|${ip}`, now);
           throw tooMany();
         }
-        if (!ok && fits && gpHashOk(pin, r)) {
-          ok = true;
-          gpSeenAdd(r, pin, now);
+        if (!ok && fits && !wrong) {
+          if (ok = gpHashOk(pin, r)) gpSeenAdd(r, pin, now);
+          else gpMiss(db2, person, r, pin, now, ip);
         }
         if (!ok) {
-          // A wrong PIN is a failed try of the address it came from.
-          lookups.add(`a|${ip}`, now);
+          // A wrong PIN is a failed try of the address it came from. The same wrong one again (a phone with an old PIN sends it with
+          // every request) tests nothing: it has a count of its own, so a roll call with old PINs cannot use up the address.
+          if (!repeat) lookups.add(`a|${ip}`, now);
+          else if (lookups.add(`w|${gpKey(person)}|${ip}`, now) > GATE_BLANK) throw tooMany();
           return json(res, 401, { error: "That PIN is not right.", pinRequired: true, wrongPin: true }, { "cache-control": "no-store" });
         }
         // Passed: counted for this guard only.
         if (lookups.add(`g|${gpKey(person)}`, now) > GATE_GUARD) throw tooMany();
+        if (!known) res.setHeader("set-cookie", pinKnownCookie(req, r));
         meId = gid;
       }
       if (path === "/public/conditions") {
@@ -33748,8 +34400,10 @@ function createHostedServer(db2, opts) {
           const r = gpRow(db2, gpKey(person));
           return json(res, 200, { state: r ? r.state : "none" }, { "cache-control": "no-store" });
         }
-        const b2 = await body(req);
-        return json(res, 200, gpSetup(db2, sameMe(b2.id), b2.temp, b2.pin), { "cache-control": "no-store" });
+        const b2 = await body(req), done = gpSetup(db2, sameMe(b2.id), b2.temp, b2.pin);
+        // The guard has just chosen this PIN on this phone, so the phone is known with it from now on.
+        res.setHeader("set-cookie", pinKnownCookie(req, gpRow(db2, gpKey(gpPersonByLg(db2, meId)))));
+        return json(res, 200, done, { "cache-control": "no-store" });
       }
       if (path === "/public/protocols" || path.startsWith("/public/protocols/")) return await paPublic(res, path, url, db2);
       if (path === "/public/streak") {
@@ -33872,6 +34526,12 @@ function createHostedServer(db2, opts) {
           if (eMin - sMin > 720) throw new HttpErr(400, "That's longer than 12 hours. Check the times.");
           const n = get(db2, "SELECT COUNT(*) AS n FROM training_skill_logs WHERE guard = ? AND week = ?", gid, week).n;
           if (n >= 200) throw new HttpErr(429, "That's a lot of logs for one week. Ask a supervisor.");
+          // The page asks the guard once when part of this time is logged already today; saying yes sends it again without "ask".
+          // A page from before this question sends no "ask" and is never stopped.
+          if (b2.ask === true) {
+            const same = all(db2, "SELECT kind, start_min, end_min FROM training_skill_logs WHERE guard = ? AND week = ? AND day = ? AND start_min < ? AND end_min > ? ORDER BY start_min, id", gid, week, beachToday(), eMin, sMin);
+            if (same.length) return json(res, 200, { ok: false, same: same.map((r) => ({ kind: r.kind, start: r.start_min, end: r.end_min })) }, { "cache-control": "no-store" });
+          }
           run(db2, "INSERT INTO training_skill_logs (guard, week, kind, options, note, instructor, day, start_min, end_min) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", gid, week, kind, JSON.stringify(opts), note || null, kind === "medical" ? instructor : null, beachToday(), sMin, eMin);
           const logId = get(db2, "SELECT last_insert_rowid() AS id").id;
           return json(res, 200, { ok: true, logId, week, skills: skills(), skTime: skTime() }, { "cache-control": "no-store" });
@@ -33932,7 +34592,9 @@ function createHostedServer(db2, opts) {
         result.wtToday = wtGuardToday(db2, wtG);
         // Something still looks due: ask Watchtower first (at most once a minute), so a log just done there shows as done.
         if (result.wtToday.due || result.wtToday.stand?.due) {
-          await Promise.race([wtPullKick(db2, 6e4), new Promise((r) => setTimeout(r, 2500))]);
+          // Watchtower gave no answer in the last 3 minutes: the hub asks again, but the guard does not wait for it.
+          const look = wtPullSoon(db2, 2500);
+          if (Date.now() - wtDownAt > 18e4) await look;
           result.wtToday = wtGuardToday(db2, wtG);
         }
       }
@@ -33974,9 +34636,9 @@ function createHostedServer(db2, opts) {
       if (String(b2.identifier ?? "").length > 64 || String(b2.password ?? "").length > 256) throw new HttpErr(401, "Identifier or password is incorrect.");
       const identifier = String(b2.identifier ?? "").trim().toUpperCase();
       const password = String(b2.password ?? "");
-      // Failed tries are counted per identifier and per visitor (the address the proxy reports, which the visitor cannot set),
+      // Failed tries are counted per identifier and per visitor (visitorIp: an address the visitor cannot set),
       // so wrong passwords from one place do not lock that admin out everywhere else.
-      const key = `${identifier}|${String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "").split(",").pop().trim().slice(0, 64)}`;
+      const key = `${identifier}|${visitorIp(req)}`;
       const f = attempts.get(key);
       if (f && f.n >= 5 && f.until > Date.now()) throw new HttpErr(429, "Too many failed attempts. Try again in 15 minutes.");
       const a = liveAdmins(db2).find((x) => String(x.identifier).toUpperCase() === identifier);
@@ -33993,10 +34655,11 @@ function createHostedServer(db2, opts) {
       attempts.delete(key);
       const { id: id2, ...rest } = a;
       writeDoc(db2, "admins", String(id2), { ...rest, lastLoginAt: (/* @__PURE__ */ new Date()).toISOString() });
+      aiAudit(db2, String(a.identifier), "Signed in");
       return json(res, 200, { admin: adminInfo(a) }, { "set-cookie": startSession(String(id2)) });
     }
     // Approving an Unpublish or Replace takes the admin's own guard PIN, not the login password (Joey, 2026-12-25).
-    // BEACH5's PIN is B5's. No lockout, as with every PIN.
+    // BEACH12's PIN is B12's. No lockout, as with every PIN.
     if (path === "/auth/verify" && method === "POST") {
       if (!currentAdmin(req)) throw new HttpErr(401, "Sign in required.");
       const b2 = await body(req);
@@ -34005,13 +34668,21 @@ function createHostedServer(db2, opts) {
       const a = liveAdmins(db2).find((x) => x.active && pjB(x) === identifier);
       if (!a) throw new HttpErr(403, "That admin identifier is not right.");
       if (!gpPersonByLg(db2, identifier)) throw new HttpErr(403, `${a.identifier} isn't linked to anyone in Personnel, so it has no PIN. Ask another admin to approve this.`);
+      await req.pinTurn(identifier, b2.pin);
       try { gpVerify(db2, identifier, b2.pin); } catch (e) {
         if (e?.extra?.pinSetup) throw new HttpErr(409, "That's a temporary PIN. Set up your own PIN first in your guard view: the life ring at the top left opens it.");
         throw e;
       }
+      // An admin's own PIN on the computer that admin is signed in on: known from now on, like a phone that signed in with it.
+      const own = gpRow(db2, gpKey(gpPersonByLg(db2, identifier)));
+      if (pjB(currentAdmin(req)) === identifier && !pinKnown(req, own)) res.setHeader("set-cookie", pinKnownCookie(req, own));
+      auApprove(req, a.identifier);
       return json(res, 200, { ok: true, identifier: a.identifier });
     }
-    if (path === "/auth/logout" && method === "POST") return json(res, 200, { ok: true }, { "set-cookie": sessionCookie("", 0) });
+    if (path === "/auth/logout" && method === "POST") {
+      signOut(req);
+      return json(res, 200, { ok: true }, { "set-cookie": sessionCookie("", 0) });
+    }
     const me = currentAdmin(req);
     if (!me) throw new HttpErr(401, "Sign in required.");
     if (path.startsWith("/store/watchtower/")) return watchtowerRoute(res, path, { db2, me, req, method });
@@ -34035,7 +34706,7 @@ function createHostedServer(db2, opts) {
       const since = Number(url.searchParams.get("since") ?? 0) || 0;
       const rows = all(db2, "SELECT collection, id, data, seq FROM app_docs WHERE seq > ? ORDER BY seq", since);
       const seq2 = rows.length ? rows[rows.length - 1].seq : since;
-      return json(res, 200, { seq: seq2, docs: rows.map((r) => ({ collection: r.collection, id: r.id, seq: r.seq, data: r.data ? publicView(r.collection, JSON.parse(r.data)) : null })) });
+      return json(res, 200, { ...arFull(), ...gpWarn(), seq: seq2, docs: rows.map((r) => ({ collection: r.collection, id: r.id, seq: r.seq, data: r.data ? publicView(r.collection, JSON.parse(r.data)) : null })) });
     }
     if (path === "/store/backup" && method === "GET") {
       const rows = all(db2, "SELECT collection, id, data FROM app_docs WHERE data IS NOT NULL ORDER BY collection, id");
@@ -34061,9 +34732,7 @@ function createHostedServer(db2, opts) {
       const local = (t) => beachToday(new Date(String(t).replace(" ", "T") + "Z"));
       const inRange = (r) => { const d = local(r.created_at); r.date = d; return d >= from && d <= to; };
       // B units' logs go only to an admin who is a captain (Joey 2026-12-20): admin login = a Personnel ID with Captain Privileges on (BEACH2 counts as B2).
-      const aid = String(me?.identifier ?? "").toUpperCase(), aids = new Set([aid, aid.replace(/^BEACH\s*0*(\d+)$/, "B$1")]);
-      const capt = all(db2, "SELECT data FROM app_docs WHERE collection = 'personnel' AND data IS NOT NULL").map((r) => JSON.parse(r.data)).some((p) => p.active !== false && p.captain === true && aids.has(String(p.lgNumber ?? "").toUpperCase()));
-      const seeRow = (r) => capt || !/^B\d/i.test(String(r.guard ?? ""));
+      const capt = pjIsCaptain(db2, me), seeRow = (r) => capt || !bUnitRow(r);
       tlCols(db2);
       const physical = all(db2, "SELECT id, guard, week, workout, points, cat, name, created_at FROM training_logs WHERE week >= ? AND week <= ? ORDER BY created_at", wLo, to).filter(inRange).filter(seeRow);
       let skills = [];
@@ -34084,6 +34753,8 @@ function createHostedServer(db2, opts) {
       const month = url.searchParams.get("month") ?? "", kind = url.searchParams.get("kind") ?? "", fmt = url.searchParams.get("fmt") ?? "";
       if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || !["physical", "skills"].includes(kind) || !["pdf", "xlsx"].includes(fmt)) throw new HttpErr(400, "Bad report.");
       const auto = url.searchParams.get("auto") === "1";
+      // By the hub's own clock: a month is not saved by itself while its last week (Saturday to Friday) still runs.
+      if (auto && addDays(weekStartOf(arMonthEnd(month)), 6) >= beachToday()) return json(res, 409, { error: "That month is not over yet." });
       const buf = await rawBody(req, MAX_PDF);
       const magic = buf.subarray(0, fmt === "pdf" ? 5 : 2).toString("latin1");
       if (fmt === "pdf" ? magic !== "%PDF-" : magic !== "PK") throw new HttpErr(400, "That file is not a " + fmt.toUpperCase() + ".");
@@ -34120,6 +34791,11 @@ function createHostedServer(db2, opts) {
       res.end(Buffer.from(r.data));
       return;
     }
+    // Personnel asks before it gives somebody a number: who had it, and what becomes of their records.
+    if (path === "/store/number" && method === "GET") {
+      const { who, free, ...t } = numAsk(db2, String(url.searchParams.get("id") ?? ""), normaliseId(String(url.searchParams.get("lg") ?? "").slice(0, 12)), String(url.searchParams.get("name") ?? "").slice(0, 120));
+      return json(res, 200, t, { "cache-control": "no-store" });
+    }
     const pm = path.match(/^\/store\/pdf\/([A-Za-z0-9_.-]{1,80})$/);
     if (pm && method === "GET") {
       const r = get(db2, "SELECT week, version, data FROM week_pdfs WHERE id = ?", pm[1]);
@@ -34138,6 +34814,7 @@ function createHostedServer(db2, opts) {
       const d = readDoc(db2, col, id);
       return json(res, 200, { exists: !!d, data: publicView(col, d) });
     }
+    if (col === "audit") return auRoute(req, res, db2, me, id, method);
     let was = 0;
     const seq = tx(db2, () => {
       const existing = readDoc(db2, col, id);
@@ -34145,6 +34822,8 @@ function createHostedServer(db2, opts) {
       if (method === "DELETE") {
         if (col === "admins" && id === me.id) throw new HttpErr(409, "You cannot delete your own account.");
         staleCheck(db2, col, id, url.searchParams.get("ifSeq"));
+        if (col === "personnel" && existing) numGone(db2, id, existing);
+        if (existing) auChange(db2, me, col, id, existing, null);
         return existing ? writeDoc(db2, col, id, null) : nextSeq(db2) - 1;
       }
       if (method !== "PUT" && method !== "PATCH") throw new HttpErr(405, "Method not allowed.");
@@ -34164,10 +34843,14 @@ function createHostedServer(db2, opts) {
         if (!existing && liveAdmins(db2).length >= MAX_ADMINS2) throw new HttpErr(409, `The scheduler allows at most ${MAX_ADMINS2} admin accounts.`);
         if (existing && (typeof data.salt !== "string" || typeof data.hash !== "string")) next = { ...next, salt: existing.salt, hash: existing.hash };
         if (!next.salt || !next.hash) throw new HttpErr(400, "A new admin needs a password.");
+        // A name in the change log means one admin. The page checks this too; only a new or changed one is looked at.
+        const ident = (a) => String(a?.identifier ?? "").trim().toUpperCase();
+        if (ident(next) !== ident(existing) && liveAdmins(db2).some((a) => a.id !== id && ident(a) === ident(next))) throw new HttpErr(409, `${ident(next)} is already taken.`);
         if (id === me.id && next.active === false) throw new HttpErr(409, "You cannot deactivate your own account.");
       }
       if (col === "config" && id === "invmed") next = medKeepCats(existing, next);
-      if (col === "personnel") oneNumber(db2, id, existing, next);
+      if (col === "personnel") numSave(db2, id, existing, next, b.takeOver);
+      auChange(db2, me, col, id, existing, next);
       return writeDoc(db2, col, id, next);
     });
     // Your own new password: this device gets a fresh sign-in so the page can log the change, then the page signs out.
@@ -34179,6 +34862,7 @@ function createHostedServer(db2, opts) {
       if (res.headersSent) return res.end();
       if (err instanceof HttpErr) return json(res, err.status, { ...(err.extra || {}), error: err.message });
       console.error(err);
+      if (err?.code === "ENOSPC" || /database or disk is full/i.test(err?.message ?? "")) return json(res, 507, { error: "The hub's disk is full, so this was not saved. Tell a supervisor." });
       json(res, 500, { error: "Something went wrong on the server." });
     });
   });
@@ -34472,6 +35156,12 @@ try {
   console.error("[medical] could not remove AED Units:", err);
 }
 try {
+  const n = numPhonesSweep(db);
+  if (n) console.log("[alerts] phones of people who left, removed:", n);
+} catch (err) {
+  console.error("[alerts] could not remove the phones of people who left:", err);
+}
+try {
   paResume(db);
 } catch (err) {
   console.error("[protocols] could not carry on reading:", err);
@@ -34485,10 +35175,20 @@ var server = createHostedServer(db, {
   tokenTtlHours: cfg.tokenTtlHours,
   api: process.env.ENABLE_REST_API === "true" ? buildServer(db, cfg, { log: false }) : void 0
 });
+// The host has a proxy in front that keeps its connections to the hub open and uses them again. With Node's own 5 seconds the hub
+// could close one just as the proxy sent a request down it, and somebody's load or save failed ("502"). The proxy lets go first now.
+server.keepAliveTimeout = 12e4;
+server.headersTimeout = 125e3;
 server.listen(cfg.port, () => console.log(`Beach Patrol Scheduler running on http://localhost:${cfg.port}`));
-var shutdown = () => server.close(() => {
-  db.close();
-  process.exit(0);
-});
+var shutdown = () => {
+  server.close(async () => {
+    await pushEnd();
+    db.close();
+    process.exit(0);
+  });
+  // A connection whose last request is done is closed at once, one that hangs after 15 seconds (the host waits 30 before it kills).
+  setInterval(() => server.closeIdleConnections(), 200).unref();
+  setTimeout(() => server.closeAllConnections(), 15e3).unref();
+};
 process.on("SIGINT", shutdown);
 process.on("SIGTERM", shutdown);

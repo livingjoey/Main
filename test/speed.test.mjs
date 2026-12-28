@@ -76,7 +76,8 @@ const DATE_USES = [
   ["incident time edit", T12, "toLocaleTimeString"],
   ["lost and found alert", `"en-US", { ...day === beachToday() ? {} : { month: "short", day: "numeric" }, hour: "numeric", minute: "2-digit", timeZone: "America/New_York" }`, "toLocaleString"],
   ["incident reminder time", T12, "toLocaleTimeString"],
-  ["archive hour (arBeachHour)", `"en-US", { timeZone: "America/New_York", hour: "numeric", hourCycle: "h23" }`, "format"]
+  ["archive hour (arBeachHour)", `"en-US", { timeZone: "America/New_York", hour: "numeric", hourCycle: "h23" }`, "format"],
+  ["times in the archive's readme", `"en-US", { timeZone: "America/New_York", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }`, "format"]
 ];
 
 // Instants on both sides of the beach's midnight, around both clock changes of 2026 and of 2027, and spread over two years.
@@ -251,7 +252,7 @@ test("opening the hub costs a guard one slow PIN check, not one for every reques
   assert.equal(h.slow() - before, 2);
 });
 
-test("a wrong PIN takes the slow check every time and is never remembered", async () => {
+test("a wrong PIN takes the slow check once, not with every request of a page that has an old PIN", async () => {
   const h = await countedHub();
   assert.equal((await h.guard("/public/week", "LG10", PIN)).status, 200);
   const before = h.slow();
@@ -260,11 +261,11 @@ test("a wrong PIN takes the slow check every time and is never remembered", asyn
     assert.equal(r.status, 401);
     assert.equal(r.body.wrongPin, true);
   }
-  assert.equal(h.slow() - before, 3, "three wrong tries, three slow checks");
+  assert.equal(h.slow() - before, 1, "three times the same wrong PIN, one slow check");
   // The right PIN is still remembered, and a wrong one straight after it is still refused.
   assert.equal((await h.guard("/public/week", "LG10", PIN)).status, 200);
   assert.equal((await h.guard("/public/week", "LG10", "4828")).status, 401);
-  assert.equal(h.slow() - before, 4);
+  assert.equal(h.slow() - before, 2, "another wrong PIN is checked again");
 });
 
 test("a changed, replaced or removed PIN stops working on the very next request", async () => {
@@ -392,7 +393,7 @@ test("a guard's own requests are counted per guard: 300 a minute, and nobody els
 });
 
 test("failed tries are counted per address: after 100 the slow check stops, signed-in guards are still served, after 120 nothing is", async () => {
-  const h = await countingHub();
+  const h = await countingHub({ PIN_WAIT_MS: "1" }); // a number that is being guessed answers slowly (door5.test.mjs); not in this test
   try {
     const wifi = h.addr(), elsewhere = h.addr();
     assert.equal((await h.guard("/public/week", "LG10", PIN, { from: wifi })).status, 200);
@@ -410,9 +411,10 @@ test("failed tries are counted per address: after 100 the slow check stops, sign
     assert.equal((await h.guard("/public/week", "LG20", "1111", { from: wifi })).status, 429);
     assert.equal(h.slow() - before, 0, "no slow check runs for an address that has used its failed tries");
     // LG20's number is not locked: from any other address the right PIN works straight away ...
-    assert.equal((await h.guard("/public/week", "LG20", PIN, { from: elsewhere })).status, 200);
-    // ... and once signed in, LG20 is served on the Wi-Fi address as well.
-    assert.equal((await h.guard("/public/week", "LG20", PIN, { from: wifi })).status, 200);
+    const signedIn = await h.guard("/public/week", "LG20", PIN, { from: elsewhere });
+    assert.equal(signedIn.status, 200);
+    // ... and once signed in, LG20's phone is served on the Wi-Fi address as well.
+    assert.equal((await h.guard("/public/week", "LG20", PIN, { from: wifi, headers: { cookie: signedIn.headers.get("set-cookie").split(";")[0] } })).status, 200);
     // 18 more refused tries bring the address to 120: now nothing from it is looked at, not even a remembered PIN.
     before = h.slow();
     assert.deepEqual(await many(18, (i) => h.guard("/public/week", "B1", String(2000 + i), { from: wifi })), { 429: 18 });
@@ -427,7 +429,7 @@ test("failed tries are counted per address: after 100 the slow check stops, sign
 });
 
 test("one address can test at most 120 PINs a minute, also against a guard who is signed in right now", async () => {
-  const h = await startHub();
+  const h = await startHub({ PIN_WAIT_MS: "1" });
   try {
     // LG10 is signed in on their own phone, so the hub remembers that PIN for a few minutes.
     assert.equal((await h.guard("/public/week", "LG10", PIN)).status, 200);
@@ -464,12 +466,12 @@ test("requests with no PIN are counted on their own and cannot use up anybody's 
 });
 
 test("no guard's number is ever locked, however many wrong PINs arrive for it", async () => {
-  const h = await startHub();
+  const h = await startHub({ PIN_WAIT_MS: "1" });
   try {
-    // 120 wrong PINs for LG10 from each of two addresses.
+    // 120 wrong PINs for LG10 from each of two addresses (others each time: one that was found wrong a moment ago is no new try).
     for (let a = 0; a < 2; a++) {
       const from = h.addr();
-      const seen = await many(120, (i) => h.guard("/public/week", "LG10", String(3000 + i), { from }));
+      const seen = await many(120, (i) => h.guard("/public/week", "LG10", String(3000 + 200 * a + i), { from }));
       assert.deepEqual(seen, { 401: 100, 429: 20 });
     }
     assert.equal((await h.guard("/public/week", "LG10", PIN)).status, 200, "the real guard, on their own phone, signs in at once");

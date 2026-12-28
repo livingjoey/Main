@@ -252,8 +252,8 @@ test("no alert is held back while Watchtower cannot be read: an overdue reminder
   const S = Object.fromEntries(["checkout", "stand", "clean", "training"].map((k) => [k, { due: "09:00", overdue: "10:00", remind: { on: true, every: 30, max: 3 } }]));
   const owes = { due: true, squad: "4", stand: { due: false }, clean: { due: false } };
   const box = vm.createContext({
-    Set, Map, Array, Number, Math, String, logSched: () => S, lsAlertKeys: () => ["checkout", "stand", "clean"], pst: (db, k) => done.get(k), pstSet: (db, k, v) => done.set(k, v), wtKeys: () => ({ id: "x", secret: "y" }), wtPullKick: async () => {},
-    wtGuardToday: () => owes, trainToday: () => null, pushSend: async (db, m) => sent.push(m), wtBlind: (db, [f]) => blind.includes(f?.id) ? { since: "" } : null, wtTrainFormMemo: { form: null },
+    Set, Map, Array, Number, Math, String, logSched: () => S, lsAlertKeys: () => ["checkout", "stand", "clean"], pst: (db, k) => done.get(k), pstSet: (db, k, v) => done.set(k, v), wtKeys: () => ({ id: "x", secret: "y" }), wtPullSoon: async () => {},
+    wtGuardToday: () => owes, trainToday: () => null, pushOut: async (db, m) => sent.push(m), wtBlind: (db, [f]) => blind.includes(f?.id) ? { since: "" } : null, wtTrainFormMemo: { form: null },
     wtGuardForms: () => [{ id: "sq", name: "Squad Check Out" }, { id: "cl", name: "Vehicle / Vessel Cleaning" }], wtStandForm: () => ({ id: "st", name: "Daily Check Out Log" })
   });
   vm.runInContext(["LS_NAME", "lsAddMin", "lsMilestones", "pushTime12", "pushSqName", "lsBlind", "pushLogsTick"].map(fnSrc).join("\n"), box);

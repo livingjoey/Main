@@ -106,7 +106,8 @@ var r=run[run.length-1];if(r&&r.b===s.beach)r.n++;else run.push({b:s.beach,i:i,n
 run.forEach(function(r){h+='<div class="be" style="left:'+(60+r.i*W+8)+'px;width:'+(r.n*W-16)+'px">'+esc(r.n<2?r.b.replace(' Beach',''):r.b)+'</div>'})}
 var two=d.other.length>0;
 h+='<div class="bt">'+(two?list('Squads and vessels',d.units,60,560)+list('Other assignments',d.other,690,540)+training(d.training,1310,550):list('Squads and vessels',d.units,60,760)+training(d.training,d.units.length?940:60,920))+'</div>';
-var late=Date.now()-S.ok>18e4||d.date!==today();
+/* a new day while the hub answers is no lost connection: the page asks for the new day at once (see tick) */
+var late=Date.now()-S.ok>18e4;
 if(late)h+='<div class="lost" role="status">No connection. Last updated '+esc(new Date(S.ok).toLocaleTimeString('en-US',{timeZone:TZ,hour:'numeric',minute:'2-digit'}))+(d.date!==today()?', '+esc(dayName(d.date)):'')+'</div>';
 return h}
 /* ---- themes: a scene behind the page and a marker for each stand (150x196, names start under it) ---- */
@@ -191,8 +192,9 @@ if(!r.ok)throw new Error(o.error||'');S.err='';if(o.ok){S.code='';S.key='';retur
 function day(){return fetch('/public/tv/day',{credentials:'same-origin',cache:'no-store'}).then(function(r){
 if(r.status===401){S.d=null;return start()}
 if(!r.ok)throw new Error('');return r.json().then(function(o){if(ver&&o.v&&o.v!==ver){location.reload();return}ver=o.v||ver;S.d=o;S.ok=Date.now()})})}
-var due=0;
-function tick(){if(!busy&&Date.now()>=due){busy=true;var end=function(){busy=false;due=Date.now()+(S.d?15e3:3e3);draw()};
+var due=0,day0=today();
+function tick(){if(day0!==today()){day0=today();due=0}
+if(!busy&&Date.now()>=due){busy=true;var end=function(){busy=false;due=Date.now()+(S.d?15e3:3e3);draw()};
 (S.d?day():S.code?start():day()).then(end,function(e){S.err=e&&e.message&&!/fetch|network|load/i.test(e.message)?e.message:'Can’t reach the hub. Trying again…';if(!S.d&&S.code){S.code=''}end();if(!S.d)due=Date.now()+1e4})}
 draw()}
 function awake(){if(navigator.wakeLock&&!document.hidden)navigator.wakeLock.request('screen').then(function(w){wake=w},function(){})}
