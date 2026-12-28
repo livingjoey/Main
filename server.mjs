@@ -25403,16 +25403,45 @@ var tsReady = /* @__PURE__ */ new WeakSet();
 function tsCols(db2) {
   if (tsReady.has(db2)) return;
   for (const c of ["day TEXT", "start_min INTEGER", "end_min INTEGER"]) try { db2.exec(`ALTER TABLE training_skill_logs ADD COLUMN ${c}`); } catch {}
-  tsReady.add(db2);
+  // Done is remembered only once the columns are really there: if the table did not exist yet, the next call tries again.
+  const have = new Set(db2.prepare("SELECT name FROM pragma_table_info('training_skill_logs')").all().map((r) => r.name));
+  if (["day", "start_min", "end_min"].every((c) => have.has(c))) tsReady.add(db2);
 }
 function tsHm(m) {
   if (m == null || m === "") return "";
   const h = Math.floor(m / 60), mm = m % 60;
   return `${h % 12 || 12}:${String(mm).padStart(2, "0")} ${h < 12 || h === 24 ? "AM" : "PM"}`;
 }
-function beachToday(now = /* @__PURE__ */ new Date(), timeZone = "America/New_York") {
-  return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+/*bps-dates-start*/
+// Date formatters are built once and kept. Building one costs about 60 times as much as using it and holds memory outside
+// the JavaScript heap that is given back late; one per call (as it was) ran the host out of memory once a year of
+// Watchtower logs had to be dated for a Log Report, the nightly streak count or the archive.
+var dtfKept, beachDayKept;
+// The kept formatter for this locale and these options.
+function dtf(locale, options) {
+  const kept = dtfKept ??= /* @__PURE__ */ new Map(), key = `${locale}|${JSON.stringify(options)}`;
+  let f = kept.get(key);
+  if (!f) {
+    if (kept.size >= 64) kept.clear();
+    kept.set(key, f = new Intl.DateTimeFormat(locale, options));
+  }
+  return f;
 }
+// What d.toLocaleString(locale, options), d.toLocaleDateString(...) and d.toLocaleTimeString(...) answer when the options
+// name the fields to show (every call in the hub does), from the kept formatter.
+function dtfText(d, locale, options) {
+  return Number.isNaN(d.getTime()) ? "Invalid Date" : dtf(locale, options).format(d);
+}
+function beachToday(now = /* @__PURE__ */ new Date(), timeZone = "America/New_York") {
+  const kept = beachDayKept ??= /* @__PURE__ */ new Map();
+  let f = kept.get(timeZone);
+  if (!f) {
+    if (kept.size >= 64) kept.clear();
+    kept.set(timeZone, f = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }));
+  }
+  return f.format(now);
+}
+/*bps-dates-end*/
 function publicWeekGrid(input) {
   const nav = weekNav(input.weeks, input.today, input.week);
   const w = input.weeks.get(nav.weekStart);
@@ -25650,7 +25679,7 @@ async function bwxGet(url, kind = "json") {
   }
 }
 function bwxParts(d) {
-  const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: BWX.tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(d).map((x) => [x.type, x.value]));
+  const p = Object.fromEntries(dtf("en-US", { timeZone: BWX.tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(d).map((x) => [x.type, x.value]));
   return { date: `${p.year}-${p.month}-${p.day}`, hour: Number(p.hour), min: Number(p.minute) };
 }
 function bwxDur(s) {
@@ -26458,17 +26487,33 @@ function aiKeyDrop(db2, me) {
   aiAudit(db2, String(me?.identifier ?? "?"), "Turned off the Siri key for Melvin", "");
   return aiKeyInfo(db2, me);
 }
+/*bps-aikeyfails-start*/
+// Wrong Siri keys are counted per visitor address for 15 minutes. The list cannot grow without end: when it is full, the
+// addresses whose 15 minutes are over are dropped, and if it is still full the oldest go.
+var AI_KEY_FAILS_MAX = 5e3;
 var aiKeyFails = new Map();
+function aiKeyFailed(ip, now) {
+  const f = aiKeyFails.get(ip);
+  if (!f && aiKeyFails.size >= AI_KEY_FAILS_MAX) {
+    for (const [k, v] of aiKeyFails) if (v.until <= now) aiKeyFails.delete(k);
+    for (const k of aiKeyFails.keys()) {
+      if (aiKeyFails.size < AI_KEY_FAILS_MAX) break;
+      aiKeyFails.delete(k);
+    }
+  }
+  aiKeyFails.set(ip, { n: (f && f.until > now ? f.n : 0) + 1, until: now + 15 * 6e4 });
+}
+/*bps-aikeyfails-end*/
 function aiKeyAdmin(db2, req) {
   aiKeyTable(db2);
-  const ip = String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "").split(",").pop().trim(), now = Date.now();
+  const ip = String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "").split(",").pop().trim().slice(0, 64), now = Date.now();
   const f = aiKeyFails.get(ip);
   if (f && f.n >= 10 && f.until > now) throw new HttpErr(429, "Too many wrong keys. Wait 15 minutes.");
   const m = /^Bearer\s+(askhub_[A-Za-z0-9_-]{20,60})\s*$/.exec(String(req.headers.authorization ?? ""));
   const r = m ? get(db2, "SELECT admin FROM ai_keys WHERE hash = ?", aiKeyHash(m[1])) : null;
   const a = r ? readDoc(db2, "admins", r.admin) : null;
   if (!a || !a.active) {
-    aiKeyFails.set(ip, { n: (f && f.until > now ? f.n : 0) + 1, until: now + 15 * 6e4 });
+    aiKeyFailed(ip, now);
     throw new HttpErr(401, "Melvin didn't accept this Siri key. Make a new one in the hub: Melvin, Siri.");
   }
   run(db2, "UPDATE ai_keys SET last_used = datetime('now') WHERE admin = ?", r.admin);
@@ -26545,7 +26590,7 @@ function pjNotify(db2, ids, title, text, by) {
   if (!guards.length) return;
   Promise.resolve().then(() => pushSend(db2, { type: "proj", guards, title, body: text, url: "/#projects", by })).catch((e) => console.error("projects push", e));
 }
-var pjDueTxt = (d) => d ? ` \xB7 due ${new Date(d + "T12:00:00Z").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" })}` : "";
+var pjDueTxt = (d) => d ? ` \xB7 due ${dtfText(new Date(d + "T12:00:00Z"), "en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" })}` : "";
 // ---- Guard tasks ("Assign to Guard", Joey 2026-12-22) ----
 var pjIsLg = (p) => p.active !== false && /^LG\d/i.test(String(p.lgNumber ?? ""));
 // Lifeguards a task can go to, with where each one is posted on that day (from the published week; pub false = not posted yet).
@@ -26862,6 +26907,73 @@ function gpRow(db2, pid) {
 }
 var gpInfo = (r) => r ? { state: r.state, assignedBy: r.assigned_by, assignedAt: r.assigned_at, expiresAt: r.expires_at, setAt: r.set_at, setBy: r.set_by ?? null, lastUsed: r.last_used } : { state: "none" };
 var gpHashOk = (pin, r) => !!r && checkPassword(pin, r.salt, r.hash);
+/*bps-pinseen-start*/
+// A PIN the slow check has just accepted is remembered for five minutes, so a guard's page pays for the slow check once
+// every few minutes and not on every request (opening the hub makes 8 to 10 of them).
+// Only the guard sign-in gate in handle() asks here. Approving an Unpublish or a Replace, signing a form and setting a PIN
+// go through gpVerify / gpSetup, which always run the slow check. A wrong PIN is never remembered: it takes the slow check
+// every time.
+// What is kept is never the PIN. It is an HMAC of (person, stored salt, stored hash, the PIN sent) under a key made at
+// start-up, with the time it runs out. A changed, reset or replaced PIN has another salt and hash, and a removed PIN has
+// no row to ask with, so an old entry can never be matched again. Nothing is written to disk; a restart forgets it all.
+var GP_SEEN_MS = 5 * 6e4, GP_SEEN_MAX = 4e3;
+var gpSeenKey, gpSeen = /* @__PURE__ */ new Map(), gpSeenSwept = 0;
+function gpSeenTag(r, pin) {
+  return createHmac("sha256", gpSeenKey ??= randomBytes3(32)).update(JSON.stringify([String(r.person), String(r.salt), String(r.hash), String(pin)])).digest("base64");
+}
+// True when exactly this PIN was accepted for this person, with this stored salt and hash, less than five minutes ago.
+function gpSeenHas(r, pin, now = Date.now()) {
+  return (gpSeen.get(gpSeenTag(r, pin)) ?? 0) > now;
+}
+// Remembers a PIN the slow check has just accepted. What has run out is dropped once a minute; over the cap the oldest go.
+function gpSeenAdd(r, pin, now = Date.now()) {
+  const tag = gpSeenTag(r, pin);
+  if (gpSeen.size >= GP_SEEN_MAX || now - gpSeenSwept >= 6e4) {
+    gpSeenSwept = now;
+    for (const [k, until] of gpSeen) if (until <= now) gpSeen.delete(k);
+    for (const k of gpSeen.keys()) { if (gpSeen.size < GP_SEEN_MAX) break; gpSeen.delete(k); }
+  }
+  gpSeen.delete(tag);
+  gpSeen.set(tag, now + GP_SEEN_MS);
+}
+/*bps-pinseen-end*/
+/*bps-gatelimit-start*/
+// Who is counted at the guard sign-in gate, one minute at a time (reworked 2026-12-28).
+//   A request that PASSES the PIN check is counted for that guard only (GATE_GUARD a minute; a page sends about 10 when it
+//   opens and 2 to 4 a minute after that) and never against the address it came from, so a whole roll call behind one
+//   station Wi-Fi address shares nothing.
+//   A request with a WRONG PIN is a failed try of the address it came from.
+//   After GATE_FAILS failed tries in a minute the slow check is no longer run for that address: a request is
+//   served only if its PIN was accepted in the last five minutes, anything else is refused at once and is one more try.
+//   After GATE_TRIES tries nothing from that address is looked at until the minute is over, not even a remembered PIN,
+//   so one address can test at most GATE_TRIES PINs a minute, the same as before.
+//   A request that tests no PIN (no PIN or no number sent, a number nobody has, a guard who has no PIN yet or whose
+//   temporary PIN ran out) has its own count per address (GATE_BLANK a minute) and cannot use up anybody's sign-in. The page
+//   sends about four requests for one mistyped number, and a first roll call has many of those.
+// No guard's number is ever locked, however many wrong PINs arrive for it (Joey, 2026-12-18): only an address is held back.
+var GATE_FAILS = 100, GATE_TRIES = 120, GATE_BLANK = 240, GATE_GUARD = 300, GATE_KEYS = 5e3;
+function gateCounter() {
+  const m = /* @__PURE__ */ new Map();
+  // How many were counted under this key in the minute that is running.
+  const seen = (key, now) => {
+    const h = m.get(key);
+    return h && h.until > now ? h.n : 0;
+  };
+  // Counts one more and answers the new total. The list stays small: what has run out goes first, then the oldest.
+  const add = (key, now) => {
+    const h = m.get(key);
+    if (h && h.until > now) return ++h.n;
+    m.delete(key);
+    if (m.size >= GATE_KEYS) {
+      for (const [k, v] of m) if (v.until <= now) m.delete(k);
+      for (const k of m.keys()) { if (m.size < GATE_KEYS) break; m.delete(k); }
+    }
+    m.set(key, { n: 1, until: now + 6e4 });
+    return 1;
+  };
+  return { seen, add, size: () => m.size };
+}
+/*bps-gatelimit-end*/
 // Joey (2026-12-18): no PIN lockouts. gpLock/gpMiss are kept as no-ops.
 function gpLock(key) {}
 function gpMiss(key) {}
@@ -27028,6 +27140,8 @@ function wtRespTable(db2) {
   // named = other guards picked in the log's Name question (Daily Check Out only).
   // notes = what the guard typed about the tower and the vehicle (see wtNotesOf).
   for (const c of ["answers", "units", "made", "towers", "named", "notes"]) try { db2.exec(`ALTER TABLE watchtower_responses ADD COLUMN ${c} TEXT`); } catch {}
+  // Every guard's schedule request reads one form's logs from a day on (wtLogRows): found by form and day, not by reading the whole table.
+  db2.exec("CREATE INDEX IF NOT EXISTS wr_form_day ON watchtower_responses(form_id, day)");
   wtRespReady.add(db2);
 }
 var wtNmz = (v) => String(v ?? "").toLowerCase().replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
@@ -27324,7 +27438,7 @@ function wttRowOf(r) {
   const note = plain.filter(has(NOTE)).map((i) => i.value).join(" · ");
   const title = topics[0]?.value || ticks.join(", ") || "";
   const hay = [...topics.map((i) => i.value), ...ticks].join(" | ") || note;
-  const mod = (i) => { const w = i && /T\d{2}:\d{2}/.test(i.value) && wtDayOf(i.value); if (!w) return null; const [h, m] = new Intl.DateTimeFormat("en-GB", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(w.at)).split(":"); return +h * 60 + +m; };
+  const mod = (i) => { const w = i && /T\d{2}:\d{2}/.test(i.value) && wtDayOf(i.value); if (!w) return null; const [h, m] = dtf("en-GB", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(w.at)).split(":"); return +h * 60 + +m; };
   const dts = items.filter((i) => i.type === "dateTime");
   let start = mod(dts.find(has(/start|begin|\bfrom\b|time in/i))), end = mod(dts.find(has(/end|finish|stop|\bto\b|time out/i))), mins = null;
   if (start == null || end == null || end <= start) {
@@ -27386,7 +27500,7 @@ var wttCfg = (db2) => { const c = readDoc(db2, "config", "wttrain") ?? {}; retur
 function wttIso(day, min) {
   const [y, mo, d] = day.split("-").map(Number), h = Math.floor(min / 60), m = min % 60;
   const guess = Date.UTC(y, mo - 1, d, h, m);
-  const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).formatToParts(new Date(guess)).map((x) => [x.type, x.value]));
+  const p = Object.fromEntries(dtf("en-US", { timeZone: "America/New_York", hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).formatToParts(new Date(guess)).map((x) => [x.type, x.value]));
   const seen = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour % 24, +p.minute);
   return new Date(guess + (guess - seen)).toISOString();
 }
@@ -27478,12 +27592,23 @@ function wttPending(db2, limit = 20) {
   const sk = all(db2, "SELECT 'skill' AS src, id, guard, kind, options, note, instructor, day, start_min, end_min, created_at FROM training_skill_logs WHERE created_at >= ? AND created_at <= datetime('now', '-15 minutes') AND id NOT IN (SELECT log_id FROM training_wt_sends WHERE src = 'skill') ORDER BY created_at LIMIT ?", from, limit);
   return [...ph, ...sk].sort((a, b) => String(a.created_at).localeCompare(String(b.created_at))).slice(0, limit);
 }
+/*bps-tldefaults-start*/
+// The workouts a guard sees when no list was saved yet: the page's placeholder list (TL_DEFAULTS in index.html), copied exactly.
+// A test compares the two. The page falls back to it when the saved list is missing or empty (tlTypes there), and so does the
+// server: a Submit is checked against it, and its names are used wherever the server puts a name to a log.
+var TL_DEFAULTS = [["land", ["Run 1 mile", "Run 2 miles", "Run 3 miles", "Sprint intervals", "Soft sand run", "Stairs or bleachers", "Circuit 1", "Circuit 2", "Circuit 3", "Push-ups and sit-ups", "Pull-ups", "Core workout", "CPR practice", "First aid scenario", "Stretch and mobility"]], ["swim", ["Pool swim 500 m", "Pool swim 1,000 m", "Ocean swim", "Run-swim-run", "Rescue tube swim", "Surf entry drill", "Sprint intervals", "Underwater swim", "Treading water", "Victim carry drill", "Fins swim", "Buoy turn swim", "Dolphin dives", "Spinal rescue drill", "Multiple victim drill"]], ["paddle", ["Prone paddle 500 m", "Prone paddle 1 mile", "Long paddle 2 miles", "Paddle sprints", "Surf zone paddle", "Board rescue drill", "Rescue board launch", "Two-person board rescue", "Knee paddle", "Stand-up paddle", "Board turn drill", "Paddle relay", "Paddle and swim combo", "Paddle-run-paddle", "Paddle intervals"]]].flatMap(([c, l]) => l.map((n, i) => ({ id: `${c[0]}${i + 1}`, cat: c, name: n, points: 2, max: 6, desc: "" })));
+// The saved workout list, or the placeholder list when none was saved.
+function trTypesOf(tr) {
+  const a = tr && Array.isArray(tr.types) ? tr.types : null;
+  return a && a.length ? a : TL_DEFAULTS;
+}
+/*bps-tldefaults-end*/
 var WTT_CATS = { land: "Land", swim: "Swim", paddle: "Paddle" };
 var WTT_SK = { rescue: "Rescues", dive: "Dive", medical: "Medical", vehicle: "Vehicle / Vessel", swift: "Swiftwater", other: "Other" };
 function wttLog(db2, r) {
   const at = String(r.created_at).replace(" ", "T") + "Z";
   if (r.src === "physical") {
-    const t = ((readDoc(db2, "config", "training") ?? {}).types ?? []).find((x) => String(x.id) === String(r.workout));
+    const t = trTypesOf(readDoc(db2, "config", "training")).find((x) => String(x.id) === String(r.workout));
     const cat = ["land", "swim", "paddle"].includes(t?.cat) ? t.cat : "land";
     return { src: "physical", id: r.id, guard: String(r.guard).toUpperCase(), title: String(t?.name ?? r.workout), cat, catName: WTT_CATS[cat], points: r.points, at, day: beachToday(new Date(at)) };
   }
@@ -27635,7 +27760,7 @@ function logSched(db2) {
 }
 var lsDow = (date) => (/* @__PURE__ */ new Date(`${date}T12:00:00Z`)).getUTCDay();
 var lsDayOn = (S, k, date) => !!(S[k] && S[k].on && S[k].days[lsDow(date)]);
-var lsNowHM = () => new Intl.DateTimeFormat("en-GB", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(/* @__PURE__ */ new Date());
+var lsNowHM = () => dtf("en-GB", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(/* @__PURE__ */ new Date());
 // Today's state of each log: on (scheduled today), open (past its opening time), late (past overdue).
 function lsToday(S, date = beachToday(), now = lsNowHM()) {
   const o = {};
@@ -27917,6 +28042,10 @@ function wtTable(db2) {
   db2.exec("CREATE TABLE IF NOT EXISTS watchtower_sends (key TEXT PRIMARY KEY, form_id TEXT NOT NULL, form_name TEXT, sent_by TEXT, at TEXT NOT NULL DEFAULT (datetime('now')), status TEXT NOT NULL, response_id TEXT, error TEXT, summary TEXT, body TEXT)");
   try { db2.exec("ALTER TABLE watchtower_sends ADD COLUMN attest TEXT"); } catch {}
   try { db2.exec("ALTER TABLE watchtower_sends ADD COLUMN meta TEXT"); } catch {}
+  // wtLogRows reads one form's sends from a time on, and one form's sends that Watchtower answered with an id.
+  // ws_form_resp covers every send on purpose (no WHERE): limited to sends with an id, SQLite also picks it for the notes list, which gets slower.
+  db2.exec("CREATE INDEX IF NOT EXISTS ws_form_at ON watchtower_sends(form_id, at)");
+  db2.exec("CREATE INDEX IF NOT EXISTS ws_form_resp ON watchtower_sends(form_id, response_id, key)");
   wtReady.add(db2);
 }
 function wtSquadCrew(db2, date) {
@@ -27982,7 +28111,7 @@ function logReport(db2, pid, me) {
     if (k.startsWith("f:")) others.push({ k, name: f.name });
     for (const r of wtLogRows(db2, f.id, "2000-01-01")) if (r.by === lg) add(r.day, k, r.at, r.src === "wt");
   }
-  const types = new Map((readDoc(db2, "config", "training")?.types ?? []).filter(Boolean).map((t) => [String(t.id), t]));
+  const types = new Map(trTypesOf(readDoc(db2, "config", "training")).filter(Boolean).map((t) => [String(t.id), t]));
   const utc = (v) => wtDayOf(String(v).replace(" ", "T") + "Z");
   for (const r of all(db2, "SELECT workout, created_at FROM training_logs WHERE UPPER(guard) = ? ORDER BY created_at", lg)) {
     const w = utc(r.created_at);
@@ -28515,7 +28644,7 @@ async function pushOne(db2, sub, payload, urgency = "normal", ttl = 86400) {
   return "failed";
 }
 var pushPrefs = (s) => { try { return JSON.parse(s.prefs || "{}") ?? {}; } catch { return {}; } };
-var pushHM = (d = /* @__PURE__ */ new Date()) => new Intl.DateTimeFormat("en-GB", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(d);
+var pushHM = (d = /* @__PURE__ */ new Date()) => dtf("en-GB", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(d);
 var pushHMok = (v, d) => /^([01]\d|2[0-3]):[0-5]\d$/.test(String(v ?? "")) ? String(v) : d;
 var pushQuiet = (R, t) => R.quietFrom === R.quietTo ? false : R.quietFrom > R.quietTo ? t >= R.quietFrom || t < R.quietTo : t >= R.quietFrom && t < R.quietTo;
 function pushTime12(hm) {
@@ -28525,7 +28654,7 @@ function pushTime12(hm) {
 }
 function pushDay(iso) {
   const d = /* @__PURE__ */ new Date(`${iso}T12:00:00Z`);
-  return `${d.toLocaleDateString("en-US", { weekday: "short", timeZone: "UTC" })} ${d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}`;
+  return `${dtfText(d, "en-US", { weekday: "short", timeZone: "UTC" })} ${dtfText(d, "en-US", { month: "short", day: "numeric", timeZone: "UTC" })}`;
 }
 function pushRules(db2) {
   const c = readDoc(db2, "config", "push") ?? {};
@@ -29207,7 +29336,7 @@ function mpWearing(i) {
   return t ? t.charAt(0).toUpperCase() + t.slice(1) : "";
 }
 var mpSeen = (i) => [i.stand ? `Stand ${i.stand}` : "", i.loc].filter(Boolean).join(", ");
-var mpTime = (t) => new Date(mpIso(t)).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/New_York" });
+var mpTime = (t) => dtfText(new Date(mpIso(t)), "en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/New_York" });
 function mpView(db2, r) {
   const i = JSON.parse(r.info);
   return {
@@ -29405,7 +29534,7 @@ function incEdit(db2, r, b, gid) {
   if (end) set("ended", r.ended, end, "ended = ?", end);
   if (b.place) { const p = incPlace(b.place); if (p.stand || p.loc) set("where", mpSeen(r), mpSeen(p), "stand = ?, loc = ?, lat = ?, lon = ?", p.stand, p.loc, p.lat, p.lon); }
   if (b.people != null) { const n = Math.round(Number(b.people)); if (n >= 0 && n <= 999) set("people", String(r.people ?? ""), String(n), "people = ?", n); }
-  const t = Date.parse(String(b.at ?? "")), hm = (x) => new Date(x).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/New_York" });
+  const t = Date.parse(String(b.at ?? "")), hm = (x) => dtfText(new Date(x), "en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/New_York" });
   if (t > Date.now() - 864e5 && t <= Date.now() + 6e4) set("time", hm(r.at), hm(t), "at = ?", new Date(t).toISOString());
   let added = [];
   if (Array.isArray(b.res)) {
@@ -29541,7 +29670,7 @@ async function lfPublic(res, path, db2, req, method, gid, sup, duty) {
   const photo = b.img ? mpPhotoSave(b.img, lfDir()) : null, at = new Date(t).toISOString();
   const id = Number(run(db2, "INSERT INTO lost_items (key, by, at, stand, loc, note, photo, kind, owner, phone, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", key, gid, at, stand, loc, note, photo, lost ? "lost" : "found", owner, phone, lost ? "looking" : "holding").lastId);
   const to = duty.sv.filter((g) => g !== gid), phones = new Set(all(db2, "SELECT DISTINCT guard FROM push_subs").map((x) => x.guard));
-  const on = pushRules(db2).enabled !== false, day = beachToday(new Date(at)), when = new Date(at).toLocaleString("en-US", { ...day === beachToday() ? {} : { month: "short", day: "numeric" }, hour: "numeric", minute: "2-digit", timeZone: "America/New_York" });
+  const on = pushRules(db2).enabled !== false, day = beachToday(new Date(at)), when = dtfText(new Date(at), "en-US", { ...day === beachToday() ? {} : { month: "short", day: "numeric" }, hour: "numeric", minute: "2-digit", timeZone: "America/New_York" });
   pushSend(db2, { type: "lost", guards: to, title: pushClip(`${lost ? "Lost item" : "Lost and found"}: ${mpSeen({ stand, loc })}`, 110), body: pushClip(lost ? `${note}. Lost around ${when}. Reported by ${gid}.` : `${note || "Open to see the picture"}. Reported by ${gid}, ${when}.`, 300), url: `/?pa=lost&ev=${id}`, by: gid, tag: `lost-${id}` }).catch((e) => console.warn("Lost and found alert failed:", e?.message ?? e));
   return json(res, 200, { id, sent: on ? to.filter((g) => phones.has(g)).length : 0 }, nc);
 }
@@ -29634,7 +29763,7 @@ async function mpPublic(res, path, db2, req, method, gid) {
     const s = pst(db2, mprKey(gid)), hm = pushHM(), row = get(db2, "SELECT * FROM incident_notes WHERE key = ?", key), who = incInfo(row).who ?? {};
     // Units with no guard on them, or whose guards have no phone signed up for alerts: the submitter should radio them.
     const phones = new Set(all(db2, "SELECT DISTINCT guard FROM push_subs").map((x) => x.guard)), silent = Object.keys(who).filter((n) => !who[n].some((g) => phones.has(g)));
-    return state({ inc: row.id, silent, when: hm < MPR_FROM ? "4:45 PM" : hm < MPR_TO ? new Date(Math.max(s?.next || 0, Date.now() + 6e4)).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/New_York" }) : null });
+    return state({ inc: row.id, silent, when: hm < MPR_FROM ? "4:45 PM" : hm < MPR_TO ? dtfText(new Date(Math.max(s?.next || 0, Date.now() + 6e4)), "en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/New_York" }) : null });
   }
   if (path === "/public/missing/incundo") {
     // Only inside the undo window: after that people have been alerted.
@@ -31880,7 +32009,7 @@ function arTable(db2) {
   db2.exec(AR_SCHEMA);
   arReady.add(db2);
 }
-var arBeachHour = (d = /* @__PURE__ */ new Date()) => Number(new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "numeric", hourCycle: "h23" }).format(d));
+var arBeachHour = (d = /* @__PURE__ */ new Date()) => Number(dtf("en-US", { timeZone: "America/New_York", hour: "numeric", hourCycle: "h23" }).format(d));
 var arMonthEnd = (m) => addDays(`${arNextMonth(m)}-01`, -1);
 function arNextMonth(m) {
   let [y, mo] = m.split("-").map(Number);
@@ -32508,7 +32637,7 @@ var RO_ROUTES = {
   "/ro/training": ["Training logs, B units left out; ?from=&to=", (db2, q) => {
     const { from, to } = roRange(q), lo = addDays(from, -7), out = { from, to, physical: [], skills: [] };
     const ok = (r) => r.date >= from && r.date <= to && !/^B\s*\d/i.test(r.lg);
-    const types = new Map(roList(readDoc(db2, "config", "training")?.types).map((t) => [String(t.id), t]));
+    const types = new Map(roList(trTypesOf(readDoc(db2, "config", "training"))).map((t) => [String(t.id), t]));
     const wt = wttRows(db2, from, to);
     out.physical = [
       ...all(db2, "SELECT guard, workout, points, created_at FROM training_logs WHERE week >= ? AND week <= ?", lo, to).map((r) => ({ date: arLocal(r.created_at), lg: arStr(r.guard), workout: arStr(types.get(String(r.workout))?.name || r.workout), points: r.points, via: "hub" })),
@@ -32761,10 +32890,11 @@ function createHostedServer(db2, opts) {
     return roDb = c;
   };
   const roSet = (process.env.HUB_READ_KEY ?? "").trim();
-  // These tables are otherwise made on first use, which the read-only connection can't do.
-  if (roKey()) for (const make of [wtTable, wtRespTable, wttTables, wtDispTable, tsCols, mpTable, ltTable]) make(db2);
   console.log(`[ro] Read-only key: ${roKey() ? "on" : roSet ? `off, HUB_READ_KEY is shorter than ${RO_MIN_KEY} characters` : "off"}`);
   db2.exec(HOSTED_SCHEMA);
+  // These tables are otherwise made on first use, which the read-only connection can't do. They come after the main tables:
+  // one of the steps adds columns to a main table, which on a brand-new database is not there before this point.
+  if (roKey()) for (const make of [wtTable, wtRespTable, wttTables, wtDispTable, tsCols, mpTable, ltTable]) make(db2);
   pushStart(db2);
   arStart(db2);
   wttStart(db2);
@@ -32772,7 +32902,7 @@ function createHostedServer(db2, opts) {
   mpPhotoStart(db2);
   lfPhotoStart(db2);
   const attempts = /* @__PURE__ */ new Map();
-  const lookups = /* @__PURE__ */ new Map();
+  const lookups = gateCounter();
   const pinFails = /* @__PURE__ */ new Map();
   const sessionCookie = (value, maxAge) => `${COOKIE}=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${opts.secureCookies ? "; Secure" : ""}`;
   // A sign-in is tied to the password it was made with, so changing the password ends it on every device (Joey 2026-12-25).
@@ -32825,7 +32955,8 @@ function createHostedServer(db2, opts) {
     }
     const tile = method === "GET" && path.match(/^\/map\/(1[3-6])\/(\d{1,5})\/(\d{1,5})$/);
     if (tile) return incTile(res, Number(tile[1]), Number(tile[2]), Number(tile[3]));
-    if (method === "GET" && (path === "/" || path === "/index.html")) {
+    // HEAD (uptime checks, link previews) is answered like GET, without the page itself.
+    if ((method === "GET" || method === "HEAD") && (path === "/" || path === "/index.html")) {
       if (!existsSync2(opts.pagePath)) return json(res, 500, { error: "The web app has not been built. Run npm run build:web." });
       const page = appPage(opts.pagePath);
       const head = { "cache-control": "no-cache", etag: `"${page.v}"`, "content-security-policy": PAGE_CSP };
@@ -32836,7 +32967,7 @@ function createHostedServer(db2, opts) {
         return;
       }
       res.writeHead(200, { "content-type": "text/html; charset=utf-8", ...head });
-      res.end(page.html);
+      res.end(method === "HEAD" ? void 0 : page.html);
       return;
     }
     if (method === "GET" && path === "/oncall") { res.writeHead(302, { location: `/oncall/${url.search}` }); return res.end(); }
@@ -32866,14 +32997,12 @@ function createHostedServer(db2, opts) {
     }
     if ((path === "/public/protocols" || path === "/public/protocols/item" || path === "/public/protocols/page" || path === "/public/protocols/book" || path === "/public/schedule" || path === "/public/agency" || path === "/public/week" || path === "/public/training" || path === "/public/training/captain" || path === "/public/training/history" || path === "/public/training/medical" || path === "/public/watchtower/form" || path === "/public/watchtower/options" || path === "/public/watchtower/crew" || path === "/public/watchtower/last" || path === "/public/watchtower/fleet" || path === "/public/watchtower/me") && method === "GET" || path === "/public/pin" && method === "GET" || path.startsWith("/public/push/") && (method === "GET" || method === "POST") || (path === "/public/tor" || path === "/public/tor/new" || path === "/public/tor/cancel") && (method === "GET" || method === "POST") || path === "/public/gear" && method === "GET" || path === "/public/gear/sign" && method === "POST" || path === "/public/gtasks" && method === "GET" || /^\/public\/gtasks\/(seen|check|done)$/.test(path) && method === "POST" || (path === "/public/ltcheck" || path === "/public/ltcheck/staffing" || path === "/public/ltcheck/callon" || path === "/public/ltcheck/log" || path === "/public/ltcheck/report") && method === "GET" || /^\/public\/ltcheck\/(item|done)$/.test(path) && method === "POST" || (path === "/public/missing" || path === "/public/missing/photo" || path === "/public/missing/lost" || path === "/public/missing/lostpic") && method === "GET" || /^\/public\/missing\/(photo|report|update|found|reopen|close|remind|incident|incundo|incedit|logmark|lost)$/.test(path) && method === "POST" || (path === "/public/training/log" || path === "/public/training/skill" || path === "/public/training/medical/quiz" || path === "/public/training/medical/game" || path === "/public/training/medical/acls" || path === "/public/training/medical/signoff" || path === "/public/training/undo" || path === "/public/watchtower/send" || path === "/public/watchtower/dispute" || path === "/public/streak" || path === "/public/pin/setup") && method === "POST" || path === "/public/conditions" && method === "GET") {
       if (method === "POST" && req.headers["x-requested-with"] !== "bps") throw new HttpErr(403, "Request refused.");
-      const ip = String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "").split(",").pop().trim();
+      // The address failed tries are counted against: the last X-Forwarded-For entry (the one the host's proxy adds).
+      const ip = String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "").split(",").pop().trim().slice(0, 64);
       const now = Date.now();
-      const hit = lookups.get(ip);
-      if (hit && hit.until > now && hit.n >= 120) throw new HttpErr(429, "Too many lookups. Wait a minute and try again.");
-      lookups.set(ip, hit && hit.until > now ? { n: hit.n + 1, until: hit.until } : { n: 1, until: now + 6e4 });
-      if (lookups.size > 5e3) {
-        for (const [k, v] of lookups) if (v.until < now) lookups.delete(k);
-      }
+      const tooMany = () => new HttpErr(429, "Too many lookups. Wait a minute and try again.");
+      const tries = lookups.seen(`a|${ip}`, now);
+      if (tries >= GATE_TRIES) throw tooMany();
       // meId = the guard whose PIN was just checked. Everything below acts for this guard and nobody else:
       // a different number in the address or the body is refused (sameMe), never trusted.
       let meId = "";
@@ -32886,13 +33015,41 @@ function createHostedServer(db2, opts) {
         // Every guard signs in with their own PIN; the shared Quick Access PIN is gone (Joey, 2026-12-18).
         const pin = String(req.headers["x-access-pin"] ?? "");
         const gid = normaliseId(String(req.headers["x-guard-id"] ?? url.searchParams.get("id") ?? "").slice(0, 12));
-        if (!pin || !gid) return json(res, 401, { error: gid ? "Enter your PIN." : "Enter your number and your PIN.", pinRequired: true }, { "cache-control": "no-store" });
+        if (!pin || !gid) {
+          if (lookups.add(`n|${ip}`, now) > GATE_BLANK) throw tooMany();
+          return json(res, 401, { error: gid ? "Enter your PIN." : "Enter your number and your PIN.", pinRequired: true }, { "cache-control": "no-store" });
+        }
+        // No PIN was tested: counted with the requests that have no PIN, then answered.
+        const untested = (error, more) => {
+          if (lookups.add(`n|${ip}`, now) > GATE_BLANK) throw tooMany();
+          return json(res, 401, { error, pinRequired: true, ...more }, { "cache-control": "no-store" });
+        };
         const person = gpPersonByLg(db2, gid);
         const r = person ? gpRow(db2, gpKey(person)) : null;
-        if (person && !r) return json(res, 401, { error: "You don't have a PIN yet. Ask a supervisor to give you one.", pinRequired: true, wrongPin: true }, { "cache-control": "no-store" });
-        if (r && r.state === "expired") return json(res, 401, { error: "Your temporary PIN expired. Ask a supervisor for a new one.", pinRequired: true, wrongPin: true }, { "cache-control": "no-store" });
-        const ok = /^\d{4}$/.test(pin) && !!r && (r.state === "set" || r.state === "temp") && gpHashOk(pin, r);
-        if (!ok) return json(res, 401, { error: "That PIN is not right.", pinRequired: true, wrongPin: true }, { "cache-control": "no-store" });
+        // Nobody on the active list has this number. Say so, and not "wrong PIN", so the guard checks the number first.
+        // Only a tidied number is repeated back, never the text as it was sent.
+        if (!person) return untested(`We couldn't find ${/^[A-Z]{1,3}\d{1,4}$/.test(gid) ? gid : "that number"}. Check your number.`);
+        if (!r) return untested("You don't have a PIN yet. Ask a supervisor to give you one.", { wrongPin: true });
+        if (r.state === "expired") return untested("Your temporary PIN expired. Ask a supervisor for a new one.", { wrongPin: true });
+        // A PIN accepted in the last five minutes is not put through the slow check again. Everything else is, every time.
+        const fits = /^\d{4}$/.test(pin) && !!r && (r.state === "set" || r.state === "temp");
+        let ok = fits && gpSeenHas(r, pin, now);
+        if (!ok && tries >= GATE_FAILS) {
+          // This address has used its failed tries for the minute: no slow check, and this request is one more try.
+          lookups.add(`a|${ip}`, now);
+          throw tooMany();
+        }
+        if (!ok && fits && gpHashOk(pin, r)) {
+          ok = true;
+          gpSeenAdd(r, pin, now);
+        }
+        if (!ok) {
+          // A wrong PIN is a failed try of the address it came from.
+          lookups.add(`a|${ip}`, now);
+          return json(res, 401, { error: "That PIN is not right.", pinRequired: true, wrongPin: true }, { "cache-control": "no-store" });
+        }
+        // Passed: counted for this guard only.
+        if (lookups.add(`g|${gpKey(person)}`, now) > GATE_GUARD) throw tooMany();
         meId = gid;
       }
       if (path === "/public/conditions") {
@@ -32976,7 +33133,7 @@ function createHostedServer(db2, opts) {
         }
         if (path === "/public/training/log") {
           const wid = String(b2.workout ?? "");
-          const list = types ?? [];
+          const list = types && types.length ? types : TL_DEFAULTS;
           const t2 = list.find((x) => x.id === wid);
           if (!t2) throw new HttpErr(400, "That workout isn't on the list anymore. Reload the page.");
           const n = get(db2, "SELECT COUNT(*) AS n FROM training_logs WHERE guard = ? AND week = ?", gid, week).n;
@@ -33336,6 +33493,9 @@ function createHostedServer(db2, opts) {
 loadDotEnv();
 var cfg = loadConfig();
 var db = openDb(cfg.dbPath);
+// The main tables are made here, before the one-time steps below: on a brand-new database those steps then run at the first
+// start, before anyone can type anything in, and not at the second start on top of what was typed in meanwhile.
+db.exec(HOSTED_SCHEMA);
 var production = process.env.NODE_ENV === "production";
 function findPage() {
   const candidates = [process.env.PAGE_PATH, fileURLToPath(new URL("./index.html", import.meta.url)), fileURLToPath(new URL("../web/dist/index.html", import.meta.url))];
