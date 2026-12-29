@@ -47,7 +47,7 @@ test("messages are the top layer: the hub's messages, then the Refresh bar, abov
 });
 
 test("messages are kept on the visible part of a page that is wider than the phone", () => {
-  assert.match(page, /#toasts \{[^}]*right: calc\([^;]*var\(--glass-r, 0px\)\)[^}]*bottom: calc\([^;]*var\(--glass-b, 0px\)\)/, "the message stack adds the measured offsets");
+  assert.match(page, /#toasts \{[^}]*right: calc\([^;]*var\(--glass-r, 0px\)\)[^}]*bottom: calc\([^;]*var\(--glass-b, 0px\)[^;]*\)/, "the message stack adds the measured offsets");
   assert.match(page, /\.av-bar\{[^}]*left:calc\(50% - var\(--glass-r,0px\)\/2\)[^}]*bottom:calc\([^;]*var\(--glass-b,0px\)\)/, "the Refresh bar adds the measured offsets");
   assert.match(page, /function X\(e,t="ok"\)\{bpsGlass\(\);/, "every message measures first");
   assert.match(page, /#toasts \{[^}]*pointer-events: none;/, "a message never swallows a tap meant for the button under it");

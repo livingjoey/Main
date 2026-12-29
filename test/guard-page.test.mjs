@@ -157,7 +157,8 @@ test("back online: every remembered 'could not load' is dropped and the view on 
 });
 
 test("every guard request that can fail for lack of signal uses those words", () => {
-  for (const call of ["await bpsNet(`/public/schedule?id=", "await bpsNet(`/public/week${", "r=await bpsNet(pub,{", "r=await bpsNet(path?`/public/training/"]) assert.ok(page.includes(call), call);
+  // bpsNetTurn is bpsNet that asks again when the hub says "wait a few seconds"
+  for (const call of ["let r = await bpsNet(u, o);", "await bpsNetTurn(`/public/schedule?id=", "await bpsNetTurn(`/public/week${", "r=await bpsNet(pub,{", "r=await bpsNet(path?`/public/training/"]) assert.ok(page.includes(call), call);
   // time off, gear and guard tasks keep their own small request helper; each says the same sentence
   assert.equal(page.split('new Error("No connection. Check your signal and try again.")').length - 1, 3);
   assert.ok(!/throw new Error\("Failed to fetch/.test(page));

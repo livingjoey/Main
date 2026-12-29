@@ -9,14 +9,15 @@ import { inflateRawSync } from "node:zlib";
 
 const page = readFileSync(fileURLToPath(new URL("../index.html", import.meta.url)), "utf8");
 const cut = (a, b) => { const i = page.indexOf(a), j = page.indexOf(b, i); assert.ok(i > 0 && j > i, `${a} ... ${b} is in the page`); return page.slice(i, j); };
+const eventTimes = () => cut("function bpEvAsg(", "// A new time in Settings > Assign");
 
 test("hours and pay follow the posted week, not an admin's own open Edit mode copy", () => {
   const ws = "2026-12-26", wk = (n) => ({ who: n, eventTimes: { n }, dailyChanges: { a: { id: "a", personnelId: 1, date: ws, n } } });
   const box = {
-    P: { rawWeeks: new Map([[ws, wk("posted")]]), weeks: new Map([[ws, wk("my copy")]]) }, Rr: () => new Map(),
+    P: { rawWeeks: new Map([[ws, wk("posted")]]), weeks: new Map([[ws, wk("my copy")]]), assignments: new Map() }, Rr: () => new Map(),
     $t: (w) => ({ assignments: new Map(), who: box.P.weeks.get(w).who }), av: (d) => d.who, dcAll: (w) => Object.values(box.P.weeks.get(w).dailyChanges)
   };
-  vm.runInNewContext(cut("function bpeLive(fn){", "function bpeBuild(){") + cut("/* Hours and pay come from the posted weeks", "/* Joey"), box);
+  vm.runInNewContext(eventTimes() + cut("function bpeLive(fn){", "function bpeBuild(){") + cut("/* Hours and pay come from the posted weeks", "/* Joey"), box);
   const mine = box.P.weeks, ctx = box.bpoCtx();
   assert.equal(ctx.view(ws), "posted");
   assert.equal(ctx.flags(ws).get(`1|${ws}`)[0].n, "posted");
@@ -28,14 +29,14 @@ test("hours and pay follow the posted week, not an admin's own open Edit mode co
 test("hours worked on a stand or event that was hidden from the schedule later still count", () => {
   const ws = "2026-12-05", shift = { 1: 8, 2: 3 };
   const box = {
-    P: { weeks: new Map([[ws, { eventTimes: {} }]]) }, Rr: () => new Map(), dcAll: () => [{ kind: "extra", called: true, personnelId: 7, date: ws, hours: 6 }],
+    P: { weeks: new Map([[ws, { eventTimes: {} }]]), assignments: new Map() }, Rr: () => new Map(), dcAll: () => [{ kind: "extra", called: true, personnelId: 7, date: ws, hours: 6 }],
     // As in the page: new objects every time, and av leaves out what is not active.
     $t: () => ({ assignments: new Map([[1, { id: 1, active: true }], [2, { id: 2, active: false }]]) }),
     av: (d) => ({ days: [{ date: ws, on: [...d.assignments.values()].filter((a) => a.active).map((a) => a.id) }] }),
     _s: (day) => ({ onShift: true, hours: day.on.reduce((n, id) => n + shift[id], 0) })
   };
   box.Ta = () => box.av(box.$t());
-  vm.runInNewContext(cut("function bpeLive(fn){", "function bpeBuild(){") + cut("/* Hours and pay come from the posted weeks", "/* Joey"), box);
+  vm.runInNewContext(eventTimes() + cut("function bpeLive(fn){", "function bpeBuild(){") + cut("/* Hours and pay come from the posted weeks", "/* Joey"), box);
   assert.deepEqual(box.Ta().days[0].on, [1], "the schedule itself still hides it");
   assert.deepEqual([...box.bpoCtx().view(ws).days[0].on], [1, 2], "Timecard and Personnel report");
   assert.equal(box.bpoShift(ws)({ id: 5 }, ws).hours, 11, "Hours by guard in the week and month reports");

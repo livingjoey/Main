@@ -613,3 +613,25 @@ test("a save whose answer was lost is not counted twice, even when another admin
   assert.equal(item("trauma", "t1")(A.screen("invmed")).qty, 14);
   assert.deepEqual([...A.errors(), ...B.errors()], []);
 });
+
+test("a window that saves here stays open until the hub has it, and keeps everything when the connection is gone", async () => {
+  await put("invmed", medRecord());
+  const A = openPage("ADMIN-A"), log = [];
+  await A.refresh();
+  const go = { innerHTML: "Done", textContent: "", disabled: false, isConnected: true };
+  const check = () => { const next = plain(A.screen("invmed")); next.medkits[0].seal = "200"; return A.box.invPut("invmed", next, "Med Kit 1: check logged."); };
+  A.net.down = true;
+  const first = A.box.bpsTillSaved(go, () => log.push("closed"), check);
+  assert.deepEqual([go.disabled, go.textContent], [true, "Saving\u2026"], "a second press does nothing while it is on its way");
+  await first;
+  assert.deepEqual([log, go.disabled, go.innerHTML], [[], false, "Done"], "not saved: the window is still open and the button works again");
+  assert.equal(A.errors().length, 1, "and the admin is told");
+  assert.equal(A.screen("invmed").medkits[0].seal, "100", "the page shows what the hub has");
+  A.net.down = false;
+  await A.box.bpsTillSaved(go, () => log.push("closed"), check);
+  assert.deepEqual(log, ["closed"], "saved: now it closes");
+  assert.equal((await stored("invmed")).medkits[0].seal, "200");
+  // Closed by hand while the save was on its way: another window that was opened since then is left alone.
+  await A.box.bpsTillSaved({ ...go, isConnected: false }, () => log.push("closed again"), check);
+  assert.deepEqual(log, ["closed"]);
+});

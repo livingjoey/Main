@@ -28,7 +28,17 @@ const password = `${words[randomInt(words.length)]}-${words[randomInt(words.leng
 const salt = randomBytes(16).toString('hex');
 const hash = pbkdf2Sync(password, Buffer.from(salt, 'utf8'), 150_000, 32, 'sha256').toString('hex');
 const data = { ...JSON.parse(row.data), salt, hash, active: true };
+// The hub may be running and saving at the same moment, so both changes go in together.
+db.exec('PRAGMA busy_timeout = 5000');
+db.exec('BEGIN IMMEDIATE');
 const seq = db.prepare('SELECT COALESCE(MAX(seq), 0) + 1 AS s FROM app_docs').get().s;
 db.prepare("UPDATE app_docs SET data = ?, seq = ?, updated_at = datetime('now') WHERE collection = 'admins' AND id = ?").run(JSON.stringify(data), seq, row.id);
+// The change log says that it happened (see aiAudit in server.mjs), never the password.
+const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+const log = JSON.parse(db.prepare("SELECT data FROM app_docs WHERE collection = 'audit' AND id = ?").get(day)?.data ?? '{}');
+const id = Date.now() * 1000;
+const entry = { id, at: new Date().toISOString(), admin: 'Server', action: 'Reset password', detail: `${identifier} \u00B7 with the reset tool on the server` };
+db.prepare("INSERT INTO app_docs (collection, id, data, seq, updated_at) VALUES ('audit', ?, ?, ?, datetime('now')) ON CONFLICT(collection, id) DO UPDATE SET data = excluded.data, seq = excluded.seq, updated_at = excluded.updated_at").run(day, JSON.stringify({ ...log, events: { ...log.events, [id]: entry } }), seq + 1);
+db.exec('COMMIT');
 console.log(`New temporary password for ${identifier}: ${password}`);
 console.log('Sign in with it, then change it under Admins → Reset password.');

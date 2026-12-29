@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { startHub, PIN, ADMIN } from "./helpers.mjs";
 
 let hub;
-before(async () => { hub = await startHub(); });
+before(async () => { hub = await startHub({ PIN_WAIT_MS: "1" }); }); // the wait for a number that is being guessed is tested in door5.test.mjs
 after(async () => { await hub?.stop(); });
 
 test("weather is open to everyone and needs no sign-in", async () => {

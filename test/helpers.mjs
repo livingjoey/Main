@@ -49,7 +49,9 @@ export function patrol() {
   return { today, week, people, assignments, docs };
 }
 
-export async function startHub(env = {}) {
+// Another program can take the port between the moment it is found free and the moment the hub asks for it. The hub then
+// stops at once and is started again on another port, and a test never talks to somebody else's hub by mistake.
+export async function startHub(env = {}, tries = 4) {
   const dir = mkdtempSync(join(tmpdir(), "hub-test-"));
   const port = await freePort();
   const base = `http://127.0.0.1:${port}`;
@@ -67,8 +69,11 @@ export async function startHub(env = {}) {
   };
   try {
     for (let i = 0; ; i++) {
-      if (child.exitCode !== null) throw new Error(`the hub stopped while starting:\n${log.join("")}`);
-      const up = await fetch(`${base}/healthz`).then((r) => r.ok, () => false);
+      if (child.exitCode !== null) {
+        if (tries > 1 && log.join("").includes("EADDRINUSE")) { await stop(); return startHub(env, tries - 1); }
+        throw new Error(`the hub stopped while starting:\n${log.join("")}`);
+      }
+      const up = log.join("").includes(" running on ") && await fetch(`${base}/healthz`).then((r) => r.ok, () => false);
       if (up) break;
       if (i > 100) throw new Error(`the hub did not start:\n${log.join("")}`);
       await new Promise((r) => setTimeout(r, 100));
