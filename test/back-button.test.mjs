@@ -12,7 +12,8 @@ assert.ok(src.length > 500, "the Back button code is in the page");
 const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
 // A phone with two pages behind it: #day, then #my. `state` is what the place on top holds when the page is loaded.
-function phone({ state = null, admin = false } = {}) {
+// keepsMark: location.replace() leaves the state of the place as it was, as Safari does; other browsers empty it.
+function phone({ state = null, admin = false, keepsMark = false } = {}) {
   const places = [{ href: "http://hub/#day", state: null }, { href: "http://hub/#my", state: null }], on = { popstate: [], load: [], click: [] };
   if (state) places.push({ href: "http://hub/#my", state });
   let at = places.length - 1, watching = null;
@@ -23,8 +24,11 @@ function phone({ state = null, admin = false } = {}) {
     addEventListener: (type, fn, o) => on[type].push({ fn, once: o?.once }),
     D: (sel) => (sel === "#app .shell" && admin ? {} : null),
     document: { documentElement: {} },
-    location: { get href() { return places[at].href; } },
-    history: { get state() { return places[at].state; }, pushState(s) { places.splice(at + 1); places.push({ href: places[at].href, state: JSON.parse(JSON.stringify(s)) }); at++; }, back: () => go(-1) },
+    location: {
+      get href() { return places[at].href; },
+      replace(to) { places[at] = { href: new URL(to, places[at].href).href, state: keepsMark ? places[at].state : null }; fire("popstate"); },
+    },
+    history: { get state() { return places[at].state; }, pushState(s) { places.splice(at + 1); places.push({ href: places[at].href, state: JSON.parse(JSON.stringify(s)) }); at++; }, replaceState(s) { places[at].state = s; }, back: () => go(-1) },
     MutationObserver: class { constructor(fn) { this.fn = fn; } observe() { watching = this.fn; } disconnect() { watching = null; } },
   };
   box.window = box;
@@ -100,3 +104,19 @@ test("the admin pages take no part", async () => {
   w.x(); await wait(100);
   assert.equal(p.where(), "1 #my");
 });
+
+for (const keepsMark of [false, true]) {
+  const on = keepsMark ? "an iPhone" : "other phones";
+  test(`a page opened from a window stays open, and Back returns to the schedule (${on})`, async () => {
+    const p = phone({ keepsMark }), w = p.open("Daily Logs"); await wait(10);
+    w.x(); p.box.bpsWinGo("#training"); await wait(200); // as the Training Log row does it
+    assert.equal(p.where(), "2 #training");
+    p.back(); await wait(120);
+    assert.equal(p.where(), "1 #my");
+  });
+  test(`a link in a window that is still open closes the window and opens the page (${on})`, async () => {
+    const p = phone({ keepsMark }), w = p.open("Daily Logs"); await wait(10);
+    p.box.bpsWinGo("#training"); await wait(200);
+    assert.deepEqual([w.hidden, p.where()], [true, "2 #training"]);
+  });
+}

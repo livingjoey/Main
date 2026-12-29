@@ -5738,7 +5738,12 @@ addEventListener("load", () => bpsWinTidy(!0));
 /* To another page from a window: that page takes the window's place, so Back from there comes straight back here. */
 function bpsWinGo(to) {
   if (!history.state?.bpsWin) location.hash = to;
-  else if (new URL(to, location.href).href !== location.href) location.replace(to);
+  else if (new URL(to, location.href).href !== location.href) {
+    /* Safari (every iPhone) lets the new page keep the window's mark, and the tidying up then went straight back to the
+       schedule (Training Log, 2026-12-29). So the mark is taken off first. */
+    history.replaceState(null, "");
+    location.replace(to);
+  }
 }
 addEventListener("click", (e) => {
   let a = history.state?.bpsWin && !e.defaultPrevented && !e.button && !(e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) && e.target.closest?.('a[href^="#"]:not([target]):not([download])');
