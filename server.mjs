@@ -27161,6 +27161,13 @@ function wtNeverLeft(err) {
 }
 var WT_UNREADABLE = "Watchtower answered with something the hub could not read. Try again in a minute.";
 var WT_UNCLEAR = "Watchtower didn't answer in time. The form may or may not have gone through: check Watchtower before sending it again.";
+// A form that became a "workflow" form in Watchtower (2026-12-30): people can still fill it out there, but Watchtower takes none
+// from the hub. The guard is told so before filling it in. Refused sends are remembered for an hour, in case the form itself
+// still says that it can be sent.
+var WT_CLOSED = "Nothing was sent. Watchtower does not take this form from the hub right now. Fill it out in Watchtower itself. The hub marks it completed a few minutes after you submit it there.";
+var WT_CLOSED_MS = 36e5;
+var wtRefusedAt = /* @__PURE__ */ new Map();
+var wtClosedErr = (text = WT_CLOSED) => Object.assign(new HttpErr(409, text), { extra: { closed: { text } } });
 // When a call last got no answer at all, or an error of Watchtower's own; 0 again as soon as one gets through.
 var wtDownAt = 0;
 async function wtCall(pathAndQuery, init = {}) {
@@ -27190,6 +27197,7 @@ async function wtCall(pathAndQuery, init = {}) {
     }
     return data;
   }
+  if (init.method === "POST" && r.status < 500 && /workflow form/i.test(String(data?.message || data?.error || ""))) throw wtClosedErr();
   const why = data && (data.message || data.error) ? `: ${String(data.message || data.error).slice(0, 300)}` : "";
   if (r.status === 401) throw new HttpErr(502, "Watchtower didn't accept the API key. Check WATCHTOWER_CLIENT_ID and WATCHTOWER_CLIENT_SECRET in Render.");
   if (r.status === 403 && init.method === "POST") throw new HttpErr(502, `Watchtower refused the submission. The key may not have "Allow form submissions" turned on, or too many were sent${why}`);
@@ -27211,7 +27219,7 @@ async function wtFormDetail(id) {
     id: wtStr(x.id, 100), title: wtStr(x.title), repeatable: wtBool(x.repeatable),
     items: (Array.isArray(x.items) ? x.items : []).map((i) => ({ id: wtStr(i.id, 100), label: wtStr(i.label, 500), type: wtStr(i.type, 30), format: wtStr(i.format, 60), required: wtBool(i.required), multiple: wtBool(i.multiple), submittable: i.submittable !== false, options: Array.isArray(i.options) ? i.options.slice(0, 200).map((o) => wtStr(typeof o === "object" && o ? o.label ?? o.value ?? o.id : o, 200)) : [], allowOther: wtBool(i.allowOther) }))
   }));
-  return { id: wtStr(f.id, 100), name: wtStr(f.name), requiresIncident: wtBool(f.requiresIncident), submittable: wtBool(f.submittable), fields };
+  return { id: wtStr(f.id, 100), name: wtStr(f.name), requiresIncident: wtBool(f.requiresIncident), submittable: wtBool(f.submittable), closed: f.submittable === false, fields };
 }
 async function wtOptions(formId, itemId) {
   const d = await wtGet(`/v2/forms/${encodeURIComponent(formId)}/items/${encodeURIComponent(itemId)}/options`);
@@ -27604,9 +27612,11 @@ async function wtSend(db2, formId, b, by, guard) {
       throw e;
     }
     run(db2, "UPDATE watchtower_sends SET status = 'sent', response_id = ?, error = NULL WHERE key = ?", rid, key);
+    wtRefusedAt.delete(formId);
     return { ok: true, responseId: rid };
   } catch (e) {
     run(db2, "UPDATE watchtower_sends SET status = ?, error = ? WHERE key = ?", e && e.unknown ? "unknown" : "failed", String(e?.message ?? e).slice(0, 500), key);
+    if (e?.extra?.closed) wtRefusedAt.set(formId, Date.now());
     if (e && e.unknown && watch) {
       // The guard is told what happens next, and the page gets what it needs to offer "Check now".
       const w = new HttpErr(502, WT_WAIT_NEW);
@@ -27616,6 +27626,23 @@ async function wtSend(db2, formId, b, by, guard) {
     }
     throw e;
   }
+}
+// The failed tries whose guard has a log for that form and day after all (sent again, or filled out in Watchtower itself).
+function wtDoneSince(db2, rows) {
+  const out = new Set(), byForm = new Map();
+  for (const r of rows) if (r.status === "failed") {
+    let cdt = null, lg = String(r.sent_by ?? "").toUpperCase();
+    try { cdt = JSON.parse(r.body ?? "{}").creationDateTime ?? null; } catch {}
+    // An admin's send is signed as the admin's own guard.
+    try { const a = JSON.parse(r.attest ?? "null"); if (a && a.as) lg = String(a.as).toUpperCase(); } catch {}
+    const day = ((cdt && wtDayOf(cdt)) || wtDayOf(String(r.at).replace(" ", "T") + "Z"))?.day;
+    if (day && lg) byForm.set(r.form_id, [...byForm.get(r.form_id) ?? [], { key: r.key, lg, day }]);
+  }
+  for (const [formId, tries] of byForm) {
+    const have = new Set(wtLogRows(db2, formId, tries.map((t) => t.day).sort()[0]).map((l) => `${l.by}|${l.day}`));
+    for (const t of tries) have.has(`${t.lg}|${t.day}`) && out.add(t.key);
+  }
+  return out;
 }
 function wtLast(db2, formId) {
   const today = beachToday();
@@ -28785,6 +28812,8 @@ async function watchtowerPublic(res, path, url, db2, req, method, sameMe) {
     if (stuck) return json(res, 200, more, { "cache-control": "no-store" });
     const form = await wtFormDetail(formId);
     if (ltItem && (!form.submittable || form.requiresIncident)) throw new HttpErr(409, `Watchtower doesn't let the hub send "${form.name}". Fill it out in Watchtower.`);
+    // A try that did arrive is still reported as arrived, whatever happened to the form since.
+    if (!ltItem && last?.status !== "sent" && (form.closed || Date.now() - (wtRefusedAt.get(formId) ?? -Infinity) < WT_CLOSED_MS)) throw wtClosedErr(WT_CLOSED.replace("Nothing was sent. ", ""));
     return json(res, 200, { form: { ...form, lt: ltItem }, ...more }, { "cache-control": "no-store" });
   }
   if (path === "/public/watchtower/options" && method === "GET") {
@@ -29282,8 +29311,9 @@ async function watchtowerRoute(res, path, ctx = {}) {
   if (path === "/store/watchtower/missing" && method === "GET") return json(res, 200, mpLog(db2), { "cache-control": "no-store" });
   if (path === "/store/watchtower/lost" || path.startsWith("/store/watchtower/lost/")) return lfAdmin(res, path, db2, me, req, method);
   if (path === "/store/watchtower/sends" && method === "GET") {
-    const rows = all(db2, "SELECT key, form_id, form_name, sent_by, at, status, response_id, error, summary FROM watchtower_sends ORDER BY (status = 'unknown' AND at >= datetime('now', '-2 day')) DESC, at DESC LIMIT 50");
-    return json(res, 200, { sends: rows.map((r) => ({ key: r.key, formId: r.form_id, formName: r.form_name, by: r.sent_by, at: r.at, status: r.status, responseId: r.response_id, error: r.error, summary: r.summary, ask: r.status === "unknown" && (WT_ASK.has(r.error) || Date.now() - Date.parse(String(r.at).replace(" ", "T") + "Z") > 6e5) })) }, { "cache-control": "no-store" });
+    const rows = all(db2, "SELECT key, form_id, form_name, sent_by, at, status, response_id, error, summary, body, attest FROM watchtower_sends ORDER BY (status = 'unknown' AND at >= datetime('now', '-2 day')) DESC, at DESC LIMIT 50");
+    const since = wtDoneSince(db2, rows);
+    return json(res, 200, { sends: rows.map((r) => ({ doneSince: since.has(r.key), key: r.key, formId: r.form_id, formName: r.form_name, by: r.sent_by, at: r.at, status: r.status, responseId: r.response_id, error: r.error, summary: r.summary, ask: r.status === "unknown" && (WT_ASK.has(r.error) || Date.now() - Date.parse(String(r.at).replace(" ", "T") + "Z") > 6e5) })) }, { "cache-control": "no-store" });
   }
   // An admin looked in Watchtower and the form is not there: the try did not arrive, so the guard may send it again.
   if (path === "/store/watchtower/sends" && method === "POST") {

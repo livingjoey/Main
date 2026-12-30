@@ -19,7 +19,7 @@ export const WT_KEYS = { WATCHTOWER_CLIENT_ID: "x", WATCHTOWER_CLIENT_SECRET: "y
 // get:  ok | garbage | empty | 500 | hang
 // made: kept (a stored form keeps the created time it was sent with) | own (Watchtower puts the time it got the form on it)
 //       | local (kept, but lists show it as beach time without an offset, like "2026-12-28T10:05:00")
-export const POST_MODES = ["ok", "reset", "garbage", "empty", "lost", "hang", "hangStored", "noid", "gateway", "500"];
+export const POST_MODES = ["ok", "reset", "garbage", "empty", "lost", "hang", "hangStored", "noid", "gateway", "workflow", "500"];
 
 const people = [
   ["u-b1", "Test Supervisor One"], ["u-b2", "Test Captain"], ["u-10", "Test Guard Ten"], ["u-20", "Test Guard Twenty"], ["u-30", "Test Guard Thirty"],
@@ -52,7 +52,7 @@ export const FORMS = {
 };
 
 export async function startStandIn({ port = 0, quiet = true } = {}) {
-  const ctl = { post: "ok", get: "ok", delay: 0, made: "kept" };
+  const ctl = { post: "ok", get: "ok", delay: 0, made: "kept", closed: [] };   // closed: ids of forms that say they cannot be sent through the API
   const beach = (iso) => new Intl.DateTimeFormat("sv-SE", { timeZone: "America/New_York", dateStyle: "short", timeStyle: "medium" }).format(new Date(iso)).replace(" ", "T");
   const responses = Object.fromEntries(Object.keys(FORMS).map((k) => [k, []]));
   const seen = [];
@@ -93,6 +93,7 @@ export async function startStandIn({ port = 0, quiet = true } = {}) {
       if (mode === "hang") return;
       if (mode === "garbage") return send(res, 200, null, "<html><body>Service temporarily unavailable</body></html>", "text/html");
       if (mode === "empty") return send(res, 200, null, "");
+      if (mode === "workflow") return send(res, 400, { message: "Workflow forms can't be submitted through the API yet" });
       if (mode === "500") return send(res, 500, { message: "Internal error" });
       const id = entry.stored = store(m[1], body);
       if (mode === "lost") return req.socket.destroy();
@@ -107,7 +108,7 @@ export async function startStandIn({ port = 0, quiet = true } = {}) {
     if (mode === "500") return send(res, 500, { message: "Internal error" });
     if (req.headers["x-client-id"] !== WT_KEYS.WATCHTOWER_CLIENT_ID || req.headers["x-client-secret"] !== WT_KEYS.WATCHTOWER_CLIENT_SECRET) return send(res, 401, { message: "Invalid credentials" });
     if (req.method === "GET" && path === "/v2/forms") return send(res, 200, { data: Object.values(FORMS).map((f) => ({ id: f.id, name: f.name, requiresIncident: false, submittable: true, modifiedDateTime: "2026-12-20T12:00:00Z" })), pagination: { page: 1, hasNextPage: false } });
-    if (req.method === "GET" && (m = path.match(/^\/v2\/forms\/([^/]+)$/))) return FORMS[m[1]] ? send(res, 200, FORMS[m[1]]) : send(res, 404, { message: "Form not found" });
+    if (req.method === "GET" && (m = path.match(/^\/v2\/forms\/([^/]+)$/))) return FORMS[m[1]] ? send(res, 200, { ...FORMS[m[1]], submittable: !ctl.closed.includes(m[1]) }) : send(res, 404, { message: "Form not found" });
     if (req.method === "GET" && (m = path.match(/^\/v2\/forms\/([^/]+)\/items\/([^/]+)\/options$/))) {
       const it = FORMS[m[1]]?.fields.flatMap((x) => x.items).find((i) => i.id === m[2]);
       if (!it) return send(res, 404, { message: "Item not found" });
