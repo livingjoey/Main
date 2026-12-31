@@ -28508,6 +28508,7 @@ var WT_CLEAN_HOUR = 16;
 // when the due alert goes out ("due by"), when it turns overdue, the guard reminders after that, and whether
 // supervisors hear about it once overdue. It drives the guard pill, Daily Logs, push alerts, Overview and Agency.
 var LS_KEYS = ["checkout", "stand", "clean", "training"];
+var LS_DAY = /^\d{4}-\d{2}-\d{2}$/;
 var lsHM = (v, d) => /^([01]\d|2[0-3]):[0-5]\d$/.test(String(v ?? "")) ? String(v) : d;
 function lsDefaults(db2) {
   let dueAt = "08:30", overdueAt = "12:00";
@@ -28528,6 +28529,10 @@ function lsNorm(c, D) {
     const d = D[k], v = c && typeof c[k] === "object" && c[k] ? c[k] : {};
     const o = { on: typeof v.on === "boolean" ? v.on : d.on, days: Array.isArray(v.days) && v.days.length === 7 ? v.days.map((x) => x === true) : d.days.slice() };
     o.opens = lsHM(v.opens, d.opens); o.due = lsHM(v.due, d.due); o.overdue = lsHM(v.overdue, d.overdue);
+    // Stretches [from, to) in which the log was switched off (to = null: still off). Days before a log was switched off keep
+    // counting as they did, so turning one off never rewrites the Log Report.
+    const gaps = (Array.isArray(v.gaps) ? v.gaps : []).filter((g) => Array.isArray(g) && LS_DAY.test(g[0]) && (g[1] === null || LS_DAY.test(g[1]))).slice(-40);
+    if (gaps.length) o.gaps = gaps.map(([a, z]) => [a, z]);
     if (o.due < o.opens) o.due = o.opens;
     if (o.overdue < o.due) o.overdue = o.due;
     const r = v.remind && typeof v.remind === "object" ? v.remind : {};
@@ -28542,14 +28547,32 @@ function logSched(db2) {
   return lsNorm(readDoc(db2, "config", "logsched"), lsDefaults(db2));
 }
 var lsDow = (date) => (/* @__PURE__ */ new Date(`${date}T12:00:00Z`)).getUTCDay();
-var lsDayOn = (S, k, date) => !!(S[k] && S[k].on && S[k].days[lsDow(date)]);
+var lsDayOn = (S, k, date) => {
+  const c = S[k];
+  if (!c || !c.days[lsDow(date)]) return false;
+  const gaps = c.gaps ?? [];
+  if (gaps.some(([a, z]) => date >= a && (!z || date < z))) return false;
+  return c.on || gaps.some(([, z]) => z === null);
+};
+// The new schedule with the off stretches kept up to date: a log switched off today is off from today, one switched on again
+// is due again from today. The stretches are the hub's own, never taken from the page.
+function lsMarkOff(next, was, today = beachToday()) {
+  for (const k of LS_KEYS) {
+    let gaps = (was[k].gaps ?? []).map((g) => [...g]);
+    if (was[k].on && !next[k].on) gaps.push([today, null]);
+    if (next[k].on) gaps = gaps.map(([a, z]) => [a, z ?? today]).filter(([a, z]) => a < z);
+    delete next[k].gaps;
+    if (gaps.length) next[k].gaps = gaps;
+  }
+  return next;
+}
 var lsNowHM = () => dtf("en-GB", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(/* @__PURE__ */ new Date());
 // Today's state of each log: on (scheduled today), open (past its opening time), late (past overdue).
 function lsToday(S, date = beachToday(), now = lsNowHM()) {
   const o = {};
   for (const k of LS_KEYS) {
     const c = S[k], on = lsDayOn(S, k, date);
-    o[k] = { on, open: on && now >= c.opens, late: on && now >= c.overdue, opens: c.opens, due: c.due, overdue: c.overdue };
+    o[k] = { on, off: !c.on, open: on && now >= c.opens, late: on && now >= c.overdue, opens: c.opens, due: c.due, overdue: c.overdue };
   }
   return o;
 }
@@ -28581,7 +28604,7 @@ function trainToday(db2, gid) {
 async function logSchedRoute(res, db2, method, req) {
   if (method === "GET") return json(res, 200, { sched: logSched(db2), trainingOn: readDoc(db2, "config", "training")?.enabled === true, defaults: lsDefaults(db2), today: beachToday() }, { "cache-control": "no-store" });
   const b = await body(req);
-  const next = lsNorm(b && b.sched, logSched(db2));
+  const was = logSched(db2), next = lsMarkOff(lsNorm(b && b.sched, was), was);
   writeDoc(db2, "config", "logsched", next);
   return json(res, 200, { sched: next }, { "cache-control": "no-store" });
 }
@@ -28680,7 +28703,7 @@ function wtStandToday(db2, gid, asg) {
   const mine = wtLogRows(db2, form.id, void 0, true).filter((r) => r.by === id && r.day === today && wtAfterMove(r, since, stands));
   const done = mine.some((r) => !r.open), wait = done ? null : mine.filter((r) => r.open).pop() ?? null;
   const L = lsToday(logSched(db2), today).stand;
-  return { formId: form.id, need, done, due: need && !done && L.open, on: L.on, later: need && !done && L.on && !L.open, late: L.late, moved: since || "", pending: wait ? { at: wait.made } : null };
+  return { formId: form.id, need, done, due: need && !done && L.open, on: L.on, off: L.off, later: need && !done && L.on && !L.open, late: L.late, moved: since || "", pending: wait ? { at: wait.made } : null };
 }
 // The Fleet unit a Watchtower vehicle name means. The asset number decides, however the name around it is written; units
 // without one in the name match by unit name. Same rule as wtClHit / wtAnoIn in index.html.
@@ -28810,6 +28833,8 @@ async function watchtowerPublic(res, path, url, db2, req, method, sameMe) {
     const stuck = ltItem || !wtReadBack(allowed.name) ? null : (ask && wtOpenTry(db2, formId, gid, null, ask)) || wtOpenTry(db2, formId, gid, beachToday());
     const more = { ...stuck ? { pending: wtWaitView(formId, stuck) } : {}, ...last ? { last: { key: last.key, status: last.status } } : {} };
     if (stuck) return json(res, 200, more, { "cache-control": "no-store" });
+    // Stand / Vehicle switched off in the Log schedule (Joey 2026-12-31): guards fill it out in Watchtower and are told so.
+    if (!ltItem && last?.status !== "sent" && wtStandForm(db2)?.id === formId && !logSched(db2).stand.on) throw wtClosedErr(WT_CLOSED.replace("Nothing was sent. ", ""));
     const form = await wtFormDetail(formId);
     if (ltItem && (!form.submittable || form.requiresIncident)) throw new HttpErr(409, `Watchtower doesn't let the hub send "${form.name}". Fill it out in Watchtower.`);
     // A try that did arrive is still reported as arrived, whatever happened to the form since.
@@ -34952,6 +34977,27 @@ try {
   if (added) console.log("[kits] added", JSON.stringify(added));
 } catch (err) {
   console.error("[kits] could not add kits:", err);
+}
+// One-time (Joey 2026-12-31): Watchtower takes neither the training logs nor the Stand / Vehicle log from the hub, so guards no
+// longer see the Training Log and only the Squad Check-out (and the shared Cleaning Log) is due. These are the same switches an
+// admin has (Training tab, Watchtower > Log schedule), so either can be turned on again there. The config doc "logcleanup"
+// marks it done.
+function logCleanup(db2) {
+  return tx(db2, () => {
+    if (readDoc(db2, "config", "logcleanup")) return null;
+    const used = !!get(db2, "SELECT 1 AS n FROM app_docs WHERE collection = 'personnel' LIMIT 1");
+    writeDoc(db2, "config", "logcleanup", { at: (/* @__PURE__ */ new Date()).toISOString(), used });
+    if (!used) return null;
+    const was = logSched(db2), tr = readDoc(db2, "config", "training");
+    writeDoc(db2, "config", "logsched", lsMarkOff(lsNorm({ ...was, stand: { ...was.stand, on: false }, training: { ...was.training, on: false } }, was), was));
+    if (tr) writeDoc(db2, "config", "training", { ...tr, enabled: false });
+    return true;
+  });
+}
+try {
+  if (logCleanup(db)) console.log("[logs] Training Log off for guards, Stand / Vehicle not due");
+} catch (err) {
+  console.error("[logs] could not switch the logs off:", err);
 }
 // One-time: Watchtower's Uniform Inventory (Pulse > Asset, read 2026-12-27, counts included) replaces every item in
 // Inventory > Uniform/Gear (Joey 2026-12-27). Rows are [name, sizes or count, id]. An id of an older hub item is kept where the
