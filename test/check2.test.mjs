@@ -17,13 +17,13 @@ test("hours and pay follow the posted week, not an admin's own open Edit mode co
     P: { rawWeeks: new Map([[ws, wk("posted")]]), weeks: new Map([[ws, wk("my copy")]]), assignments: new Map() }, Rr: () => new Map(),
     $t: (w) => ({ assignments: new Map(), who: box.P.weeks.get(w).who }), av: (d) => d.who, dcAll: (w) => Object.values(box.P.weeks.get(w).dailyChanges)
   };
-  vm.runInNewContext(eventTimes() + cut("function bpeLive(fn){", "function bpeBuild(){") + cut("/* Hours and pay come from the posted weeks", "/* Joey"), box);
+  vm.runInNewContext(eventTimes() + cut("function bpeLive(fn){", "function bpeBuild(){") + cut("/* Hours come from the posted weeks", "/* Joey"), box);
   const mine = box.P.weeks, ctx = box.bpoCtx();
   assert.equal(ctx.view(ws), "posted");
   assert.equal(ctx.flags(ws).get(`1|${ws}`)[0].n, "posted");
   assert.equal(ctx.events(ws).n, "posted");
   assert.equal(box.P.weeks, mine, "the copy is back on screen afterwards");
-  for (const [a, b] of [["function bpoBase(", "function bpoCents("], ["function bpoRange(", "function bpoSections("], ["function tcWeek(", "function tcAuditOf("]]) assert.doesNotMatch(cut(a, b), /P\.weeks/, `${a} asks ctx for the week`);
+  for (const [a, b] of [["function bpoBase(", "function bpoRange("], ["function bpoRange(", "function bpoSections("], ["function tcWeek(", "function tcAuditOf("]]) assert.doesNotMatch(cut(a, b), /P\.weeks/, `${a} asks ctx for the week`);
 });
 
 test("hours worked on a stand or event that was hidden from the schedule later still count", () => {
@@ -36,7 +36,7 @@ test("hours worked on a stand or event that was hidden from the schedule later s
     _s: (day) => ({ onShift: true, hours: day.on.reduce((n, id) => n + shift[id], 0) })
   };
   box.Ta = () => box.av(box.$t());
-  vm.runInNewContext(eventTimes() + cut("function bpeLive(fn){", "function bpeBuild(){") + cut("/* Hours and pay come from the posted weeks", "/* Joey"), box);
+  vm.runInNewContext(eventTimes() + cut("function bpeLive(fn){", "function bpeBuild(){") + cut("/* Hours come from the posted weeks", "/* Joey"), box);
   assert.deepEqual(box.Ta().days[0].on, [1], "the schedule itself still hides it");
   assert.deepEqual([...box.bpoCtx().view(ws).days[0].on], [1, 2], "Timecard and Personnel report");
   assert.equal(box.bpoShift(ws)({ id: 5 }, ws).hours, 11, "Hours by guard in the week and month reports");

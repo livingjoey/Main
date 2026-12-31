@@ -35,7 +35,7 @@ async function phoneDay(guard, ws, i) {
 async function archiveHours(ws) {
   const thisMonth = beachToday().slice(0, 7);
   for (const m of new Set([ws.slice(0, 7), addDays(ws, 6).slice(0, 7)])) if (m < thisMonth) ok(await hub.admin(`/store/archive/save?month=${m}`, "POST"), `save ${m} again`);
-  const r = await fetch(`${hub.base}/store/archive/zip?range=week&key=${ws}&pay=1`, { headers: { cookie: hub.cookie, "x-requested-with": "bps" } });
+  const r = await fetch(`${hub.base}/store/archive/zip?range=week&key=${ws}`, { headers: { cookie: hub.cookie, "x-requested-with": "bps" } });
   assert.equal(r.status, 200);
   const buf = Buffer.from(await r.arrayBuffer());
   const csv = (name) => {

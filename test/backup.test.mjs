@@ -75,7 +75,7 @@ let nextId = 7000;
 const entry = (date, slotId, personnelId) => [`${date}|${slotId}`, { id: ++nextId, date, slotId, personnelId, locked: true, source: "manual", overrideReason: null, overrideBy: null, by: "BEACH1" }];
 const change = (o) => { const id = String(++nextId); return [id, { id, by: "BEACH1", at: new Date().toISOString(), reason: null, time: null, details: null, ...o }]; };
 
-async function lastWeekZip(pay = true) {
+async function lastWeekZip(pay = false) {
   // A month that has already ended may have been saved by the hub's own monthly job: save it again so it holds this test's week.
   const thisMonth = beachToday().slice(0, 7);
   for (const m of new Set([day(0).slice(0, 7), day(6).slice(0, 7)])) if (m < thisMonth) ok(await hub.admin(`/store/archive/save?month=${m}`, "POST"), `save ${m} again`);
@@ -90,7 +90,7 @@ test("overtime in the Archive: set up last week for five people", async () => {
   const stand = (id, n, slotId) => ({ id, code: `STAND-${n}`, kind: "stand", displayName: `Stand ${n}`, active: true, sortOrder: n * 10, defaultPresetId: null, openByDefault: true, startTime: null, endTime: null, slots: [{ id: slotId, name: "Slot 1", mode: "default", presetId: null, rule: null }], minGuards: 1 });
   ok(await hub.admin("/store/assignments/2007", "PUT", { data: stand(2007, 7, 3007) }), "stand 7");
   ok(await hub.admin("/store/assignments/2008", "PUT", { data: stand(2008, 8, 3008) }), "stand 8");
-  // LG10: Monday and Tuesday are regular days off (0 = Saturday). LG30: the pay rate changes on the sixth day of the week.
+  // LG10: Monday and Tuesday are regular days off (0 = Saturday). LG30: a rate saved before pay was removed.
   ok(await hub.admin("/store/personnel/1010", "PATCH", { data: { hourlyRate: 19.25, daysOff: [2, 3] } }), "LG10");
   ok(await hub.admin("/store/personnel/1020", "PATCH", { data: { hourlyRate: 17.5 } }), "LG20");
   ok(await hub.admin("/store/personnel/1030", "PATCH", { data: { hourlyRate: 20.33, rateHistory: [{ rate: 19.25, from: "0000-01-01", by: "BEACH1", at: "2026-01-01T12:00:00.000Z" }, { rate: 20.33, from: day(6), by: "BEACH1", at: "2026-01-01T12:00:00.000Z" }] } }), "LG30");
@@ -121,10 +121,10 @@ test("overtime in the Archive: set up last week for five people", async () => {
 test("a shift on a regular day off and Extra time are not overtime while the week is under 40 hours", async () => {
   const files = await lastWeekZip();
   const rows = rowsFor(files, "overtime.csv", "LG10");
-  assert.deepEqual(rows.map((r) => [r.date, r.dayOff, r.workedH, r.otH, r.otPaid, r.why]), [
-    [day(0), "", "8", "0", "", ""],
-    [day(1), "", "10", "0", "", ""],
-    [day(2), "yes", "8", "0", "", ""],
+  assert.deepEqual(rows.map((r) => [r.date, r.dayOff, r.workedH, r.otH, r.why]), [
+    [day(0), "", "8", "0", ""],
+    [day(1), "", "10", "0", ""],
+    [day(2), "yes", "8", "0", ""],
   ]);
   assert.equal(total(rows, "workedH"), 26);
 });
@@ -136,21 +136,20 @@ test("a day logged sick counts as 0 hours worked in the overtime file", async ()
   assert.equal(rowsFor(files, "timecard-audit/days.csv", "LG20")[0].sickH, "8");
 });
 
-test("past 40 hours worked the overtime is counted, and paid at the rate of each day, to the cent", async () => {
+test("past 40 hours worked the overtime is counted", async () => {
   const files = await lastWeekZip();
   const rows = rowsFor(files, "overtime.csv", "LG30");
-  assert.deepEqual(rows.map((r) => [r.date, r.workedH, r.otH, r.hourly, r.otRate, r.otPaid]), [
-    [day(1), "8", "0", "19.25", "28.88", ""],
-    [day(2), "8", "0", "19.25", "28.88", ""],
-    [day(3), "10.25", "0", "19.25", "28.88", ""],
-    [day(4), "8", "0", "19.25", "28.88", ""],
-    [day(5), "8", "2.25", "19.25", "28.88", "64.98"],   // 42.25 h by Thursday: 2.25 h over, at 1.5 x $19.25
-    [day(6), "8", "8", "20.33", "30.5", "244"],         // 50.25 h by Friday: all 8 h over, at 1.5 x $20.33
+  assert.deepEqual(rows.map((r) => [r.date, r.workedH, r.otH]), [
+    [day(1), "8", "0"],
+    [day(2), "8", "0"],
+    [day(3), "10.25", "0"],
+    [day(4), "8", "0"],
+    [day(5), "8", "2.25"],   // 42.25 h by Thursday: 2.25 h over
+    [day(6), "8", "8"],      // 50.25 h by Friday: all 8 h over
   ]);
   assert.equal(rows[4].why, "Over 40 h worked this week (42.25 h by Thu)");
   assert.equal(rows[5].why, "Over 40 h worked this week (50.25 h by Fri)");
   assert.equal(total(rows, "otH"), 10.25);
-  assert.equal(total(rows, "otPaid"), 308.98);
 });
 
 test("part time never earns overtime; Comp time counts toward the 40 hours and Vacation does not", async () => {
@@ -160,12 +159,12 @@ test("part time never earns overtime; Comp time counts toward the 40 hours and V
   assert.equal(total(partTime, "otH"), 0);
   assert.deepEqual(partTime.map((r) => r.why), ["", "", "", "", "Part time: not overtime"]);
   const comp = rowsFor(files, "overtime.csv", "B2");
-  assert.deepEqual(comp.map((r) => [r.date, r.posts, r.workedH, r.otH, r.otPaid, r.why]), [
-    [day(0), "Stand 8", "10", "0", "", ""],
-    [day(1), "Stand 8", "10", "0", "", ""],
-    [day(2), "Stand 8", "10", "0", "", ""],
-    [day(3), "", "10", "0", "", "Comp time (10 h) counts toward the 40 h"],
-    [day(4), "Stand 8", "10", "10", "450", "Over 40 h worked this week (50 h by Wed)"],
+  assert.deepEqual(comp.map((r) => [r.date, r.posts, r.workedH, r.otH, r.why]), [
+    [day(0), "Stand 8", "10", "0", ""],
+    [day(1), "Stand 8", "10", "0", ""],
+    [day(2), "Stand 8", "10", "0", ""],
+    [day(3), "", "10", "0", "Comp time (10 h) counts toward the 40 h"],
+    [day(4), "Stand 8", "10", "10", "Over 40 h worked this week (50 h by Wed)"],
   ]);
 });
 
@@ -181,7 +180,7 @@ test("the overtime file, the Timecard audit file and data.json in one .zip agree
   }
   assert.deepEqual(weeks.map((r) => [r.guard, r.workedH, r.otH]), [["B1", "50", "0"], ["B2", "50", "10"], ["LG10", "26", "0"], ["LG20", "0", "0"], ["LG30", "50.25", "10.25"]]);
   const json = JSON.parse(files.get("data.json").toString("utf8"));
-  assert.deepEqual(json.data.overtime.map((r) => [r.date, r.guard, String(r.workedH), String(r.otH), String(r.$otPaid)]), overtime.map((r) => [r.date, r.guard, r.workedH, r.otH, r.otPaid]));
+  assert.deepEqual(json.data.overtime.map((r) => [r.date, r.guard, String(r.workedH), String(r.otH)]), overtime.map((r) => [r.date, r.guard, r.workedH, r.otH]));
 });
 
 test("a Daily change saved under an old reason name still comes off the hours worked", async () => {
@@ -200,8 +199,8 @@ test("a Daily change saved under an old reason name still comes off the hours wo
   assert.equal(rowsFor(files, "timecard-audit/weeks.csv", "LG20").find((r) => r.week === week).workedH, "12.5");
 });
 
-test("pay stays out of the overtime file unless it is asked for", async () => {
-  const files = await lastWeekZip(false);
+test("pay stays out of the overtime file, also when an old page asks for it", async () => {
+  const files = await lastWeekZip(true);
   const rows = csvRows(files.get("overtime.csv"));
   assert.ok(rows.length > 0);
   for (const key of ["hourly", "otRate", "otPaid"]) assert.equal(key in rows[0], false, key);

@@ -1,6 +1,6 @@
 // Somebody guesses the PIN of a number while its guard signs in on a new phone: the guard keeps the place in the line and is
-// never left without an answer, and the phone on which the own PIN was chosen is known at once. A download without pay rates
-// has none in the change log either.
+// never left without an answer, and the phone on which the own PIN was chosen is known at once. An Archive download
+// has no pay in it, the change log included.
 // Run with: npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -93,7 +93,7 @@ function unzip(b) {
   return out;
 }
 
-test("a download without pay rates has no pay in the change log either: week, month, everything, and a saved month", async () => {
+test("a download has no pay in the change log: week, month, everything, and a saved month", async () => {
   const dir = mkdtempSync(join(tmpdir(), "hub-pay-")), dbPath = join(dir, "hub.db"), h = await startHub({ DB_PATH: dbPath });
   try {
     const today = beachToday(), month = today.slice(0, 7), before = addDays(`${month}-01`, -1);
@@ -102,12 +102,11 @@ test("a download without pay rates has no pay in the change log either: week, mo
     for (const [id, e] of Object.entries(events)) assert.equal((await h.admin(`/store/audit/${today}`, "PATCH", { data: { events: { [id]: e } } })).status, 200);
     const zip = async (range, key, pay) => { const r = await fetch(`${h.base}/store/archive/zip?range=${range}&key=${key}${pay ? "&pay=1" : ""}`, { headers: { cookie: h.cookie, "x-requested-with": "bps" } }); assert.equal(r.status, 200); return unzip(Buffer.from(await r.arrayBuffer())); };
     const look = async (range, key) => {
-      const without = Object.entries(await zip(range, key, false)), all = without.map(([, t]) => t).join("\n");
+      const without = Object.entries(await zip(range, key, true)), all = without.map(([, t]) => t).join("\n");
       for (const [name, t] of without) for (const sum of ["21.35", "023.45"]) assert.equal(t.includes(sum), false, `${range} ${key}: ${name} has a rate`);
       assert.ok(all.includes("LG10 (pay left out) \u2192 (pay left out) from 2026-12-28"), "the entry itself is still there");
       assert.ok(all.includes("LG20 (pay left out) \u2192 none"));
       assert.ok(all.includes("repair was $75"), "any other entry stays as it is");
-      assert.ok(Object.values(await zip(range, key, true)).join("\n").includes("LG10 $21.35 \u2192 $1,023.45 from 2026-12-28"), "with pay rates it says them");
     };
     await look("week", today); await look("month", month); await look("all", "");
     // The month before, saved as it was then.

@@ -20,7 +20,7 @@ let nextId = 7000;
 async function csvFile(name) {
   const thisMonth = beachToday().slice(0, 7);
   for (const m of new Set([day(0).slice(0, 7), day(6).slice(0, 7)])) if (m < thisMonth) ok(await hub.admin(`/store/archive/save?month=${m}`, "POST"), `save ${m} again`);
-  const r = await fetch(`${hub.base}/store/archive/zip?range=week&key=${lastWeek()}&pay=1`, { headers: { cookie: hub.cookie, "x-requested-with": "bps" } });
+  const r = await fetch(`${hub.base}/store/archive/zip?range=week&key=${lastWeek()}`, { headers: { cookie: hub.cookie, "x-requested-with": "bps" } });
   assert.equal(r.status, 200);
   const buf = Buffer.from(await r.arrayBuffer());
   let end = buf.length - 22;
@@ -43,11 +43,11 @@ async function weekOf(guard) {
   const sum = (k) => Math.round(o.reduce((s, r) => s + Number(r[k] || 0), 0) * 100) / 100;
   assert.equal(sum("workedH"), Number(w.workedH), "overtime.csv and weeks.csv agree on hours worked");
   assert.equal(sum("otH"), Number(w.otH), "overtime.csv and weeks.csv agree on overtime");
-  return { worked: Number(w.workedH), ot: Number(w.otH), paid: sum("otPaid"), vacation: Number(w.vacationH), holiday: Number(w.personalHolidayH), comp: Number(w.compH), sick: Number(w.sickH) };
+  return { worked: Number(w.workedH), ot: Number(w.otH), vacation: Number(w.vacationH), holiday: Number(w.personalHolidayH), comp: Number(w.compH), sick: Number(w.sickH) };
 }
-const none = { worked: 0, ot: 0, paid: 0, vacation: 0, holiday: 0, comp: 0, sick: 0 };
+const none = { worked: 0, ot: 0, vacation: 0, holiday: 0, comp: 0, sick: 0 };
 const leave = async (pid, type, from, to = from) => { const id = ++nextId; ok(await hub.admin(`/store/timeoff/${id}`, "PUT", { data: { id, personnelId: pid, startDate: day(from), endDate: day(to), type, note: "", createdBy: "BEACH1" } }), `${type}`); return id; };
-const person = async (pid, patch) => ok(await hub.admin(`/store/personnel/${pid}`, "PATCH", { data: { hourlyRate: 20, ...patch } }), `person ${pid}`);
+const person = async (pid, patch) => ok(await hub.admin(`/store/personnel/${pid}`, "PATCH", { data: { ...patch } }), `person ${pid}`);
 
 test("a week of vacation counts the working days, not the days off", async () => {
   await person(1010, { daysOff: [5, 6] });
@@ -68,11 +68,11 @@ test("comp time on days off is no overtime; an extra day in that week counts", a
   await leave(1020, "comp", 0, 6);
   assert.deepEqual(await weekOf("LG20"), { ...none, worked: 40, comp: 40 });
   const extra = await leave(1020, "extra_workday", 1);
-  assert.deepEqual(await weekOf("LG20"), { ...none, worked: 48, ot: 8, paid: 240, comp: 48 });
+  assert.deepEqual(await weekOf("LG20"), { ...none, worked: 48, ot: 8, comp: 48 });
   // They came in on that extra day: the shift counts, and no comp time is used for it.
   const entries = { [`${day(1)}|3001`]: { id: ++nextId, date: day(1), slotId: 3001, personnelId: 1020, locked: true, source: "manual", overrideReason: null, overrideBy: null, by: "BEACH1" } };
   ok(await hub.admin(`/store/weeks/${lastWeek()}`, "PUT", { data: { status: "published", publishedAt: new Date().toISOString(), publishedBy: "BEACH1", entries, dailyChanges: {}, dayStatus: {}, slotCounts: {} } }), "last week");
-  assert.deepEqual(await weekOf("LG20"), { ...none, worked: 48, ot: 8, paid: 240, comp: 40 });
+  assert.deepEqual(await weekOf("LG20"), { ...none, worked: 48, ot: 8, comp: 40 });
   ok(await hub.admin(`/store/timeoff/${extra}`, "DELETE"), "extra day removed");
 });
 
