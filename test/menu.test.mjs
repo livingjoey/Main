@@ -34,7 +34,7 @@ test("every page is one step away: in the side menu in the usual order, and on a
   assert.deepEqual([...m.go(m.bar), ...m.go(m.more)].sort(), [...main].sort());
   assert.match(m.more.value, /data-mnu="out"/, "Sign out is under More");
   m.box.mnu.open = "me";
-  assert.match(m.box.mnuLayer().value, /Signed in as <b class="mono">DEMO1<\/b><small>Demo Admin<\/small>[^]*data-mnu="out"/, "and in the name menu");
+  assert.match(m.box.mnuLayer().value, /Signed in as <b class="mono">DEMO1<\/b>[^]*data-mnu="out"/, "and in the ID menu");
   m.box.mnu.open = "";
   assert.equal(m.box.mnuLayer(), "", "nothing is drawn while both are closed");
 });

@@ -50,30 +50,29 @@ test("a training entry with typed numbers stays with the people it was given to 
   } finally { try { db?.close(); } catch {} await h?.stop(); await wt.stop?.(); rmSync(dir, { recursive: true, force: true }); }
 });
 
-test("deleted by mistake and typed in again with the same name and number: the records are there, somebody else starts clean", async () => {
+test("deleted by mistake and typed in again: the admin says it is the same person and the records are there, somebody else starts clean", async () => {
   const h = await startHub();
   try {
     const G = (path, body) => h.guard(path, "LG10", PIN, body ? { method: "POST", body } : {});
-    const add = (id, name, lgNumber = "LG10") => h.admin(`/store/personnel/${id}`, "PUT", { data: { id, lgNumber, name, active: true, certs: ["BASIC"], daysOff: [] }, takeOver: true });
-    const ask = async (id, name) => ok(await h.admin(`/store/number?id=${id}&lg=LG10&name=${encodeURIComponent(name)}`), "ask");
+    const add = (id, takeOver = true) => h.admin(`/store/personnel/${id}`, "PUT", { data: { id, lgNumber: "LG10", active: true, certs: ["BASIC"], daysOff: [] }, takeOver });
+    const ask = async (id) => ok(await h.admin(`/store/number?id=${id}&lg=LG10`), "ask");
     const earned = async (id) => { ok(await h.admin(`/store/guard-pins/${id}/assign`, "POST", { pin: PIN, official: true }), "PIN"); return ok(await G("/public/training?id=LG10"), "training").earned; };
     ok(await G("/public/training/log", { id: "LG10", workout: "run1" }), "a workout");
     ok(await h.admin("/store/personnel/1010", "DELETE"), "deleted");
-    assert.deepEqual(await ask(1500, "test guard  ten"), { own: true }, "nothing to ask: it is the same person");
-    ok(await add(1500, "Test Guard Ten"), "typed in again");
+    assert.deepEqual(await ask(1500), { old: "LG10-OLD", gone: true }, "the admin is asked");
+    ok(await add(1500, "same"), "typed in again");
     assert.deepEqual(await earned(1500), { run1: 2 }, "the points are there");
 
-    // Somebody who has a number already does not get the records of a namesake.
+    // Somebody who has a number already does not get the records of a deleted one.
     ok(await h.admin("/store/personnel/1500", "DELETE"), "deleted again");
-    ok(await h.admin("/store/personnel/1020", "PATCH", { data: { name: "Test Guard Ten" } }), "a namesake");
     ok(await h.admin("/store/personnel/1020", "PATCH", { data: { lgNumber: "LG10" }, takeOver: true }), "gets the number");
     assert.deepEqual(ok(await G("/public/training?id=LG10"), "training").earned, {}, "and starts with their own records");
 
-    // Another name is a new person.
+    // Without that answer it is a new person.
     ok(await G("/public/training/log", { id: "LG10", workout: "run1" }), "a workout");
     ok(await h.admin("/store/personnel/1020", "DELETE"), "deleted");
-    assert.deepEqual(await ask(1600, "New Hire"), { old: "LG10-OLD2", name: "Test Guard Ten", gone: true });
-    ok(await add(1600, "New Hire"), "a new person");
+    assert.deepEqual(await ask(1600), { old: "LG10-OLD2", gone: true });
+    ok(await add(1600), "a new person");
     assert.deepEqual(await earned(1600), {}, "starts with nothing");
   } finally { await h.stop(); }
 });

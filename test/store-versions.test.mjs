@@ -29,31 +29,31 @@ test("a save with no version still works the way it always did", async () => {
 test("a save worked out from an old copy is refused, and the answer carries what is stored now", async () => {
   const person = String(hub.people[2].id);
   const mine = await seqOf("personnel", person);
-  // Another admin renames the guard after this admin's page last looked.
-  const theirs = await hub.admin(`/store/personnel/${person}`, "PATCH", { data: { name: "Renamed By The Other Admin" } });
+  // Another admin changes the guard's label after this admin's page last looked.
+  const theirs = await hub.admin(`/store/personnel/${person}`, "PATCH", { data: { labelColor: "yellow" } });
   assert.equal(theirs.status, 200);
   const stale = await hub.admin(`/store/personnel/${person}`, "PUT", { data: { ...hub.people[2], certs: ["BASIC", "EMR"] }, ifSeq: mine });
   assert.equal(stale.status, 409);
   assert.equal(stale.body.stale, true);
   assert.equal(stale.body.seq, theirs.body.seq);
-  assert.equal(stale.body.data.name, "Renamed By The Other Admin");
+  assert.equal(stale.body.data.labelColor, "yellow");
   assert.match(stale.body.error, /Someone else changed this/);
   const now = (await hub.admin(`/store/personnel/${person}`)).body.data;
-  assert.equal(now.name, "Renamed By The Other Admin", "the other admin's change is still there");
+  assert.equal(now.labelColor, "yellow", "the other admin's change is still there");
   assert.deepEqual(now.certs, ["BASIC"], "the refused save changed nothing");
   // The same change, worked out again from the latest copy, goes through.
   const again = await hub.admin(`/store/personnel/${person}`, "PUT", { data: { ...stale.body.data, certs: ["BASIC", "EMR"] }, ifSeq: stale.body.seq });
   assert.equal(again.status, 200);
   assert.ok(again.body.seq > stale.body.seq);
   const end = (await hub.admin(`/store/personnel/${person}`)).body.data;
-  assert.equal(end.name, "Renamed By The Other Admin");
+  assert.equal(end.labelColor, "yellow");
   assert.deepEqual(end.certs, ["BASIC", "EMR"]);
 });
 
 test("one-field saves and removals can ask for the same check", async () => {
   const person = String(hub.people[4].id);
   const mine = await seqOf("personnel", person);
-  await hub.admin(`/store/personnel/${person}`, "PATCH", { data: { name: "Changed Meanwhile" } });
+  await hub.admin(`/store/personnel/${person}`, "PATCH", { data: { labelColor: "red" } });
   assert.equal((await hub.admin(`/store/personnel/${person}`, "PATCH", { data: { active: false }, ifSeq: mine })).status, 409);
   assert.equal((await hub.admin(`/store/personnel/${person}?ifSeq=${mine}`, "DELETE")).status, 409);
   assert.equal((await hub.admin(`/store/personnel/${person}`)).body.data.active, true);

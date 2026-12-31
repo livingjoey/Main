@@ -25621,8 +25621,54 @@ function dcOutFix(w) {
   if (w.dayMoves) next.dayMoves = each(w.dayMoves, (d) => d?.moves ? { ...d, moves: each(d.moves, (m) => m && typeof m === "object" ? { ...m, ...typeof m.text === "string" ? { text: m.text.replace(/\(Sick\)$/, "(Out)") } : {}, ...m.dc ? { dc: each(m.dc, (x) => x && typeof x === "object" ? { ...x, ...x.a ? { a: fix(x.a) } : {}, ...x.b ? { b: fix(x.b) } : {} } : x) } : {} } : m) } : d);
   return next;
 }
+// No names (Joey 2026-12-31): the hub knows people by their number only. A name never gets into a record of a person or an admin,
+// whoever sends it. Until the Watchtower link goes, the names it needs to find somebody there stay in a table of their own that no
+// page, report or download reads (wt_names); they are deleted with the rest of what was taken out.
+// Who trained a skill: a number. A name typed in for somebody without a number (older logs, Watchtower) is never shown.
+var insNo = (v) => { const s = String(v ?? "").trim(); return !s || /^(LG|B)\d+(-OLD\d*)?$/i.test(s) ? s : "Outside instructor"; };
+var wtNames = /* @__PURE__ */ new Map();
+var wtNm = (p) => wtNames.get(String(p?.id ?? p?._id ?? "")) ?? "";
+function wtNameKeep(db2, key, name) {
+  db2.exec("CREATE TABLE IF NOT EXISTS wt_names (id TEXT PRIMARY KEY, name TEXT NOT NULL)");
+  run(db2, "INSERT OR REPLACE INTO wt_names (id, name) VALUES (?, ?)", key, name);
+  wtNames.set(key, name);
+}
+function noName(db2, col, id, data) {
+  if (col === "admins") {
+    const n = String(data.displayName ?? ""), ident = String(data.identifier ?? "");
+    if (n && n !== ident) wtNameKeep(db2, `admin:${id}`, n.slice(0, 120));
+    return { ...data, displayName: ident };
+  }
+  if (!Object.hasOwn(data, "name")) return data;
+  const { name, ...rest } = data, n = String(name ?? "").trim().slice(0, 120);
+  if (n) wtNameKeep(db2, String(id), n);
+  return rest;
+}
+// At every start: what is still stored with a name (the first start after this was built), and the names Watchtower needs.
+function namesOut(db2) {
+  return tx(db2, () => {
+    db2.exec("CREATE TABLE IF NOT EXISTS wt_names (id TEXT PRIMARY KEY, name TEXT NOT NULL)");
+    let n = 0;
+    for (const { collection, id, data } of all(db2, "SELECT collection, id, data FROM app_docs WHERE collection IN ('personnel', 'admins') AND data IS NOT NULL")) {
+      const d = JSON.parse(data);
+      if (collection === "admins" ? String(d.displayName ?? "") !== String(d.identifier ?? "") : Object.hasOwn(d, "name")) { writeDoc(db2, collection, id, d); n++; }
+    }
+    for (const r of all(db2, "SELECT id, name FROM wt_names")) wtNames.set(r.id, r.name);
+    return n;
+  });
+}
+// Old entries of the change log keep what was done and to whom by number; the names in them are left out.
+function auNoName(ev) {
+  const a = String(ev?.action ?? "").toLowerCase(), d = String(ev?.detail ?? "");
+  if (a === "changed name" || a === "changed admin name") return { ...ev, detail: d.split(":")[0] };
+  if (a === "new person took over a number") return { ...ev, detail: d.replace(/ \u00b7 .*\(now ([^()]*)\)$/, " (before: $1)") };
+  if (a === "changed id" || a === "added lifeguard") return { ...ev, detail: d.replace(/ \u00b7 .* now (\S+)$/, " \u00b7 old records now $1") };
+  return ev;
+}
+var noByName = (v) => JSON.parse(JSON.stringify(v, (k, x) => k === "byName" ? void 0 : x) ?? "null");
 function writeDoc(db2, col, id, data) {
   if (col === "weeks" && data) data = dcOutFix(data);
+  if ((col === "personnel" || col === "admins") && data) data = noName(db2, col, id, data);
   const seq = nextSeq(db2);
   run(
     db2,
@@ -25726,29 +25772,29 @@ function numPhonesSweep(db2) {
   });
 }
 // What happens when this person gets this number:
-//   { name }                    someone active has it: no
-//   { old, name, gone }         someone had it before (inactive, or gone = deleted): their records are kept as `old`
+//   { taken }                   someone active has it: no
+//   { old, gone }               someone had it before (inactive, or gone = deleted): their records are kept as `old`
 //   {}                          free, no records under it (own: what is stored there is this person's own); free = where a
 //                               setting or an alert that is left under it goes
-// name: only for somebody who is typed in as new.
-function numAsk(db2, id, lg, name) {
+// same: the admin says that somebody who was deleted is typed in again.
+function numAsk(db2, id, lg, same2) {
   numTable(db2);
   const people = gpPeople(db2);
   if (!lg || people.some((p) => p._id === id && numOf(p) === lg)) return { own: true };
   const same = people.filter((p) => p._id !== id && (numOf(p) === lg || p.active === false && normaliseId(numOf(p)) === lg));
   const live = same.find((p) => p.active !== false);
-  if (live) return { name: live.name || "someone else" };
-  const left = get(db2, "SELECT person, name FROM number_left WHERE number = ?", lg);
+  if (live) return { taken: true };
+  const left = get(db2, "SELECT person FROM number_left WHERE number = ?", lg);
   // Someone who was deleted, or whose number was changed before the records moved along, comes back to their own records. So does
-  // somebody who was deleted by mistake and typed in again: a new record, but the same name and number.
-  const own = !same.length && (left ? left.person === id || !!wtNmz(name) && wtNmz(name) === wtNmz(left.name) : arTry(() => get(db2, "SELECT person FROM log_streak_days WHERE guard = ? ORDER BY day DESC LIMIT 1", lg)?.person === id, false));
+  // somebody who was deleted by mistake and typed in again, when the admin says that it is the same person.
+  const own = !same.length && (same2 === true || (left ? left.person === id : arTry(() => get(db2, "SELECT person FROM log_streak_days WHERE guard = ? ORDER BY day DESC LIMIT 1", lg)?.person === id, false)));
   // An older LG07 signs in as LG7, so what is stored under LG7 is theirs: it is left alone.
   if (own || people.some((p) => p._id !== id && p.active !== false && normaliseId(numOf(p)) === lg)) return { own: true };
   const used = new Set([...people.map(numOf), ...all(db2, "SELECT number FROM number_left").map((r) => r.number)]);
   let old = `${lg}-OLD`;
   for (let i = 2; used.has(old); i++) old = `${lg}-OLD${i}`;
   if (!same.length && !numMove(db2, lg)) return { free: old };
-  return { old, name: same[0]?.name || left?.name || "", gone: !same.length, who: same };
+  return { old, gone: !same.length, who: same };
 }
 // Called for every save of a person, inside its transaction. takeOver: the admin was told who had the number and said yes; when it
 // is the id of the person who has the number now, that person leaves in this same save ("A new person takes over LG12").
@@ -25756,17 +25802,17 @@ function numAsk(db2, id, lg, name) {
 function numSave(db2, id, existing, next, takeOver) {
   numTable(db2);
   const lg = numOf(next), on = next.active !== false, back = existing ? null : get(db2, "SELECT number FROM number_left WHERE person = ?", id);
-  const was = existing ? numOf(existing) : back?.number ?? "", wasOn = !!existing && existing.active !== false, who = next.name || "this person";
-  if (on && /-OLD\d*$/.test(lg) && (!wasOn || was !== lg)) throw new HttpErr(409, `${lg} is an old number. Give ${who} a new number first, then make them active.`);
+  const was = existing ? numOf(existing) : back?.number ?? "", wasOn = !!existing && existing.active !== false;
+  if (on && /-OLD\d*$/.test(lg) && (!wasOn || was !== lg)) throw new HttpErr(409, `${lg} is an old number. Give this person a new number first, then make them active.`);
   if (on && !wasOn && lg && was === lg) {
     const other = gpPeople(db2).find((p) => p._id !== id && p.active !== false && numOf(p) === lg);
-    if (other) throw new HttpErr(409, `${lg} belongs to ${other.name || "someone else"} now. Give ${who} another number first, then make them active.`);
+    if (other) throw new HttpErr(409, `${lg} belongs to someone else now. Give this person another number first, then make them active.`);
   }
   if (lg && lg !== was) {
-    const leaves = typeof takeOver === "string" && takeOver !== id ? readDoc(db2, "personnel", takeOver) : null;
+    const leaves = typeof takeOver === "string" && takeOver !== "same" && takeOver !== id ? readDoc(db2, "personnel", takeOver) : null;
     if (leaves && leaves.active !== false && numOf(leaves) === lg) writeDoc(db2, "personnel", takeOver, { ...leaves, active: false });
-    const t = numAsk(db2, id, lg, existing ? "" : next.name);
-    if (!t.old && t.name || t.who?.length && !takeOver) throw new HttpErr(409, `${lg} already belongs to ${t.name || "someone else"}. Pick another number.`);
+    const t = numAsk(db2, id, lg, takeOver === "same" && !existing);
+    if (t.taken || t.who?.length && !takeOver) throw new HttpErr(409, `${lg} already belongs to someone else. Pick another number.`);
     if (!t.own) {
       let old = t.old ?? t.free;
       const moved = numMove(db2, lg, old);
@@ -25798,7 +25844,7 @@ function numGone(db2, id, p) {
   const lg = numOf(p);
   if (!lg || gpPeople(db2).some((x) => x._id !== id && numOf(x) === lg)) return;
   numTable(db2);
-  run(db2, "INSERT OR REPLACE INTO number_left (number, person, name) VALUES (?, ?, ?)", lg, id, String(p.name ?? ""));
+  run(db2, "INSERT OR REPLACE INTO number_left (number, person) VALUES (?, ?)", lg, id);
   for (const x of numBoth(db2, id, lg)) numPhonesOff(db2, x);
 }
 /*bps-number-end*/
@@ -25814,6 +25860,8 @@ function staleCheck(db2, col, id, ifSeq) {
 }
 var liveAdmins = (db2) => all(db2, "SELECT id, data FROM app_docs WHERE collection = 'admins' AND data IS NOT NULL").map((r) => ({ ...JSON.parse(r.data), id: r.id }));
 function publicView(col, data) {
+  if (data && col === "audit" && data.events) return { ...data, events: Object.fromEntries(Object.entries(data.events).map(([k, e]) => [k, auNoName(e)])) };
+  if (data && col === "config") return noByName(data);
   if (!data || col !== "admins") return data;
   const { salt: _s, hash: _h, ...rest } = data;
   return rest;
@@ -26158,7 +26206,7 @@ var aiDay = (iso) => `${AI_DAYS[(new Date(iso + "T00:00:00Z").getUTCDay() + 1) %
 var AI_MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 var aiNice = (iso) => `${AI_DAYS[(new Date(iso + "T00:00:00Z").getUTCDay() + 1) % 7]}, ${AI_MON[+iso.slice(5, 7) - 1]} ${+iso.slice(8, 10)}`;
 var ai12 = (t) => { const m = /^(\d{2}):(\d{2})$/.exec(t || ""); if (!m) return t || ""; const h = +m[1]; return `${h % 12 || 12}:${m[2]} ${h < 12 ? "AM" : "PM"}`; };
-var aiLg = (p) => `${String(p?.lgNumber ?? "?")} ${String(p?.name ?? "")}`.trim();
+var aiLg = (p) => String(p?.lgNumber ?? "?");
 function aiTables(db2) {
   db2.exec("CREATE TABLE IF NOT EXISTS ai_chats (id TEXT PRIMARY KEY, admin TEXT NOT NULL, created TEXT NOT NULL DEFAULT (datetime('now')), updated TEXT NOT NULL DEFAULT (datetime('now')), messages TEXT NOT NULL, view TEXT NOT NULL, notes TEXT NOT NULL)");
   db2.exec("CREATE TABLE IF NOT EXISTS ai_props (id TEXT PRIMARY KEY, conv TEXT NOT NULL, admin TEXT NOT NULL, kind TEXT NOT NULL, data TEXT NOT NULL, title TEXT NOT NULL, lines TEXT NOT NULL, status TEXT NOT NULL, at TEXT NOT NULL DEFAULT (datetime('now')))");
@@ -26186,7 +26234,7 @@ function aiCtx(db2) {
 }
 function aiFindGuard(ctx, q) {
   const s = String(q ?? "").trim();
-  if (!s) return { err: "Say which guard (LG number or name)." };
+  if (!s) return { err: "Say which guard (LG or B number)." };
   const num = s.match(/^(?:lg)?\s*(\d{1,4})$/i);
   if (num) {
     const p = ctx.people.find((x) => String(x.lgNumber ?? "").toUpperCase() === `LG${num[1]}`);
@@ -26194,11 +26242,7 @@ function aiFindGuard(ctx, q) {
   }
   const exact = ctx.people.find((x) => String(x.lgNumber ?? "").toUpperCase() === s.toUpperCase());
   if (exact) return { p: exact };
-  const low = s.toLowerCase();
-  const hits = ctx.people.filter((x) => String(x.name ?? "").toLowerCase().includes(low));
-  if (hits.length === 1) return { p: hits[0] };
-  if (!hits.length) return { err: `No guard matches "${s}".` };
-  return { err: `"${s}" matches ${hits.length} guards: ${hits.slice(0, 12).map(aiLg).join(", ")}. Ask which one.` };
+  return { err: `No guard "${s}". The hub knows people by their number only (LG45, B3): ask for the number.` };
 }
 // Where a guard works on a date: [{ where, kind }] from the week's entries.
 function aiPosts(db2, ctx, pid, date) {
@@ -26563,7 +26607,6 @@ async function auRoute(req, res, db2, me, id, method) {
 function auChange(db2, me, col, id, was, next) {
   const say = (action, detail) => aiAudit(db2, String(me.identifier ?? "?"), action, detail), s = (v) => String(v ?? "").trim();
   if (col === "personnel" && next) {
-    if (was && s(was.name) !== s(next.name)) say("Changed name", `${s(next.lgNumber)}: ${s(was.name) || "no name"} \u2192 ${s(next.name) || "no name"}`);
     if ((was?.captain === true) !== (next.captain === true)) say(next.captain === true ? "Gave Captain Privileges" : "Removed Captain Privileges", s(next.lgNumber));
   }
   if (col !== "admins") return;
@@ -26571,7 +26614,6 @@ function auChange(db2, me, col, id, was, next) {
   if (!was) return say("Added admin", `${who}${next.canOverride ? " \xB7 can approve overrides" : ""}`);
   if (!next) return say("Deleted admin", who);
   if (s(was.identifier) !== who) say("Changed admin ID", `${s(was.identifier)} \u2192 ${who}`);
-  if (s(was.displayName) !== s(next.displayName)) say("Changed admin name", `${who}: ${s(was.displayName) || "no name"} \u2192 ${s(next.displayName) || "no name"}`);
   if (was.salt !== next.salt || was.hash !== next.hash) id === me.id ? say("Changed own password") : say("Reset password", who);
   if (!!was.active !== !!next.active) say(next.active ? "Activated admin" : "Deactivated admin", who);
   if (!!was.canOverride !== !!next.canOverride) say("Changed override permission", `${who}: ${next.canOverride ? "yes" : "no"}`);
@@ -26624,11 +26666,10 @@ function aiApply(db2, pr, me) {
     if (!cur) throw new HttpErr(409, "That unit is no longer in the Fleet list.");
     if (JSON.stringify(cur) !== JSON.stringify(pr.data.base)) throw new HttpErr(409, `${cur.unit} was changed by someone else since Claude drafted this. Ask again.`);
     const now = (/* @__PURE__ */ new Date()).toISOString(), date = beachToday(), lid = aiId();
-    const admin = readDoc(db2, "admins", String(me?.id ?? "")) ?? {};
     tx(db2, () => {
       writeDoc(db2, "config", "fleet", { ...raw, assets: raw.assets.map((a) => a.id === cur.id ? pr.data.next : a), updatedBy: by, updatedAt: now });
       const lk = `fleetlog-${date.slice(0, 7)}`, lg = readDoc(db2, "config", lk) ?? {};
-      writeDoc(db2, "config", lk, { ...lg, entries: { ...lg.entries ?? {}, [lid]: { id: lid, at: now, date, by, byName: String(admin.displayName ?? ""), assetId: cur.id, unit: cur.unit, type: cur.type, action: "edited", changes: pr.data.changes, reason: pr.data.changes.some((c) => c.f === "status") ? pr.data.reason : "" } } });
+      writeDoc(db2, "config", lk, { ...lg, entries: { ...lg.entries ?? {}, [lid]: { id: lid, at: now, date, by, assetId: cur.id, unit: cur.unit, type: cur.type, action: "edited", changes: pr.data.changes, reason: pr.data.changes.some((c) => c.f === "status") ? pr.data.reason : "" } } });
     });
     aiAudit(db2, by, "Updated fleet", `${cur.unit}: ${pr.lines.join("; ")} (via Claude)`);
     return `Saved: ${cur.unit} \u2014 ${pr.lines.join("; ")}.`;
@@ -26637,7 +26678,7 @@ function aiApply(db2, pr, me) {
 }
 var AI_TOOLS = [
   { name: "get_schedule", description: "Read who works where for a date or a range of up to 7 days, with each day's daily changes (out, extra time) and whether the week is published. Use for any question about the schedule, stands, squads, boats, jet skis or events.", input_schema: { type: "object", properties: { start_date: { type: "string", description: "YYYY-MM-DD. Defaults to today." }, end_date: { type: "string", description: "YYYY-MM-DD, at most 6 days after start_date." }, assignment: { type: "string", description: "Optional filter, e.g. 'Stand 3', 'Squad', 'RB-11'." } } } },
-  { name: "get_guard", description: "Look up one guard by LG number (LG45 or 45) or name: certifications, regular days off, time off, their shifts this week and next, and their daily changes.", input_schema: { type: "object", properties: { guard: { type: "string" } }, required: ["guard"] } },
+  { name: "get_guard", description: "Look up one guard by number (LG45, 45 or B3): certifications, regular days off, time off, their shifts this week and next, and their daily changes.", input_schema: { type: "object", properties: { guard: { type: "string" } }, required: ["guard"] } },
   { name: "get_fleet", description: "Read the fleet (vehicles, ATVs, boats, jet skis, trailers): status, assigned location, last service, miles/hours, notes, and the 15 latest fleet changes.", input_schema: { type: "object", properties: { type: { type: "string", enum: ["truck", "atv", "boat", "ski", "trailer"] }, status: { type: "string", enum: ["ok", "due", "shop", "out", "pickup"] } } } },
   { name: "get_log_form", description: "List the Daily Logs forms, or read one form's sections and fields (labels, required, options) to walk the admin through filling it in.", input_schema: { type: "object", properties: { form: { type: "string", description: "Part of the form name, e.g. 'squad', 'stand', 'clean'. Leave out to list forms." } } } },
   { name: "propose_daily_change", description: "Draft a daily change. There is one kind of absence, out: a guard who calls in sick or is away for any other reason is logged as out. out also takes the guard off their stand and any other post for that day (an admin can put them back); extra never changes the schedule. The admin sees a card and must tap Confirm before it is saved. out: no reason needed; without hours it is the whole shift, with hours or from+to it is part of the shift. A reason only for Late In / Early Out (need time) or No call / No show. Never put a health reason in details. extra: reason Early In (came in before the shift) / Late Out (stayed after the shift) / Called in / Other, plus hours or from+to.", input_schema: { type: "object", properties: { date: { type: "string", description: "YYYY-MM-DD" }, guard: { type: "string" }, kind: { type: "string", enum: ["out", "extra"] }, reason: { type: "string" }, time: { type: "string", description: "For Late In / Early Out, e.g. 9:30 AM" }, from: { type: "string" }, to: { type: "string" }, hours: { type: "number" }, details: { type: "string" } }, required: ["date", "guard", "kind"] } },
@@ -26653,7 +26694,7 @@ What you can do:
 - Walk the admin through filling in a Daily Logs form: read it with get_log_form, then go one section at a time, say what each field wants and which are required, and ask for answers. You can't send logs: guards send their own from their guard view, and admins use the Watchtower tab.
 
 How to answer:
-- Short, plain sentences for a busy supervisor on a phone. Use guard numbers and names like "LG45 Demo Lifeguard 45". Use day names with dates.
+- Short, plain sentences for a busy supervisor on a phone. Call people by their number only, like LG45 or B3: the hub has no names. If the admin says a name, ask for the number. Use day names with dates.
 - The week runs Saturday to Friday. "Today" is the newest date the hub gives you: "Today is ..." at the start of the chat, or a later "It is now ..." when the chat goes on another day. What was said before that line may be about an earlier day.
 - If a request is unclear (which guard, which day), ask one short question instead of guessing.
 - A bare number is a guard: "20" or "LG 20" means LG20, unless it follows stand or squad. "Sick: 34, 35, 36" or "Out: 34, 35, 36" is three guards who are out. Daily changes and moves are for today unless the admin says another day.
@@ -26693,7 +26734,7 @@ async function aiChat(db2, me, b2, res) {
   if (!conv) conv = { id: aiId(), by: String(me?.id), messages: [], view: [], notes: [] };
   if (conv.messages.length > 80) throw new HttpErr(413, "This chat is long. Start a new chat.");
   const today = beachToday();
-  const pre = [!conv.messages.length || aiToldDay(conv) === today ? "" : `It is now ${aiDay(today)}.`, conv.messages.length ? "" : `Today is ${aiDay(today)}. I am admin ${me?.identifier ?? ""}${me?.displayName ? ` (${me.displayName})` : ""}.`, ...conv.notes].filter(Boolean);
+  const pre = [!conv.messages.length || aiToldDay(conv) === today ? "" : `It is now ${aiDay(today)}.`, conv.messages.length ? "" : `Today is ${aiDay(today)}. I am admin ${me?.identifier ?? ""}.`, ...conv.notes].filter(Boolean);
   const snapshot = conv.messages.length, notes = conv.notes;
   conv.notes = [];
   // voice: "hub" = the mic in the drawer (shows every card), true = the Siri Shortcut.
@@ -26911,7 +26952,7 @@ function pjIsCaptain(db2, me) {
   const aid = String(me?.identifier ?? "").toUpperCase(), aids = new Set([aid, aid.replace(/^BEACH\s*0*(\d+)$/, "B$1")]);
   return all(db2, "SELECT data FROM app_docs WHERE collection = 'personnel' AND data IS NOT NULL").map((r) => JSON.parse(r.data)).some((p) => p.active !== false && p.captain === true && aids.has(String(p.lgNumber ?? "").toUpperCase()));
 }
-var pjName = (a) => `${String(a.identifier ?? "")}${a.displayName ? " \xB7 " + String(a.displayName) : ""}`;
+var pjName = (a) => String(a.identifier ?? "");
 function pjAll(db2) { return all(db2, "SELECT id, owner, data, updated FROM pj_items").map((r) => ({ ...JSON.parse(r.data), id: r.id, owner: r.owner, updated: r.updated })); }
 // Who may see an item: its owner, anyone it is assigned to, and every admin for a general ("all") or shared item.
 var pjSees = (it, me) => Array.isArray(it.gd) || it.owner === String(me.id) || !it.to && it.share === true || it.to === "all" || Array.isArray(it.to) && it.to.includes(String(me.id));
@@ -26921,9 +26962,9 @@ function pjPut(db2, it) { const { id, owner, updated, ...data } = it; run(db2, "
 var pjStr = (v, n) => String(v ?? "").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").trim().slice(0, n);
 function pjState(db2, me) {
   pjTables(db2);
-  const admins = liveAdmins(db2).filter((a) => a.active !== false).map((a) => ({ id: String(a.id), identifier: String(a.identifier ?? ""), name: String(a.displayName ?? "") })).sort((a, b) => a.identifier.localeCompare(b.identifier, void 0, { numeric: true }));
+  const admins = liveAdmins(db2).filter((a) => a.active !== false).map((a) => ({ id: String(a.id), identifier: String(a.identifier ?? "") })).sort((a, b) => a.identifier.localeCompare(b.identifier, void 0, { numeric: true }));
   const items = pjAll(db2).filter((it) => pjSees(it, me));
-  return { me: { id: String(me.id), identifier: String(me.identifier ?? ""), name: String(me.displayName ?? ""), captain: pjIsCaptain(db2, me) }, admins, items };
+  return { me: { id: String(me.id), identifier: String(me.identifier ?? ""), captain: pjIsCaptain(db2, me) }, admins, items };
 }
 // Projects push (Joey 2026-12-20): captain assignments notify supervisors on their phones (their B number's push sign-up).
 var pjB = (a) => { const i = String(a?.identifier ?? "").toUpperCase(); return i.replace(/^BEACH\s*0*(\d+)$/, "B$1"); };
@@ -26943,7 +26984,7 @@ function pjGuards(db2, date) {
   const guards = ctx.people.filter(pjIsLg).map((p) => {
     const a = ctx.asg(p, date);
     if (a) pub = true;
-    return { lg: String(p.lgNumber).toUpperCase(), name: String(p.name ?? "").slice(0, 80), posts: (a ?? []).map((x) => ({ l: x.l, k: x.k })) };
+    return { lg: String(p.lgNumber).toUpperCase(), posts: (a ?? []).map((x) => ({ l: x.l, k: x.k })) };
   }).sort((a, b) => a.lg.localeCompare(b.lg, void 0, { numeric: true }));
   return { date, pub, guards };
 }
@@ -27152,14 +27193,14 @@ async function pjRoute(res, path, url, db2, me, method, req) {
     const doer = k === "*" ? it.prog[k].byId || it.claim?.id : k;
     it.prog[k] = ok ? { ...it.prog[k], st: "ok", okAt: now } : { st: "back", at: now, note, by: it.prog[k].by };
     doer && pjNotify(db2, [String(doer)], ok ? `${String(me.identifier ?? "Captain")} confirmed your task` : `${String(me.identifier ?? "Captain")} sent a task back`, `${it.title}${!ok && note ? ` \u2014 ${note}` : ""}`, nm);
-    if (!ok && note) it.comments = [...(it.comments || []), { id: randomBytes3(6).toString("base64url"), by: mine, byName: nm, at: now, text: `Sent back: ${note}` }].slice(-PJ_LIMIT.comments);
+    if (!ok && note) it.comments = [...(it.comments || []), { id: randomBytes3(6).toString("base64url"), by: mine, at: now, text: `Sent back: ${note}` }].slice(-PJ_LIMIT.comments);
     pjPut(db2, it);
     return out();
   }
   if (path === "/store/projects/comment" && method === "POST") {
     const text = pjStr(b2.text, PJ_LIMIT.comment);
     if (!text) throw new HttpErr(400, "Write a comment first.");
-    it.comments = [...(it.comments || []), { id: randomBytes3(6).toString("base64url"), by: mine, byName: nm, at: now, text }].slice(-PJ_LIMIT.comments);
+    it.comments = [...(it.comments || []), { id: randomBytes3(6).toString("base64url"), by: mine, at: now, text }].slice(-PJ_LIMIT.comments);
     pjPut(db2, it);
     return out();
   }
@@ -27547,7 +27588,7 @@ async function gpAdminRoute(res, path, db2, me, method, req) {
   const pid = m[1], person = gpPeople(db2).find((p) => gpKey(p) === pid);
   if (!person) throw new HttpErr(404, "That person isn't in Personnel.");
   // The change log says who gave or removed a PIN, never the PIN.
-  const log = (action) => aiAudit(db2, String(me?.identifier ?? "?"), action, String(person.lgNumber || person.name || ""));
+  const log = (action) => aiAudit(db2, String(me?.identifier ?? "?"), action, String(person.lgNumber || ""));
   if (m[2] && method === "POST") {
     const b2 = await body(req);
     const pin = tx(db2, () => {
@@ -27572,8 +27613,8 @@ function wtAttestCheck(db2, b, by, guard) {
   if (guard) {
     // Guards sign with their own personal PIN.
     if (!String(a.pin ?? "")) throw new HttpErr(400, "Enter your PIN to sign.");
-    const p = gpVerify(db2, by, a.pin);
-    return JSON.stringify({ v: WT_ATTEST_V, at: new Date().toISOString(), by: String(by), name: String(p.name ?? ""), pinChecked: true, personal: true });
+    gpVerify(db2, by, a.pin);
+    return JSON.stringify({ v: WT_ATTEST_V, at: new Date().toISOString(), by: String(by), pinChecked: true, personal: true });
   }
   // Admin-side sends: the admin signs as their own guard, with that guard's own PIN (Joey, 2026-12-18).
   const as = normaliseId(String(a.as ?? "").slice(0, 12));
@@ -27584,7 +27625,7 @@ function wtAttestCheck(db2, b, by, guard) {
     if (e && e.extra && e.extra.pinSetup) throw new HttpErr(409, "That's a temporary PIN. Set up your own PIN first in your guard view: the life ring at the top left opens it.");
     throw e;
   }
-  return JSON.stringify({ v: WT_ATTEST_V, at: new Date().toISOString(), by: String(by ?? ""), as: String(p.lgNumber ?? as), name: String(p.name ?? ""), pinChecked: true, personal: true });
+  return JSON.stringify({ v: WT_ATTEST_V, at: new Date().toISOString(), by: String(by ?? ""), as: String(p.lgNumber ?? as), pinChecked: true, personal: true });
 }
 // ---- The stuck window ----
 // While a try of this guard for this form and day is not confirmed ("unknown", or "sending" from another window), nothing
@@ -27728,9 +27769,9 @@ function wtPersonFor(people, u) {
   if (!nm) return null;
   const n = nm.split(" ");
   for (const here of [true, false]) {
-    const list = people.filter((p) => p.active !== false === here), same = list.filter((p) => wtNmz(p.name) === nm);
+    const list = people.filter((p) => p.active !== false === here), same = list.filter((p) => wtNmz(wtNm(p)) === nm);
     if (same.length) return here && same.length > 1 ? null : same[0];
-    const near = list.filter((p) => { const t = wtNmz(p.name).split(" "); return t.length > 1 && n.includes(t[0]) && n.includes(t[t.length - 1]); });
+    const near = list.filter((p) => { const t = wtNmz(wtNm(p)).split(" "); return t.length > 1 && n.includes(t[0]) && n.includes(t[t.length - 1]); });
     if (near.length) return near.length === 1 ? near[0] : null;
   }
   return null;
@@ -27800,7 +27841,7 @@ function wtGuardNotes(db2) {
   wtTable(db2); wtRespTable(db2);
   const fleet = wtFleetList(db2), out = [];
   const picked = new Map(all(db2, "SELECT response_id, meta FROM watchtower_sends WHERE response_id IS NOT NULL AND meta IS NOT NULL").map((r) => [String(r.response_id), r.meta]));
-  for (const r of all(db2, "SELECT id, day, at, made, lg, wt_name, notes FROM watchtower_responses WHERE notes IS NOT NULL ORDER BY COALESCE(made, at) DESC")) {
+  for (const r of all(db2, "SELECT id, day, at, made, lg, notes FROM watchtower_responses WHERE notes IS NOT NULL ORDER BY COALESCE(made, at) DESC")) {
     let notes = [], ids = [];
     try { notes = JSON.parse(r.notes); } catch {}
     try { ids = (JSON.parse(picked.get(String(r.id)) ?? "{}").fleet ?? []).filter((id) => fleet.some((x) => x.id === id)); } catch {}
@@ -27813,7 +27854,7 @@ function wtGuardNotes(db2) {
         const key = `${r.id}|${x.k}${t.to || t.name || ""}`;
         if (seen.has(key)) continue;
         seen.add(key);
-        out.push({ key, k: x.k, to: t.to, name: t.name ?? "", text: x.text, ok: x.ok, at: r.made || r.at, by: r.lg || r.wt_name || "Watchtower" });
+        out.push({ key, k: x.k, to: t.to, name: t.name ?? "", text: x.text, ok: x.ok, at: r.made || r.at, by: r.lg || "Watchtower" });
       }
     }
   }
@@ -28101,7 +28142,7 @@ var wtPullSoon = (db2, ms) => {
 function wtLogRows(db2, formId, fromDay = addDays(beachToday(), -3), withOpen = false) {
   wtTable(db2); wtRespTable(db2);
   const out = [], ids = new Set();
-  const pulled = all(db2, "SELECT id, day, at, lg, wt_name, made, towers, named FROM watchtower_responses WHERE form_id = ? AND day >= ?", formId, fromDay);
+  const pulled = all(db2, "SELECT id, day, at, lg, made, towers, named FROM watchtower_responses WHERE form_id = ? AND day >= ?", formId, fromDay);
   const towers = new Map(pulled.map((r) => [String(r.id), r.towers ? r.towers.split(",") : []]));
   for (const r of all(db2, "SELECT key, at, sent_by, body, response_id, status FROM watchtower_sends WHERE form_id = ? AND status IN ('sent', 'unknown', 'sending') AND at >= datetime(?, '-2 day')", formId, fromDay)) {
     let cdt = null;
@@ -28113,7 +28154,7 @@ function wtLogRows(db2, formId, fromDay = addDays(beachToday(), -3), withOpen = 
   }
   for (const r of pulled) {
     if (ids.has(String(r.id))) continue;
-    out.push({ by: String(r.lg ?? "").toUpperCase(), day: r.day, at: r.at, src: "wt", id: r.id, wtName: r.wt_name, made: r.made || r.at, towers: towers.get(String(r.id)) });
+    out.push({ by: String(r.lg ?? "").toUpperCase(), day: r.day, at: r.at, src: "wt", id: r.id, made: r.made || r.at, towers: towers.get(String(r.id)) });
   }
   // A Daily Check Out also counts for the guards in its Name question, whoever sent it (Joey 2026-12-23). A Squad Check-out
   // stays with its sender (Joey 2026-12-20), so `named` is only ever filled for the Daily Check Out.
@@ -28293,7 +28334,7 @@ async function wttUserFor(formId, itemId, person) {
   const byId = w && list.find((u) => u.id === w || wtNmz(u.name) === wtNmz(w));
   if (byId) return byId.id;
   // The same rule the other way round: exactly this name first, a looser fit only when it is the only one.
-  const same = list.find((u) => wtNmz(u.name) === wtNmz(person.name)), near = same ? [same] : list.filter((u) => wtPersonFor([person], { id: u.id, name: u.name }));
+  const same = list.find((u) => wtNmz(u.name) === wtNmz(wtNm(person))), near = same ? [same] : list.filter((u) => wtPersonFor([person], { id: u.id, name: u.name }));
   return near.length === 1 ? near[0].id : null;
 }
 // One hub log -> { answers, missing[], summary }.
@@ -28335,8 +28376,8 @@ async function wtTrainAnswers(form, log, person, instructor) {
         else v = one ?? typed;
         v != null && used.add(i.id);
       } else if (i.type === "text" || i.type === "") {
-        if (/instructor|teacher|trainer/i.test(i.label)) v = instructor ? `${instructor.lgNumber ?? ""} ${instructor.name ?? ""}`.trim() : log.instructorText || null;
-        else if (/name|member|trainee|employee|guard/i.test(i.label) && !/training|topic|course|class/i.test(i.label)) v = person ? `${person.name ?? ""}`.trim() || null : null;
+        if (/instructor|teacher|trainer/i.test(i.label)) v = instructor ? `${instructor.lgNumber ?? ""} ${wtNm(instructor)}`.trim() : log.instructorText || null;
+        else if (/name|member|trainee|employee|guard/i.test(i.label) && !/training|topic|course|class/i.test(i.label)) v = person ? wtNm(person).trim() || null : null;
         else if (/hour|duration|length/i.test(i.label)) v = mins ? tlMinStr(mins) : null;
         else if (/note|comment|description|detail|summary|remark/i.test(i.label)) v = summary;
         else if (/topic|course|class|subject|type|training|title|what/i.test(i.label) && !textDone) { v = own ? `${what}: ${own}` : what; textDone = true; }
@@ -28475,7 +28516,7 @@ function wttHistory(db2, gid, limit = 400) {
   const st = (k) => { const s = sent.get(k); return s ? s.status : null; };
   tlCols(db2);
   const physical = all(db2, `SELECT id, workout, points, cat, name, created_at, ${TL_LEFT} AS undoS FROM training_logs WHERE guard = ? ORDER BY created_at DESC LIMIT ?`, gid, limit).map((r) => ({ src: "hub", kind: "physical", id: r.id, undoS: Math.max(0, r.undoS), workout: r.workout, points: r.points, cat: r.cat, name: r.name, date: local(r.created_at), at: String(r.created_at).replace(" ", "T") + "Z", wt: st(`physical|${r.id}`) }));
-  const skills = all(db2, `SELECT id, kind, options, note, instructor, day, start_min, end_min, created_at, ${TL_LEFT} AS undoS FROM training_skill_logs WHERE guard = ? ORDER BY created_at DESC LIMIT ?`, gid, limit).map((r) => ({ src: "hub", kind: "skill", id: r.id, undoS: Math.max(0, r.undoS), skill: r.kind, options: (() => { try { return JSON.parse(r.options || "[]"); } catch { return []; } })(), note: r.note, instructor: r.instructor, start_min: r.start_min, end_min: r.end_min, date: r.day || local(r.created_at), at: String(r.created_at).replace(" ", "T") + "Z", wt: st(`skill|${r.id}`) }));
+  const skills = all(db2, `SELECT id, kind, options, note, instructor, day, start_min, end_min, created_at, ${TL_LEFT} AS undoS FROM training_skill_logs WHERE guard = ? ORDER BY created_at DESC LIMIT ?`, gid, limit).map((r) => ({ src: "hub", kind: "skill", id: r.id, undoS: Math.max(0, r.undoS), skill: r.kind, options: (() => { try { return JSON.parse(r.options || "[]"); } catch { return []; } })(), note: r.note, instructor: insNo(r.instructor), start_min: r.start_min, end_min: r.end_min, date: r.day || local(r.created_at), at: String(r.created_at).replace(" ", "T") + "Z", wt: st(`skill|${r.id}`) }));
   const wt = all(db2, "SELECT id, form_name, day, at, by_name, items FROM watchtower_training WHERE lg = ? ORDER BY day DESC LIMIT ?", gid, limit).filter((r) => !hubRid.has(String(r.id))).map((r) => ({ src: "wt", kind: "wt", id: r.id, form: r.form_name, date: r.day, at: r.at, by: r.by_name, items: (() => { try { return JSON.parse(r.items || "[]"); } catch { return []; } })() }));
   return [...physical, ...skills, ...wt].sort((a, b) => a.date !== b.date ? (a.date < b.date ? 1 : -1) : String(b.at).localeCompare(String(a.at))).slice(0, limit);
 }
@@ -28659,13 +28700,11 @@ function wtCleanToday(db2, gid) {
   const L = lsToday(logSched(db2), today).clean;
   const tries = wtLogRows(db2, form.id, void 0, true).filter((r) => r.day === today);
   const rows = tries.filter((r) => !r.open), wait = rows.length ? null : tries.filter((r) => r.open).pop() ?? null;
-  const waitWho = wait && all(db2, "SELECT data FROM app_docs WHERE collection = 'personnel' AND data IS NOT NULL").map((r) => JSON.parse(r.data)).find((p) => String(p.lgNumber ?? "").toUpperCase() === wait.by);
   const done = rows.length > 0, works = wtWorksToday(db2, gid, today);
-  const by = done ? (rows[0].by || rows[0].wtName || "") : "";
-  const who = by && all(db2, "SELECT data FROM app_docs WHERE collection = 'personnel' AND data IS NOT NULL").map((r) => JSON.parse(r.data)).find((p) => String(p.lgNumber ?? "").toUpperCase() === by.toUpperCase());
+  const by = done ? (rows[0].by || "Watchtower") : "";
   const at = done ? rows[0].at : "";
   const src = done ? rows[0].src : "";
-  return { formId: form.id, works, after: L.open, on: L.on, late: L.late, done, by, byName: wtStr(who?.name ?? "", 80), at, src, due: works && L.open && !done, pending: wait ? { by: wait.by, byName: wtStr(waitWho?.name ?? "", 80), at: wait.made, mine: wait.by === String(gid ?? "").trim().toUpperCase() } : null };
+  return { formId: form.id, works, after: L.open, on: L.on, late: L.late, done, by, at, src, due: works && L.open && !done, pending: wait ? { by: wait.by, at: wait.made, mine: wait.by === String(gid ?? "").trim().toUpperCase() } : null };
 }
 // Fleet list for the Cleaning Log (same defaults as the Fleet tab before its first save).
 function wtFleetList(db2) {
@@ -28813,7 +28852,7 @@ async function wtDispute(db2, gid, person, b) {
   if (!text) throw new HttpErr(400, "Say what happened.");
   if (text.length > 200) throw new HttpErr(400, "Keep it to 200 characters.");
   wtDispTable(db2);
-  run(db2, "INSERT OR REPLACE INTO watchtower_disputes (lg, day, kind, text, name, at) VALUES (?, ?, ?, ?, ?, datetime('now'))", gid, day, kind, text, wtStr(person.name ?? "", 120));
+  run(db2, "INSERT OR REPLACE INTO watchtower_disputes (lg, day, kind, text, name, at) VALUES (?, ?, ?, ?, ?, datetime('now'))", gid, day, kind, text, "");
   try {
     const sups = all(db2, "SELECT DISTINCT guard FROM push_subs").map((r) => r.guard).filter(pushIsSv);
     if (sups.length) await pushOut(db2, { type: "sv_dispute", guards: sups, title: `${gid} disputes a missed ${WT_DISPUTE_K[kind]}`, body: `${pushDay(day)}: ${text}`, url: "/?pa=wt#watchtower", by: gid });
@@ -28822,7 +28861,7 @@ async function wtDispute(db2, gid, person, b) {
 }
 function wtDisputes(db2, from, to) {
   wtDispTable(db2);
-  return all(db2, "SELECT lg, day, kind, text, name, at FROM watchtower_disputes WHERE day >= ? AND day <= ? ORDER BY day, lg", from, to).map((r) => ({ lg: r.lg, day: r.day, kind: r.kind, text: r.text, name: r.name, at: String(r.at).replace(" ", "T") + "Z" }));
+  return all(db2, "SELECT lg, day, kind, text, at FROM watchtower_disputes WHERE day >= ? AND day <= ? ORDER BY day, lg", from, to).map((r) => ({ lg: r.lg, day: r.day, kind: r.kind, text: r.text, at: String(r.at).replace(" ", "T") + "Z" }));
 }
 var WT_MISSED_FROM = process.env.WT_MISSED_FROM || "2026-12-19"; // first day the reminder counts (feature start), so older gaps don't pile up
 function wtMissedDays(db2, id, sqForm, today) {
@@ -28889,7 +28928,7 @@ async function watchtowerPublic(res, path, url, db2, req, method, sameMe) {
     return json(res, 200, { date, squads: wtSquadCrew(db2, date).filter((s) => s.crew.some((g) => g.lg.toUpperCase() === gid)) }, { "cache-control": "no-store" });
   }
   if (path === "/public/watchtower/fleet" && method === "GET") return json(res, 200, { assets: wtFleetList(db2), used: wtUsedToday(db2) }, { "cache-control": "no-store" });
-  if (path === "/public/watchtower/me" && method === "GET") return json(res, 200, { lg: gid, name: wtStr(person.name ?? "", 120), wt: wtStr(person.wtId ?? "", 120), asg: wtGuardAsg(db2, gid, beachToday()) }, { "cache-control": "no-store" });
+  if (path === "/public/watchtower/me" && method === "GET") return json(res, 200, { lg: gid, wt: wtStr(person.wtId ?? "", 120), asg: wtGuardAsg(db2, gid, beachToday()) }, { "cache-control": "no-store" });
   if (path === "/public/watchtower/last" && method === "GET") return json(res, 200, { recent: wtLast(db2, formId) }, { "cache-control": "no-store" });
   if (path === "/public/watchtower/send" && method === "POST") {
     if (/squad/i.test(allowed.name) && !wtGuardToday(db2, gid).squad) throw new HttpErr(403, "You're not on a squad today, so there's no Squad Check-out to send.");
@@ -28920,7 +28959,7 @@ function wtSquadCrew(db2, date) {
   for (const a of docs("assignments")) {
     if (a.kind !== "medical" || !Array.isArray(a.slots)) continue;
     const ids = new Set(a.slots.map((x) => x.id));
-    const crew = Object.values(w.entries).filter((e) => e && e.date === date && ids.has(e.slotId)).map((e) => people.get(e.personnelId)).filter(Boolean).map((p) => ({ lg: String(p.lgNumber ?? ""), name: String(p.name ?? ""), wt: String(p.wtId ?? "").trim() }));
+    const crew = Object.values(w.entries).filter((e) => e && e.date === date && ids.has(e.slotId)).map((e) => people.get(e.personnelId)).filter(Boolean).map((p) => ({ lg: String(p.lgNumber ?? ""), wt: String(p.wtId ?? "").trim() || wtNm(p) }));
     if (crew.length) out.push({ squad: String(a.displayName ?? a.code ?? ""), code: String(a.code ?? ""), crew });
   }
   return out;
@@ -28929,9 +28968,7 @@ function wtSquadCrew(db2, date) {
 // published and how many guards worked. Used by the admin's month / year PDF.
 function wtCleanRange(db2, from, to) {
   const today = beachToday();
-  const docs = (c) => all(db2, "SELECT data FROM app_docs WHERE collection = ? AND data IS NOT NULL", c).map((r) => JSON.parse(r.data));
   const cForm = wtGuardForms(db2).find((f) => /clean/i.test(f.name));
-  const nameOf = new Map(docs("personnel").filter((p) => p.lgNumber).map((p) => [String(p.lgNumber).toUpperCase(), String(p.name ?? "")]));
   const rows = cForm ? wtLogRows(db2, cForm.id, from).filter((r) => r.day >= from && r.day <= to) : [];
   const weeks = new Map(), out = [];
   for (let d = from; d <= to; d = addDays(d, 1)) {
@@ -28939,7 +28976,7 @@ function wtCleanRange(db2, from, to) {
     if (!weeks.has(ws)) weeks.set(ws, readDoc(db2, "weeks", ws));
     const w = weeks.get(ws), published = !!(w && w.status === "published");
     const working = published && w.entries ? Object.values(w.entries).filter((e) => e && e.date === d).reduce((s, e) => s.add(e.personnelId), new Set()).size : 0;
-    out.push({ date: d, published, working, logs: rows.filter((r) => r.day === d).map((r) => ({ by: r.by, name: wtStr(nameOf.get(r.by) || r.wtName || "", 80), at: r.at, src: r.src })) });
+    out.push({ date: d, published, working, logs: rows.filter((r) => r.day === d).map((r) => ({ by: r.by || "Watchtower", at: r.at, src: r.src })) });
     if (out.length > 400) break;
   }
   return { from, to, today, built: !!cForm, cleanHour: WT_CLEAN_HOUR, days: out };
@@ -29233,7 +29270,7 @@ function agencySnap(db2, gid) {
     const cForm = wtGuardForms(db2).find((f) => /clean/i.test(f.name));
     if (cForm && published) {
       const rows = wtLogRows(db2, cForm.id).filter((r) => r.day === today);
-      clean = { on: lt.clean.on, open: lt.clean.open, late: lt.clean.late, opens: LS.clean.opens, due: LS.clean.due, overdue: LS.clean.overdue, done: rows.length > 0, by: rows[0]?.by || rows[0]?.wtName || "", at: rows[0]?.at || "" };
+      clean = { on: lt.clean.on, open: lt.clean.open, late: lt.clean.late, opens: LS.clean.opens, due: LS.clean.due, overdue: LS.clean.overdue, done: rows.length > 0, by: rows[0]?.by || (rows.length ? "Watchtower" : ""), at: rows[0]?.at || "" };
     }
   } catch {}
   // Fleet
@@ -29267,7 +29304,7 @@ function agencySnap(db2, gid) {
   const changes = dc.map((c) => ({ kind: String(c.kind), who: lgOf(c.personnelId) || String(c.who ?? ""), where: String(c.where ?? ""), reason: c.reason ? String(c.reason) : "", time: c.time ? String(c.time) : "", hours: c.hours ?? null, by: String(c.by ?? ""), at: String(c.at ?? "") }));
   return {
     today, weekStart: ws, at: new Date().toISOString(), published, late, overdueAt,
-    me: { id: gid, name: String(me.name ?? ""), captain: me.captain === true },
+    me: { id: gid, captain: me.captain === true },
     staff: { onDuty: [...onIds].filter((pid) => !gone.has(pid)).length, scheduled: schedIds.size, out: changes.filter((c) => c.kind === "out").length, supervisors: [...onIds].map(lgOf).filter((x) => /^B\d/.test(x)).sort((a, b) => a.localeCompare(b, void 0, { numeric: true })) },
     stands: { open: openStands.length, total: stands.length, staffed: openStands.filter((s) => s.guards.some((g) => !g.gone)).length },
     beaches, units, changes, moves,
@@ -29316,7 +29353,7 @@ function wtOverview(db2, weekQ) {
   const guards = people.map((p) => {
     const lg = String(p.lgNumber).toUpperCase();
     return {
-      pid: gpKey(p), lg, name: String(p.name ?? ""),
+      pid: gpKey(p), lg,
       days: days.map((date) => {
         const mine = entries.filter((e) => e.personnelId === p.id && e.date === date).map((e) => slotAsg.get(e.slotId)).filter(Boolean);
         const asg = [...new Map(mine.map((a) => [a.id, { label: String(a.short || a.displayName || a.code || ""), kind: String(a.kind ?? "") }])).values()];
@@ -29329,13 +29366,12 @@ function wtOverview(db2, weekQ) {
   });
   // Cleaning Log history (Joey 2026-12-19): per day, who sent the Cleaning log and when (one send by anyone = done for the day).
   const cForm = wtGuardForms(db2).find((f) => /clean/i.test(f.name));
-  const nameOf = new Map(docs("personnel").filter((p) => p.lgNumber).map((p) => [String(p.lgNumber).toUpperCase(), String(p.name ?? "")]));
   const cRows = cForm ? wtLogRows(db2, cForm.id, ws, true).filter((r) => days.includes(r.day)) : [];
   const clean = days.map((date) => ({
     date,
     working: entries.filter((e) => e.date === date).reduce((s, e) => s.add(e.personnelId), new Set()).size,
-    logs: cRows.filter((r) => r.day === date && !r.open).map((r) => ({ by: r.by, name: wtStr(nameOf.get(r.by) || r.wtName || "", 80), at: r.at, src: r.src })),
-    unsure: cRows.filter((r) => r.day === date && r.open).map((r) => ({ by: r.by, name: wtStr(nameOf.get(r.by) || "", 80), at: r.made }))
+    logs: cRows.filter((r) => r.day === date && !r.open).map((r) => ({ by: r.by || "Watchtower", at: r.at, src: r.src })),
+    unsure: cRows.filter((r) => r.day === date && r.open).map((r) => ({ by: r.by, at: r.made }))
   }));
   return { disputes: wtDisputes(db2, days[0], days[6]), skips: skSkips(db2, days[0], days[6]), missedFrom: WT_MISSED_FROM, weekStart: ws, today, days, published, built: { checkout: !!form, stand: !!sForm, training: true, clean: !!cForm }, cleanHour: Number(LS.clean.opens.slice(0, 2)), sched: LS, guards, clean, pull: { ...wtPullView(db2, [form, sForm, cForm]), blind: wtBlind(db2, [form, sForm, cForm, wtTrainFormMemo.form]) }, strangers: days.includes(today) ? wtStrangers(db2, [form, sForm, cForm]) : [] };
 }
@@ -29947,7 +29983,7 @@ function pushOverview(db2) {
     const asg = ctx.asg(p, today);
     const state = mine.length ? mine.every((s) => s.fails >= 3) ? "failing" : "on" : st?.state ?? "none";
     return {
-      lg: g, name: String(p.name ?? ""), state, remind: !!st?.remind, stateAt: st?.at ?? null, stateDevice: st?.device ?? "",
+      lg: g, state, remind: !!st?.remind, stateAt: st?.at ?? null, stateDevice: st?.device ?? "",
       duty: !!(asg && asg.length),
       phones: mine.map((s) => ({ id: s.id, device: s.device, lastOk: s.last_ok, fails: s.fails, since: s.created_at })),
       sup: pushIsSv(g),
@@ -29961,7 +29997,7 @@ function pushOverview(db2) {
   return { rules: R, today, guards, stats: { alerts: t.alerts || 0, sent: t.sent || 0, opened: t.opened || 0, failed: t.failed || 0, failedWho } };
 }
 async function pushAdmin(res, path, url, db2, me, method, req) {
-  const nc = { "cache-control": "no-store" }, who = String(me.displayName || me.identifier || "Admin").slice(0, 80);
+  const nc = { "cache-control": "no-store" }, who = String(me.identifier || "Admin").slice(0, 80);
   if (path === "/store/push/overview" && method === "GET") return json(res, 200, pushOverview(db2), nc);
   if (path === "/store/push/log" && method === "GET") {
     const day = /^\d{4}-\d{2}-\d{2}$/.test(url.searchParams.get("day") ?? "") ? url.searchParams.get("day") : beachToday();
@@ -30078,9 +30114,9 @@ async function pushSvTick(db2, R, today, now, quiet) {
         };
         const st = fresh.find((e) => (e.changes ?? []).some((c) => c.f === "status"));
         const t = fresh.length === 1 ? st ? `${st.unit} ${fv("status", st.changes.find((c) => c.f === "status").to).toLowerCase()}` : `${fresh[0].unit || "Unit"} ${fresh[0].action === "added" ? "added" : fresh[0].action === "deleted" ? "removed" : "changed"}` : `Fleet: ${fresh.length} changes`;
-        const who1 = String(fresh[0].byName || fresh[0].by || "");
+        const who1 = String(fresh[0].by || "");
         const b1 = fresh.length === 1 && st ? [st.reason, who1 && `Logged by ${who1}.`].filter(Boolean).join(". ").replace(/\.\./g, ".") || line(st) : more(fresh.map(line));
-        await send("sv_fleet", t, b1, "/#fleet", String(fresh[fresh.length - 1].byName || fresh[fresh.length - 1].by || ""));
+        await send("sv_fleet", t, b1, "/#fleet", String(fresh[fresh.length - 1].by || ""));
       }
     }
   }
@@ -30279,8 +30315,7 @@ function mpOpenCount(db2) {
 }
 function mpLog(db2) {
   mpTable(db2);
-  const names = new Map(gpPeople(db2).map((p) => [String(p.lgNumber ?? "").toUpperCase(), String(p.name ?? "")]));
-  return { events: all(db2, "SELECT * FROM missing_events ORDER BY id DESC LIMIT 1000").map((r) => ({ ...mpView(db2, r), day: beachToday(new Date(mpIso(r.at))), byName: names.get(r.by) ?? "", closedName: names.get(r.closed_by) ?? "" })) };
+  return { events: all(db2, "SELECT * FROM missing_events ORDER BY id DESC LIMIT 1000").map((r) => ({ ...mpView(db2, r), day: beachToday(new Date(mpIso(r.at)))})) };
 }
 // ---------- Lost and found (Joey 2026-12-27) ----------
 // What guards reported until 2026-12-31, when the button was taken out. Admins still see the list (Watchtower Overview > Lost and
@@ -30369,9 +30404,9 @@ async function lfAdmin(res, path, db2, me, req, method) {
       run(db2, "INSERT INTO lost_updates (item, by, status, note) VALUES (?, ?, 'deleted', ?)", r.id, by, why);
     });
   } else if (path !== "/store/watchtower/lost" || method !== "GET") return json(res, 404, { error: "Not found." }, nc);
-  const names = new Map(gpPeople(db2).map((p) => [String(p.lgNumber ?? "").toUpperCase(), String(p.name ?? "")])), ups = new Map();
+  const ups = new Map();
   for (const u of all(db2, "SELECT item, by, at, status, note FROM lost_updates ORDER BY id")) ups.has(u.item) ? ups.get(u.item).push(u) : ups.set(u.item, [u]);
-  return json(res, 200, { items: all(db2, "SELECT * FROM lost_items ORDER BY at DESC, id DESC LIMIT 1000").map((r) => ({ ...lfView(r), day: beachToday(new Date(r.at)), byName: names.get(r.by) ?? "", sent: mpIso(r.created), updates: (ups.get(r.id) ?? []).map((u) => ({ by: u.by, at: mpIso(u.at), status: u.status, note: u.note })) })) }, nc);
+  return json(res, 200, { items: all(db2, "SELECT * FROM lost_items ORDER BY at DESC, id DESC LIMIT 1000").map((r) => ({ ...lfView(r), day: beachToday(new Date(r.at)), sent: mpIso(r.created), updates: (ups.get(r.id) ?? []).map((u) => ({ by: u.by, at: mpIso(u.at), status: u.status, note: u.note })) })) }, nc);
 }
 // LT Checklist (Joey 2026-12-22): one checklist a day, shared by all supervisors (B units). Every item is due every day.
 // Each check keeps who and when. Done needs all of them. A guard with Captain Privileges can read the weekly log.
@@ -30442,7 +30477,7 @@ function ltSent(db2, from, to) {
     for (const r of wtLogRows(db2, f.id, from)) {
       if (r.day > to || r.src === "hub" && !r.sent) continue;
       // A date-only answer in Watchtower has no real time (wtDayOf stores noon UTC for those).
-      const c = { by: r.by || r.wtName || "Watchtower", at: r.src === "wt" && /T12:00:00\.000Z$/.test(r.at) ? null : r.at, src: r.src };
+      const c = { by: r.by || "Watchtower", at: r.src === "wt" && /T12:00:00\.000Z$/.test(r.at) ? null : r.at, src: r.src };
       if (LT_FORMS[item].beaches) ((days[r.day] ??= {})[item] ??= []).push({ ...c, beach: ltBeachOf(db2, r) });
       else (out[r.day] ??= {})[item] ??= c;
     }
@@ -30483,7 +30518,7 @@ async function ltReports(db2, item, day) {
       text && list.push({ q: wtStr(i.label || it?.q || a?.title || "", 200), a: wtStr(text, 4e3), ...isDate ? { date: true } : {} });
     }
     const beach = LT_FORMS[item].beaches ? LT_BEACHES.find((b) => b[0] === ltBeachOf(db2, r))?.[1] : null;
-    out.push({ by: r.by || r.wtName || "Watchtower", at: r.src === "wt" && /T12:00:00\.000Z$/.test(r.at) ? null : r.at, src: r.src, ...beach ? { beach } : {}, answers: list });
+    out.push({ by: r.by || "Watchtower", at: r.src === "wt" && /T12:00:00\.000Z$/.test(r.at) ? null : r.at, src: r.src, ...beach ? { beach } : {}, answers: list });
   }
   return out;
 }
@@ -30495,8 +30530,6 @@ function leadStaff(db2, date) {
   if (!w || w.status !== "published") return { date, published: false, onDuty: 0, changes: 0, groups: [] };
   const byId = new Map(docs("personnel").map((p) => [String(p.id), p]));
   const lg = (pid) => String(byId.get(String(pid))?.lgNumber ?? "").toUpperCase();
-  // The report lists the staff by name, not only by number (Joey 2026-12-22).
-  const nm = (pid) => { const n = wtStr(byId.get(String(pid))?.name ?? "", 60).trim(); return n.toUpperCase() === lg(pid) ? "" : n; };
   const num = (a, b) => a.localeCompare(b, void 0, { numeric: true });
   const asgs = docs("assignments").filter((a) => a.active !== false && (!a.dayOnly || a.dayOnly === date)).sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
   const slotAsg = new Map(), nameOf = (a) => wtStr(a.displayName || a.short || a.code || "", 60);
@@ -30520,13 +30553,13 @@ function leadStaff(db2, date) {
         if (!was.includes(a)) { const now = postsOf(entries, pid), left = was.filter((x) => !now.includes(x)); notes.push(left.length ? `from ${left.map(nameOf).join(", ")}` : "added"); moved.add(pid); }
       }
       for (const c of dc) if (String(c.personnelId) === pid && !dcOutAll(c)) notes.push(why(c));
-      return { id: lg(pid), name: nm(pid), note: notes.join(", ") };
+      return { id: lg(pid), note: notes.join(", ") };
     }).sort((x, y) => num(x.id, y.id));
   };
   const isOpen = (a) => { const v = w.dayStatus?.[`${a.id}|${date}`]; return typeof v === "boolean" ? v : a.openByDefault !== false; };
   const groups = [], add = (k, t, rows) => rows.length && groups.push({ k, t, rows });
   const onIds = new Set(entries.map((e) => String(e.personnelId)).filter((pid) => !gone.has(pid)));
-  const sup = [...onIds].map((pid) => ({ id: lg(pid), name: nm(pid), note: "" })).filter((x) => /^B\d/.test(x.id)).sort((x, y) => num(x.id, y.id));
+  const sup = [...onIds].map((pid) => ({ id: lg(pid), note: "" })).filter((x) => /^B\d/.test(x.id)).sort((x, y) => num(x.id, y.id));
   add("sup", "Supervisors", sup.length ? [{ l: "On duty", g: sup }] : []);
   for (const [k, beach] of [["coq", "Coquina Beach"], ["cor", "Cortez Beach"], ["man", "Manatee Beach"]]) {
     const rows = [], closed = [];
@@ -30543,11 +30576,11 @@ function leadStaff(db2, date) {
   // A supervisor's own post isn't repeated here: they are already under Supervisors.
   const other = asgs.filter((a) => a.kind !== "stand" && a.kind !== "medical").map((a) => ({ l: nameOf(a), g: guards(a) })).filter((x) => x.g.some((g) => !/^B\d/.test(g.id)));
   const extra = dc.filter((c) => c.kind === "extra" && !onIds.has(String(c.personnelId)) && !gone.has(String(c.personnelId)));
-  if (extra.length) other.push({ l: "Extra", g: extra.map((c) => ({ id: idOf(c), name: nm(c.personnelId), note: [why(c), c.where].filter(Boolean).map((x) => wtStr(x, 60)).join(", ") })) });
+  if (extra.length) other.push({ l: "Extra", g: extra.map((c) => ({ id: idOf(c), note: [why(c), c.where].filter(Boolean).map((x) => wtStr(x, 60)).join(", ") })) });
   add("oth", "Other posts", other);
   const offRow = (l, list) => list.length ? [{ l, off: true, g: list.map((c) => {
     const was = [...new Set([...at(c.off).map((e) => slotAsg.get(String(e.slotId))), ...gone.has(String(c.personnelId)) ? postsOf(entries, c.personnelId) : []])].map(nameOf);
-    return { id: idOf(c), name: nm(c.personnelId), note: [why(c, true), was.length ? `was ${was.join(", ")}` : ""].filter(Boolean).join(", ") };
+    return { id: idOf(c), note: [why(c, true), was.length ? `was ${was.join(", ")}` : ""].filter(Boolean).join(", ") };
   }) }] : [];
   const away = (c) => gone.has(String(c.personnelId)) || !onIds.has(String(c.personnelId));
   add("off", "Off today's schedule", [...offRow("Out", dc.filter((c) => c.kind === "out" && away(c)))]);
@@ -32336,7 +32369,7 @@ function giTable(db2) {
   giReady.add(db2);
 }
 var giUtc = (s) => s ? `${String(s).replace(" ", "T")}${/Z$/.test(String(s)) ? "" : "Z"}` : null;
-var giRow = (r) => ({ id: r.id, batch: r.batch, pid: r.pid, lg: r.guard, name: r.name ?? "", items: JSON.parse(r.items), note: r.note ?? "", by: r.by ?? "", at: giUtc(r.created_at), status: r.status, signedAt: giUtc(r.signed_at), cancelledBy: r.cancelled_by ?? "", cancelledAt: giUtc(r.cancelled_at) });
+var giRow = (r) => ({ id: r.id, batch: r.batch, pid: r.pid, lg: r.guard, items: JSON.parse(r.items), note: r.note ?? "", by: r.by ?? "", at: giUtc(r.created_at), status: r.status, signedAt: giUtc(r.signed_at), cancelledBy: r.cancelled_by ?? "", cancelledAt: giUtc(r.cancelled_at) });
 var giText = (items) => items.map((x) => `${x.name}${x.desc ? ` (${x.desc})` : ""}${x.qty > 1 ? ` \xD7${x.qty}` : ""}`).join(", ");
 // Sizes (Joey 2026-12-20): tops, bottoms and Wetsuits count per size; qty = total. Same rules as uniNorm in index.html.
 // An item can carry its own sizes: number sizes replace S-XXXL, XS and ML are added to it (same as uniKeys).
@@ -32373,7 +32406,7 @@ function giInv(db2) {
 async function giAdmin(res, path, url, db2, me, method, req) {
   giTable(db2);
   const nc = { "cache-control": "no-store" };
-  const who = String(me.identifier ?? me.displayName ?? "").slice(0, 40);
+  const who = String(me.identifier ?? "").slice(0, 40);
   const list = () => all(db2, "SELECT * FROM gear_issues ORDER BY id DESC LIMIT 5000").map(giRow);
   if (path === "/store/gear" && method === "GET") return json(res, 200, { issues: list() }, nc);
   if (method !== "POST") throw new HttpErr(405, "Method not allowed.");
@@ -32412,7 +32445,7 @@ async function giAdmin(res, path, url, db2, me, method, req) {
       for (const x of items) { if (x.size) { x.it.sizes[x.size] -= x.need; x.it.qty = giSum(x.it.sizes); } else x.it.qty -= x.need; }
       items = items.map(({ list, id, name, size, qty, desc }) => ({ list, id, name, qty, ...(size ? { size } : {}), ...(desc ? { desc } : {}) }));
       writeDoc(db2, "config", "invuni", { ...doc, lists, updatedBy: who, updatedAt: (/* @__PURE__ */ new Date()).toISOString() });
-      for (const p of guards) run(db2, "INSERT INTO gear_issues (batch, pid, guard, name, items, note, by) VALUES (?, ?, ?, ?, ?, ?, ?)", batch, String(p.id ?? p._id), String(p.lgNumber ?? "").toUpperCase(), String(p.name ?? "").slice(0, 80), JSON.stringify(items), note || null, who);
+      for (const p of guards) run(db2, "INSERT INTO gear_issues (batch, pid, guard, items, note, by) VALUES (?, ?, ?, ?, ?, ?)", batch, String(p.id ?? p._id), String(p.lgNumber ?? "").toUpperCase(), JSON.stringify(items), note || null, who);
     });
     try {
       for (const p of guards) { const lg = String(p.lgNumber ?? "").toUpperCase(); await pushOut(db2, { type: "gear", guards: [lg], url: `/?gear=1#my/${lg}`, title: "Gear issued to you", body: `${pushClip(giText(items), 160)}. Sign for it with your PIN.`, by: who, act: "Sign for it" }); }
@@ -32475,7 +32508,7 @@ async function torAdmin(res, path, url, db2, me, method, req) {
   if (path === "/store/tor" && method === "GET") return json(res, 200, { today: beachToday(), requests: list() }, nc);
   if (path !== "/store/tor/answer" || method !== "POST") throw new HttpErr(404, "Not found.");
   const b = await body(req);
-  const who = String(me.identifier ?? me.displayName ?? "").slice(0, 40);
+  const who = String(me.identifier ?? "").slice(0, 40);
   const r = get(db2, "SELECT * FROM time_off_requests WHERE id = ?", Number(b.id) || 0);
   if (!r) throw new HttpErr(404, "That request wasn't found. Reload the page.");
   if (r.status !== "pending") throw new HttpErr(409, r.status === "cancelled" ? "The guard cancelled that request." : "That request was already answered.");
@@ -32637,7 +32670,7 @@ function arWalk(db2, from, to) {
       const tod = mine.filter((t) => t.startDate <= d && t.endDate >= d);
       const toff = tod.find((t) => t.type !== "extra_workday" && t.type !== "swap_in")?.type ?? "";
       const off = tod.some((t) => t.type === "swap_in") ? false : tod.some((t) => t.type === "swap_off") ? true : arDaysOff(p, d).has(arDow(d));
-      const r = { date: d, week: ws, guard: lg, name: arStr(p.name), posts: uniq.map((a) => arStr(a.displayName)).join(", "), lateIn: "", lateInMin: "", earlyIn: "", earlyInMin: "", earlyOut: "", earlyOutMin: "", lateOut: "", lateOutMin: "", otH: 0, outH: "", vacationH: "", personalHolidayH: "", compH: "", noCallNoShow: "", other: [] };
+      const r = { date: d, week: ws, guard: lg, posts: uniq.map((a) => arStr(a.displayName)).join(", "), lateIn: "", lateInMin: "", earlyIn: "", earlyInMin: "", earlyOut: "", earlyOutMin: "", lateOut: "", lateOutMin: "", otH: 0, outH: "", vacationH: "", personalHolidayH: "", compH: "", noCallNoShow: "", other: [] };
       // Scheduled Overtime (an extra day) makes a day off a working day; when they were posted on it, that shift counts and no leave is used.
       const works = !off || !uniq.length && tod.some((t) => t.type === "extra_workday") && !tod.some((t) => t.type === "swap_off");
       if (!works && AR_LEAVE[toff]) r.other.push(`${AR_LEAVE[toff]} on a day off (no hours)`);
@@ -32680,12 +32713,12 @@ function arWalk(db2, from, to) {
         if (r.compH) why.push(`Comp time (${r.compH} h) counts toward the 40 h`);
         if (r.otH > 0) why.push(`Over 40 h worked this week (${cum} h by ${AR_DOW[arDow(d)]})`);
         else if (p.partTime && r.workedH > 0 && cum > 40) why.push("Part time: not overtime");
-        overtime.push({ date: d, guard: lg, name: arStr(p.name), posts: r.posts, dayOff: off ? "yes" : "", scheduledH: r.scheduledH, workedH: r.workedH, otH: r.otH, why: why.join("; ") });
+        overtime.push({ date: d, guard: lg, posts: r.posts, dayOff: off ? "yes" : "", scheduledH: r.scheduledH, workedH: r.workedH, otH: r.otH, why: why.join("; ") });
       }
       r.other = r.other.join("; ");
       const any = r.lateIn || r.earlyIn || r.earlyInMin || r.earlyOut || r.lateOut || r.lateOutMin || r.otH || r.outH || r.vacationH || r.personalHolidayH || r.compH || r.noCallNoShow || r.other;
       const k = `${lg}|${ws}`;
-      if (!weeks.has(k)) weeks.set(k, { week: ws, from: ws, to: addDays(ws, 6), guard: lg, name: arStr(p.name), daysInRange: 0, scheduledH: 0, workedH: 0, lateIn: 0, lateInMin: 0, earlyIn: 0, earlyInMin: 0, earlyOut: 0, earlyOutMin: 0, lateOut: 0, lateOutMin: 0, otH: 0, outDays: 0, outH: 0, vacationDays: 0, vacationH: 0, personalHolidayDays: 0, personalHolidayH: 0, compDays: 0, compH: 0, noCallNoShow: 0, audited: "no", auditedBy: "", auditedAt: "", _act: p.active !== false });
+      if (!weeks.has(k)) weeks.set(k, { week: ws, from: ws, to: addDays(ws, 6), guard: lg, daysInRange: 0, scheduledH: 0, workedH: 0, lateIn: 0, lateInMin: 0, earlyIn: 0, earlyInMin: 0, earlyOut: 0, earlyOutMin: 0, lateOut: 0, lateOutMin: 0, otH: 0, outDays: 0, outH: 0, vacationDays: 0, vacationH: 0, personalHolidayDays: 0, personalHolidayH: 0, compDays: 0, compH: 0, noCallNoShow: 0, audited: "no", auditedBy: "", auditedAt: "", _act: p.active !== false });
       const W = weeks.get(k);
       W.daysInRange++; W.scheduledH = arNum(W.scheduledH + r.scheduledH); W.workedH = arNum(W.workedH + r.workedH); W.otH = arNum(W.otH + r.otH);
       if (r.lateIn !== "") { W.lateIn++; W.lateInMin += Number(r.lateInMin) || 0; }
@@ -32728,9 +32761,6 @@ function arCollect(db2, from, to) {
   const people = arDocs(db2, "personnel");
   const byId = new Map(people.map((p) => [String(p.id), p]));
   const lgOf = (pid) => arStr(byId.get(String(pid))?.lgNumber);
-  const nameOf = (pid) => arStr(byId.get(String(pid))?.name);
-  const byLg = new Map(people.filter((p) => p.lgNumber).map((p) => [String(p.lgNumber).toUpperCase(), p]));
-  const lgName = (lg) => arStr(byLg.get(String(lg ?? "").toUpperCase())?.name);
   const asgs = arDocs(db2, "assignments");
   const slotInfo = new Map();
   for (const a of asgs) for (const sl of Array.isArray(a.slots) ? a.slots : []) slotInfo.set(String(sl.id), { a, sl });
@@ -32747,7 +32777,7 @@ function arCollect(db2, from, to) {
   for (const [ws, w] of weeks) for (const e of Object.values(w.entries ?? {})) {
     if (!e || !inR(e.date)) continue;
     const si = slotInfo.get(String(e.slotId));
-    D.schedule.push({ date: e.date, week: ws, published: w.status === "published" ? "yes" : "no", post: arStr(si?.a.displayName || si?.a.code), kind: arStr(si?.a.kind), slot: arStr(si?.sl.name), guard: lgOf(e.personnelId), name: nameOf(e.personnelId), source: arStr(e.source), backup: e.backup ? "yes" : "", override: arStr(e.overrideReason), by: arStr(e.by) });
+    D.schedule.push({ date: e.date, week: ws, published: w.status === "published" ? "yes" : "no", post: arStr(si?.a.displayName || si?.a.code), kind: arStr(si?.a.kind), slot: arStr(si?.sl.name), guard: lgOf(e.personnelId), source: arStr(e.source), backup: e.backup ? "yes" : "", override: arStr(e.overrideReason), by: arStr(e.by) });
   }
   D.schedule.sort((a, b) => a.date.localeCompare(b.date) || a.post.localeCompare(b.post, void 0, { numeric: true }) || a.slot.localeCompare(b.slot, void 0, { numeric: true }));
   D.dayNotes = arDayNotes(weeks, from, to);
@@ -32759,20 +32789,20 @@ function arCollect(db2, from, to) {
   D.adminChanges.sort((a, b) => a.at.localeCompare(b.at));
   const monthsIn = [];
   for (let m = from.slice(0, 7); m <= to.slice(0, 7); m = arNextMonth(m)) monthsIn.push(m);
-  const notes = (prefix) => monthsIn.flatMap((m) => Object.values(readDoc(db2, "config", `${prefix}${m}`)?.entries ?? {})).filter((e) => e && e.at).map((e) => ({ date: arLocal(e.at), at: arStr(e.at), by: arStr(e.by), name: arStr(e.byName), text: arStr(e.text) })).filter((r) => inR(r.date)).sort((a, b) => a.at.localeCompare(b.at));
+  const notes = (prefix) => monthsIn.flatMap((m) => Object.values(readDoc(db2, "config", `${prefix}${m}`)?.entries ?? {})).filter((e) => e && e.at).map((e) => ({ date: arLocal(e.at), at: arStr(e.at), by: arStr(e.by), text: arStr(e.text) })).filter((r) => inR(r.date)).sort((a, b) => a.at.localeCompare(b.at));
   D.scheduleNotes = notes("schedulenotes-");
   // Daily changes + swaps (week doc fields)
   D.daily = [];
   D.swaps = [];
   for (const [, w] of weeks) {
-    for (const c of Object.values(w.dailyChanges ?? {})) if (c && c.id && inR(c.date)) D.daily.push({ date: c.date, guard: lgOf(c.personnelId), name: nameOf(c.personnelId), change: c.kind === "extra" ? "Extra time" : "Out", reason: arStr(c.reason), time: arStr(c.time), from: arStr(c.from), to: arStr(c.to), hours: c.kind === "extra" || c.kind === "out" && c.hours ? arNum(c.hours) : "", details: arStr(c.details), by: arStr(c.by), at: arStr(c.at) });
+    for (const c of Object.values(w.dailyChanges ?? {})) if (c && c.id && inR(c.date)) D.daily.push({ date: c.date, guard: lgOf(c.personnelId), change: c.kind === "extra" ? "Extra time" : "Out", reason: arStr(c.reason), time: arStr(c.time), from: arStr(c.from), to: arStr(c.to), hours: c.kind === "extra" || c.kind === "out" && c.hours ? arNum(c.hours) : "", details: arStr(c.details), by: arStr(c.by), at: arStr(c.at) });
     for (const s of Object.values(w.swaps ?? {})) if (s && s.id && inR(s.date)) D.swaps.push({ date: s.date, off: arStr(s.off), covers: arStr(s.in), posts: (s.posts || []).join(", "), payBack: arStr(s.payback?.date), payBackPosts: (s.payback?.posts || []).join(", "), override: arStr(s.reason), note: arStr(s.note), moved: s.moved ? "yes" : "no (published)", by: arStr(s.by), at: arStr(s.at), status: s.undone ? `Undone by ${arStr(s.undone.by)}` : "Active" });
   }
   D.daily.sort((a, b) => a.date.localeCompare(b.date) || a.at.localeCompare(b.at));
   D.swaps.sort((a, b) => a.date.localeCompare(b.date) || a.at.localeCompare(b.at));
   // Time off + requests
-  D.timeOff = toffs.map((t) => ({ from: t.startDate, to: t.endDate, guard: lgOf(t.personnelId), name: nameOf(t.personnelId), type: arStr(t.type), note: arStr(t.note), by: arStr(t.createdBy), swap: t.swapId ? "yes" : "" })).sort((a, b) => a.from.localeCompare(b.from));
-  D.requests = arTry(() => all(db2, "SELECT * FROM time_off_requests WHERE start <= ? AND end >= ? ORDER BY start", to, from), []).map((r) => ({ from: r.start, to: r.end, guard: arStr(r.guard), name: lgName(r.guard), type: arStr(r.type), note: arStr(r.note), status: arStr(r.status), reason: arStr(r.reason), answer: arStr(r.answer), answeredBy: arStr(r.by), asked: arStr(r.created_at), answered: arStr(r.answered_at) }));
+  D.timeOff = toffs.map((t) => ({ from: t.startDate, to: t.endDate, guard: lgOf(t.personnelId), type: arStr(t.type), note: arStr(t.note), by: arStr(t.createdBy), swap: t.swapId ? "yes" : "" })).sort((a, b) => a.from.localeCompare(b.from));
+  D.requests = arTry(() => all(db2, "SELECT * FROM time_off_requests WHERE start <= ? AND end >= ? ORDER BY start", to, from), []).map((r) => ({ from: r.start, to: r.end, guard: arStr(r.guard), type: arStr(r.type), note: arStr(r.note), status: arStr(r.status), reason: arStr(r.reason), answer: arStr(r.answer), answeredBy: arStr(r.by), asked: arStr(r.created_at), answered: arStr(r.answered_at) }));
   // Overtime: after 40 hours actually worked in the week, from the same walk as the Timecard audit (arWalk).
   const walk = arWalk(db2, from, to);
   D.overtime = walk.overtime;
@@ -32782,14 +32812,14 @@ function arCollect(db2, from, to) {
   D.standRepairs = Object.values(sd?.repairs ?? {}).filter((e) => e && e.id).map((e) => ({ stand: arStr(e.stand), repair: arStr(e.text), status: arStr(sd.stands?.[e.stand]?.status || "ok"), added: arStr(e.at), addedBy: arStr(e.by), fixed: arStr(e.fixed?.at), fixedBy: arStr(e.fixed?.by) }));
   D.standLog = monthsIn.flatMap((m) => Object.values(readDoc(db2, "config", `standlog-${m}`)?.entries ?? {})).filter((e) => e && e.id).map((e) => ({ date: arStr(e.date), at: arStr(e.at), stand: arStr(e.unit), change: arStr(e.text), by: arStr(e.by) })).filter((r) => inR(r.date)).sort((a, b) => a.at.localeCompare(b.at));
   D.fleetAssets = (Array.isArray(fc?.assets) ? fc.assets : []).map((a) => ({ ...a }));
-  D.fleetLog = monthsIn.flatMap((m) => Object.values(readDoc(db2, "config", `fleetlog-${m}`)?.entries ?? {})).filter((e) => e && e.id).map((e) => ({ date: arStr(e.date) || arLocal(e.at), at: arStr(e.at), unit: arStr(e.unit || e.assetId), action: arStr(e.action), changes: (Array.isArray(e.changes) ? e.changes : []).map((c) => `${c.f}: ${arStr(c.from)} -> ${arStr(c.to)}`).join("; "), note: arStr(e.note), by: arStr(e.by || e.byName) })).filter((r) => inR(r.date)).sort((a, b) => a.at.localeCompare(b.at));
+  D.fleetLog = monthsIn.flatMap((m) => Object.values(readDoc(db2, "config", `fleetlog-${m}`)?.entries ?? {})).filter((e) => e && e.id).map((e) => ({ date: arStr(e.date) || arLocal(e.at), at: arStr(e.at), unit: arStr(e.unit || e.assetId), action: arStr(e.action), changes: (Array.isArray(e.changes) ? e.changes : []).map((c) => `${c.f}: ${arStr(c.from)} -> ${arStr(c.to)}`).join("; "), note: arStr(e.note), by: arStr(e.by) })).filter((r) => inR(r.date)).sort((a, b) => a.at.localeCompare(b.at));
   D.fleetNotes = notes("fleetnotes-");
   // Watchtower
-  D.wtSends = arTry(() => all(db2, "SELECT at, form_name, sent_by, status, response_id, error, summary FROM watchtower_sends WHERE at >= datetime(?, '-1 day') AND at <= datetime(?, '+2 day') ORDER BY at", from, to), []).map((r) => ({ date: arLocal(r.at), at: arStr(r.at), form: arStr(r.form_name), guard: arStr(r.sent_by), name: lgName(r.sent_by), status: arStr(r.status), watchtowerId: arStr(r.response_id), summary: arStr(r.summary), error: arStr(r.error), via: "Hub" })).filter((r) => inR(r.date));
+  D.wtSends = arTry(() => all(db2, "SELECT at, form_name, sent_by, status, response_id, error, summary FROM watchtower_sends WHERE at >= datetime(?, '-1 day') AND at <= datetime(?, '+2 day') ORDER BY at", from, to), []).map((r) => ({ date: arLocal(r.at), at: arStr(r.at), form: arStr(r.form_name), guard: arStr(r.sent_by), status: arStr(r.status), watchtowerId: arStr(r.response_id), summary: arStr(r.summary), error: arStr(r.error), via: "Hub" })).filter((r) => inR(r.date));
   const seenIds = new Set(D.wtSends.map((r) => r.watchtowerId).filter(Boolean));
-  arTry(() => all(db2, "SELECT id, form_name, day, at, lg, wt_name FROM watchtower_responses WHERE day >= ? AND day <= ? ORDER BY at", from, to), []).forEach((r) => { if (!seenIds.has(String(r.id))) D.wtSends.push({ date: r.day, at: arStr(r.at), form: arStr(r.form_name), guard: arStr(r.lg), name: arStr(r.wt_name) || lgName(r.lg), status: "sent", watchtowerId: arStr(r.id), summary: "", error: "", via: "Watchtower" }); });
+  arTry(() => all(db2, "SELECT id, form_name, day, at, lg FROM watchtower_responses WHERE day >= ? AND day <= ? ORDER BY at", from, to), []).forEach((r) => { if (!seenIds.has(String(r.id))) D.wtSends.push({ date: r.day, at: arStr(r.at), form: arStr(r.form_name), guard: arStr(r.lg), status: "sent", watchtowerId: arStr(r.id), summary: "", error: "", via: "Watchtower" }); });
   D.wtSends.sort((a, b) => a.at.localeCompare(b.at));
-  D.logStreaks = arTry(() => { skTable(db2); return all(db2, "SELECT d.day, d.guard, d.status, d.due, d.sent, d.streak, (SELECT group_concat(s.kind || ' (' || s.by || ')', ', ') FROM log_streak_skips s WHERE s.person = d.person AND s.day = d.day) AS skipped FROM log_streak_days d WHERE d.day >= ? AND d.day <= ? ORDER BY d.day, d.guard", from, to); }, []).map((r) => ({ date: r.day, guard: arStr(r.guard), name: lgName(r.guard), status: r.status, due: JSON.parse(r.due).join(", "), sent: JSON.parse(r.sent).join(", "), skipped: arStr(r.skipped), streak: r.streak }));
+  D.logStreaks = arTry(() => { skTable(db2); return all(db2, "SELECT d.day, d.guard, d.status, d.due, d.sent, d.streak, (SELECT group_concat(s.kind || ' (' || s.by || ')', ', ') FROM log_streak_skips s WHERE s.person = d.person AND s.day = d.day) AS skipped FROM log_streak_days d WHERE d.day >= ? AND d.day <= ? ORDER BY d.day, d.guard", from, to); }, []).map((r) => ({ date: r.day, guard: arStr(r.guard), status: r.status, due: JSON.parse(r.due).join(", "), sent: JSON.parse(r.sent).join(", "), skipped: arStr(r.skipped), streak: r.streak }));
   // Cleaning
   const cr = arTry(() => wtCleanRange(db2, from, to), null);
   D.cleaning = (cr?.days ?? []).map((d) => ({ date: d.date, published: d.published ? "yes" : "no", guardsWorking: d.working, sent: d.logs.length ? "yes" : "no", sentBy: d.logs.map((l) => `${l.by} ${l.name}`.trim()).join(", "), at: d.logs.map((l) => l.at).join(", ") }));
@@ -32797,11 +32827,11 @@ function arCollect(db2, from, to) {
   const tcfg = readDoc(db2, "config", "training");
   const wName = new Map((Array.isArray(tcfg?.types) ? tcfg.types : []).map((t) => [String(t.id), t]));
   const lo = addDays(from, -7);
-  D.trainingPhysical = arTry(() => tlCols(db2) ?? all(db2, "SELECT guard, week, workout, points, cat, name, created_at FROM training_logs WHERE week >= ? AND week <= ? ORDER BY created_at", lo, to), []).map((r) => ({ date: arLocal(r.created_at), at: arStr(r.created_at), week: r.week, guard: arStr(r.guard), name: lgName(r.guard), category: arStr(wName.get(String(r.workout))?.cat || r.cat), workout: arStr(wName.get(String(r.workout))?.name || r.name || r.workout), points: r.points, via: "Hub" })).filter((r) => inR(r.date));
-  D.trainingSkills = arTry(() => { tsCols(db2); return all(db2, "SELECT guard, week, kind, options, note, instructor, start_min, end_min, created_at FROM training_skill_logs WHERE week >= ? AND week <= ? ORDER BY created_at", lo, to); }, []).map((r) => ({ date: arLocal(r.created_at), at: arStr(r.created_at), week: r.week, guard: arStr(r.guard), name: lgName(r.guard), skill: arStr(r.kind), options: arTry(() => JSON.parse(r.options || "[]").join(", "), ""), note: arStr(r.note), instructor: arStr(r.instructor), start: tsHm(r.start_min), end: tsHm(r.end_min), minutes: r.start_min != null && r.end_min != null ? r.end_min - r.start_min : "", via: "Hub" })).filter((r) => inR(r.date));
+  D.trainingPhysical = arTry(() => tlCols(db2) ?? all(db2, "SELECT guard, week, workout, points, cat, name, created_at FROM training_logs WHERE week >= ? AND week <= ? ORDER BY created_at", lo, to), []).map((r) => ({ date: arLocal(r.created_at), at: arStr(r.created_at), week: r.week, guard: arStr(r.guard), category: arStr(wName.get(String(r.workout))?.cat || r.cat), workout: arStr(wName.get(String(r.workout))?.name || r.name || r.workout), points: r.points, via: "Hub" })).filter((r) => inR(r.date));
+  D.trainingSkills = arTry(() => { tsCols(db2); return all(db2, "SELECT guard, week, kind, options, note, instructor, start_min, end_min, created_at FROM training_skill_logs WHERE week >= ? AND week <= ? ORDER BY created_at", lo, to); }, []).map((r) => ({ date: arLocal(r.created_at), at: arStr(r.created_at), week: r.week, guard: arStr(r.guard), skill: arStr(r.kind), options: arTry(() => JSON.parse(r.options || "[]").join(", "), ""), note: arStr(r.note), instructor: insNo(r.instructor), start: tsHm(r.start_min), end: tsHm(r.end_min), minutes: r.start_min != null && r.end_min != null ? r.end_min - r.start_min : "", via: "Hub" })).filter((r) => inR(r.date));
   const wtT = arTry(() => wttRows(db2, from, to), { physical: [], skills: [] });
-  D.trainingPhysical.push(...wtT.physical.map((r) => ({ date: r.date, at: arStr(r.at), week: r.week, guard: r.guard, name: lgName(r.guard), category: r.cat, workout: r.title, points: 0, via: "Watchtower" })));
-  D.trainingSkills.push(...wtT.skills.map((r) => ({ date: r.date, at: arStr(r.at), week: r.week, guard: r.guard, name: lgName(r.guard), skill: r.kind, options: r.options.join(", "), note: arStr(r.note), instructor: arStr(r.instructor), start: tsHm(r.start_min), end: tsHm(r.end_min), minutes: r.start_min != null ? r.end_min - r.start_min : r.mins ?? "", via: "Watchtower" })));
+  D.trainingPhysical.push(...wtT.physical.map((r) => ({ date: r.date, at: arStr(r.at), week: r.week, guard: r.guard, category: r.cat, workout: r.title, points: 0, via: "Watchtower" })));
+  D.trainingSkills.push(...wtT.skills.map((r) => ({ date: r.date, at: arStr(r.at), week: r.week, guard: r.guard, skill: r.kind, options: r.options.join(", "), note: arStr(r.note), instructor: insNo(r.instructor), start: tsHm(r.start_min), end: tsHm(r.end_min), minutes: r.start_min != null ? r.end_min - r.start_min : r.mins ?? "", via: "Watchtower" })));
   const byDay = (a, b) => a.date.localeCompare(b.date) || a.at.replace(" ", "T").localeCompare(b.at.replace(" ", "T"));
   D.trainingPhysical.sort(byDay); D.trainingSkills.sort(byDay);
   D.trainingNotes = notes("trainingnotes-");
@@ -32810,7 +32840,7 @@ function arCollect(db2, from, to) {
   const mtSub = new Map(arTry(() => all(db2, "SELECT id, name FROM medtrain_subs"), []).map((r) => [r.id, r.name]));
   const mtItems = arTry(() => all(db2, "SELECT * FROM medtrain_items ORDER BY kind, id").map(mtrRow), []), mtBy = new Map(mtItems.map((x) => [x.id, x]));
   const mtWho = new Map(people.map((p) => [gpKey(p), p]));
-  D.medicalResults = arTry(() => all(db2, "SELECT * FROM medtrain_tries WHERE day >= ? AND day <= ? ORDER BY id", from, to), []).map((r) => { const it = mtBy.get(r.item), p = mtWho.get(r.pid); return { date: r.day, at: arStr(r.at), guard: arStr(p?.lgNumber), name: arStr(p?.name), type: arStr(it?.kind), subcategory: arStr(mtSub.get(it?.sub)), title: arStr(it?.name) + (r.level ? " (ALS)" : "") + (r.sev ? ` (${r.sev})` : ""), result: r.passed ? "Passed" : "Redo", score: r.score ?? "", instructor: arStr(r.instructor), note: arStr(/^run /.test(r.note ?? "") ? "" : r.note), missed: JSON.parse(r.detail).filter((x) => !x.ok).map((x) => x.q ?? x.s).join("; ") }; });
+  D.medicalResults = arTry(() => all(db2, "SELECT * FROM medtrain_tries WHERE day >= ? AND day <= ? ORDER BY id", from, to), []).map((r) => { const it = mtBy.get(r.item), p = mtWho.get(r.pid); return { date: r.day, at: arStr(r.at), guard: arStr(p?.lgNumber), type: arStr(it?.kind), subcategory: arStr(mtSub.get(it?.sub)), title: arStr(it?.name) + (r.level ? " (ALS)" : "") + (r.sev ? ` (${r.sev})` : ""), result: r.passed ? "Passed" : "Redo", score: r.score ?? "", instructor: insNo(r.instructor), note: arStr(/^run /.test(r.note ?? "") ? "" : r.note), missed: JSON.parse(r.detail).filter((x) => !x.ok).map((x) => x.q ?? x.s).join("; ") }; });
   D.medicalLibrary = mtItems.map((x) => ({ type: x.kind, subcategory: arStr(mtSub.get(x.sub)), title: x.name, inLibrary: x.off ? "no" : "yes", passMark: x.pass ?? "", scene: arStr(x.scene), content: x.kind === "quiz" ? x.questions.map((q, i) => `${i + 1}. ${q.q} [${q.answers.map((a, k) => k === q.right ? `*${a}` : a).join(" | ")}]`).join("\n") : x.steps.map((t, i) => `${i + 1}. ${t}`).join("\n") + (x.call ? `\nCall: ${JSON.stringify(x.call)}` : "") }));
   // Push alerts
   const plog = arTry(() => all(db2, "SELECT id, at, day, type, title, body, url, by FROM push_log WHERE day >= ? AND day <= ? ORDER BY id", from, to), []);
@@ -32818,17 +32848,17 @@ function arCollect(db2, from, to) {
   const dBy = new Map();
   for (const d of deliv) { if (!dBy.has(d.log_id)) dBy.set(d.log_id, []); dBy.get(d.log_id).push(d); }
   D.pushAlerts = plog.map((r) => { const ds = dBy.get(r.id) ?? []; return { date: r.day, at: arStr(r.at), type: arStr(r.type), title: arStr(r.title), message: arStr(r.body), by: arStr(r.by), guards: new Set(ds.map((x) => x.guard)).size, delivered: ds.filter((x) => x.status === "sent").length, opened: ds.filter((x) => x.opened_at).length }; });
-  D.pushDeliveries = plog.flatMap((r) => (dBy.get(r.id) ?? []).map((x) => ({ date: r.day, alertAt: arStr(r.at), title: arStr(r.title), guard: arStr(x.guard), name: lgName(x.guard), status: arStr(x.status), opened: arStr(x.opened_at) })));
+  D.pushDeliveries = plog.flatMap((r) => (dBy.get(r.id) ?? []).map((x) => ({ date: r.day, alertAt: arStr(r.at), title: arStr(r.title), guard: arStr(x.guard), status: arStr(x.status), opened: arStr(x.opened_at) })));
   // Timecard audit (same rules as the Personnel profile Timecard card)
   D.timecardWeeks = walk.timecardWeeks;
   D.timecardDays = walk.timecardDays;
   // Personnel (state when saved)
-  D.personnel = people.slice().sort((a, b) => arStr(a.lgNumber).localeCompare(arStr(b.lgNumber), void 0, { numeric: true })).map((p) => ({ id: arStr(p.lgNumber), name: arStr(p.name), active: p.active === false ? "no" : "yes", certs: (p.certs || []).join(" "), daysOff: [...arDaysOff(p, to)].sort().map((i) => AR_DOW[i]).join(" "), shiftsPerWeek: p.shiftsPerWeek ?? "", shiftHours: ((t) => `${t.start}-${t.end}`)(shiftOn(p, to)), partTime: p.partTime ? "yes" : "", newHire: p.newHire ? "yes" : "", captain: p.captain ? "yes" : "", watchtowerId: arStr(p.wtId) }));
+  D.personnel = people.slice().sort((a, b) => arStr(a.lgNumber).localeCompare(arStr(b.lgNumber), void 0, { numeric: true })).map((p) => ({ id: arStr(p.lgNumber), active: p.active === false ? "no" : "yes", certs: (p.certs || []).join(" "), daysOff: [...arDaysOff(p, to)].sort().map((i) => AR_DOW[i]).join(" "), shiftsPerWeek: p.shiftsPerWeek ?? "", shiftHours: ((t) => `${t.start}-${t.end}`)(shiftOn(p, to)), partTime: p.partTime ? "yes" : "", newHire: p.newHire ? "yes" : "", captain: p.captain ? "yes" : "", watchtowerId: arStr(p.wtId) }));
   // Certification records from Personnel > Certifications (hand-entered, separate from the schedule certs)
   const crDoc = readDoc(db2, "config", "certrec");
   D.certRecords = D.personnel.flatMap((r) => {
     const p = people.find((x) => arStr(x.lgNumber) === r.id), mine = crDoc?.rec?.[p?.id] ?? {};
-    return (crDoc?.cats ?? []).flatMap((c) => c.items.filter((i) => mine[i.id]?.v).map((i) => ({ id: r.id, name: r.name, category: arStr(c.name), certification: arStr(i.name), validThrough: mine[i.id].v === "none" ? "No expiry" : arStr(mine[i.id].v), onCurrentList: c.off || i.off ? "no" : "yes", by: arStr(mine[i.id].by), changed: arStr(mine[i.id].at) })));
+    return (crDoc?.cats ?? []).flatMap((c) => c.items.filter((i) => mine[i.id]?.v).map((i) => ({ id: r.id, category: arStr(c.name), certification: arStr(i.name), validThrough: mine[i.id].v === "none" ? "No expiry" : arStr(mine[i.id].v), onCurrentList: c.off || i.off ? "no" : "yes", by: arStr(mine[i.id].by), changed: arStr(mine[i.id].at) })));
   });
   // Raw docs for restoring (pay fields are stripped on download)
   const raw = {
@@ -32871,15 +32901,19 @@ function arCsv(rows) {
   const head = cols.map(cell).join(",");
   return "\uFEFF" + [head, ...rows.map((r) => cols.map((c) => cell(r[c])).join(","))].join("\r\n") + "\r\n";
 }
+// Months saved before 2027 still have names in them: they are left out of every download (Joey 2026-12-31).
+var AR_NAMED = /* @__PURE__ */ new Set(["schedule", "scheduleNotes", "daily", "timeOff", "requests", "overtime", "fleetNotes", "wtSends", "logStreaks", "trainingPhysical", "trainingSkills", "trainingNotes", "medicalResults", "pushDeliveries", "personnel", "certRecords", "timecardWeeks", "timecardDays"]);
 function arStripPay(raw) {
-  const clean = (p) => { const { hourlyRate: _a, rateHistory: _b, ...rest } = p; return rest; };
-  return { ...raw, personnel: (raw.personnel ?? []).map(clean) };
+  const clean = (p) => { const { hourlyRate: _a, rateHistory: _b, name: _n, ...rest } = p; return rest; };
+  return { ...noByName(raw), personnel: (raw.personnel ?? []).map(clean) };
 }
 // Cut a snapshot down to from..to (dated rows) and to the chosen data sets.
 function arSlice(snap, from, to, sets) {
   const D = {};
   const keep = (r) => r.from != null && r.to != null && !r.date ? r.from <= to && r.to >= from : !r.date || (r.date >= from && r.date <= to);
   for (const [set, key] of AR_FILES) if (sets.has(set)) D[key] = AR_STATE.has(key) ? snap.data[key] ?? [] : (snap.data[key] ?? []).filter(keep);
+  for (const k of Object.keys(D)) if (AR_NAMED.has(k)) D[k] = D[k].map(({ name: _, ...r }) => r);
+  if (D.adminChanges) D.adminChanges = D.adminChanges.map(auNoName);
   return D;
 }
 function arReadme(title, from, to, sets, parts, capt) {
@@ -33315,7 +33349,7 @@ function fbDrop(p) {
   fbState.busy = false;
 }
 async function fbRoute(req, res, url, db2, me, method, dbPath) {
-  const who = arStr(me.identifier || me.displayName || "admin");
+  const who = arStr(me.identifier || "admin");
   if (method === "POST") {
     if (fbState.busy) throw new HttpErr(409, "A backup is already being made. Wait a few minutes, then try again.");
     if (dbPath === ":memory:") throw new HttpErr(400, "This hub keeps nothing on disk, so there is nothing to back up.");
@@ -33450,11 +33484,11 @@ var RO_ROUTES = {
     const lists = (o) => Object.fromEntries(Object.entries(o ?? {}).filter(([, v]) => Array.isArray(v)).map(([k, v]) => [k, roList(v).map((x) => roPick(x, ["id", "name", "qty", "sizes", "desc"]))]));
     return { medical: lists(med?.cats), uniform: lists(uni?.lists) };
   }],
-  "/ro/personnel": ["Roster: number, name, certs, days off, shift hours (no pay or contact details)", (db2) => {
+  "/ro/personnel": ["Roster: number, certs, days off, shift hours (no pay or contact details)", (db2) => {
     const today = beachToday();
     return { people: roPeople(db2).list.map((p) => {
       const t = shiftOn(p, today);
-      return { lg: arStr(p.lgNumber), name: arStr(p.name), active: p.active !== false, certs: Array.isArray(p.certs) ? p.certs.map(String) : [], daysOff: [...arDaysOff(p, today)].sort().map((i) => AR_DOW[i]), shift: `${t.start}-${t.end}`, shiftsPerWeek: p.shiftsPerWeek ?? null, partTime: !!p.partTime, newHire: !!p.newHire, captain: p.captain === true };
+      return { lg: arStr(p.lgNumber), active: p.active !== false, certs: Array.isArray(p.certs) ? p.certs.map(String) : [], daysOff: [...arDaysOff(p, today)].sort().map((i) => AR_DOW[i]), shift: `${t.start}-${t.end}`, shiftsPerWeek: p.shiftsPerWeek ?? null, partTime: !!p.partTime, newHire: !!p.newHire, captain: p.captain === true };
     }).sort(roByLg) };
   }],
   "/ro/weeks": ["Every week with its status", (db2) => ({ weeks: arDocs(db2, "weeks").map((w) => ({ week: w._doc, status: arStr(w.status || "draft"), version: w.version ?? null, publishedBy: arStr(w.publishedBy), publishedAt: arStr(w.publishedAt), entries: roVals(w.entries).length, editing: !!w.edit })).sort((a, b) => a.week.localeCompare(b.week)) })],
@@ -33608,18 +33642,15 @@ function tvTrainings(note, items) {
   return [cut > 0 ? { title: n.slice(0, cut), time: "", where: pushClip(n.slice(cut + 1), items.length ? 38 : 72), lead: "" } : { title: n, time: "", where: "", lead: "" }, ...items];
 }
 function tvDay(db2) {
-  const co = callOn(db2), date = co.date, who = /* @__PURE__ */ new Map(), byId = /* @__PURE__ */ new Map(), tint = /* @__PURE__ */ new Map();
+  const co = callOn(db2), date = co.date, byId = /* @__PURE__ */ new Map(), tint = /* @__PURE__ */ new Map();
   const docs = (c) => all(db2, "SELECT data FROM app_docs WHERE collection = ? AND data IS NOT NULL", c).map((r) => JSON.parse(r.data));
   for (const p of docs("personnel")) {
     const lg = String(p.lgNumber ?? "").toUpperCase();
     if (!lg) continue;
     byId.set(String(p.id), lg);
-    if (p.active !== false || !who.has(lg)) {
-      who.set(lg, wtStr(p.name ?? "", 40));
-      tint.set(lg, LABEL_COLORS.includes(p.labelColor) ? p.labelColor : "white");
-    }
+    if (p.active !== false || !tint.has(lg)) tint.set(lg, LABEL_COLORS.includes(p.labelColor) ? p.labelColor : "white");
   }
-  const g = (lg) => ({ id: lg, name: who.get(lg) ?? "", color: tint.get(lg) ?? "white" });
+  const g = (lg) => ({ id: lg, color: tint.get(lg) ?? "white" });
   const out = {
     date, published: co.published, v: tvPage()?.v ?? "", theme: tvPicked(db2) || tvAuto(),
     training: tvTraining(db2).filter((t) => t.date === date).sort(tvByTime).map((t) => roPick(t, ["title", "time", "where", "lead"])),
@@ -33804,7 +33835,7 @@ function createHostedServer(db2, opts) {
   const pinMarks = (req) => (/(?:^|;\s*)bps_known=([\w.-]{1,400})/.exec(String(req.headers.cookie ?? ""))?.[1] ?? "").split(".").filter((x) => x.length === 22).slice(0, 8);
   const pinKnown = (req, r) => pinMarks(req).includes(pinMark(r));
   const pinKnownCookie = (req, r) => `${KNOWN_COOKIE}=${[pinMark(r), ...pinMarks(req)].slice(0, 8).join(".")}; Path=/; HttpOnly; SameSite=Strict; Max-Age=34560000${opts.secureCookies ? "; Secure" : ""}`;
-  const adminInfo = (a) => ({ id: a.id, identifier: a.identifier, displayName: a.displayName, canOverride: !!a.canOverride });
+  const adminInfo = (a) => ({ id: a.id, identifier: a.identifier, displayName: a.identifier, canOverride: !!a.canOverride });
   const setupNeeded = () => liveAdmins(db2).length === 0;
   const startSession = (adminId) => sessionCookie(signToken({ sub: Number(adminId), pw: pwMark(readDoc(db2, "admins", String(adminId))), id: randomBytes3(12).toString("base64url") }, opts.authSecret, opts.tokenTtlHours), Math.round(opts.tokenTtlHours * 3600));
   async function handle(req, res) {
@@ -34025,13 +34056,13 @@ function createHostedServer(db2, opts) {
           const wk = /^\d{4}-\d{2}-\d{2}$/.test(wq) ? weekStartOf(wq) : week;
           const grq = tr.guardRequired && typeof tr.guardRequired === "object" ? tr.guardRequired : {};
           const rq = (v) => { const n = Math.round(Number(v)); return n >= 1 && n <= 1e3 ? n : null; };
-          const units = all(db2, "SELECT data FROM app_docs WHERE collection = 'personnel' AND data IS NOT NULL").map((r) => JSON.parse(r.data)).filter((p) => p.active && /^B\d/i.test(String(p.lgNumber ?? ""))).map((p) => { const id = String(p.lgNumber).toUpperCase(); return { id, name: String(p.name ?? ""), required: rq(grq[id]) ?? rq(tr.required) ?? 40 }; }).sort((a, b) => a.id.localeCompare(b.id, void 0, { numeric: true }));
+          const units = all(db2, "SELECT data FROM app_docs WHERE collection = 'personnel' AND data IS NOT NULL").map((r) => JSON.parse(r.data)).filter((p) => p.active && /^B\d/i.test(String(p.lgNumber ?? ""))).map((p) => { const id = String(p.lgNumber).toUpperCase(); return { id, required: rq(grq[id]) ?? rq(tr.required) ?? 40 }; }).sort((a, b) => a.id.localeCompare(b.id, void 0, { numeric: true }));
           const ids = new Set(units.map((u) => u.id));
           const local = (t) => beachToday(new Date(String(t).replace(" ", "T") + "Z"));
           tlCols(db2);
           const physical = all(db2, "SELECT guard, workout, points, cat, name, created_at FROM training_logs WHERE week = ? ORDER BY created_at", wk).filter((r) => ids.has(String(r.guard).toUpperCase())).map((r) => ({ guard: String(r.guard).toUpperCase(), workout: r.workout, points: r.points, cat: r.cat, name: r.name, date: local(r.created_at) }));
           let skills = [];
-          try { tsCols(db2); skills = all(db2, "SELECT guard, kind, options, note, instructor, day, start_min, end_min, created_at FROM training_skill_logs WHERE week = ? ORDER BY created_at", wk).filter((r) => ids.has(String(r.guard).toUpperCase())).map((r) => ({ guard: String(r.guard).toUpperCase(), kind: r.kind, options: (() => { try { return JSON.parse(r.options || "[]"); } catch { return []; } })(), note: r.note, instructor: r.instructor, start_min: r.start_min, end_min: r.end_min, date: r.day || local(r.created_at) })); } catch {}
+          try { tsCols(db2); skills = all(db2, "SELECT guard, kind, options, note, instructor, day, start_min, end_min, created_at FROM training_skill_logs WHERE week = ? ORDER BY created_at", wk).filter((r) => ids.has(String(r.guard).toUpperCase())).map((r) => ({ guard: String(r.guard).toUpperCase(), kind: r.kind, options: (() => { try { return JSON.parse(r.options || "[]"); } catch { return []; } })(), note: r.note, instructor: insNo(r.instructor), start_min: r.start_min, end_min: r.end_min, date: r.day || local(r.created_at) })); } catch {}
           await Promise.race([wtPullKick(db2, 6e4), new Promise((r) => setTimeout(r, 5e3))]);
           const wtC = wttRows(db2, wk, addDays(wk, 6));
           physical.push(...wtC.physical.filter((r) => ids.has(r.guard)));
@@ -34086,7 +34117,7 @@ function createHostedServer(db2, opts) {
           const opts = Array.isArray(b2.options) ? [...new Set(b2.options.map((o) => String(o)))].filter((o) => SK[kind]?.includes(o)) : [];
           if (SK[kind] && !opts.length) throw new HttpErr(400, "Pick at least one.");
           const note = String(b2.note ?? "").trim().slice(0, 1e3);
-          const instructor = String(b2.instructor ?? "").trim().slice(0, 80);
+          const instructor = insNo(b2.instructor);
           if (kind === "medical" && !note) throw new HttpErr(400, "Describe the medical training.");
           if (kind === "other" && !note) throw new HttpErr(400, "Describe what you did.");
           if (kind === "medical" && !instructor) throw new HttpErr(400, "Select the instructor.");
@@ -34123,7 +34154,7 @@ function createHostedServer(db2, opts) {
         const gr = tr.guardRequired && typeof tr.guardRequired === "object" ? tr.guardRequired : {};
         const required = (gid && reqOf(gr[gid])) ?? reqOf(tr.required) ?? 40;
         const minOf = (v, d) => { const n = Math.round(Number(v)); return v !== "" && v != null && Number.isFinite(n) && n >= 0 && n <= 1e3 ? n : d; };
-        const instructors = all(db2, "SELECT data FROM app_docs WHERE collection = 'personnel' AND data IS NOT NULL").map((r) => JSON.parse(r.data)).filter((p) => p.active && /^B\d/i.test(String(p.lgNumber ?? ""))).map((p) => ({ id: String(p.lgNumber).toUpperCase(), name: String(p.name ?? "") })).sort((a, b) => a.id.localeCompare(b.id, void 0, { numeric: true }));
+        const instructors = all(db2, "SELECT data FROM app_docs WHERE collection = 'personnel' AND data IS NOT NULL").map((r) => JSON.parse(r.data)).filter((p) => p.active && /^B\d/i.test(String(p.lgNumber ?? ""))).map((p) => ({ id: String(p.lgNumber).toUpperCase() })).sort((a, b) => a.id.localeCompare(b.id, void 0, { numeric: true }));
         return json(res, 200, { types, required, landMin: minOf(tr.landMin, 12), aquaMin: minOf(tr.aquaMin, 18), week, earned: earned(), gone: gone(), skills: skills(), skTime: skTime(), instructors, captain }, { "cache-control": "no-store" });
       }
       const week = url.searchParams.get("week");
@@ -34364,7 +34395,7 @@ function createHostedServer(db2, opts) {
     }
     // Personnel asks before it gives somebody a number: who had it, and what becomes of their records.
     if (path === "/store/number" && method === "GET") {
-      const { who, free, ...t } = numAsk(db2, String(url.searchParams.get("id") ?? ""), normaliseId(String(url.searchParams.get("lg") ?? "").slice(0, 12)), String(url.searchParams.get("name") ?? "").slice(0, 120));
+      const { who, free, ...t } = numAsk(db2, String(url.searchParams.get("id") ?? ""), normaliseId(String(url.searchParams.get("lg") ?? "").slice(0, 12)));
       return json(res, 200, t, { "cache-control": "no-store" });
     }
     const pm = path.match(/^\/store\/pdf\/([A-Za-z0-9_.-]{1,80})$/);
@@ -34377,7 +34408,7 @@ function createHostedServer(db2, opts) {
     }
     const m = path.match(/^\/store\/([a-z]+)\/([^/]+)$/);
     if (!m) throw new HttpErr(404, "Not found.");
-    if ((m[1] === "weeks" || m[1] === "timeoff") && method !== "GET") pushEditor = { name: String(me.displayName || me.identifier || "").slice(0, 80), at: Date.now() };
+    if ((m[1] === "weeks" || m[1] === "timeoff") && method !== "GET") pushEditor = { name: String(me.identifier || "").slice(0, 80), at: Date.now() };
     const col = m[1];
     const id = decodeURIComponent(m[2]);
     if (!COLLECTIONS.has(col) || !ID.test(id)) throw new HttpErr(400, "Unknown collection or invalid id.");
@@ -34525,6 +34556,12 @@ function sickToOut(db2) {
     writeDoc(db2, "config", "sickout", { at: (/* @__PURE__ */ new Date()).toISOString(), weeks: n });
     return n;
   });
+}
+try {
+  const n = namesOut(db);
+  if (n) console.log(`[names] taken out of ${n} records`);
+} catch (err) {
+  console.error("[names] could not take the names out:", err);
 }
 try {
   const n = sickToOut(db);

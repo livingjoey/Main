@@ -105,7 +105,7 @@ test("/ro/connection says what kind of addresses this one request carries, never
 // ---------- 3. Whose log is it: names from Watchtower ----------
 
 test("a Watchtower name goes to the person with exactly that name; a looser fit only counts when it fits one person", async () => {
-  const box = vm.createContext({});
+  const box = vm.createContext({ wtNm: (p) => p.name });
   vm.runInContext(["wtNmz", "wtPersonFor", "wttUserFor"].map(fnSrc).join("\n"), box);
   const people = [["LG20", "Mike Sample"], ["LG21", "Mike Sample Jr"], ["LG22", "Juan Carlos"], ["LG23", "Juan Rivera"], ["LG24", "Ana Maria Lopez"], ["LG25", "Tommy Sandbar"], ["LG26", "Chris Lee"], ["LG27", "Chris Martinez"], ["LG28", "Pat O'Neil", { wtId: "u-77" }], ["LG30", "Sam Hill", { active: false }], ["LG31", "Sam Hill"], ["LG32", "Kim Doe"], ["LG33", "Kim Doe"], ["LG34", "Rae Pine"], ["LG35", "Rae Pine", { active: false }], ["LG36", "Rae Pine Sr", { active: false }], ["LG37", "Lou A Dune"], ["LG38", "Lou Dune", { active: false }], ["LG39", "Max Reed", { active: false }]].map(([lgNumber, name, more]) => ({ lgNumber, name, active: true, ...more }));
   const who = (name, id = "x") => box.wtPersonFor(people, { id, name })?.lgNumber ?? null;
@@ -135,11 +135,11 @@ test("the page puts the guard's own name on a form, by the same rule", () => {
   const box = vm.createContext({});
   vm.runInContext(cut("var wtNorm=", "var wtSqNum=") + cut("var wtNk=", "async function wtPrefill("), box);
   const mine = (g, ...names) => box.wtUserOf(names.map((name, i) => ({ id: `w-${i}`, name })), g)?.name ?? null;
-  assert.equal(mine({ name: "Juan Rivera" }, "Juan Carlos Rivera", "Juan Rivera"), "Juan Rivera", "not the first name that fits a little");
-  assert.equal(mine({ name: "Juan Rivera" }, "Ann Lee", "Lt. Juan Rivera"), "Lt. Juan Rivera");
-  assert.equal(mine({ name: "Juan Rivera" }, "Juan Carlos Rivera", "Juan M Rivera"), null, "two fit: the guard picks his name himself");
-  assert.equal(mine({ name: "Juan Rivera", wt: "w-0" }, "J. R.", "Juan Rivera"), "J. R.", "the link in Personnel comes first");
-  assert.equal(mine({ name: "" }, "Juan Rivera"), null);
+  assert.equal(mine({ wt: "Juan Rivera" }, "Juan Carlos Rivera", "Juan Rivera"), "Juan Rivera", "not the first name that fits a little");
+  assert.equal(mine({ wt: "Juan Rivera" }, "Ann Lee", "Lt. Juan Rivera"), "Lt. Juan Rivera");
+  assert.equal(mine({ wt: "Juan Rivera" }, "Juan Carlos Rivera", "Juan M Rivera"), null, "two fit: the guard picks his name himself");
+  assert.equal(mine({ wt: "w-0" }, "J. R.", "Juan Rivera"), "J. R.", "the link in Personnel comes first");
+  assert.equal(mine({ wt: "" }, "Juan Rivera"), null);
 });
 
 test("a log done in Watchtower counts for the right guard, and a name the hub cannot tie to one person is listed on the Overview", () => fresh(async (h, w) => {

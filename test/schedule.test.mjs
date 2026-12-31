@@ -612,7 +612,7 @@ async function adminPage(week, who) {
     Aa: { get seq() { return 0; }, apply: () => {} }, Tr: async () => { await page.look(); return { docs: [] }; }, bpeHad: new Map()
   });
   page.box.bpwNotice = (m) => { if (m) told.push(plain(m)); };        // instead of opening a window
-  page.box.P.admins = new Map([["1", { identifier: "BEACH1", displayName: "Lt. One" }], ["2", { identifier: "BEACH2", displayName: "Lt. Two" }]]);
+  page.box.P.admins = new Map([["1", { identifier: "BEACH1" }], ["2", { identifier: "BEACH2" }]]);
   await page.look();
   return page;
 }
@@ -670,20 +670,20 @@ test("another admin's Edit mode copy is never thrown away without asking", async
   assert.ok(Object.values(now.edit.data.entries).every((e) => e.locked === false) && Object.values(now.entries).every((e) => e.locked === true));
   const theirs = plain(now.edit);
   // The other admin's page has not heard of the copy. Unpublish and Edit mode both stop and name whose copy it is.
-  assert.match(await words(() => b.box.sg(week, "BEACH2", "0000", "rework it")), /^Lt\. One \(BEACH1\) started a working copy of this week \(.+\)\. Nothing was changed\. Tick the box above/);
-  assert.match(await words(() => b.box.bpeStart(week)), /^Lt\. One \(BEACH1\) started a working copy of this week \(.+\)\. Yours was not started\./);
+  assert.match(await words(() => b.box.sg(week, "BEACH2", "0000", "rework it")), /^BEACH1 started a working copy of this week \(.+\)\. Nothing was changed\. Tick the box above/);
+  assert.match(await words(() => b.box.bpeStart(week)), /^BEACH1 started a working copy of this week \(.+\)\. Yours was not started\./);
   // Now the page knows about it, and the box in the window is not ticked.
   assert.equal(await words(() => b.box.sg(week, "BEACH2", "0000", "rework it")), "Tick the box about the working copy first.");
   // Agreeing to one copy does not cover another one that was started since.
   assert.match(await words(() => b.box.bpeStart(week, { by: "BEACH1", startedAt: "2031-01-01T00:00:00.000Z" })), /Yours was not started/);
   // Nobody can discard a copy that is not theirs.
-  assert.match(await words(() => b.box.bpeDiscard(week)), /^Your working copy is gone\. Lt\. One \(BEACH1\) started their own copy/);
+  assert.match(await words(() => b.box.bpeDiscard(week)), /^Your working copy is gone\. BEACH1 started their own copy/);
   assert.deepEqual(plain((await stored(week)).edit), theirs, "after all of that the copy is untouched");
   // Asked and agreed: the other admin's copy takes its place, and the first admin can no longer discard it by mistake.
   await b.box.bpeStart(week, theirs);
   now = await stored(week);
   assert.equal(now.edit.by, "BEACH2");
-  assert.match(await words(() => a.box.bpeDiscard(week)), /^Your working copy is gone\. Lt\. Two \(BEACH2\)/);
+  assert.match(await words(() => a.box.bpeDiscard(week)), /^Your working copy is gone\. BEACH2 started/);
   assert.equal((await stored(week)).edit.by, "BEACH2");
   // Unpublish with the box ticked for that very copy.
   await a.look();

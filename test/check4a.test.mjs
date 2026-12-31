@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { inflateRawSync } from "node:zlib";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
-import { createServer } from "node:http";
+import { createServer, request } from "node:http";
 import { createECDH, randomBytes } from "node:crypto";
 import { startHub, addDays, PIN } from "./helpers.mjs";
 
@@ -110,11 +110,14 @@ test("a restart loses no alert: one on its way is finished, one that waits for i
     for (const lg of Object.keys(tries)) ok(await h.guard("/public/push/subscribe", lg, PIN, { method: "POST", body: { sub: { endpoint: `http://127.0.0.1:${push.address().port}/push/${lg}`, keys: { p256dh: createECDH("prime256v1").generateKeys().toString("base64url"), auth: randomBytes(16).toString("base64url") } }, device: "Android", prefs: {} } }), lg);
     const week = structuredClone(h.docs.find((d) => d.collection === "weeks").data);
     ok(await h.admin(`/store/weeks/${h.week}`, "PUT", { data: { ...week, status: "draft" } }), "nobody is ruled out: everybody is alerted");
-    const sender = new AbortController();   // the admin's page waits for the push services; it is closed again before the restart
-    fetch(`${h.base}/store/push/message`, { method: "POST", headers: { cookie: h.cookie, "content-type": "application/json", "x-requested-with": "bps" }, body: JSON.stringify({ to: "all", text: "Red flags today" }), signal: sender.signal }).catch(() => {});
+    // The admin's page waits for the push services; it is closed again before the restart. A plain request on a connection of its
+    // own: fetch opens a new, silent one after an abort, and the hub gives such a connection 15 seconds.
+    const sender = request(`${h.base}/store/push/message`, { method: "POST", agent: false, headers: { cookie: h.cookie, "content-type": "application/json", "x-requested-with": "bps" } });
+    sender.on("error", () => {}), sender.end(JSON.stringify({ to: "all", text: "Red flags today" }));
     await wait(400);
     assert.deepEqual([tries, taken], [{ LG10: 1, LG20: 1, LG30: 1 }, { LG10: 0, LG20: 0, LG30: 0 }], "all on their way");
-    sender.abort();
+    sender.destroy();
+    await wait(100); // the hub sees that page go away before it is asked to stop
   } finally { await h.stop(); push.closeAllConnections(); push.close(); }
   assert.deepEqual([tries.LG10, taken.LG10], [1, 1], "the slow one was finished, and not sent twice");
   assert.deepEqual([tries.LG20, taken.LG20], [2, 1], "the second try went out before the hub stopped");

@@ -158,20 +158,3 @@ test("Archive: README.txt says in beach time when it was made and what the clock
   assert.ok(Math.abs(said - beach) < 2 * 6e4, `made ${made}`);
   assert.match(text, /beach days\. Clock times such as at, asked and answered are in UTC/);
 });
-
-test("week grid PDF: the names are a readable list, everybody once, on as many pages as it takes", () => {
-  const { bpNameList, bpNamePages } = part("bps-names", "bpNameList, bpNamePages", "let Ge = 30, V = {}, yr = (a, b) => a.localeCompare(b, void 0, { numeric: true });");
-  const people = new Map(Array.from({ length: 130 }, (_, i) => [i, { id: i, lgNumber: `LG${i + 1}`, name: i === 7 ? "" : `Guard Number ${i + 1}`, active: i !== 20 && i !== 21 }]));
-  const view = { days: [{ date: "2026-12-28", assignments: [{ slots: [{ entry: { personnelId: 20 } }, { entry: null }] }] }, { date: "2026-12-29", assignments: [{ slots: [{ entry: { personnelId: 21 } }] }] }] };
-  const list = bpNameList(view, { personnel: people }, ["2026-12-28"]);
-  assert.equal(list.length, 129); // LG21 has left but is on this day; LG22 has left and is only on a day that is not printed
-  assert.deepEqual(list.slice(0, 3).map((p) => p.lgNumber), ["LG1", "LG2", "LG3"]);
-  const out = [], g = { width: 792, height: 612, fonts: {}, pages: 0, newPage() { this.pages++; this.page = this.pages; this.y = 540; }, chipWidth: () => 30, chip(page, id, color, x, y) { out.push({ page, id, x, y }); }, fit: (t) => t, text(page, t, x, y, size) { if (t !== "Names") { assert.ok(size >= 9, "type to read on paper"); out.at(-1).name = t; assert.ok(y > 40 && x < 792 - 30); } } };
-  bpNamePages(g, list);
-  assert.deepEqual(out.map((o) => o.id), list.map((p) => p.lgNumber));
-  assert.equal(out[7].name, "\u2014");
-  assert.equal(new Set(out.map((o) => `${o.page}|${o.x}|${o.y}`)).size, 129, "no two on the same spot");
-  assert.equal(g.pages, 1);
-  g.pages = 0; g.width = 612; out.length = 0; bpNamePages(g, list);
-  assert.equal(g.pages, 2); assert.equal(out.length, 129);
-});

@@ -77,7 +77,7 @@ var WAVE='<svg class="sea" width="1920" height="80" viewBox="0 0 1920 80"><path 
 function tower(n,on){var w=on?'#ffffff':'#d9dfe4',r=on?'#e8402f':'#97a3ae',k=on?'#0b2346':'#5d6a76',b=on?'#b98a4c':'#a59a88';
 return '<svg width="150" height="196" viewBox="0 0 150 196"><g stroke="'+b+'" stroke-width="7" stroke-linecap="round"><path d="M36 124L24 190M114 124l12 66M30 160l88-24M120 160L32 136"/></g><path d="M10 48L75 8l65 40z" fill="'+r+'"/><rect x="24" y="48" width="102" height="66" fill="'+w+'"/><rect x="12" y="112" width="126" height="12" rx="3" fill="'+b+'"/><text x="75" y="101" text-anchor="middle" font-family="Montserrat,Arial" font-weight="700" font-size="58" letter-spacing="-2" fill="'+k+'">'+esc(n)+'</text></svg>'}
 function tint(g){return ' c-'+(/^[a-z_]+$/.test(g.color)?g.color:'white')}
-function crew(l){return l.map(function(g){return '<span class="g'+tint(g)+(l.length>1?' n':'')+'"><b>'+esc(g.id)+'</b>'+(l.length>1?'':esc(g.name))+'</span>'}).join('')}
+function crew(l){return l.map(function(g){return '<span class="g'+tint(g)+(l.length>1?' n':'')+'"><b>'+esc(g.id)+'</b></span>'}).join('')}
 /* Lists longer than 4 lines take turns, so nobody is left off. A big crew is split over several lines. */
 function lines(l){var o=[];l.forEach(function(u){var g=u.guards.slice(),first=true;do{o.push({label:first?(u.start?hm(u.start)+' ':'')+u.label:'',guards:g.splice(0,!first?5:(u.label.length+(u.start?10:0))>14?2:3),out:u.out&&first});first=false}while(g.length)});return o}
 function list(title,l,left,w){if(!l.length)return '';var a=lines(l),n=Math.ceil(a.length/4),p=S.pg%n;
@@ -101,7 +101,7 @@ if(!d.published)h+='<div class="msg">Today’s schedule isn’t published yet.</
 else{var n=d.stands.length||1,W=1800/n,run=[];
 var tag=function(id,s){return d.units.filter(function(u){return u.guards.some(function(g){return g.id===id})}).map(function(u){return short(u.label)}).join(', ')};
 d.stands.forEach(function(s,i){var on=s.guards.length>0&&!s.out,c=s.guards.length;
-h+='<div class="tw'+(c>6?' m9':c>4?' m6':c>3||c>2&&s.out?' m4':'')+'" style="left:'+(60+i*W)+'px;width:'+W+'px">'+(T?T.mark:tower)(s.n,on)+(s.out||!c?'<div class="none'+(s.out?' o':'')+'">'+(s.out?'Out of service':'Not in service')+'</div>':'')+s.guards.map(function(g){var t=tag(g.id);return '<div class="p'+tint(g)+'"><b>'+esc(g.id)+'</b> <span>'+esc(g.name)+'</span>'+(t?'<i>+ '+esc(t)+'</i>':'')+'</div>'}).join('')+'</div>';
+h+='<div class="tw'+(c>6?' m9':c>4?' m6':c>3||c>2&&s.out?' m4':'')+'" style="left:'+(60+i*W)+'px;width:'+W+'px">'+(T?T.mark:tower)(s.n,on)+(s.out||!c?'<div class="none'+(s.out?' o':'')+'">'+(s.out?'Out of service':'Not in service')+'</div>':'')+s.guards.map(function(g){var t=tag(g.id);return '<div class="p'+tint(g)+'"><b>'+esc(g.id)+'</b>'+(t?'<i>+ '+esc(t)+'</i>':'')+'</div>'}).join('')+'</div>';
 var r=run[run.length-1];if(r&&r.b===s.beach)r.n++;else run.push({b:s.beach,i:i,n:1})});
 run.forEach(function(r){h+='<div class="be" style="left:'+(60+r.i*W+8)+'px;width:'+(r.n*W-16)+'px">'+esc(r.n<2?r.b.replace(' Beach',''):r.b)+'</div>'})}
 var two=d.other.length>0;
