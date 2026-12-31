@@ -1,5 +1,5 @@
 // Loaded into the hub while it is under test (node --import): the hub may talk to this computer only.
-// Weather, Watchtower, push services and Claude are never contacted from a test run.
+// Weather, push services and Claude are never contacted from a test run.
 const real = globalThis.fetch;
 globalThis.fetch = (input, init) => {
   let host = "";

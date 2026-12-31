@@ -95,7 +95,7 @@ There are three kinds of copy. Only the first one can bring the whole hub back.
   have no full backup, and afterwards open **Shell** and run `node restore-check.mjs /var/data/beach-patrol.db`.
 - **The schedule records as a JSON file.** `https://<your-address>/store/backup` (signed in) downloads only the records the
   schedule pages share: admins (without passwords), people, stands, criteria, weeks, time off, layouts, settings and the admin
-  log. It does not hold guard PINs, training, Watchtower logs, saved PDFs, the archive or pictures, so it cannot bring the hub
+  log. It does not hold guard PINs, training, saved PDFs, the archive or pictures, so it cannot bring the hub
   back by itself.
 
 **Staffing layouts**
@@ -254,8 +254,8 @@ database (step 3), move the restored files away and move the files in that folde
 
 - Create the app as in Step 3 at the top of this guide, from the same GitHub repository. Skip Steps 4 and 5: do **not** set
   the new hub up. Then follow steps 1 to 6 above.
-- Type your own keys in again on the **Environment** page if you used them: `WATCHTOWER_CLIENT_ID`,
-  `WATCHTOWER_CLIENT_SECRET`, `ANTHROPIC_API_KEY`, `HUB_READ_KEY`. They are not in the backup. Render makes a new `AUTH_SECRET`
+- Type your own keys in again on the **Environment** page if you used them:
+  `ANTHROPIC_API_KEY`, `HUB_READ_KEY`. They are not in the backup. Render makes a new `AUTH_SECRET`
   and a new `SETUP_CODE` by itself. That is fine: it only means that every admin signs in again, with the usual password.
 - If the web address changed, give everyone the new one. Guards type their PIN once at the new address. *(not tried)* Each
   phone has to turn alerts on again and each TV has to be paired again, because both belong to the old address.
@@ -293,7 +293,7 @@ What uses it: Melvin (the admin assistant), and the protocol archive (Training �
 
 ## Read-only key (optional)
 
-`HUB_READ_KEY` lets Claude look at live hub data at `/ro/...`. It can't change anything: those addresses use a database connection that SQLite itself opens read-only, answer only GET, and never contact Watchtower or send alerts.
+`HUB_READ_KEY` lets Claude look at live hub data at `/ro/...`. It can't change anything: those addresses use a database connection that SQLite itself opens read-only, answer only GET, and never send alerts.
 
 1. Make a long random value (at least 32 characters; a password manager's generator works). Don't paste it into a chat or commit it.
 2. In Render, open **beach-patrol-scheduler** → **Environment** → **Add environment variable**: key `HUB_READ_KEY`, value the random text → **Save, rebuild, and deploy**.

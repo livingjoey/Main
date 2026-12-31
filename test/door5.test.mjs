@@ -12,7 +12,7 @@ import { DatabaseSync } from "node:sqlite";
 import vm from "node:vm";
 import net from "node:net";
 import { startHub, PIN, ADMIN } from "./helpers.mjs";
-import { startAgain } from "./watchtower-kit.mjs";
+import { startAgain } from "./again.mjs";
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (what, f, ms = 8e3) => { for (const end = Date.now() + ms; Date.now() < end; await wait(50)) { const x = await f(); if (x) return x; } assert.fail(`not in time: ${what}`); };
@@ -280,15 +280,9 @@ test("approving with another admin's PIN counts and waits the same way, and the 
   } finally { await h.stop(); }
 });
 
-test("a form signed as another number and an instructor's signature on a guard's phone count and wait too", async () => {
+test("an instructor's signature on a guard's phone counts and waits too", async () => {
   const h = await startHub(QUICK);
   try {
-    // The admin side: a form signed as LG20.
-    const sign = (pin) => timed(h.admin("/store/watchtower/forms/f1/responses", "POST", { key: "door5-form-1", attest: { agree: true, as: "LG20", pin } }));
-    for (let i = 0; i < 10; i++) { const r = await sign(String(1000 + i)); assert.equal(r.status, 422); assert.ok(r.ms < 450); }
-    assert.deepEqual((await pinsOf(h)).map((x) => x.lg), ["LG20"]);
-    const eleventh = await sign("1010");
-    assert.equal(eleventh.body.error, "That PIN is not right."); assert.ok(eleventh.ms >= 480, `waited ${eleventh.ms} ms`);
     // A guard's phone: the instructor B1 signs a scenario on it with B1's own PIN. LG10's phone is no known phone of B1.
     const made = await h.admin("/store/medtrain/item", "POST", { kind: "scenario", name: "Test scenario", story: "Somebody faints.", steps: ["Call for help"] });
     assert.equal(made.status, 200, JSON.stringify(made.body));
@@ -296,7 +290,7 @@ test("a form signed as another number and an instructor's signature on a guard's
     const phone = cookieOf(await h.guard(WEEK, "LG10", PIN)), rev = made.body.items.find((x) => x.id === made.body.saved).rev;
     const off = (pin) => timed(h.guard("/public/training/medical/signoff", "LG10", PIN, { method: "POST", headers: { cookie: phone }, body: { id: "LG10", item: made.body.saved, instructor: "B1", pin, rev, done: [0] } }));
     for (let i = 0; i < 10; i++) { const r = await off(String(1000 + i)); assert.equal(r.status, 422, JSON.stringify(r.body)); assert.ok(r.ms < 450); }
-    assert.deepEqual((await pinsOf(h)).map((x) => x.lg), ["B1", "LG20"]);
+    assert.deepEqual((await pinsOf(h)).map((x) => x.lg), ["B1"]);
     const slow = await off("1010");
     assert.equal(slow.status, 422); assert.ok(slow.ms >= 480, `waited ${slow.ms} ms`);
     const right = await off(PIN);

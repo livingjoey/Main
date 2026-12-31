@@ -24,8 +24,17 @@ const pin = async (id) => ok(await hub.admin(`/store/guard-pins/${id}/assign`, "
 // ---------- What the hub's list says, read from the server's own text ----------
 const listed = Function(`return ${/var NUM_COLS = (\{[\s\S]*?\n\});/.exec(source)[1]}`)();
 const inText = { watchtower_responses: "named", watchtower_sends: "attest", incident_notes: "info", pj_items: "data", push_state: "k" };
+// Tables of parts that are gone, still in the live database until the clean-up: a number that changes hands moves in them too.
+const OLD = `CREATE TABLE IF NOT EXISTS watchtower_responses (id TEXT PRIMARY KEY, form_id TEXT NOT NULL, form_name TEXT, day TEXT, at TEXT, lg TEXT, wt_user TEXT, wt_name TEXT, seen TEXT NOT NULL DEFAULT (datetime('now')));
+CREATE TABLE IF NOT EXISTS watchtower_training (id TEXT NOT NULL, lg TEXT NOT NULL, form_id TEXT, form_name TEXT, day TEXT, at TEXT, by_name TEXT, items TEXT, seen TEXT NOT NULL DEFAULT (datetime('now')), PRIMARY KEY (id, lg));
+CREATE TABLE IF NOT EXISTS training_wt_sends (src TEXT NOT NULL, log_id INTEGER NOT NULL, guard TEXT, form_id TEXT, status TEXT NOT NULL, response_id TEXT, error TEXT, body TEXT, at TEXT NOT NULL DEFAULT (datetime('now')), PRIMARY KEY (src, log_id));
+CREATE TABLE IF NOT EXISTS watchtower_disputes (lg TEXT NOT NULL, day TEXT NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', at TEXT NOT NULL DEFAULT (datetime('now')), PRIMARY KEY (lg, day, kind));
+CREATE TABLE IF NOT EXISTS watchtower_sends (key TEXT PRIMARY KEY, form_id TEXT NOT NULL, form_name TEXT, sent_by TEXT, at TEXT NOT NULL DEFAULT (datetime('now')), status TEXT NOT NULL, response_id TEXT, error TEXT, summary TEXT, body TEXT);
+CREATE TABLE IF NOT EXISTS log_streak_days (person TEXT NOT NULL, day TEXT NOT NULL, guard TEXT NOT NULL, status TEXT NOT NULL, rule TEXT NOT NULL, due TEXT NOT NULL, sent TEXT NOT NULL, streak INTEGER NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')), shown_at TEXT, PRIMARY KEY (person, day));
+CREATE TABLE IF NOT EXISTS log_streaks (person TEXT PRIMARY KEY, guard TEXT NOT NULL, current INTEGER NOT NULL, best INTEGER NOT NULL, best_day TEXT NOT NULL DEFAULT '', shifts INTEGER NOT NULL, synced_day TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT (datetime('now')));`;
 // Every table of the hub, made from its own CREATE TABLE text (most are only made when somebody first uses that part of the hub).
 function createAll() {
+  db.exec(OLD);
   const start = source.indexOf("// src/hosted.ts");
   for (const m of source.slice(start).matchAll(/CREATE TABLE IF NOT EXISTS (\w+) \(/g)) {
     let i = start + m.index + m[0].length, depth = 1;
@@ -166,7 +175,6 @@ test("the week still shows the old person, under LG10-OLD, on every screen", asy
   const w = ok(await hub.guard(`/public/week?id=LG30&week=${hub.week}`, "LG30", PIN), "week");
   assert.match(JSON.stringify(w), /LG10-OLD/);
   ok(await hub.guard("/public/schedule?id=LG10", "LG10", PIN), "the new person's own schedule");
-  ok(await hub.admin("/store/watchtower/overview"), "Watchtower overview");
 });
 
 test("next time it is LG10-OLD2, and two admins at the same moment: one gets it, the other is told", async () => {

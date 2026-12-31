@@ -96,10 +96,7 @@ test("weak signal: a request without an answer gives up after 15 seconds, a send
   const early = net(null, "loading");
   early.box.bpsNet("/public/schedule").catch(() => {});
   assert.deepEqual(early.timers.map((t) => t.ms), [60000], "while the page itself is still coming in, its answers wait behind it: 60 seconds");
-  const form = net();
-  for (const u of ["/public/watchtower/form?form=F1", "/public/watchtower/options?form=F1&item=n", "/public/watchtower/me?form=F1"]) form.box.bpsNet(u, { method: "GET" }).catch(() => {});
-  assert.deepEqual(form.timers.map((t) => t.ms), [30000, 30000, 15000], "what the hub has to ask Watchtower for gets longer than the hub's own 15 seconds");
-  const s = net(), sent = s.box.bpsNet("/public/watchtower/send", { method: "POST", body: "{}" }).then(() => "answered", (e) => e.message);
+  const s = net(), sent = s.box.bpsNet("/public/training/log", { method: "POST", body: "{}" }).then(() => "answered", (e) => e.message);
   assert.equal(s.timers.length, 0, "no clock runs for a send");
   assert.equal(await Promise.race([sent, new Promise((ok) => setTimeout(() => ok("waiting"), 20))]), "waiting");
   const quick = net({ ok: true }), got = await quick.box.bpsNet("/public/week");

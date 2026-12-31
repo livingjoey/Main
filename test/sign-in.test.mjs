@@ -94,15 +94,6 @@ test("the captain's view of the B units' training opens for the captain only", a
   assert.equal((await hub.guard("/public/training/captain?id=B1", "B1", PIN)).status, 403);
 });
 
-test("Watchtower requests act for the signed-in guard only", async () => {
-  const dispute = await hub.guard("/public/watchtower/dispute", "LG20", PIN, { method: "POST", body: { id: "LG10", date: hub.today, kind: "stand", text: "not mine to send" } });
-  assert.equal(dispute.status, 403);
-  assert.equal((await hub.guard("/public/watchtower/me?id=LG10&form=x", "LG20", PIN)).status, 403);
-  assert.equal((await hub.guard(`/public/watchtower/crew?id=LG10&date=${hub.today}`, "LG20", PIN)).status, 403);
-  // Under their own number the request gets past this check (what it answers then depends on Watchtower).
-  assert.notEqual((await hub.guard(`/public/watchtower/crew?id=LG20&date=${hub.today}`, "LG20", PIN)).status, 403);
-});
-
 test("PIN set-up: a guard can ask about and set only their own PIN", async () => {
   const mine = await hub.guard("/public/pin?id=LG20", "LG20", PIN);
   assert.equal(mine.status, 200);
