@@ -31188,6 +31188,10 @@ var RO_ROUTES = {
     }
     return { items: LT_ITEMS.map(([id, label]) => ({ id, label })), days };
   }],
+  "/ro/clean-up": ["When the stored names, pay, Watchtower records and old reports were deleted, and how much (counts only)", (db2) => {
+    const tables = all(db2, "SELECT name FROM sqlite_master WHERE type = 'table'").map((r) => r.name);
+    return { ...roPick(readDoc(db2, "config", "cleanout") ?? {}, ["at", "records", "months", "tables", "disk"]), left: tables.filter((x) => CO_TABLES.includes(x)) };
+  }],
   "/ro/protocols": ["Protocol archive: files and counts only, no protocol text", (db2) => {
     if (!get(db2, "SELECT 1 AS x FROM sqlite_master WHERE name = 'proto_docs'")) return { files: [], live: 0, waiting: 0, retired: 0 };
     const n = (sql) => get(db2, sql).n;

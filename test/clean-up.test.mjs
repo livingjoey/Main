@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { startHub, PIN, addDays, beachToday } from "./helpers.mjs";
 import { startAgain } from "./again.mjs";
 
+const KEY = "clean-up-read-key-for-the-test-0123456789";
 // Made-up words that must be nowhere in the hub's files afterwards.
 const SECRET = ["Quillfeather", "Marmaduke", "31.77", "Tangerine", "Zanzibar", "Periwinkle", "Rutabaga", "386-555-0100", "Marzipan", "Kaleidoscope", "Wt-Fullname"];
 
@@ -65,13 +66,15 @@ INSERT INTO ai_chats (id, admin, messages, view, notes) VALUES ('c', 'BEACH1', '
     db.close(); db = null;
     for (const d of ["missing-photos", "lost-photos"]) { mkdirSync(join(dir, d)); writeFileSync(join(dir, d, "x.jpg"), "Zanzibar"); }
 
-    const again = await startAgain(DB_PATH, {});
+    const again = await startAgain(DB_PATH, { HUB_READ_KEY: KEY });
     h = again;
     assert.match(again.log.join(""), /\[clean-up\] \d+ records and 1 saved months cleaned, 5 tables deleted|\[clean-up\] \d+ records and 1 saved months cleaned, 6 tables deleted/);
     const get = async (path) => (await fetch(again.base + path, { headers: { cookie, "x-requested-with": "bps" } })).json();
     const zipped = await fetch(`${again.base}/store/archive/zip?range=month&key=${lastMonth}`, { headers: { cookie, "x-requested-with": "bps" } });
     assert.equal(zipped.status, 200, "the saved month still downloads");
     assert.equal((await get("/store/training/logs?from=" + today + "&to=" + today)).physical.length, 1, "training stays");
+    const said = await (await fetch(`${again.base}/ro/clean-up`, { headers: { "x-hub-read-key": KEY } })).json();
+    assert.deepEqual([said.months, said.disk, said.left], [1, true, []], "the read key can see that it finished");
     await h.stop();
 
     // Not one of the words is left in the database file or beside it, not even in deleted space.
