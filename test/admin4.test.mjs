@@ -54,7 +54,7 @@ test("copy last week: a week without changes is copied as it is", () => {
 });
 
 test("copy last week: a guard logged sick that day, and the one who covered, go back to their own posts", () => {
-  const sick = { id: "s1", kind: "sick", date: mon, personnelId: 11, at: "2027-01-04T12:00:00.000Z", off: { [`${mon}|1`]: planned[`${mon}|1`] } };
+  const sick = { id: "s1", kind: "out", whole: true, date: mon, personnelId: 11, at: "2027-01-04T12:00:00.000Z", off: { [`${mon}|1`]: planned[`${mon}|1`] } };
   const moves = {
     a: { id: "a", at: "2027-01-04T12:00:01.000Z", k: "off", keys: { [`${mon}|1`]: { b: planned[`${mon}|1`], a: null } }, dc: { s1: { b: null, a: sick } } },
     b: { id: "b", at: "2027-01-04T13:00:00.000Z", keys: { [`${mon}|3`]: { b: planned[`${mon}|3`], a: null }, [`${mon}|1`]: { b: null, a: e(9, mon, 1, 13) } }, dc: {} }
@@ -65,7 +65,7 @@ test("copy last week: a guard logged sick that day, and the one who covered, go 
 
 test("copy last week: sick logged ahead, and a no-show logged the day after, are put back too", () => {
   const off = (key) => ({ [key]: planned[key] });
-  const ahead = { id: "s2", kind: "sick", date: wed, personnelId: 11, at: "2027-01-04T12:00:00.000Z", off: off(`${wed}|1`) };
+  const ahead = { id: "s2", kind: "out", whole: true, date: wed, personnelId: 11, at: "2027-01-04T12:00:00.000Z", off: off(`${wed}|1`) };
   const noShow = { id: "o1", kind: "out", reason: "No call / No show", date: mon, personnelId: 12, at: "2027-01-05T12:00:00.000Z", off: off(`${mon}|2`) };
   const entries = { ...planned, [`${wed}|1`]: null, [`${mon}|2`]: null };
   assert.deepEqual(who(cpwPlan({ entries, dailyChanges: { s2: ahead, o1: noShow, gone: null } })), wasPlanned);
@@ -76,7 +76,7 @@ test("copy last week: sick logged ahead, and a no-show logged the day after, are
 
 test("copy last week: nobody is pushed off a post and nobody gets two", () => {
   // Edit mode gave Stand 1 to somebody else after the sick call: that one stays.
-  const ahead = { id: "s3", kind: "sick", date: wed, personnelId: 11, at: "2027-01-04T12:00:00.000Z", off: { [`${wed}|1`]: planned[`${wed}|1`] } };
+  const ahead = { id: "s3", kind: "out", whole: true, date: wed, personnelId: 11, at: "2027-01-04T12:00:00.000Z", off: { [`${wed}|1`]: planned[`${wed}|1`] } };
   assert.deepEqual(who(cpwPlan({ entries: { ...planned, [`${wed}|1`]: e(8, wed, 1, 13) }, dailyChanges: { s3: ahead } })), { ...wasPlanned, [`${wed}|1`]: 13 });
   // Moved from 1 to 4 that day, logged as a no-show the day after: back on 1, not on 4 as well.
   const moved = e(1, mon, 4, 11);

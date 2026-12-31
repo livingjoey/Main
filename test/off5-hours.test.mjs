@@ -59,17 +59,17 @@ test("the page counts it the same way as the Archive", () => {
   const day = "2026-12-30", run = (reason) => {
     const box = {
       et: () => "2026-12-26", shOn: () => ({ start: "09:00", end: "17:00", hoursPerShift: 8 }), swOff: () => false, o1: () => new Set(), Na: () => 0, dcNum: (h) => Math.round(h * 100) / 100, Ys: (e) => { const [h, m] = e.split(":").map(Number); return h * 60 + (m || 0); },
-      _s: () => ({ worked: true, onShift: true, hours: 8, extra: 0 }), $s: () => ({ hours: 8, extra: 0 }), Gt: () => ({ available: false, reason: "vacation" }), bpoWorks: () => true, tcMin: () => null, dcSickH: () => 8, dcOldReasons: {},
+      _s: () => ({ worked: true, onShift: true, hours: 8, extra: 0 }), $s: () => ({ hours: 8, extra: 0 }), Gt: () => ({ available: false, reason: "vacation" }), bpoWorks: () => true, tcMin: () => null, dcOldReasons: {},
       ctx: { view: () => ({ days: [{ date: day, assignments: [], offPosts: new Map([[1, [{ displayName: "Stand 1" }]]]) }] }), rules: new Map([[1, {}]]), events: () => ({}), flags: () => new Map(reason ? [[`1|${day}`, [{ kind: "out", reason }]]] : []) },
     };
-    vm.runInNewContext(cut("function bpEvLost(", "\n}") + "\n}\n" + cut("function bpoBase(", "function bpoWeekOf("), box);
+    vm.runInNewContext(cut("function dcOutWhy(", "function dcOutHrs(") + cut("function bpEvLost(", "\n}") + "\n}\n" + cut("function bpoBase(", "function bpoWeekOf("), box);
     const d = box.bpoBase(box.ctx, { id: 1, active: true }, day);
-    return [d.worked, d.vacH, d.shift];
+    return [d.worked, d.vacH, d.shift, d.outH];
   };
-  assert.deepEqual([run(null), run("Other"), run("No call / No show"), run("Time off")], [[8, 8, true], [8, 8, true], [0, 8, false], [0, 8, false]]);
+  assert.deepEqual([run(null), run("Other"), run("No call / No show"), run("Time off")], [[8, 8, true, 0], [8, 8, true, 0], [0, 8, false, 8], [0, 8, false, 0]], "hours worked, vacation, shift, out: vacation is not counted as Out a second time");
 });
 
 test("the reason is offered only for somebody who has the day off, and picked for them", () => {
-  assert.match(cut("function dcReasonHtml(){", "dc-r-cancel"), /p\.reason==="Time off"\|\|tofsWhy\(p\.pid,p\.date\)\?\["Time off"\]:\[\],\.\.\.dcReasons/);
-  assert.match(cut("function dcPlace(kind,", "dcRender();return}let c="), /reason:off\?"Time off":null,time:"",details:off/);
+  assert.match(cut("function dcReasonHtml(){", "dc-r-cancel"), /o==="Time off"\|\|tofsWhy\(p\.pid,p\.date\)\?\["Time off"\]:\[\],\.\.\.dcReasons/);
+  assert.match(cut("function dcPlace(kind,", "function dcClear("), /opt:off\?"Time off":"whole",time:"",details:off/);
 });

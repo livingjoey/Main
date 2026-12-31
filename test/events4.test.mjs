@@ -93,11 +93,11 @@ test("a published week keeps the event time it went out with when Settings > Ass
 
 test("a guard called in without a post sees the day on My Week, with the hours that were logged", async () => {
   const ws = addDays(hub.week, -21), log = (id, i, more) => ({ [id]: { id, date: addDays(ws, i), personnelId: 1030, who: "LG30", where: "Day off", kind: "extra", reason: "Called in", from: "10:00", to: "16:00", hours: 6, time: null, details: null, called: true, by: "BEACH1", at: `${addDays(ws, i)}T14:00:00.000Z`, ...more } });
-  await week(ws, [], { dailyChanges: { ...log("c1", 2), ...log("c2", 3), ...log("s3", 3, { kind: "sick", whole: true, hours: 8, called: false }), ...log("x4", 4, { called: false, reason: "Late Out" }) } });
+  await week(ws, [], { dailyChanges: { ...log("c1", 2), ...log("c2", 3), ...log("s3", 3, { kind: "out", reason: null, whole: true, hours: 8, called: false }), ...log("x4", 4, { called: false, reason: "Late Out" }) } });
   assert.deepEqual(await phoneDay("LG30", ws, 2), { start: "1000", end: "1600", hours: 6, units: ["Called in"] });
   const r = await hub.guard(`/public/schedule?id=LG30&week=${ws}`, "LG30", PIN), by = Object.fromEntries(r.body.days.map((d) => [d.date, d.status]));
   assert.equal(by[addDays(ws, 2)], "work");
-  assert.equal(by[addDays(ws, 3)], "off", "called in, then sick for the whole shift");
+  assert.equal(by[addDays(ws, 3)], "off", "called in, then out for the whole shift");
   assert.equal(by[addDays(ws, 4)], "off", "extra time that is not a call-in changes nothing");
   assert.equal(r.body.totalHours, 6, "the week's total counts it");
   assert.equal((await archiveHours(ws))("LG30"), 18, "the Archive counts every log as before: three of 6 h");

@@ -43,9 +43,9 @@ async function weekOf(guard) {
   const sum = (k) => Math.round(o.reduce((s, r) => s + Number(r[k] || 0), 0) * 100) / 100;
   assert.equal(sum("workedH"), Number(w.workedH), "overtime.csv and weeks.csv agree on hours worked");
   assert.equal(sum("otH"), Number(w.otH), "overtime.csv and weeks.csv agree on overtime");
-  return { worked: Number(w.workedH), ot: Number(w.otH), vacation: Number(w.vacationH), holiday: Number(w.personalHolidayH), comp: Number(w.compH), sick: Number(w.sickH) };
+  return { worked: Number(w.workedH), ot: Number(w.otH), vacation: Number(w.vacationH), holiday: Number(w.personalHolidayH), comp: Number(w.compH), out: Number(w.outH) };
 }
-const none = { worked: 0, ot: 0, vacation: 0, holiday: 0, comp: 0, sick: 0 };
+const none = { worked: 0, ot: 0, vacation: 0, holiday: 0, comp: 0, out: 0 };
 const leave = async (pid, type, from, to = from) => { const id = ++nextId; ok(await hub.admin(`/store/timeoff/${id}`, "PUT", { data: { id, personnelId: pid, startDate: day(from), endDate: day(to), type, note: "", createdBy: "BEACH1" } }), `${type}`); return id; };
 const person = async (pid, patch) => ok(await hub.admin(`/store/personnel/${pid}`, "PATCH", { data: { ...patch } }), `person ${pid}`);
 
@@ -84,12 +84,12 @@ test("a personal holiday on a day off uses no hours; on a day taken over in a sw
   assert.deepEqual(await weekOf("LG30"), { ...none, holiday: 8 });
 });
 
-test("sick hours: none on a day off, the shift on a working day or on a day they were posted", async () => {
+test("out hours: none on a day off, the shift on a working day or on a day they were posted", async () => {
   await person(1002, { daysOff: [0, 1, 2] });
-  const sick = (n) => { const id = String(++nextId); return [id, { id, date: day(n), personnelId: 1002, kind: "sick", reason: null, time: null, details: null, by: "BEACH1", at: new Date().toISOString() }]; };
+  const out = (n) => { const id = String(++nextId); return [id, { id, date: day(n), personnelId: 1002, kind: "out", whole: true, reason: null, time: null, details: null, by: "BEACH1", at: new Date().toISOString() }]; };
   const entries = { [`${day(2)}|3005`]: { id: ++nextId, date: day(2), slotId: 3005, personnelId: 1002, locked: true, source: "manual", overrideReason: null, overrideBy: null, by: "BEACH1" } };
-  ok(await hub.admin(`/store/weeks/${lastWeek()}`, "PUT", { data: { status: "published", publishedAt: new Date().toISOString(), publishedBy: "BEACH1", entries, dailyChanges: Object.fromEntries([sick(0), sick(2), sick(4)]), dayStatus: {}, slotCounts: {} } }), "last week");
-  assert.deepEqual(await weekOf("B2"), { ...none, sick: 20 }, "Saturday is a day off; Monday was a post on a day off; Wednesday is a working day");
+  ok(await hub.admin(`/store/weeks/${lastWeek()}`, "PUT", { data: { status: "published", publishedAt: new Date().toISOString(), publishedBy: "BEACH1", entries, dailyChanges: Object.fromEntries([out(0), out(2), out(4)]), dayStatus: {}, slotCounts: {} } }), "last week");
+  assert.deepEqual(await weekOf("B2"), { ...none, out: 20 }, "Saturday is a day off; Monday was a post on a day off; Wednesday is a working day");
 });
 
 test("no days off set: every day counts, as before", async () => {

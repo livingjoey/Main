@@ -48,7 +48,7 @@ test("the parts of a week record: maps merge key by key, the list of past versio
   const { bpsMerge3 } = pageBox();
   const base = {
     status: "published", entries: { "2026-12-29|3005": slot(1010) }, dayStatus: {}, slotCounts: {}, notes: {}, eventTimes: {},
-    dailyChanges: { c1: { id: "c1", kind: "sick", personnelId: 1020 } },
+    dailyChanges: { c1: { id: "c1", kind: "out", whole: true, personnelId: 1020 } },
     dayMoves: { "2026-12-28": { original: { savedBy: "BEACH1", entries: {} }, moves: { m1: { id: "m1", text: "first" } } } },
     versions: [{ n: 1, pdfId: "a" }]
   };
@@ -384,7 +384,7 @@ test("Replace published puts this admin's changes on the live week and leaves wh
   // Stand 5 on the live week, with its Sick entry and the day's Stand changes history.
   const { box, raw } = weekWithCopy({
     copy: { entries: { [`${WED}|3005`]: null }, keepOpen: { [`3005|${WED}`]: true } },
-    live: { entries: { [`${MON}|3005`]: null }, dailyChanges: { c1: { id: "c1", kind: "sick", personnelId: 1010, date: MON } }, dayMoves: { [MON]: { moves: { m1: { id: "m1" } } } } }
+    live: { entries: { [`${MON}|3005`]: null }, dailyChanges: { c1: { id: "c1", kind: "out", whole: true, personnelId: 1010, date: MON } }, dayMoves: { [MON]: { moves: { m1: { id: "m1" } } } } }
   });
   const plan = box.bperPlan(raw);
   assert.deepEqual(lines(plan.mine), ["Wed Dec 30 \u00b7 Stand 5 Slot 1: LG20 -> Open"]);
@@ -634,7 +634,7 @@ test("Publish and Unpublish work on the week as it is on the hub, not as the pag
   assert.deepEqual(a.told[0].list, ["Mon Apr 7 \u00b7 Stand 1 Slot 1: Open \u2192 LG20", "Mon Apr 7 \u00b7 Stand 5 Slot 1: LG10 \u2192 Open"]);
   // The same for Unpublish: a sick call logged a moment earlier stays.
   await a.look();
-  await hub.admin(`/store/${key}`, "PATCH", { data: { entries: { [`${mon}|3001`]: null }, dailyChanges: { c1: { id: "c1", kind: "sick", personnelId: 1020, date: mon } } } });
+  await hub.admin(`/store/${key}`, "PATCH", { data: { entries: { [`${mon}|3001`]: null }, dailyChanges: { c1: { id: "c1", kind: "out", whole: true, personnelId: 1020, date: mon } } } });
   await a.box.sg(week, "BEACH1", "0000", "rework it");
   now = await stored(week);
   assert.equal(now.status, "draft");
@@ -702,7 +702,7 @@ test("a change made in Edit mode only ever goes into this admin's own copy", asy
   await a.box.bpeStart(week);
   await a.look();
   // The usual case, with a sick call on the live week in between: the change is in the copy, the live week is untouched.
-  await hub.admin(`/store/${key}`, "PATCH", { data: { dailyChanges: { c1: { id: "c1", kind: "sick", personnelId: 1010, date: mon } } } });
+  await hub.admin(`/store/${key}`, "PATCH", { data: { dailyChanges: { c1: { id: "c1", kind: "out", whole: true, personnelId: 1010, date: mon } } } });
   await a.box.bpeWrite(week, { entries: { [k]: entry(9, mon, 3001, 1030, "BEACH1") } }, false);
   let now = await stored(week);
   assert.equal(now.edit.data.entries[k].personnelId, 1030);

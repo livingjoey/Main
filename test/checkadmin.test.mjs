@@ -1,5 +1,5 @@
-// Stand changes: a guard can be logged Sick, Out or Extra time once a day, also when two admins press the button at the
-// same moment (the Timecard counted two sick days before). Runs the page's own code against a real private hub.
+// Stand changes: a guard can be logged Out or Extra time once a day, also when two admins press the button at the
+// same moment (the Timecard counted two days before). Runs the page's own code against a real private hub.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -43,21 +43,21 @@ async function admin(name, { pause = async () => {} } = {}) {
 const logged = async (pid) => Object.values((await read()).data.dailyChanges ?? {}).filter((c) => c?.personnelId === pid);
 const posted = async (pid) => Object.values((await read()).data.entries).filter((e) => e?.personnelId === pid).length;
 
-test("two admins log the same sick call at the same moment: one entry, and the second admin is told who has it", async () => {
+test("two admins log the same guard out at the same moment: one entry, and the second admin is told who has it", async () => {
   // Both pages have asked the hub what is new before either of them saves: the closest two presses can be.
   let here = 0, open; const both = new Promise((r) => (open = r)), pause = async () => { if (++here === 2) open(); await both; };
   const [a, b] = [await admin("BEACH1", { pause }), await admin("BEACH2", { pause })];
-  const said = await Promise.all([a.log("sick", 1020), b.log("sick", 1020)]);
-  assert.equal((await logged(1020)).length, 1, "one sick entry");
+  const said = await Promise.all([a.log("out", 1020), b.log("out", 1020)]);
+  assert.equal((await logged(1020)).length, 1, "one Out entry");
   assert.equal(said.filter((s) => s === "saved").length, 1, JSON.stringify(said));
   assert.match(said.find((s) => s !== "saved"), new RegExp(`^BEACH[12] already logged LG20 for ${hub.today}\\. Nothing was added\\.$`));
   assert.equal(await posted(1020), 0, "off the stand");
 });
 
-test("a page that has not heard yet: a sick call on top of an Out entry adds nothing", async () => {
+test("a page that has not heard yet: a second Out entry adds nothing", async () => {
   const [a, b] = [await admin("BEACH1"), await admin("BEACH2")];
   assert.equal(await a.log("out", 1010, { reason: "No call / No show" }), "saved");
-  assert.match(await b.log("sick", 1010), /^BEACH1 already logged LG10 for /);
+  assert.match(await b.log("out", 1010), /^BEACH1 already logged LG10 for /);
   assert.deepEqual((await logged(1010)).map((c) => c.kind), ["out"]);
 });
 

@@ -17,24 +17,24 @@ const read = (name) => readFileSync(new URL("../" + name, import.meta.url), "utf
 const cut = (text, a, b) => { const i = text.indexOf(a), j = text.indexOf(b, i); assert.ok(i > 0 && j > i, `${a} ... ${b} is there`); return text.slice(i, j); };
 
 // One day: [what, the event's times, on a stand too, the day's log, hours worked by hand, put back on the posts after the log]. The stand's shift is 9 to 17, 8 hours.
-const EVE = [["18:00", "21:00"]], SICK = (whole, from, to, hours) => ({ kind: "sick", whole, from, to, hours }), OUT = (reason, time = null) => ({ kind: "out", reason, time }), MORE = (from, to, hours) => ({ kind: "extra", reason: "Late Out", from, to, hours });
+const EVE = [["18:00", "21:00"]], GONE = (whole, from, to, hours) => ({ kind: "out", reason: null, whole, from, to, hours }), OUT = (reason, time = null) => ({ kind: "out", reason, time }), MORE = (from, to, hours) => ({ kind: "extra", reason: "Late Out", from, to, hours });
 const DAYS = [
   ["no log", EVE, true, null, 11],
-  ["sick the whole day", EVE, true, SICK(true, null, null, 8), 0],
-  ["sick the whole day, a long event only", [["08:00", "20:00"]], false, SICK(true, null, null, 8), 0],
+  ["out the whole day", EVE, true, GONE(true, null, null, 8), 0],
+  ["out the whole day, a long event only", [["08:00", "20:00"]], false, GONE(true, null, null, 8), 0],
   ["did not come", EVE, true, OUT("No call / No show"), 0],
   ["did not come, under the older name", EVE, true, OUT("No call / no show"), 0],
   ["has the day off, taken off the posts", EVE, true, OUT("Time off"), 0],
   ["left at 4 PM", EVE, true, OUT("Early Out", "4:00 PM"), 7],
   ["left the event at 7 PM", EVE, true, OUT("Early Out", "7:00 PM"), 9],
-  ["went home sick at 1 PM", EVE, true, SICK(false, "13:00", "17:00", 4), 4],
-  ["sick from 9 to 11, back after that", EVE, true, SICK(false, "09:00", "11:00", 2), 9],
-  ["sick for 4 hours, no clock time", EVE, true, SICK(false, null, null, 4), 4],
-  ["sick for 4 hours, no clock time, put back on the event", EVE, true, SICK(false, null, null, 4), 7, true],
-  ["an event before the shift, then sick from 1 PM", [["07:00", "09:00"]], true, SICK(false, "13:00", "17:00", 4), 6],
+  ["went home at 1 PM", EVE, true, GONE(false, "13:00", "17:00", 4), 4],
+  ["out from 9 to 11, back after that", EVE, true, GONE(false, "09:00", "11:00", 2), 9],
+  ["out for 4 hours, no clock time", EVE, true, GONE(false, null, null, 4), 4],
+  ["out for 4 hours, no clock time, put back on the event", EVE, true, GONE(false, null, null, 4), 7, true],
+  ["an event before the shift, then out from 1 PM", [["07:00", "09:00"]], true, GONE(false, "13:00", "17:00", 4), 6],
   ["an event before the shift, came at 10", [["07:00", "09:00"]], true, OUT("Late In", "10:00 AM"), 7],
   ["a night event, left at 5 PM", [["20:00", "01:00"]], true, OUT("Early Out", "5:00 PM"), 8],
-  ["only an event, sick for its last hour", [["09:00", "12:00"]], false, SICK(false, "11:00", "12:00", 1), 2],
+  ["only an event, out for its last hour", [["09:00", "12:00"]], false, GONE(false, "11:00", "12:00", 1), 2],
   ["extra time logged for the event", EVE, true, MORE("18:00", "21:00", 3), 11],
   ["extra time from the shift to the event's end", EVE, true, MORE("17:00", "21:00", 4), 12],
   ["extra time logged for the event, no stand", EVE, false, MORE("18:00", "21:00", 3), 3],
@@ -50,7 +50,7 @@ test("an event's hours do not count for a guard who was away, nor twice with ext
     const id = 6001 + i, lg = `LG${201 + i}`, date = addDays(ws, 3), posts = stand ? [90000 + i] : [];
     ok(await hub.admin(`/store/personnel/${id}`, "PUT", { data: { id, lgNumber: lg, name: `Test Guard ${lg}`, active: true, labelColor: "white", certs: ["BASIC"], daysOff: [] } }), what);
     for (const [k, [startTime, endTime]] of times.entries()) { const a = 70000 + i * 10 + k; posts.push(a * 10); ok(await hub.admin(`/store/assignments/${a}`, "PUT", { data: { id: a, code: `EV${a}`, kind: "extra", displayName: `Event ${a}`, active: true, sortOrder: 900, openByDefault: true, minGuards: 0, startTime, endTime, slots: [{ id: a * 10, name: "Guard 1", mode: "custom", presetId: null, rule: null }] } }), what); }
-    // sick and out: the page takes the guard off the posts of the day and keeps them in the log
+    // out: the page takes the guard off the posts of the day and keeps them in the log
     const mine = Object.fromEntries(posts.map((slotId, k) => [`${date}|${slotId}`, { id: id * 100 + k, date, slotId, personnelId: id, locked: true, source: "manual" }])), off = log && log.kind !== "extra" && !back;
     if (!off) Object.assign(entries, mine);
     if (log) dailyChanges[`c${i}`] = { id: `c${i}`, date, personnelId: id, who: lg, by: "BEACH1", at: `${date}T18:00:00.000Z`, ...log, ...(off ? { off: mine } : {}) };
@@ -71,7 +71,7 @@ test("the Timecard page counts the same hours", () => {
     const day = { date, assignments: off ? [] : asg.map((a) => ({ ...a, slots: [{ entry: { personnelId: pid } }] })), offPosts: new Map(off ? [[pid, asg]] : []) };
     const box = { $t: () => 0, av: () => ({ days: [day] }), et: () => ws, shOn: () => ({ start: "09:00", end: "17:00", hoursPerShift: 8 }), dcNum: (h) => Math.round((Number(h) || 0) * 100) / 100, swOff: () => false, o1: () => new Set(), Na: () => 0, Gt: () => ({ reason: null }), Ys: (e) => { const [h, m] = e.split(":").map(Number); return h * 60 + (m || 0); }, tv: (e) => Math.round(e * 4) / 4, dcOldReasons: { "Late arrival": "Late In", "Left early": "Early Out", "No call / no show": "No call / No show" }, P: { assignments: new Map(), weeks: new Map() }, ze: addDays };
     vm.runInNewContext(["function dcTo24", "dcTo24="].some((x) => page.includes(x)) ? cut(page, "dcTo24=t=>", ",dcTo12").replace(/^/, "var ") : "", box);
-    vm.runInNewContext(cut(page, "function tcMin(", "\nfunction tcDur") + cut(page, "function bpEvAsg(", "// A new time in Settings > Assign") + cut(page, "function $s(", "function yr(") + cut(page, "function _s(", "var qi=null") + cut(page, "function dcSickH(", "\nfunction dcHp(") + cut(page, "function bpoWorks(", "\nfunction bpoWeekOf("), box);
+    vm.runInNewContext(cut(page, "function tcMin(", "\nfunction tcDur") + cut(page, "function bpEvAsg(", "// A new time in Settings > Assign") + cut(page, "function $s(", "function yr(") + cut(page, "function _s(", "var qi=null") + cut(page, "function dcOutWhy(", "\nfunction dcHp(") + cut(page, "function bpoWorks(", "\nfunction bpoWeekOf("), box);
     const ev = Object.fromEntries(times.map(([start, end], k) => [`${10 + k}|${date}`, { start, end }]));
     const ctx = { view: () => ({ days: [day] }), rules: new Map([[pid, { timeOff: [] }]]), events: () => ev, flags: () => new Map(log ? [[`${pid}|${date}`, [{ date, personnelId: pid, ...log, ...(off ? { off: {} } : {}) }]]] : []) };
     assert.equal(box.bpoBase(ctx, { id: pid, active: true }, date).worked, hours, what);

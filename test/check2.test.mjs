@@ -49,7 +49,7 @@ test("somebody marked inactive since keeps the paid leave they had, on the page 
   vm.runInNewContext(cut("function bpoCtx(){", "/* Joey"), box);
   assert.equal(box.bpoCtx().rules.get(1).active, true, "days off and leave are read as for everybody");
   const people = [["a", { active: true }], ["b", { active: false, vacH: 8 }], ["c", { active: false, worked: 4 }], ["d", { active: false }]];
-  const all = { P: { personnel: new Map(people) }, yr: () => 0, bpoRange: (_, p) => ({ p, worked: 0, vacH: 0, phH: 0, sickH: 0, ...p }) };
+  const all = { P: { personnel: new Map(people) }, yr: () => 0, bpoRange: (_, p) => ({ p, worked: 0, vacH: 0, phH: 0, outH: 0, ...p }) };
   vm.runInNewContext(cut("function bpoPeople(", "function bpoChgText("), all);
   assert.equal(all.bpoPeople({}, "2026-12-01", "2026-12-31").length, 3, "listed when they worked or had leave, otherwise not");
 });
@@ -60,7 +60,7 @@ test("the Timecard's boxes count Late in, Early out and No show logs made under 
     bpoRange: () => ({ days: [["Late arrival", "11 am"], ["Left early", "4 pm"], ["No call / no show", null], ["Late In", "09:20"]].map(([reason, time]) => ({ date: "2026-12-08", sh: { start: "09:00", end: "17:00", hoursPerShift: 8 }, ot: 0, changes: [{ kind: "out", reason, time }] })) }),
     Ys: (e) => { const [h, m] = e.split(":").map(Number); return h * 60 + (m || 0); }
   };
-  vm.runInNewContext("var " + cut("dcOldReasons={", ",dcTimed=") + ";var " + cut("dcTo24=t=>", ",dcTo12=") + ";" + cut("function tcMin(t){", "\n") + cut("function tcWeek(p,ws){", "function tcAuditOf("), box);
+  vm.runInNewContext("var " + cut("dcOldReasons={", ",dcTimed=") + ";var " + cut("dcTo24=t=>", ",dcTo12=") + ";" + cut("function tcMin(t){", "\n") + "\n" + cut("function dcOutWhy(", "function dcOutHrs(") + cut("function tcWeek(p,ws){", "function tcAuditOf("), box);
   const T = box.tcWeek({ id: 1 }, "2026-12-05").T;
   assert.deepEqual([[...T.li], [...T.eo], [...T.nc]], [[2, 140], [1, 60], [1, 0]]);
 });

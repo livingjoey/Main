@@ -14,7 +14,7 @@ function onDuty(change, now) {
     pushCtx: () => ({ people, timeoff: [], asg: (p) => (p.id === 1 ? [] : ["Stand 1"]) }), beachToday: () => "2026-12-28", weekStartOf: () => "2026-12-26", pushHM: () => now,
     readDoc: () => ({ dailyChanges: { a: { id: "a", date: "2026-12-28", personnelId: 1, kind: "out", ...change } } }), pushIsSv: (g) => /^B/.test(g), torAbsent: () => true, regularDaysOff: () => new Set(), weekdayIndex: () => 0
   };
-  const run = new Function(...Object.keys(stubs), `${line("var mpCmd = ")}\n${src.includes("var arTcMin = ") ? line("var arTcMin = ") : block("function arTcMin(")}\n${src.includes("var arMin = ") ? line("var arMin = ") : block("function arMin(")}\n${block("function mpDuty(")}\nreturn mpDuty({});`);
+  const run = new Function(...Object.keys(stubs), `${line("var mpCmd = ")}\n${src.includes("var arTcMin = ") ? line("var arTcMin = ") : block("function arTcMin(")}\n${src.includes("var arMin = ") ? line("var arMin = ") : block("function arMin(")}\n${src.slice(src.indexOf("var AR_OUT_OLD"), src.indexOf("function dcOutH("))}\n${block("function mpDuty(")}\nreturn mpDuty({});`);
   return run(...Object.values(stubs)).all.includes("LG10");
 }
 
