@@ -424,7 +424,7 @@ test("an alert about today is kept for a phone until midnight at the beach, ever
   assert.equal(left("overdue", "2026-12-29T00:30:00Z"), 4.5 * 3600, "7:30 PM at the beach is still the 28th there");
   assert.equal(left("today", "2026-12-29T04:57:00Z"), 600, "3 minutes before midnight: 10 minutes at least");
   assert.equal(left("today", "2027-03-14T05:30:00Z"), 22.5 * 3600, "the day the clocks go forward has 23 hours");
-  for (const type of ["sched", "message", "timeoff", "missing", "incident", "task", "gear", "sv_tor"]) assert.equal(left(type, "2026-12-28T15:00:00Z"), 86400, type);
+  for (const type of ["sched", "message", "timeoff", "task", "gear", "sv_tor"]) assert.equal(left(type, "2026-12-28T15:00:00Z"), 86400, type);
 });
 
 test("the push service is told how long an alert about today may wait", async () => {

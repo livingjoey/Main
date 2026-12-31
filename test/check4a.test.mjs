@@ -110,9 +110,11 @@ test("a restart loses no alert: one on its way is finished, one that waits for i
     for (const lg of Object.keys(tries)) ok(await h.guard("/public/push/subscribe", lg, PIN, { method: "POST", body: { sub: { endpoint: `http://127.0.0.1:${push.address().port}/push/${lg}`, keys: { p256dh: createECDH("prime256v1").generateKeys().toString("base64url"), auth: randomBytes(16).toString("base64url") } }, device: "Android", prefs: {} } }), lg);
     const week = structuredClone(h.docs.find((d) => d.collection === "weeks").data);
     ok(await h.admin(`/store/weeks/${h.week}`, "PUT", { data: { ...week, status: "draft" } }), "nobody is ruled out: everybody is alerted");
-    ok(await h.guard("/public/missing/report", "B1", PIN, { method: "POST", body: { key: "check4a-1", sex: "female", age: "7", stand: 5, loc: "", swim: "no" } }), "report");
+    const sender = new AbortController();   // the admin's page waits for the push services; it is closed again before the restart
+    fetch(`${h.base}/store/push/message`, { method: "POST", headers: { cookie: h.cookie, "content-type": "application/json", "x-requested-with": "bps" }, body: JSON.stringify({ to: "all", text: "Red flags today" }), signal: sender.signal }).catch(() => {});
     await wait(400);
     assert.deepEqual([tries, taken], [{ LG10: 1, LG20: 1, LG30: 1 }, { LG10: 0, LG20: 0, LG30: 0 }], "all on their way");
+    sender.abort();
   } finally { await h.stop(); push.closeAllConnections(); push.close(); }
   assert.deepEqual([tries.LG10, taken.LG10], [1, 1], "the slow one was finished, and not sent twice");
   assert.deepEqual([tries.LG20, taken.LG20], [2, 1], "the second try went out before the hub stopped");

@@ -29537,9 +29537,9 @@ async function pushEnd(ms = 8e3) {
 // One alert to one phone. Resolves when the first try is settled; a second one goes out by itself, and nobody waits for it.
 // The second try carries the same token and "again", so a phone that has the first one (its answer got lost on the way to the
 // hub) puts the second in its place without a sound.
-async function pushTo(db2, s, { logId, type, tag, ttl, payload, fresh }) {
+async function pushTo(db2, s, { logId, type, tag, ttl, payload }) {
   const tok = pushCr.randomBytes(12).toString("base64url"), t0 = Date.now(), high = PUSH_HIGH.has(type) ? "high" : "normal";
-  const limit = type === "missing" || type === "test" ? 15e3 : PUSH_LIMIT;
+  const limit = type === "test" ? 15e3 : PUSH_LIMIT;
   const id = run(db2, "INSERT INTO push_deliv (log_id, guard, sub_id, status, tok) VALUES (?, ?, ?, 'wait', ?)", logId, s.guard, s.id, tok).lastId;
   const note = (st) => run(db2, "UPDATE push_deliv SET status = ? WHERE id = ?", st === "refused" ? "failed" : st, id);
   // A newer alert with the same tag takes the place of the older one on the phone, so the older one is not sent again after it.
@@ -29556,10 +29556,10 @@ async function pushTo(db2, s, { logId, type, tag, ttl, payload, fresh }) {
       if (get(db2, "SELECT opened_at FROM push_deliv WHERE id = ?", id)?.opened_at) return note("sent"); // tapped, so it did arrive
       const now = get(db2, "SELECT * FROM push_subs WHERE id = ?", s.id), left = ttl - Math.round((Date.now() - t0) / 1e3);
       if (now?.guard !== s.guard || left <= 0) return note("failed");
-      note(await pushOne(db2, now, { ...payload, ...fresh?.(), tok, tag, again: 1 }, high, left, Math.min(limit, 4e4)));
+      note(await pushOne(db2, now, { ...payload, tok, tag, again: 1 }, high, left, Math.min(limit, 4e4)));
     } catch (e) { console.warn("Second try of an alert failed:", e?.message ?? e); } finally { pushWay.delete(open); }
   };
-  const wait = setTimeout(open.again, type === "missing" ? 3e3 : PUSH_AGAIN);
+  const wait = setTimeout(open.again, PUSH_AGAIN);
   wait.unref?.();
 }
 var pushPrefs = (s) => { try { return JSON.parse(s.prefs || "{}") ?? {}; } catch { return {}; } };
@@ -29603,12 +29603,11 @@ var pushTtl = (type, now = Date.now()) => PUSH_TODAY.has(type) ? Math.max(600, M
 // on Android/Wear OS (iPhone ignores it), high urgency for overdue and same-day changes.
 var PUSH_TAG = { today: "today", sched: "tmrw", sv_overdue: "sv_overdue" };
 var PUSH_ACT = { logs: "Open log", overdue: "Open log", clean: "Open log", today: "My schedule", sched: "My schedule", timeoff: "My schedule", sv_fleet: "Open Fleet", sv_daily: "Open schedule", sv_sched: "Open schedule", sv_overdue: "Open Watchtower", sv_tor: "Open requests", sv_dispute: "Open Watchtower", pins: "Open Personnel", gear: "Sign for it", missing: "Open", incident: "Open", lost: "Open", proj: "Open Projects", task: "Open task", wtlog: "Open" };
-var PUSH_HIGH = /* @__PURE__ */ new Set(["missing", "incident", "overdue", "message", "today", "sv_overdue", "wtlog"]);
+var PUSH_HIGH = /* @__PURE__ */ new Set(["overdue", "message", "today", "sv_overdue"]);
 // It comes back when every phone's push service has answered, or after a few seconds: the rest is still on its way (status "wait").
-// fresh() gives the title and text once more for the second try, for an alert whose words may be wrong by then.
-async function pushSend(db2, { type, guards, title, body: text, url = "/", by = "", tag = "", act = "", acts, ttl = pushTtl(type), fresh }) {
+async function pushSend(db2, { type, guards, title, body: text, url = "/", by = "", tag = "", act = "", ttl = pushTtl(type) }) {
   tag = tag || PUSH_TAG[type] || "", act = act || PUSH_ACT[type] || "";
-  const R = pushRules(db2), always = type === "message" || type === "test" || type === "missing" || type === "incident";
+  const R = pushRules(db2), always = type === "message" || type === "test";
   if (!always && (!R.enabled || !type.startsWith("sv_") && R.types[type === "clean" ? "logs" : type] === false)) return null;
   let ids = [...new Set(guards.map((g) => String(g).toUpperCase()))];
   if (type.startsWith("sv_")) ids = ids.filter((g) => R.svg[g]?.[type.slice(3)] === true);
@@ -29619,7 +29618,7 @@ async function pushSend(db2, { type, guards, title, body: text, url = "/", by = 
   if (!use.length) return null;
   const logId = run(db2, "INSERT INTO push_log (day, type, title, body, url, by) VALUES (?, ?, ?, ?, ?, ?)", beachToday(), type, title.slice(0, 120), text.slice(0, 400), url, String(by ?? "").slice(0, 80)).lastId;
   // Every alert has a tag of its own when it needs none, so a second try can only take the place of the first on the phone.
-  const job = { logId, type, tag: tag || `alert-${logId}`, ttl, payload: { title, body: text, url, act, acts }, fresh };
+  const job = { logId, type, tag: tag || `alert-${logId}`, ttl, payload: { title, body: text, url, act } };
   let t;
   await Promise.race([Promise.all(use.map((s) => pushTo(db2, s, job))), new Promise((r) => { t = setTimeout(r, type === "test" ? 16e3 : 6e3); })]);
   clearTimeout(t);
@@ -29804,12 +29803,10 @@ async function pushTick(db2) {
   try {
     const today = beachToday();
     run(db2, "DELETE FROM push_state WHERE (k LIKE 'd|%' OR k LIKE 'L|%' OR k LIKE 'M|%') AND substr(k, -10) < ?", today);
-    await step(() => incDue(db2));
     const R = pushRules(db2);
     if (!R.enabled) return;
     const guards = all(db2, "SELECT DISTINCT guard FROM push_subs WHERE guard NOT LIKE 'ADMIN:%'").map((r) => r.guard);
     const now = pushHM(), quiet = pushQuiet(R, now);
-    await step(() => mpRemindTick(db2, today, now, quiet));
     if (guards.length) {
       await step(() => pushLogsTick(db2, R, guards, today, now, quiet));
       await step(() => pushSchedTick(db2, R, guards, today, quiet));
@@ -30164,24 +30161,14 @@ self.addEventListener("push", (e) => {
   try { d = e.data ? e.data.json() : {}; } catch (_) { d = { body: e.data ? e.data.text() : "" }; }
   const o = { body: d.body || "", icon: "/icon-192.png", badge: "/badge-96.png", data: { url: d.url || "/", tok: d.tok || "" } };
   if (d.act) o.actions = [{ action: "open", title: d.act }];
-  if (d.acts) { o.actions = d.acts; o.requireInteraction = true; o.data.keep = { title: d.title, body: o.body, tag: d.tag }; }
   if (d.tag) { o.tag = d.tag; o.renotify = true; }
   e.waitUntil(show(d, o));
   self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((ws) => ws.forEach((c) => c.postMessage({ pushNew: true }))).catch(() => {});
 });
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();
-  const { url, tok, keep } = e.notification.data || {};
-  const acts = e.notification.actions, act = e.action;
+  const { url, tok } = e.notification.data || {};
   e.waitUntil((async () => {
-    // Watchtower reminder buttons: answer from the notification itself, without opening the Hub.
-    if (keep && (act === "done" || act === "snooze")) {
-      let ok = false;
-      try { ok = (await fetch("/public/push/wtlog", { method: "POST", headers: { "content-type": "application/json", "x-requested-with": "bps" }, body: JSON.stringify({ tok, act }) })).ok; } catch (_) {}
-      if (!ok) return self.registration.showNotification(keep.title, { body: "That didn't save. Check your signal and tap again.", icon: "/icon-192.png", badge: "/badge-96.png", tag: keep.tag, renotify: true, requireInteraction: true, actions: acts, data: e.notification.data });
-      const ws = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-      return ws.forEach((c) => c.postMessage({ pushNew: true }));
-    }
     if (tok) fetch("/public/push/opened", { method: "POST", headers: { "content-type": "application/json", "x-requested-with": "bps" }, body: JSON.stringify({ tok }) }).catch(() => {});
     const target = new URL(url || "/", self.location.origin).href;
     // Only a window with the Hub itself (never the TV board or another page of this site). It comes to the front and is told
@@ -30204,12 +30191,9 @@ self.addEventListener("notificationclick", (e) => {
 });
 `;
 
-// ---------- Missing person (Joey 2026-12-22): yellow button beside the guard's ID pill ----------
-// A report alerts everyone on duty, supervisors (B units) included. A guard's "Mark as found" only tells supervisors
-// and the event stays open; only a supervisor can close it (or send everyone back to searching). These alerts ignore
-// the alert rules and each phone's switches. The person's name and special
-// considerations are never put in a push (it shows on lock screens).
-var MP_KINDS = ["hat", "top", "bot", "oth", "sp"];
+// ---------- Missing person (Joey 2026-12-22) ----------
+// Guards reported with a button beside their ID until 2026-12-31. Joey had it taken out, with Report Incident and Lost and Found
+// behind it. What was reported before is still in the admin log, read only.
 var mpReady = /* @__PURE__ */ new WeakSet();
 function mpTable(db2) {
   if (mpReady.has(db2)) return;
@@ -30235,22 +30219,9 @@ function mpTable(db2) {
   for (const c of ["photo", "photo_by", "photo_at", "close_how"]) if (!ev.has(c)) db2.exec(`ALTER TABLE missing_events ADD COLUMN ${c} TEXT`);
   mpReady.add(db2);
 }
-// The photo is a plain file beside the database, never inside it: SQLite keeps deleted bytes around, a deleted file is
-// gone. Closing the event deletes it. Exports, the archive, /ro, alerts and the admin log never read this folder.
-var MP_PHOTO_MAX = 1024 * 1024;
+// Photos of a missing person were files beside the database. Whatever is left of a closed event is deleted.
 var mpDir = () => arPath.join(arPath.dirname(arPath.resolve(process.env.DB_PATH ?? "./data/beach-patrol.db")), "missing-photos");
 var mpFile = (name) => arPath.join(mpDir(), `${name}.jpg`);
-function mpPhotoSave(b64, dir = mpDir()) {
-  const s = String(b64 ?? "").replace(/^data:image\/jpeg;base64,/, "");
-  if (s.length > MP_PHOTO_MAX * 1.4) throw new HttpErr(413, "That photo is too large.");
-  const buf = Buffer.from(s, "base64");
-  if (buf.length > MP_PHOTO_MAX) throw new HttpErr(413, "That photo is too large.");
-  if (buf.length < 100 || buf[0] !== 255 || buf[1] !== 216 || buf[2] !== 255) throw new HttpErr(400, "That file isn't a photo the hub can use.");
-  const name = randomBytes3(16).toString("hex");
-  arFs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  arFs.writeFileSync(arPath.join(dir, `${name}.jpg`), buf, { mode: 0o600 });
-  return name;
-}
 // Takes the photo off the event, then deletes the file. If the delete fails, mpPhotoSweep tries again.
 function mpPhotoDrop(db2, r) {
   if (!r.photo) return;
@@ -30272,21 +30243,7 @@ function mpPhotoStart(db2) {
   setInterval(() => mpPhotoSweep(db2), Number(process.env.MP_PHOTO_TICK_MS) || 6e5).unref?.();
 }
 var mpStr = (v, n) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, n);
-// A narrative keeps its line breaks.
-var mpNote = (v) => String(v ?? "").replace(/\r/g, "").replace(/[^\S\n]+/g, " ").replace(/\n{3,}/g, "\n\n").trim().slice(0, 2e3);
 var mpIso = (t) => t ? `${String(t).replace(" ", "T")}Z` : null;
-function mpInfo(b) {
-  const age = b.age === "Under 1" ? "Under 1" : /^\d{1,3}$/.test(String(b.age ?? "")) && Number(b.age) <= 120 ? String(Number(b.age)) : "";
-  const wear = {};
-  for (const k of MP_KINDS) {
-    const w = b.wear?.[k];
-    if (!w || typeof w !== "object") continue;
-    const x = { col: k === "sp" ? "" : mpStr(w.col, 12), tags: (Array.isArray(w.tags) ? w.tags : []).slice(0, 6).map((t) => mpStr(t, 30)).filter(Boolean), txt: mpStr(w.txt, 80) };
-    if (x.col || x.tags.length || x.txt) wear[k] = x;
-  }
-  const stand = Math.round(Number(b.stand));
-  return { age, name: mpStr(b.name, 80), sex: ["male", "female"].includes(b.sex) ? b.sex : "", swim: ["yes", "no"].includes(b.swim) ? b.swim : "", wear, stand: stand >= 1 && stand <= 99 ? stand : null, loc: mpStr(b.loc, 120) };
-}
 function mpWho(i) {
   const n = i.age === "Under 1" ? 0 : i.age === "" ? null : Number(i.age);
   const m = i.sex === "male", f = i.sex === "female";
@@ -30305,22 +30262,8 @@ function mpWearing(i) {
   return t ? t.charAt(0).toUpperCase() + t.slice(1) : "";
 }
 var mpSeen = (i) => [i.stand ? `Stand ${i.stand}` : "", i.loc].filter(Boolean).join(", ");
-var mpTime = (t) => dtfText(new Date(mpIso(t)), "en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/New_York" });
-// How an event ended (Joey 2026-12-28). A supervisor closes it as found, or without finding anyone (a duplicate or a mistake)
-// with a note that says why. Only "found" tells people to stop searching, and not while another event is open: then it says
-// who is still missing. Events closed before that day, and those a page opened before it closes, are "found", as they always
-// were. The alert and the pop-up in the hub use the same words; open = the other events that are not closed.
+// How an event ended (Joey 2026-12-28): found, or closed without finding anyone (a duplicate or a mistake).
 var mpHow = (r) => r.status !== "closed" ? "" : r.close_how === "notfound" ? "notfound" : "found";
-function mpEnd(r, open, at = "") {
-  const who = mpWho(JSON.parse(r.info)), live = open.filter((e) => e.status === "live"), rest = live.length ? live : open;
-  const names = rest.slice(0, 3).map((e) => { const i = JSON.parse(e.info); return mpWho(i) + (i.stand ? `, Stand ${i.stand}` : ""); }).join("; ") + (rest.length > 3 ? ` and ${rest.length - 3} more` : "");
-  const still = live.length ? `Still missing: ${names}. Keep searching.` : rest.length ? `Still open: ${names}, marked found.` : "";
-  const said = `${r.closed_by} closed ${still || mpHow(r) === "notfound" ? "this" : "the"} event${at}`;
-  // Who is still missing comes first: a lock screen or a watch shows only the beginning. "For this person", because a phone
-  // without signal can get this alert after a newer report.
-  if (mpHow(r) === "notfound") return { title: `Closed, not found: ${who}`, text: `${still && `${still} `}${said}: ${/[.!?…]$/.test(r.close_note) ? r.close_note : `${r.close_note}.`}` };
-  return { title: `Closed: ${who}, found`, text: still ? `${still} ${said}.` : `${said}. Stop searching for this person.` };
-}
 function mpView(db2, r) {
   const i = JSON.parse(r.info);
   return {
@@ -30339,255 +30282,9 @@ function mpLog(db2) {
   const names = new Map(gpPeople(db2).map((p) => [String(p.lgNumber ?? "").toUpperCase(), String(p.name ?? "")]));
   return { events: all(db2, "SELECT * FROM missing_events ORDER BY id DESC LIMIT 1000").map((r) => ({ ...mpView(db2, r), day: beachToday(new Date(mpIso(r.at))), byName: names.get(r.by) ?? "", closedName: names.get(r.closed_by) ?? "" })) };
 }
-// Who is on duty now (Joey 2026-12-24: everyone on duty is alerted). On duty = a post on today's published schedule and
-// not out for the whole day. Also: a guard logged for Extra time today, one who comes in late (from that time) or
-// leaves early (until then), one out for part of the day, and the Chief and Captain, who are never on the schedule, on
-// their working days. When it isn't clear, they are alerted. If this week isn't published nobody can be ruled out, so
-// everyone counts. If no scheduled supervisor is on duty, every supervisor does: someone has to close the event.
-var mpCmd = (g) => g === "B1" || g === "B2";
-function mpDuty(db2) {
-  const ctx = pushCtx(db2), today = beachToday(), now = pushHM(), ids = /* @__PURE__ */ new Set();
-  const people = ctx.people.filter((p) => p.active !== false && p.lgNumber);
-  const lg = (p) => String(p.lgNumber).toUpperCase();
-  const chg = Object.values(readDoc(db2, "weeks", weekStartOf(today))?.dailyChanges ?? {}).filter((c) => c && c.date === today);
-  const works = (p) => {
-    const a = ctx.asg(p, today);
-    if (a === null) return true;
-    const mine = chg.filter((c) => String(c.personnelId) === String(p.id)), out = mine.find((c) => c.kind === "out");
-    if (dcOutAll(out)) return false;
-    if (a.length || dcOutPart(out) || mine.some((c) => c.kind === "extra")) return true;
-    // The page writes the time as "9:30 AM", Melvin as "09:30": both are read as minutes, never compared as text.
-    if (out) { const t = arTcMin(out.time); return out.reason === "Late In" ? t == null || arMin(now) >= t : out.reason === "Early Out" ? t == null || arMin(now) < t : false; }
-    if (!mpCmd(lg(p))) return false;
-    const off = regularDaysOff({ daysOff: new Set(p.daysOff ?? []), daysOffCycle: p.daysOffCycle?.length > 1 ? p.daysOffCycle.map((d) => new Set(d)) : void 0, cycleStart: p.cycleStart }, today);
-    return !off.has(weekdayIndex(today)) && !ctx.timeoff.some((t) => String(t.personnelId) === String(p.id) && torAbsent(t) && t.startDate <= today && t.endDate >= today);
-  };
-  for (const p of people) if (works(p)) ids.add(lg(p));
-  const sups = people.map(lg).filter(pushIsSv), on = sups.filter((g) => ids.has(g));
-  const sv = on.some((g) => !mpCmd(g)) ? on : sups;
-  return { all: [.../* @__PURE__ */ new Set([...ids, ...sv])], sv, on: ids };
-}
-// silent = who has no phone signed up for alerts, so the sender knows who to radio.
-function mpAlert(db2, r, guards, title, text, by, again) {
-  const to = guards.filter((g) => g !== by);
-  const words = (t, x) => ({ title: pushClip(t, 110), body: pushClip(x, 300) }), fresh = again && (() => { const e = again(); return words(e.title, e.text); });
-  pushSend(db2, { type: "missing", guards: to, ...words(title, text), url: `/?pa=missing&ev=${r.id}`, by, tag: `missing-${r.id}`, fresh }).catch((e) => console.warn("Missing person alert failed:", e?.message ?? e));
-  const phones = new Set(all(db2, "SELECT DISTINCT guard FROM push_subs").map((x) => x.guard)), silent = to.filter((g) => !phones.has(g)).sort((a, b) => a.localeCompare(b, void 0, { numeric: true }));
-  return { people: to.length, phones: to.length - silent.length, silent };
-}
-// "Log your Incidents in Watchtower" (Joey 2026-12-22): whoever sent a Missing Person report or noted an incident today
-// is reminded at 4:45 PM, then every 5 minutes until everything is marked submitted (one by one in their Log, or all at
-// once with Already Done). One entered after 4:45 starts 5 minutes later. Only the submitter gets it. Pushes stop at 8 PM (like the log reminders) and in quiet hours; the card on My schedule stays until
-// midnight. State per guard per day in push_state, M|guard|date: next = not before (ms), sent = reminders so far,
-// snooze = card hidden until then.
-var INC_CATS = ["Contact", "Enforcement", "Medical", "Rescue", "Prevention", "Other"];
-// INCIDENT REPORTS: THE ONE SWITCH (Joey 2026-12-28). false = "Coming soon": the hub refuses new incident reports and changes to
-// them, and the page shows them locked. To release them change false to true here; nothing else, the page asks the hub.
-// Tests open them with INCIDENT_REPORTS=on. What is already stored stays in the guard's Log and in the 4:45 PM reminder.
-// Missing Person and Lost and found are not incidents: this switch does not touch them.
-var INCIDENT_REPORTS_OPEN = false || process.env.INCIDENT_REPORTS === "on";
-var INC_SOON_TEXT = "Report Incident is coming soon. For now, enter incidents in Watchtower.";
-var MPR_FROM = "16:45", MPR_TO = "20:00", MPR_MS = 5 * 6e4;
-var MPR_ACTS = [{ action: "done", title: "Already Done" }, { action: "snooze", title: "Remind me (5 mins)" }];
-var mprKey = (gid) => `M|${gid}|${beachToday()}`;
-// The guard's own Log: everything they entered today, with whether they marked it submitted.
-function mprLog(db2, gid) {
-  mpTable(db2);
-  const today = beachToday(), sub = (k, id) => !!get(db2, "SELECT 1 AS y FROM wt_submitted WHERE kind = ? AND ref = ?", k, id);
-  const dot = (t) => t.filter(Boolean).map((x) => /[.!?]$/.test(x) ? x : `${x}.`).join(" ");
-  const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
-  const missing = all(db2, "SELECT * FROM missing_events WHERE by = ? AND at >= datetime('now', '-26 hours') ORDER BY id", gid).filter((r) => beachToday(new Date(mpIso(r.at))) === today).map((r) => {
-    const i = JSON.parse(r.info), sp = mpWear(i, "sp"), wear = mpWearing(i);
-    return { k: `m${r.id}`, cat: "Missing Person", at: mpIso(r.at), where: mpSeen(i), done: sub("m", r.id), text: dot([
-      cap(mpWho(i)), i.name ? `Name: ${i.name}` : "", wear ? `Wearing: ${wear}` : "", i.swim === "no" ? "Not a swimmer" : i.swim === "yes" ? "Swimmer" : "", sp ? `Special considerations: ${sp}` : "",
-      r.found_at ? `${mpHow(r) === "notfound" ? "Marked found" : "Found"} ${mpTime(r.found_at)}${r.found_where ? `, ${r.found_where}` : ""}` : "", r.status === "closed" ? `Closed${mpHow(r) === "notfound" ? ", not found," : r.close_how && !r.found_at ? ", found," : ""} ${mpTime(r.closed_at)} by ${r.closed_by}${r.close_note ? `: ${r.close_note}` : ""}` : r.found_at ? "" : "Still missing"]) };
-  });
-  const notes = all(db2, "SELECT * FROM incident_notes WHERE by = ? AND day = ? ORDER BY at, id", gid, today).map((r) => ({ k: `i${r.id}`, cat: r.cat, at: r.at, where: mpSeen(r), text: incText(db2, r), done: sub("i", r.id), late: incLate(db2, r.id) }));
-  return [...missing, ...notes];
-}
-// ---------- Fast incident window (Joey 2026-12-24) ----------
-// The submitter is always on the report. Units they add are alerted and can add their own narrative or fix the report;
-// outside agencies are only written on it. Still a reminder: Watchtower can't take incidents, so the submitter has to
-// enter it there. Alerts wait INC_HOLD so Undo can take the whole thing back before anyone hears about it.
-var INC_AGENCY = ["MSO Marine", "MSO", "Code Enforcement", "Other", "Alpha 11", "Alpha 4", "EMS Other", "WMFD", "Other Fire"];
-var INC_LAWS = ["Coast Guard", "Longboat Key PD", "Bradenton Beach PD", "Holmes Beach PD"], INC_FIRES = ["Longboat Key", "North River"], INC_EMS = ["Bravo", "Alpha", "District Chief"];
-var INC_WHATS = { Contact: ["Providing Information", "Public Assist", "Unsafe Activity", "Beach Water Hazard", "Water Conditions", "Public Lecture"], Enforcement: ["Pets", "Fishing", "No Swim", "Jetty/Pier", "Hole", "Boat", "Alcohol", "Glass", "Drone", "On the dunes", "Tent or structure", "Fire or fireworks", "Litter", "Vehicle on beach", "Wildlife"], Medical: ["Cut or scrape", "Jellyfish sting", "Stingray", "Heat illness", "Sprain or fall"], Rescue: ["Rip current", "Tired swimmer", "Drop-off", "Board or kayak", "Boat"], Prevention: ["Moved swimmers", "Rip warning", "Weather warning", "Swim zone", "Marine life"], Other: ["Lost item", "Found item", "Facility issue", "Equipment"] };
-// The step after the violation, only for these types. Other is typed.
-var INC_ENDS = { Enforcement: ["Warning", "Multi-Warning", "Trespass", "PD Assist"] };
-var incEnd = (cat, v) => INC_ENDS[cat] ? mpStr(v, 60) : "";
-var INC_HOLD = 6500;
-var incInfo = (r) => { try { return JSON.parse(r.info || "{}"); } catch { return {}; } };
-// Who can be added today, with the guards behind each name. Chief is B1 and Captain B2; neither is on the schedule.
-function incUnits(db2) {
-  const c = callOn(db2), docs = (k) => all(db2, "SELECT data FROM app_docs WHERE collection = ? AND data IS NOT NULL", k).map((r) => JSON.parse(r.data));
-  const lgs = new Set(docs("personnel").filter((p) => p.active !== false).map((p) => String(p.lgNumber ?? "").toUpperCase()));
-  // An unpublished week can't say who is where: every stand is offered, to put on the report.
-  const stands = c.published ? c.stands.map((s) => ({ n: `Stand ${s.n}`, g: s.guards })) : docs("assignments").filter((a) => a.active !== false && a.kind === "stand" && !a.dayOnly).map((a) => Number(String(a.displayName ?? a.label ?? a.code ?? "").match(/(\d+)\s*$/)?.[1] ?? 0)).filter(Boolean).sort((a, b) => a - b).map((n) => ({ n: `Stand ${n}`, g: [] }));
-  return {
-    published: c.published, stands, units: c.units.map((u) => ({ n: u.label, g: u.guards })),
-    cmd: [...c.beach.filter((b) => b.n !== "1" && b.n !== "2").map((b) => ({ n: `Beach ${b.n}`, g: [`B${b.n}`] })), { n: "Chief", g: lgs.has("B1") ? ["B1"] : [] }, { n: "Captain", g: lgs.has("B2") ? ["B2"] : [] }]
-  };
-}
-var incTo = (r) => [...new Set(Object.values(incInfo(r).who ?? {}).flat())].filter((g) => g !== r.by);
-// The names as they read on the report: "EMS Other" becomes "Bravo 7", "Other Fire" its departments.
-function incNames(i) {
-  return (i.res ?? []).flatMap((n) => n === "EMS Other" ? [i.ems && (i.ems.kind || i.ems.id) ? [i.ems.kind === "District Chief" ? "EMS District Chief" : i.ems.kind || "EMS", i.ems.id].filter(Boolean).join(" ") : n]
-    : n === "Other" ? [...i.law?.picks ?? [], ...i.law?.other ? [i.law.other] : []]
-    : n === "Other Fire" ? [...(i.fire?.picks ?? []).map((x) => `${x} Fire`), ...i.fire?.other ? [i.fire.other] : []] : [n]);
-}
-var incPeople = (n) => n == null ? "" : `${n} ${n === 1 ? "person" : "people"}`;
-function incText(db2, r) {
-  const dot = (t) => t.filter(Boolean).map((x) => /[.!?]$/.test(x) ? x : `${x}.`).join(" "), names = incNames(incInfo(r));
-  const parts = all(db2, "SELECT by, text FROM incident_parts WHERE incident = ? AND text != '' ORDER BY at", r.id);
-  return dot([r.what, r.ended, r.people == null ? "" : `${incPeople(r.people)} involved`, names.length ? `Also there: ${names.join(", ")}` : "", r.note, ...parts.map((p) => `${p.by}: ${p.text}`)]);
-}
-// Something was added or changed after the submitter marked it as submitted in Watchtower.
-var incLate = (db2, id) => {
-  const at = get(db2, "SELECT at FROM wt_submitted WHERE kind = 'i' AND ref = ?", id)?.at;
-  return !!at && !!(get(db2, "SELECT 1 AS y FROM incident_parts WHERE incident = ? AND text != '' AND at > ?", id, at) || get(db2, "SELECT 1 AS y FROM incident_edits WHERE incident = ? AND at > ?", id, at));
-};
-function incView(db2, r, gid) {
-  const i = incInfo(r), parts = all(db2, "SELECT by, at, text FROM incident_parts WHERE incident = ? ORDER BY at", r.id), mine = parts.find((p) => p.by === gid);
-  return {
-    id: r.id, by: r.by, at: r.at, cat: r.cat, what: r.what, end: r.ended, people: r.people, stand: r.stand, loc: r.loc, lat: r.lat, lon: r.lon, where: mpSeen(r),
-    res: i.res ?? [], ems: i.ems ?? null, fire: i.fire ?? null, law: i.law ?? null, units: incNames(i), note: r.note, mine: r.by === gid ? r.note : mine?.text ?? "", answered: r.by === gid || !!mine,
-    parts: [...r.by !== gid && r.note ? [{ by: r.by, text: r.note }] : [], ...parts.filter((p) => p.by !== gid && p.text).map((p) => ({ by: p.by, text: p.text }))]
-  };
-}
-// Today's incidents this guard is on. An added guard sees one only after its undo window has passed.
-function incMine(db2, gid) {
-  return all(db2, "SELECT * FROM incident_notes WHERE day = ? AND (by = ? OR (alerted = 1 AND info LIKE ?)) ORDER BY id DESC LIMIT 60", beachToday(), gid, `%"${gid}"%`).filter((r) => r.by === gid || incTo(r).includes(gid)).map((r) => incView(db2, r, gid));
-}
-function incPlace(p) {
-  const stand = Math.round(Number(p?.stand)), lat = Number(p?.lat), lon = Number(p?.lon);
-  if (["gps", "map"].includes(p?.k) && p.lat != null && p.lon != null && Math.abs(lat) <= 90 && Math.abs(lon) <= 180) {
-    const near = p.k === "gps" && Number(p.acc) > 0 ? `, within ${Math.min(99999, Math.round(Number(p.acc) * 3.281))} ft` : "";
-    return { stand: null, lat: Number(lat.toFixed(6)), lon: Number(lon.toFixed(6)), loc: `${p.k === "gps" ? "GPS" : "Map pin"} ${lat.toFixed(5)}, ${lon.toFixed(5)}${near}` };
-  }
-  return { stand: stand >= 1 && stand <= 99 ? stand : null, lat: null, lon: null, loc: mpStr(p?.loc, 120) };
-}
-// had = the info already saved: a unit that stays on keeps the guards it was sent to.
-function incRes(db2, b, had = {}) {
-  const u = incUnits(db2), on = new Map([...u.stands, ...u.units, ...u.cmd].map((x) => [x.n, x.g])), was = had.who ?? {}, list = (v, ok) => (Array.isArray(v) ? v : []).filter((x) => ok.includes(x));
-  const res = [...new Set((Array.isArray(b.res) ? b.res : []).slice(0, 80).map(String))].filter((n) => on.has(n) || Object.hasOwn(was, n) || INC_AGENCY.includes(n));
-  const out = { res, who: {} };
-  if (res.includes("EMS Other")) out.ems = { kind: INC_EMS.includes(b.ems?.kind) ? b.ems.kind : "", id: mpStr(b.ems?.id, 20) };
-  if (res.includes("Other")) out.law = { picks: list(b.law?.picks, INC_LAWS), other: mpStr(b.law?.other, 40) };
-  if (res.includes("Other Fire")) out.fire = { picks: list(b.fire?.picks, INC_FIRES), other: mpStr(b.fire?.other, 40) };
-  for (const k of ["law", "fire"]) if (out[k] && !out[k].picks.length && !out[k].other) { out.res = out.res.filter((n) => n !== (k === "law" ? "Other" : "Other Fire")); delete out[k]; }
-  for (const n of out.res) if (!INC_AGENCY.includes(n)) out.who[n] = [...new Set(Object.hasOwn(was, n) ? was[n] : on.get(n))];
-  return out;
-}
-// The narrative and anything typed stay out of the push: it shows on lock screens.
-function incAlert(db2, r, guards, by) {
-  const to = [...new Set(guards)].filter((g) => g !== by && g !== r.by);
-  if (!to.length) return;
-  const known = INC_WHATS[r.cat]?.includes(r.what) ? r.what : "", at = r.stand ? `Stand ${r.stand}` : r.lat != null ? "a map spot" : "";
-  const facts = [known, INC_ENDS[r.cat]?.includes(r.ended) ? r.ended : "", incPeople(r.people)].filter(Boolean).join(", ");
-  pushSend(db2, { type: "incident", guards: to, title: `${r.cat}${at ? ` at ${at}` : ""}`, body: `${by} added you. ${facts ? `${facts}. ` : ""}Tap to add a narrative or edit.`, url: `/?pa=incident&ev=${r.id}`, by, tag: `incident-${r.id}` }).catch((e) => console.warn("Incident alert failed:", e?.message ?? e));
-}
-// Alerts whose undo window is over. Also run every tick, so a restart in those seconds doesn't lose them.
-function incDue(db2) {
-  mpTable(db2);
-  for (const r of all(db2, "SELECT * FROM incident_notes WHERE alerted = 0 AND due <= ?", Date.now())) {
-    if (run(db2, "UPDATE incident_notes SET alerted = 1 WHERE id = ? AND alerted = 0", r.id).changes) incAlert(db2, r, incTo(r), r.by);
-  }
-}
-// Aerial picture tiles for the incident map: public domain USGS imagery, fetched by the hub so phones only talk to the
-// hub. Only the water and beach around Anna Maria Island and Longboat Key.
-var INC_TILES = /* @__PURE__ */ new Map();
-async function incTile(res, z, y, x) {
-  const n = 2 ** z, lon = (x + 0.5) / n * 360 - 180, lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + 0.5) / n))) * 180 / Math.PI;
-  if (z < 13 || z > 16 || lat < 27.3 || lat > 27.62 || lon < -82.86 || lon > -82.5) return json(res, 404, { error: "Not found" });
-  const k = `${z}/${y}/${x}`;
-  let img = INC_TILES.get(k);
-  if (!img) {
-    try {
-      const r = await fetch(`https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/${k}`, { signal: AbortSignal.timeout(9e3) });
-      const type = String(r.headers.get("content-type") ?? "");
-      if (!r.ok || !/^image\/(jpeg|png)/.test(type)) throw new Error(`HTTP ${r.status}`);
-      img = { type, data: Buffer.from(await r.arrayBuffer()) };
-    } catch { return json(res, 502, { error: "The map picture is unavailable." }, { "cache-control": "no-store" }); }
-    if (INC_TILES.size >= 600) INC_TILES.delete(INC_TILES.keys().next().value);
-    INC_TILES.set(k, img);
-  }
-  res.writeHead(200, { "content-type": img.type, "cache-control": "public, max-age=2592000" });
-  res.end(img.data);
-}
-// Change a saved report. The submitter's note is on the report itself, an added guard's is their own part.
-function incEdit(db2, r, b, gid) {
-  const set = (field, was, now, sql, ...v) => {
-    if (was === now) return;
-    run(db2, `UPDATE incident_notes SET ${sql} WHERE id = ?`, ...v, r.id);
-    run(db2, "INSERT INTO incident_edits (incident, by, field, was, now) VALUES (?, ?, ?, ?, ?)", r.id, gid, field, was, now);
-  };
-  if (b.what != null && mpStr(b.what, 60)) set("what", r.what, mpStr(b.what, 60), "what = ?", mpStr(b.what, 60));
-  const end = incEnd(b.cat ?? r.cat, b.end);
-  if (end) set("ended", r.ended, end, "ended = ?", end);
-  if (b.place) { const p = incPlace(b.place); if (p.stand || p.loc) set("where", mpSeen(r), mpSeen(p), "stand = ?, loc = ?, lat = ?, lon = ?", p.stand, p.loc, p.lat, p.lon); }
-  if (b.people != null) { const n = Math.round(Number(b.people)); if (n >= 0 && n <= 999) set("people", String(r.people ?? ""), String(n), "people = ?", n); }
-  const t = Date.parse(String(b.at ?? "")), hm = (x) => dtfText(new Date(x), "en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/New_York" });
-  if (t > Date.now() - 864e5 && t <= Date.now() + 6e4) set("time", hm(r.at), hm(t), "at = ?", new Date(t).toISOString());
-  let added = [];
-  if (Array.isArray(b.res)) {
-    const had = incInfo(r), i = incRes(db2, b, had);
-    // Nobody but the submitter takes the person who is editing off the report.
-    if (r.by !== gid) for (const n of Object.keys(had.who ?? {})) if (had.who[n].includes(gid) && !i.res.includes(n)) { i.res.push(n); i.who[n] = had.who[n]; }
-    const before = new Set(incTo(r));
-    set("units", incNames(had).join(", "), incNames(i).join(", "), "info = ?", JSON.stringify(i));
-    added = incTo({ ...r, info: JSON.stringify(i) }).filter((g) => !before.has(g));
-  }
-  if (b.note != null) {
-    const text = mpNote(b.note);
-    if (r.by === gid) set("note", r.note, text, "note = ?", text);
-    else run(db2, "INSERT INTO incident_parts (incident, by, text) VALUES (?, ?, ?) ON CONFLICT(incident, by) DO UPDATE SET at = CASE WHEN text = excluded.text THEN at ELSE datetime('now') END, text = excluded.text", r.id, gid, text);
-  }
-  // While the undo window is open the alerts that are about to go already include them.
-  if (r.alerted && added.length) incAlert(db2, get(db2, "SELECT * FROM incident_notes WHERE id = ?", r.id), added, gid);
-}
-var mprOwed = (db2, gid) => mprLog(db2, gid).filter((e) => !e.done);
-// Something new to submit. had = it already had others waiting, so the reminders keep their own pace.
-function mprOwe(db2, gid, had) {
-  const s = pst(db2, mprKey(gid)) ?? {};
-  pstSet(db2, mprKey(gid), had ? { ...s, next: s.next || 0, snooze: false } : { next: pushHM() < MPR_FROM ? 0 : Date.now() + MPR_MS, sent: 0, snooze: false });
-}
-var mprCounts = (owed) => ["Missing Person", ...INC_CATS].map((c) => ({ c, n: owed.filter((e) => e.cat === c).length })).filter((x) => x.n);
-var mprText = (owed) => `${owed.length} from today still to submit`;
-// What My schedule shows, or null when nothing is owed (or it isn't time yet). hide = snoozed: no card, but a
-// tap on a reminder still on the lock screen can answer it.
-function mprView(db2, gid, log) {
-  const s = pst(db2, mprKey(gid)), owed = log.filter((e) => !e.done);
-  if (!s || !owed.length || pushHM() < MPR_FROM || !s.sent && !s.snooze && Date.now() < s.next) return null;
-  return { text: mprText(owed), counts: mprCounts(owed), hide: !!s.snooze && Date.now() < s.next };
-}
-var mprMark = (db2, k) => run(db2, "INSERT OR IGNORE INTO wt_submitted (kind, ref) VALUES (?, ?)", k[0], Number(k.slice(1)));
-function mprAnswer(db2, gid, act) {
-  if (act !== "done" && act !== "snooze") throw new HttpErr(400, "Bad answer.");
-  const s = pst(db2, mprKey(gid)) ?? {}, owed = mprOwed(db2, gid);
-  if (!owed.length) return { ok: true, done: true };
-  if (act === "done") { for (const e of owed) mprMark(db2, e.k); pstSet(db2, mprKey(gid), { ...s, sent: 0, snooze: false }); return { ok: true, done: true }; }
-  const next = Date.now() + MPR_MS;
-  pstSet(db2, mprKey(gid), { ...s, next, snooze: true });
-  return { ok: true, next: new Date(next).toISOString() };
-}
-async function mpRemindTick(db2, today, now, quiet) {
-  if (quiet || now < MPR_FROM || now >= MPR_TO) return;
-  mpTable(db2);
-  for (const r of all(db2, "SELECT k, v FROM push_state WHERE k LIKE 'M|%' AND substr(k, -10) = ?", today)) {
-    const s = JSON.parse(r.v), g = r.k.split("|")[1];
-    if (Date.now() < s.next) continue;
-    const owed = mprOwed(db2, g);
-    if (!owed.length) continue;
-    // Saved before sending, so a tap that lands mid-send isn't overwritten. Half a tick early keeps it at 5 minutes.
-    pstSet(db2, r.k, { ...s, sent: (s.sent || 0) + 1, next: Date.now() + MPR_MS - 15e3, snooze: false });
-    // Short ttl: a phone that was off gets the latest reminder, not a pile of old ones.
-    await pushOut(db2, { type: "wtlog", guards: [g], tag: "wtlog", ttl: 300, acts: MPR_ACTS, url: `/?pa=wtlog#my/${g}`, title: "Log your Incidents in Watchtower", body: `${mprText(owed)}: ${mprCounts(owed).map((x) => `${x.n} ${x.c}`).join(", ")}.` });
-  }
-}
-// ---------- Lost and found (Joey 2026-12-27): swipe up on the Missing Person button ----------
-// A guard reports an item they found or that was turned in: time, stand or place, a few words and a picture (one of the
-// two is enough). It goes to the admin log (Watchtower Overview > Lost and Found) and to the phones of the supervisors on
-// duty. An admin marks it Returned to owner or Turned in to PD. The alert obeys the hub's master alert switch.
+// ---------- Lost and found (Joey 2026-12-27) ----------
+// What guards reported until 2026-12-31, when the button was taken out. Admins still see the list (Watchtower Overview > Lost and
+// Found) and mark an item Returned to owner or Turned in to PD.
 // An admin can also delete a report, with a reason (Joey 2026-12-27). It leaves the list but the row stays, under Deleted:
 // what it said, who deleted it, when and why. A deleted report can't be changed again.
 // Pictures are files in lost-photos beside the database, deleted LF_KEEP days after the item left our hands or its report was deleted.
@@ -30637,37 +30334,6 @@ function lfPic(res, r) {
   res.writeHead(200, { "content-type": "image/jpeg", "content-length": img.length, "x-content-type-options": "nosniff", ...nc });
   res.end(img);
 }
-async function lfPublic(res, path, db2, req, method, gid, sup, duty) {
-  lfTable(db2);
-  const nc = { "cache-control": "no-store" };
-  if (method === "GET") {
-    const r = get(db2, "SELECT * FROM lost_items WHERE id = ?", Number(new URL(req.url ?? "/", "http://x").searchParams.get("ev")) || 0);
-    if (!r || !sup && r.by !== gid) return json(res, 404, { error: "We couldn't find that item." }, nc);
-    // A deleted report is kept for the admins' log only: no owner, phone or picture on a phone any more.
-    if (r.status === "deleted") return json(res, 404, { error: "This report was deleted." }, nc);
-    return path === "/public/missing/lostpic" ? lfPic(res, r) : json(res, 200, { item: lfView(r) }, nc);
-  }
-  const b = await body(req), key = String(b.key ?? "");
-  if (!/^[A-Za-z0-9-]{8,60}$/.test(key)) throw new HttpErr(400, "Reload the page and try again.");
-  // A resend after a dropped connection must not make a second item.
-  const had = get(db2, "SELECT id, by FROM lost_items WHERE key = ?", key);
-  if (had) { if (had.by !== gid) throw new HttpErr(409, "Reload the page and try again."); return json(res, 200, { id: had.id, again: true }, nc); }
-  if (get(db2, "SELECT COUNT(*) AS n FROM lost_items WHERE by = ? AND created >= datetime('now', '-10 minutes')", gid).n >= 20) throw new HttpErr(429, "That's a lot of items in a few minutes. Wait a little and try again.");
-  const t = Date.parse(String(b.at ?? "")), n = Math.round(Number(b.stand)), stand = n >= 1 && n <= 99 ? n : null, loc = mpStr(b.loc, 120), note = mpStr(b.note, 160);
-  const lost = b.kind === "lost", owner = lost ? mpStr(b.owner, 80) : "", phone = lost ? mpStr(b.phone, 30) : "";
-  if (!Number.isFinite(t) || t > Date.now() + 3e5) throw new HttpErr(400, "Check the date and time. It can't be in the future.");
-  if (t < Date.now() - 366 * 864e5) throw new HttpErr(400, "Check the date. It's more than a year ago.");
-  if (!stand && !loc) throw new HttpErr(400, "Pick a location first.");
-  if (lost && !note) throw new HttpErr(400, "Say what was lost first.");
-  if (lost && phone.replace(/\D/g, "").length < 7) throw new HttpErr(400, "Add the owner's phone number.");
-  if (!note && !b.img) throw new HttpErr(400, "Add a picture or a few words first.");
-  const photo = b.img ? mpPhotoSave(b.img, lfDir()) : null, at = new Date(t).toISOString();
-  const id = Number(run(db2, "INSERT INTO lost_items (key, by, at, stand, loc, note, photo, kind, owner, phone, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", key, gid, at, stand, loc, note, photo, lost ? "lost" : "found", owner, phone, lost ? "looking" : "holding").lastId);
-  const to = duty.sv.filter((g) => g !== gid), phones = new Set(all(db2, "SELECT DISTINCT guard FROM push_subs").map((x) => x.guard));
-  const on = pushRules(db2).enabled !== false, day = beachToday(new Date(at)), when = dtfText(new Date(at), "en-US", { ...day === beachToday() ? {} : { month: "short", day: "numeric" }, hour: "numeric", minute: "2-digit", timeZone: "America/New_York" });
-  pushSend(db2, { type: "lost", guards: to, title: pushClip(`${lost ? "Lost item" : "Lost and found"}: ${mpSeen({ stand, loc })}`, 110), body: pushClip(lost ? `${note}. Lost around ${when}. Reported by ${gid}.` : `${note || "Open to see the picture"}. Reported by ${gid}, ${when}.`, 300), url: `/?pa=lost&ev=${id}`, by: gid, tag: `lost-${id}` }).catch((e) => console.warn("Lost and found alert failed:", e?.message ?? e));
-  return json(res, 200, { id, sent: on ? to.filter((g) => phones.has(g)).length : 0 }, nc);
-}
 async function lfAdmin(res, path, db2, me, req, method) {
   lfTable(db2);
   const nc = { "cache-control": "no-store" }, find = (id) => get(db2, "SELECT * FROM lost_items WHERE id = ?", Number(id) || 0);
@@ -30707,175 +30373,6 @@ async function lfAdmin(res, path, db2, me, req, method) {
   for (const u of all(db2, "SELECT item, by, at, status, note FROM lost_updates ORDER BY id")) ups.has(u.item) ? ups.get(u.item).push(u) : ups.set(u.item, [u]);
   return json(res, 200, { items: all(db2, "SELECT * FROM lost_items ORDER BY at DESC, id DESC LIMIT 1000").map((r) => ({ ...lfView(r), day: beachToday(new Date(r.at)), byName: names.get(r.by) ?? "", sent: mpIso(r.created), updates: (ups.get(r.id) ?? []).map((u) => ({ by: u.by, at: mpIso(u.at), status: u.status, note: u.note })) })) }, nc);
 }
-async function mpPublic(res, path, db2, req, method, gid) {
-  mpTable(db2);
-  const nc = { "cache-control": "no-store" };
-  if (!gpPersonByLg(db2, gid)) return json(res, 404, { error: "We couldn't find that ID." }, nc);
-  const sup = pushIsSv(gid), duty = mpDuty(db2);
-  const sees = (r) => sup || duty.on.has(gid) || r.by === gid;
-  const state = (extra = {}) => {
-    // every = also those this guard does not see (they are off duty and reported one themselves): nobody reads "stop searching" while one is open.
-    const every = all(db2, "SELECT * FROM missing_events WHERE status != 'closed' ORDER BY id DESC"), rows = every.filter(sees).slice(0, 20);
-    const open = rows.map((r) => ({ ...mpView(db2, r), photo: r.photo ? { v: r.photo.slice(0, 8), by: r.photo_by, at: mpIso(r.photo_at) } : null }));
-    // The last one closed comes last, so its pop-up is the one that stays.
-    const done = all(db2, "SELECT * FROM missing_events WHERE status = 'closed' AND closed_at >= datetime('now', '-30 minutes') ORDER BY closed_at DESC, id DESC LIMIT 10").filter(sees).reverse();
-    const ended = done.map((r) => ({ id: r.id, by: r.closed_by, ...mpEnd(r, every, ` at ${mpTime(r.closed_at)}`) }));
-    // A page opened before Dec 28 2026 reads "closed" and says "found, stop searching" for each one: it only gets those where that is right.
-    const closed = every.length ? [] : done.filter((r) => mpHow(r) === "found").map((r) => ({ id: r.id, who: mpWho(JSON.parse(r.info)), closedBy: r.closed_by, closedAt: mpIso(r.closed_at) }));
-    const num = (a) => Number(String(a.displayName ?? a.label ?? a.code ?? "").match(/(\d+)\s*$/)?.[1] ?? 0);
-    const stands = [...new Set(all(db2, "SELECT data FROM app_docs WHERE collection = 'assignments' AND data IS NOT NULL").map((r) => JSON.parse(r.data)).filter((a) => a.active !== false && a.kind === "stand").map(num).filter(Boolean))].sort((a, b) => a - b);
-    const mine = wtGuardAsg(db2, gid, beachToday()).find((a) => a.kind === "stand");
-    const log = mprLog(db2, gid), names = (u) => ({ stands: u.stands.map((x) => x.n), units: u.units.map((x) => x.n), cmd: u.cmd.map((x) => x.n), mine: [...u.stands, ...u.units, ...u.cmd].filter((x) => x.g.includes(gid)).map((x) => x.n) });
-    return json(res, 200, { me: gid, sup, open, closed, ended, stands, stand: mine ? num(mine) || null : null, log, remind: mprView(db2, gid, log), incOpen: INCIDENT_REPORTS_OPEN, incs: incMine(db2, gid), units: names(incUnits(db2)), ...extra }, nc);
-  };
-  if (path === "/public/missing/photo" && method === "GET") {
-    // Same people as the event itself: on duty, a supervisor, or whoever reported it. Never cached.
-    const r = get(db2, "SELECT * FROM missing_events WHERE id = ? AND status != 'closed'", Number(new URL(req.url ?? "/", "http://x").searchParams.get("ev")) || 0);
-    let img = null;
-    if (r?.photo && sees(r)) try { img = arFs.readFileSync(mpFile(r.photo)); } catch {}
-    if (!img) return json(res, 404, { error: "There's no photo on this report." }, nc);
-    res.writeHead(200, { "content-type": "image/jpeg", "content-length": img.length, ...nc });
-    return void res.end(img);
-  }
-  if (path === "/public/missing/lost" || path === "/public/missing/lostpic") return lfPublic(res, path, db2, req, method, gid, sup, duty);
-  if (method === "GET") return state();
-  const b = await body(req);
-  if (path === "/public/missing/remind") { const answer = mprAnswer(db2, gid, b.act); return state({ answer }); }
-  if (!INCIDENT_REPORTS_OPEN && ["incident", "incundo", "incedit"].includes(path.slice(16))) throw new HttpErr(403, INC_SOON_TEXT);
-  if (path === "/public/missing/incident") {
-    const key = String(b.key ?? ""), cat = String(b.cat ?? "");
-    if (!/^[A-Za-z0-9-]{8,60}$/.test(key)) throw new HttpErr(400, "Reload the page and try again.");
-    if (!INC_CATS.includes(cat)) throw new HttpErr(400, "Pick a type first.");
-    // A resend after a dropped connection must not make a second one.
-    const had = get(db2, "SELECT * FROM incident_notes WHERE key = ?", key);
-    if (had && had.by !== gid) throw new HttpErr(409, "Reload the page and try again.");
-    if (had) {
-      // The first try got through but the answer didn't, and they may have changed something before trying again.
-      if (had.cat !== cat) run(db2, "UPDATE incident_notes SET cat = ?, ended = '' WHERE id = ?", cat, had.id);
-      if (b.place) incEdit(db2, had, b, gid);
-    } else {
-      if (get(db2, "SELECT COUNT(*) AS n FROM incident_notes WHERE by = ? AND created >= datetime('now', '-10 minutes')", gid).n >= 20) throw new HttpErr(429, "That's a lot of incidents in a few minutes. Try again shortly.");
-      // A page opened before this window came out still sends stand, loc and note only.
-      const now = Date.now(), t = Date.parse(String(b.at ?? "")), p = incPlace(b.place ?? b), i = incRes(db2, b), n = b.people == null ? NaN : Math.round(Number(b.people)), waiting = mprOwed(db2, gid).length > 0;
-      run(db2, "INSERT INTO incident_notes (key, by, day, at, cat, stand, loc, note, what, people, lat, lon, info, ended, alerted, due) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)", key, gid, beachToday(), new Date(t > now - 864e5 && t < now ? t : now).toISOString(), cat, p.stand, p.loc, mpNote(b.note), mpStr(b.what, 60), n >= 0 && n <= 999 ? n : null, p.lat, p.lon, JSON.stringify(i), incEnd(cat, b.end), now + INC_HOLD);
-      setTimeout(() => { try { incDue(db2); } catch (e) { console.warn("Incident alert failed:", e?.message ?? e); } }, INC_HOLD + 100).unref?.();
-      mprOwe(db2, gid, waiting);
-    }
-    const s = pst(db2, mprKey(gid)), hm = pushHM(), row = get(db2, "SELECT * FROM incident_notes WHERE key = ?", key), who = incInfo(row).who ?? {};
-    // Units with no guard on them, or whose guards have no phone signed up for alerts: the submitter should radio them.
-    const phones = new Set(all(db2, "SELECT DISTINCT guard FROM push_subs").map((x) => x.guard)), silent = Object.keys(who).filter((n) => !who[n].some((g) => phones.has(g)));
-    return state({ inc: row.id, silent, when: hm < MPR_FROM ? "4:45 PM" : hm < MPR_TO ? dtfText(new Date(Math.max(s?.next || 0, Date.now() + 6e4)), "en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/New_York" }) : null });
-  }
-  if (path === "/public/missing/incundo") {
-    // Only inside the undo window: after that people have been alerted.
-    if (!run(db2, "DELETE FROM incident_notes WHERE key = ? AND by = ? AND alerted = 0", String(b.key ?? ""), gid).changes) throw new HttpErr(409, "It's too late to undo. You can still edit it from My Log.");
-    return state();
-  }
-  if (path === "/public/missing/incedit") {
-    const r = get(db2, "SELECT * FROM incident_notes WHERE id = ? AND day = ?", Number(b.id) || 0, beachToday());
-    if (!r || r.by !== gid && !(r.alerted && incTo(r).includes(gid))) throw new HttpErr(404, "We couldn't find that incident.");
-    incEdit(db2, r, b, gid);
-    return state();
-  }
-  if (path === "/public/missing/logmark") {
-    // Only the guard's own entries from today.
-    const log = mprLog(db2, gid), e = log.find((x) => x.k === b.k);
-    if (!e) throw new HttpErr(404, "That one isn't in today's Log.");
-    if (b.on === true) mprMark(db2, e.k);
-    else if (e.done) {
-      run(db2, "DELETE FROM wt_submitted WHERE kind = ? AND ref = ?", e.k[0], Number(e.k.slice(1)));
-      mprOwe(db2, gid, log.some((x) => !x.done));
-    }
-    return state();
-  }
-  const note = (id, kind, text = "") => run(db2, "INSERT INTO missing_updates (event, by, kind, text) VALUES (?, ?, ?, ?)", id, gid, kind, text);
-  if (path === "/public/missing/report") {
-    const key = String(b.key ?? "");
-    if (!/^[A-Za-z0-9-]{8,60}$/.test(key)) throw new HttpErr(400, "Reload the page and try again.");
-    // A resend after a dropped connection must not make a second event.
-    const had = get(db2, "SELECT id, by FROM missing_events WHERE key = ?", key);
-    if (had) { if (had.by !== gid) throw new HttpErr(409, "Reload the page and try again."); return state({ id: had.id, again: true }); }
-    if (get(db2, "SELECT COUNT(*) AS n FROM missing_events WHERE by = ? AND at >= datetime('now', '-10 minutes')", gid).n >= 5) throw new HttpErr(429, "That's a lot of reports in a few minutes. Radio a supervisor.");
-    const i = mpInfo(b), waiting = mprOwed(db2, gid).length > 0;
-    const id = Number(run(db2, "INSERT INTO missing_events (key, by, info) VALUES (?, ?, ?)", key, gid, JSON.stringify(i)).lastId);
-    note(id, "report");
-    mprOwe(db2, gid, waiting);
-    const seen = mpSeen(i), text = [mpWearing(i), i.swim === "no" ? "Not a swimmer" : i.swim === "yes" ? "Swimmer" : ""].filter(Boolean).join(". ");
-    const sent = mpAlert(db2, { id }, duty.all, `Missing: ${mpWho(i)}${i.stand ? `, Stand ${i.stand}` : ""}`, [text, i.loc ? `Last seen ${seen}` : ""].filter(Boolean).join(". ") || `Reported by ${gid}. Open for details.`, gid);
-    return state({ id, sent });
-  }
-  const r = get(db2, "SELECT * FROM missing_events WHERE id = ?", Number(b.id) || 0);
-  if (!r || !sees(r)) throw new HttpErr(404, "We couldn't find that report.");
-  if (r.status === "closed") {
-    // The answer to the first try was lost on the way: it is closed just as this supervisor wanted.
-    if (path === "/public/missing/close" && r.closed_by === gid && mpHow(r) === (b.how == null ? "found" : b.how)) return state();
-    throw new HttpErr(409, `${r.closed_by === gid ? "You" : r.closed_by} already closed this event as ${mpHow(r) === "notfound" ? "not found" : "found"}.`);
-  }
-  const who = mpWho(JSON.parse(r.info));
-  if (path === "/public/missing/update") {
-    if (b.look === true) {
-      if (!get(db2, "SELECT id FROM missing_updates WHERE event = ? AND by = ? AND kind = 'look'", r.id, gid)) note(r.id, "look");
-      return state();
-    }
-    const text = mpStr(b.text, 200);
-    if (!text) throw new HttpErr(400, "Type an update first.");
-    if (get(db2, "SELECT COUNT(*) AS n FROM missing_updates WHERE event = ?", r.id).n >= 500) throw new HttpErr(429, "This event has too many updates. Use the radio.");
-    note(r.id, "note", text);
-    return state();
-  }
-  if (path === "/public/missing/photo") {
-    // Anyone who sees the event can add the first photo; only who added it or a supervisor can change or remove it.
-    if (r.photo && r.photo_by !== gid && !sup) throw new HttpErr(403, `${r.photo_by} already added a photo. Ask them or a supervisor to change it.`);
-    if (b.remove === true) {
-      if (r.photo) { mpPhotoDrop(db2, r); note(r.id, "photodel"); }
-      return state();
-    }
-    if (get(db2, "SELECT COUNT(*) AS n FROM missing_updates WHERE event = ? AND kind = 'photo'", r.id).n >= 20) throw new HttpErr(429, "This event has had too many photos. Use the radio.");
-    const name = mpPhotoSave(b.img);
-    mpPhotoDrop(db2, r);
-    run(db2, "UPDATE missing_events SET photo = ?, photo_by = ?, photo_at = datetime('now') WHERE id = ?", name, gid, r.id);
-    note(r.id, "photo");
-    return state();
-  }
-  if (path === "/public/missing/found") {
-    const where = mpStr(b.where, 120);
-    // Two guards can tap this at once: only the first one counts and alerts.
-    const n = run(db2, "UPDATE missing_events SET status = 'found', found_by = ?, found_at = datetime('now'), found_where = ? WHERE id = ? AND status = 'live'", gid, where, r.id).changes;
-    if (!n) return state();
-    note(r.id, "found", where);
-    mpAlert(db2, r, duty.sv, `Marked found: ${who}`, `${gid} at ${mpTime(new Date().toISOString().slice(0, 19).replace("T", " "))}${where ? `, ${where}` : ""}. Confirm and close the event.`, gid);
-    return state();
-  }
-  if (!sup) throw new HttpErr(403, "Only a supervisor can do that.");
-  if (path === "/public/missing/reopen") {
-    const n = run(db2, "UPDATE missing_events SET status = 'live', found_by = NULL, found_at = NULL, found_where = NULL WHERE id = ? AND status = 'found'", r.id).changes;
-    if (!n) return state();
-    note(r.id, "reopen");
-    mpAlert(db2, r, duty.all, `Still missing: ${who}`, `${gid} reopened the search. Keep looking.`, gid);
-    return state();
-  }
-  // Closing. No choice sent = a page opened before there were two: found.
-  const text = mpStr(b.note, 300), how = b.how == null ? "found" : String(b.how);
-  if (how !== "found" && how !== "notfound") throw new HttpErr(400, "Pick how it ended first.");
-  if (how === "notfound" && !text) throw new HttpErr(400, "Say why you are closing it. Everyone on duty gets your note.");
-  // Two supervisors can close each other's duplicate at the same moment, and then nobody is searched for any more. The page names the
-  // other events its supervisor saw open (others): one that ended without finding anyone since then is said first, sliding again closes.
-  if (how === "notfound" && Array.isArray(b.others)) {
-    const o = all(db2, "SELECT * FROM missing_events WHERE status = 'closed' AND close_how = 'notfound' ORDER BY closed_at DESC, id DESC LIMIT 50").find((e) => e.closed_by !== gid && b.others.includes(e.id));
-    if (o) { const i = JSON.parse(o.info); throw new HttpErr(409, `${o.closed_by} just closed ${mpWho(i)}${i.stand ? `, Stand ${i.stand}` : ""} as not found too. Slide again only if nobody is missing.`); }
-  }
-  const n = run(db2, "UPDATE missing_events SET status = 'closed', closed_by = ?, closed_at = datetime('now'), close_note = ?, close_how = ? WHERE id = ? AND status != 'closed'", gid, text, how, r.id).changes;
-  if (n) {
-    note(r.id, "close", text);
-    if (r.photo) { mpPhotoDrop(db2, r); note(r.id, "photoend"); }
-    // A long note is cut in the alert, so that who is still missing always fits behind it.
-    // Written again when a phone gets it on the second try: somebody reported in between is still missing.
-    const say = () => mpEnd({ ...r, status: "closed", closed_by: gid, close_note: pushClip(text, 150), close_how: how }, all(db2, "SELECT * FROM missing_events WHERE status != 'closed' ORDER BY id DESC")), end = say();
-    mpAlert(db2, r, [.../* @__PURE__ */ new Set([...duty.all, r.by])], end.title, end.text, gid, say);
-  }
-  return state();
-}
-
 // LT Checklist (Joey 2026-12-22): one checklist a day, shared by all supervisors (B units). Every item is due every day.
 // Each check keeps who and when. Done needs all of them. A guard with Captain Privileges can read the weekly log.
 // Item ids are stored, so a label can be reworded without losing history.
@@ -34335,16 +33832,8 @@ function createHostedServer(db2, opts) {
       if (/^[A-Za-z0-9_-]{16}$/.test(tok)) run(db2, "UPDATE push_deliv SET opened_at = datetime('now') WHERE tok = ? AND opened_at IS NULL", tok);
       return json(res, 200, { ok: true });
     }
-    // A button tapped on the Watchtower reminder itself. No PIN there, so the alert's own one-time token says who it is.
-    if (path === "/public/push/wtlog" && method === "POST") {
-      if (req.headers["x-requested-with"] !== "bps") throw new HttpErr(403, "Request refused.");
-      const b2 = await body(req), tok = String(b2.tok ?? "");
-      const d = /^[A-Za-z0-9_-]{16}$/.test(tok) ? get(db2, "SELECT d.guard, l.day FROM push_deliv d JOIN push_log l ON l.id = d.log_id WHERE d.tok = ? AND l.type = 'wtlog'", tok) : null;
-      if (!d) throw new HttpErr(404, "Not found.");
-      run(db2, "UPDATE push_deliv SET opened_at = datetime('now') WHERE tok = ? AND opened_at IS NULL", tok);
-      // Yesterday's leftover notification has nothing to answer.
-      return json(res, 200, d.day === beachToday() ? mprAnswer(db2, d.guard, b2.act) : { ok: true, done: true });
-    }
+    // A page from before the Missing Person button was taken out (2026-12-31) must not think that its report went out.
+    if (path === "/public/missing" || path.startsWith("/public/missing/")) throw new HttpErr(410, "The hub no longer takes these reports. NOTHING WAS SENT. Use the radio.");
     if (method === "GET" && Object.hasOwn(HOME_ICONS, path)) {
       const [file, type] = HOME_ICONS[path];
       const full = fileURLToPath(new URL(`./icons/${file}`, import.meta.url));
@@ -34353,8 +33842,6 @@ function createHostedServer(db2, opts) {
       res.end(readFileSync2(full));
       return;
     }
-    const tile = method === "GET" && path.match(/^\/map\/(1[3-6])\/(\d{1,5})\/(\d{1,5})$/);
-    if (tile) return incTile(res, Number(tile[1]), Number(tile[2]), Number(tile[3]));
     // HEAD (uptime checks, link previews) is answered like GET, without the page itself.
     if ((method === "GET" || method === "HEAD") && (path === "/" || path === "/index.html")) {
       if (!existsSync2(opts.pagePath)) return json(res, 500, { error: "The web app has not been built. Run npm run build:web." });
@@ -34395,7 +33882,7 @@ function createHostedServer(db2, opts) {
         return json(res, 502, { error: "Conditions are unavailable right now." }, { "cache-control": "no-store" });
       }
     }
-    if ((path === "/public/protocols" || path === "/public/protocols/item" || path === "/public/protocols/page" || path === "/public/protocols/book" || path === "/public/schedule" || path === "/public/agency" || path === "/public/week" || path === "/public/training" || path === "/public/training/captain" || path === "/public/training/history" || path === "/public/training/medical" || path === "/public/watchtower/form" || path === "/public/watchtower/options" || path === "/public/watchtower/crew" || path === "/public/watchtower/last" || path === "/public/watchtower/fleet" || path === "/public/watchtower/me") && method === "GET" || path === "/public/pin" && method === "GET" || path.startsWith("/public/push/") && (method === "GET" || method === "POST") || (path === "/public/tor" || path === "/public/tor/new" || path === "/public/tor/cancel") && (method === "GET" || method === "POST") || path === "/public/gear" && method === "GET" || path === "/public/gear/sign" && method === "POST" || path === "/public/gtasks" && method === "GET" || /^\/public\/gtasks\/(seen|check|done)$/.test(path) && method === "POST" || (path === "/public/ltcheck" || path === "/public/ltcheck/staffing" || path === "/public/ltcheck/callon" || path === "/public/ltcheck/log" || path === "/public/ltcheck/report") && method === "GET" || /^\/public\/ltcheck\/(item|done)$/.test(path) && method === "POST" || (path === "/public/missing" || path === "/public/missing/photo" || path === "/public/missing/lost" || path === "/public/missing/lostpic") && method === "GET" || /^\/public\/missing\/(photo|report|update|found|reopen|close|remind|incident|incundo|incedit|logmark|lost)$/.test(path) && method === "POST" || (path === "/public/training/log" || path === "/public/training/skill" || path === "/public/training/medical/quiz" || path === "/public/training/medical/game" || path === "/public/training/medical/acls" || path === "/public/training/medical/signoff" || path === "/public/training/undo" || path === "/public/watchtower/send" || path === "/public/watchtower/dispute" || path === "/public/streak" || path === "/public/pin/setup") && method === "POST" || path === "/public/conditions" && method === "GET") {
+    if ((path === "/public/protocols" || path === "/public/protocols/item" || path === "/public/protocols/page" || path === "/public/protocols/book" || path === "/public/schedule" || path === "/public/agency" || path === "/public/week" || path === "/public/training" || path === "/public/training/captain" || path === "/public/training/history" || path === "/public/training/medical" || path === "/public/watchtower/form" || path === "/public/watchtower/options" || path === "/public/watchtower/crew" || path === "/public/watchtower/last" || path === "/public/watchtower/fleet" || path === "/public/watchtower/me") && method === "GET" || path === "/public/pin" && method === "GET" || path.startsWith("/public/push/") && (method === "GET" || method === "POST") || (path === "/public/tor" || path === "/public/tor/new" || path === "/public/tor/cancel") && (method === "GET" || method === "POST") || path === "/public/gear" && method === "GET" || path === "/public/gear/sign" && method === "POST" || path === "/public/gtasks" && method === "GET" || /^\/public\/gtasks\/(seen|check|done)$/.test(path) && method === "POST" || (path === "/public/ltcheck" || path === "/public/ltcheck/staffing" || path === "/public/ltcheck/callon" || path === "/public/ltcheck/log" || path === "/public/ltcheck/report") && method === "GET" || /^\/public\/ltcheck\/(item|done)$/.test(path) && method === "POST" || (path === "/public/training/log" || path === "/public/training/skill" || path === "/public/training/medical/quiz" || path === "/public/training/medical/game" || path === "/public/training/medical/acls" || path === "/public/training/medical/signoff" || path === "/public/training/undo" || path === "/public/watchtower/send" || path === "/public/watchtower/dispute" || path === "/public/streak" || path === "/public/pin/setup") && method === "POST" || path === "/public/conditions" && method === "GET") {
       if (method === "POST" && req.headers["x-requested-with"] !== "bps") throw new HttpErr(403, "Request refused.");
       // The address failed tries are counted against: the visitor's own (visitorIp).
       const ip = visitorIp(req);
@@ -34500,7 +33987,7 @@ function createHostedServer(db2, opts) {
       }
       if (path.startsWith("/public/watchtower/")) return watchtowerPublic(res, path, url, db2, req, method, sameMe);
       if (path === "/public/ltcheck" || path.startsWith("/public/ltcheck/")) return ltPublic(res, path, url, db2, req, method, normaliseId(String(req.headers["x-guard-id"] ?? url.searchParams.get("id") ?? "").slice(0, 12)));
-      if (path === "/public/missing" || path.startsWith("/public/missing/")) return mpPublic(res, path, db2, req, method, normaliseId(String(req.headers["x-guard-id"] ?? url.searchParams.get("id") ?? "").slice(0, 12)));
+
       if (path === "/public/gtasks" || path.startsWith("/public/gtasks/")) return pjPublic(res, path, db2, req, method, normaliseId(String(req.headers["x-guard-id"] ?? url.searchParams.get("id") ?? "").slice(0, 12)));
       if (path === "/public/gear" || path.startsWith("/public/gear/")) return giPublic(res, path, url, db2, req, method, normaliseId(String(req.headers["x-guard-id"] ?? url.searchParams.get("id") ?? "").slice(0, 12)));
       if (path === "/public/tor" || path.startsWith("/public/tor/")) return torPublic(res, path, url, db2, req, method, normaliseId(String(req.headers["x-guard-id"] ?? url.searchParams.get("id") ?? "").slice(0, 12)));

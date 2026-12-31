@@ -9,7 +9,6 @@ import { createECDH, createHmac, createDecipheriv, randomBytes } from "node:cryp
 import { startHub, PIN } from "./helpers.mjs";
 
 const LIMIT = 2000, AGAIN = 2500;
-const MISSING = { key: "alerts-test-1", sex: "female", age: "7", stand: 5, loc: "", swim: "no" };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (what, f, ms = 12e3) => { for (const end = Date.now() + ms; Date.now() < end; await wait(50)) if (await f()) return; assert.fail(`not in time: ${what}`); };
 
@@ -151,23 +150,5 @@ test("a request that sets off an alert does not wait for the push service", asyn
     assert.equal(r.status, 200, JSON.stringify(r.body));
     await until("the supervisor's alert is on its way", () => sup.tries.length === 1);
     assert.ok(Date.now() - t0 < 2000, "whoever asks has the answer at once");
-  } finally { await t.stop(); }
-});
-
-test("a missing person alert: the second try comes after 3 seconds, and nobody waits for a silent phone", async () => {
-  const t = await patrolWith(["ok", "once", "silent", "ok"]);
-  try {
-    assert.equal((await t.h.admin("/store/push/rules", "PUT", { types: { today: false } })).status, 200);   // no schedule alerts in between
-    const week = structuredClone(t.h.docs.find((d) => d.collection === "weeks").data);
-    t.phones.forEach((p, i) => { week.entries[`mp${i}`] = { id: 7100 + i, date: t.h.today, slotId: 3005, personnelId: p.id, locked: true, source: "manual" }; });
-    assert.equal((await t.h.admin(`/store/weeks/${t.h.week}`, "PUT", { data: week })).status, 200);
-    const t0 = Date.now(), r = await t.h.guard("/public/missing/report", "LG10", PIN, { method: "POST", body: MISSING });
-    assert.equal(r.status, 200, JSON.stringify(r.body));
-    assert.ok(Date.now() - t0 < 1500, "the guard who reports has the answer at once");
-    await until("the good phones", () => t.phones.filter((p) => p.mode === "ok").every((p) => p.taken.length === 1), 1500);
-    await until("the phone whose service failed once", () => t.by("once").taken.length === 1, 5000);
-    assert.ok(Date.now() - t0 < 5000);
-    await wait(1500);
-    for (const p of t.phones.filter((x) => x.mode !== "silent")) assert.deepEqual([p.taken.length, p.sounds], [1, 1], `the phone "${p.name}" got it once`);
   } finally { await t.stop(); }
 });

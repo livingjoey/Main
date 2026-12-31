@@ -11,31 +11,19 @@ after(async () => { await hub?.stop(); });
 
 const ok = (r, what) => assert.equal(r.status, 200, `${what}: ${JSON.stringify(r.body)}`);
 
-test("a deleted lost and found report no longer opens on a phone, with or without its picture", async () => {
-  const pic = `data:image/jpeg;base64,${Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(200, 7), Buffer.from([0xff, 0xd9])]).toString("base64")}`;
-  const sent = await hub.guard("/public/missing/lost", "LG10", PIN, { method: "POST", body: { key: "admin4-lost-0001", kind: "lost", at: new Date(Date.now() - 6e5).toISOString(), stand: 5, note: "Black wallet", owner: "Test Owner", phone: "555-010-0199", img: pic } });
-  ok(sent, "report");
-  const see = (id, what = "lost") => hub.guard(`/public/missing/${what}?ev=${sent.body.id}`, id, PIN);
-  for (const id of ["LG10", "B1"]) {
-    const r = await see(id);
-    ok(r, `${id} opens it`);
-    assert.equal(r.body.item.phone, "555-010-0199");
-    assert.equal((await see(id, "lostpic")).status, 200, `${id} sees the picture`);
+test("the Missing Person button is gone with everything behind it, and an old page hears that nothing was sent", async () => {
+  for (const [path, method] of [["", "GET"], ["/lost", "GET"], ["/report", "POST"], ["/update", "POST"], ["/incident", "POST"], ["/lost", "POST"]]) {
+    const r = await hub.guard(`/public/missing${path}`, "LG10", PIN, { method, ...(method === "POST" ? { body: { key: "admin4-0001", stand: 5 } } : {}) });
+    assert.equal(r.status, 410, `${method} ${path}`);
+    assert.match(r.body.error, /NOTHING WAS SENT/);
   }
-  ok(await hub.admin("/store/watchtower/lost/delete", "POST", { id: sent.body.id, reason: "Sent by mistake" }), "delete");
-  for (const id of ["LG10", "B1"]) for (const what of ["lost", "lostpic"]) {
-    const r = await see(id, what);
-    assert.equal(r.status, 404, `${id} ${what}`);
-    assert.deepEqual(r.body, { error: "This report was deleted." });
-  }
-  const other = await see("LG20");
-  assert.equal(other.status, 404);
-  assert.deepEqual(other.body, { error: "We couldn't find that item." }, "somebody else learns nothing about it");
-  // The admins' log keeps the row, with who deleted it and why.
-  const log = await hub.admin("/store/watchtower/lost");
-  const row = log.body.items.find((i) => i.id === sent.body.id);
-  assert.equal(row.status, "deleted");
-  assert.equal(row.updates.at(-1).note, "Sent by mistake");
+  assert.deepEqual((await hub.admin("/store/watchtower/missing")).body.events, []);
+  assert.deepEqual((await hub.admin("/store/watchtower/lost")).body.items, []);
+  for (const gone of ["mp-btn", "/public/missing", "pa=wtlog", "Report Incident"]) assert.ok(!page.includes(gone), gone);
+});
+
+test("the title and labels of a report window follow dark mode", () => {
+  assert.match(page, /\.wo-pop \.dl-h h2\{color:var\(--ink\)\}\.wo-pop \.wo-mpd small\{color:var\(--muted\)\}/);
 });
 
 // ---------- Copy last week takes the plan, not the week as Stand changes left it ----------

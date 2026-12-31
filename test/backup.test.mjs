@@ -214,8 +214,15 @@ test("pay stays out of the overtime file, also when an old page asks for it", as
 // Only a signed-in admin can make it or fetch it. The copy is a temporary file beside the database, and it never stays.
 const READ_KEY = "test-read-key-" + "k".repeat(30);
 const jpeg = (fill, n = 3000) => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(n, fill)]);
-const asPhoto = (buf) => "data:image/jpeg;base64," + buf.toString("base64");
 const LOST_PIC = jpeg(7), MISSING_PIC = jpeg(9);
+// Lost and Found items and Missing Person reports from before the button was taken out: straight into the database.
+const inDb = (sql, ...v) => { const d = new DatabaseSync(join(fbDir, "hub.db")); d.exec("PRAGMA busy_timeout = 5000"); d.prepare(sql).run(...v); d.close(); };
+const lostItem = (key, by, note) => {
+  const pic = randomBytes(16).toString("hex");
+  mkdirSync(join(fbDir, "lost-photos"), { recursive: true });
+  writeFileSync(join(fbDir, "lost-photos", `${pic}.jpg`), LOST_PIC);
+  inDb("INSERT INTO lost_items (key, by, at, stand, note, photo) VALUES (?, ?, ?, 5, ?, ?)", key, by, new Date(Date.now() - 6e5).toISOString(), note, pic);
+};
 const tempCopies = (dir = fbDir) => readdirSync(dir).filter((f) => f.startsWith("full-backup-"));
 const fullFacts = async (h = fb) => (await h.admin("/store/archive")).body.fullBackup;
 const fetchFull = async (id, h = fb) => {
@@ -265,10 +272,10 @@ test("full backup: only a signed-in admin can make it or fetch it", async () => 
 
 test("full backup: one .zip holds the whole database and the Lost and Found pictures, and the temporary copy is removed", async () => {
   // A used hub: a Lost and Found item with a picture, and an open Missing Person report with a photo.
-  ok(await fb.guard("/public/missing/lost", "LG10", PIN, { method: "POST", body: { key: "test-lost-0001", at: new Date(Date.now() - 6e5).toISOString(), stand: 5, loc: "", note: "Blue cooler", img: asPhoto(LOST_PIC) } }), "lost item");
-  const report = await fb.guard("/public/missing/report", "LG10", PIN, { method: "POST", body: { key: "test-miss-0001", age: 8, name: "Test Child", stand: 5 } });
-  ok(report, "missing person report");
-  ok(await fb.guard("/public/missing/photo", "LG10", PIN, { method: "POST", body: { id: report.body.id, img: asPhoto(MISSING_PIC) } }), "missing person photo");
+  lostItem("test-lost-0001", "LG10", "Blue cooler");
+  mkdirSync(join(fbDir, "missing-photos"), { recursive: true });
+  writeFileSync(join(fbDir, "missing-photos", "test-miss-0001.jpg"), MISSING_PIC);
+  inDb("INSERT INTO missing_events (key, by, info, photo) VALUES ('test-miss-0001', 'LG10', '{}', 'test-miss-0001')");
   const lostPics = readdirSync(join(fbDir, "lost-photos"));
   assert.equal(lostPics.length, 1);
   assert.equal(readdirSync(join(fbDir, "missing-photos")).length, 1);
@@ -421,7 +428,7 @@ const restoreCheck = (args, env = {}) => spawnSync(process.execPath, ["--disable
 let backupZip, restoredPic;
 
 test("restore-check: a good full backup passes, a damaged or cut-off one is refused", async () => {
-  ok(await fb.guard("/public/missing/lost", "LG20", PIN, { method: "POST", body: { key: "test-lost-0002", at: new Date(Date.now() - 6e5).toISOString(), stand: 1, loc: "", note: "Red towel", img: asPhoto(LOST_PIC) } }), "lost item");
+  lostItem("test-lost-0002", "LG20", "Red towel");
   const made = await fb.admin("/store/backup/full", "POST");
   ok(made, "make the backup");
   const got = await fetchFull(made.body.id);
