@@ -9,7 +9,7 @@ import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startHub, PIN } from "./helpers.mjs";
-import { startAgain } from "./watchtower-kit.mjs";
+import { startAgain } from "./again.mjs";
 
 const KEY = "names-out-read-key-for-the-test-0123456789", NAME = /Zebulon|Quillfeather|Admin Marmaduke/i;
 const src = readFileSync(new URL("../server.mjs", import.meta.url), "utf8");

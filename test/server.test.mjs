@@ -1,4 +1,4 @@
-// What the server does for the whole patrol at once: the Protocols book, the read-only key, names from Watchtower, alerts.
+// What the server does for the whole patrol at once: the Protocols book, the read-only key, alerts.
 // Run with: npm test
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
@@ -10,7 +10,7 @@ import { createECDH, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import { DatabaseSync } from "node:sqlite";
 import { startHub, PIN, addDays } from "./helpers.mjs";
-import { sleep, FAST, fresh, startAgain, standLog, cleanLog, send, check } from "./watchtower-kit.mjs";
+import { sleep } from "./again.mjs";
 
 const server = readFileSync(new URL("../server.mjs", import.meta.url), "utf8");
 // The text of one top-level function or arrow function of the hub's own code (what comes before it is a bundled library).
@@ -102,178 +102,7 @@ test("/ro/connection says what kind of addresses this one request carries, never
   try { assert.equal((await off.anyone("/ro/connection", { headers: { "x-hub-read-key": key } })).status, 404, "no key set: the address does not exist"); } finally { await off.stop(); }
 });
 
-// ---------- 3. Whose log is it: names from Watchtower ----------
-
-test("a Watchtower name goes to the person with exactly that name; a looser fit only counts when it fits one person", async () => {
-  const box = vm.createContext({ wtNm: (p) => p.name });
-  vm.runInContext(["wtNmz", "wtPersonFor", "wttUserFor"].map(fnSrc).join("\n"), box);
-  const people = [["LG20", "Mike Sample"], ["LG21", "Mike Sample Jr"], ["LG22", "Juan Carlos"], ["LG23", "Juan Rivera"], ["LG24", "Ana Maria Lopez"], ["LG25", "Tommy Sandbar"], ["LG26", "Chris Lee"], ["LG27", "Chris Martinez"], ["LG28", "Pat O'Neil", { wtId: "u-77" }], ["LG30", "Sam Hill", { active: false }], ["LG31", "Sam Hill"], ["LG32", "Kim Doe"], ["LG33", "Kim Doe"], ["LG34", "Rae Pine"], ["LG35", "Rae Pine", { active: false }], ["LG36", "Rae Pine Sr", { active: false }], ["LG37", "Lou A Dune"], ["LG38", "Lou Dune", { active: false }], ["LG39", "Max Reed", { active: false }]].map(([lgNumber, name, more]) => ({ lgNumber, name, active: true, ...more }));
-  const who = (name, id = "x") => box.wtPersonFor(people, { id, name })?.lgNumber ?? null;
-  assert.equal(who("Mike Sample Jr"), "LG21", "the exact name wins over the shorter one before it in the list");
-  assert.equal(who("mike sample"), "LG20");
-  assert.equal(who("Juan Carlos Rivera"), null, "fits two people: nobody");
-  assert.equal(who("Chris Lee Martinez"), null, "fits two people: nobody");
-  assert.equal(who("Lt. Ana Lopez"), "LG24", "a looser fit that fits only one");
-  assert.equal(who("Tom Sandbar"), null, "a nickname is not guessed");
-  assert.equal(who("Somebody Else", "u-77"), "LG28", "the link on the Personnel page comes first");
-  assert.equal(who("Sam Hill"), "LG31", "same name twice: the one who still works here");
-  assert.equal(who("Kim Doe"), null, "same name twice, both working: nobody");
-  assert.equal(who("Lt. Rae Pine"), "LG34", "somebody who left with a similar name does not take the log away");
-  assert.equal(who("Lou Dune"), "LG37", "nor somebody who left with exactly that name (an old record of the same person)");
-  assert.equal(who("Lt. Max Reed"), "LG39", "nobody here fits: the one who left");
-  assert.equal(who(""), null);
-  // The other way round, for the entries the hub sends under a guard's name.
-  const asks = async (person, users) => { box.wttUsers = async () => users.map((name, i) => ({ id: `w-${i}`, name })); return box.wttUserFor("f", "i", person); };
-  assert.equal(await asks({ name: "Mike Sample" }, ["Mike Sample Jr", "Mike Sample"]), "w-1", "never sent under another person's name");
-  assert.equal(await asks({ name: "Juan Rivera" }, ["Juan Carlos Rivera", "Juan M Rivera"]), null, "two fit: the entry is not sent on a guess");
-  assert.equal(await asks({ name: "Juan Rivera" }, ["Ann Lee", "Juan M Rivera"]), "w-1");
-  assert.equal(await asks({ name: "Mike Sample", wtId: "Mike Sample Jr" }, ["Mike Sample", "Mike Sample Jr"]), "w-1", "the link on the Personnel page comes first");
-});
-
-test("the page puts the guard's own name on a form, by the same rule", () => {
-  const page = readFileSync(new URL("../index.html", import.meta.url), "utf8"), cut = (a, b) => page.slice(page.indexOf(a), page.indexOf(b, page.indexOf(a)));
-  const box = vm.createContext({});
-  vm.runInContext(cut("var wtNorm=", "var wtSqNum=") + cut("var wtNk=", "async function wtPrefill("), box);
-  const mine = (g, ...names) => box.wtUserOf(names.map((name, i) => ({ id: `w-${i}`, name })), g)?.name ?? null;
-  assert.equal(mine({ wt: "Juan Rivera" }, "Juan Carlos Rivera", "Juan Rivera"), "Juan Rivera", "not the first name that fits a little");
-  assert.equal(mine({ wt: "Juan Rivera" }, "Ann Lee", "Lt. Juan Rivera"), "Lt. Juan Rivera");
-  assert.equal(mine({ wt: "Juan Rivera" }, "Juan Carlos Rivera", "Juan M Rivera"), null, "two fit: the guard picks his name himself");
-  assert.equal(mine({ wt: "w-0" }, "J. R.", "Juan Rivera"), "J. R.", "the link in Personnel comes first");
-  assert.equal(mine({ wt: "" }, "Juan Rivera"), null);
-});
-
-test("a log done in Watchtower counts for the right guard, and a name the hub cannot tie to one person is listed on the Overview", () => fresh(async (h, w) => {
-  const by = (id, name) => ({ id, name });
-  // A stand log filled in straight in Watchtower, signed and named by that Watchtower user.
-  const inWatchtower = (u, form = "f-stand") => { const log = form === "f-stand" ? standLog("LG10") : cleanLog("LG10"); if (form === "f-stand") log.answers[0].items[0].value = [u]; w.seed(form, log, u); };
-  const add = async (id, lgNumber, name) => assert.equal((await h.admin(`/store/personnel/${id}`, "PUT", { data: { ...h.people[2], id, lgNumber, name } })).status, 200);
-  const look = async () => { await sleep(60); await check(h, "B1", "f-stand"); };
-  const overview = async (q = "") => (await h.admin(`/store/watchtower/overview${q}`)).body;
-  const sent = (o, lg) => !!o.guards.find((g) => g.lg === lg).days.find((d) => d.date === h.today).sent.stand;
-  await add(1011, "LG11", "Test Guard Ten Jr");
-  await add(1041, "LG41", "Juan Carlos");
-  await add(1042, "LG42", "Juan Rivera");
-  assert.deepEqual((await overview()).strangers, []);
-
-  inWatchtower(by("u-900", "Test Guard Ten Jr"));
-  inWatchtower(by("u-901", "Juan Carlos Rivera"));
-  inWatchtower(by("u-902", "Pat <b>Unknown</b>"));
-  inWatchtower(by("u-903", "Robin Mop"), "f-clean");
-  await look();
-  let o = await overview();
-  assert.equal(sent(o, "LG11"), true, "the guard with exactly that name");
-  assert.equal(sent(o, "LG10"), false, "not the guard whose name is a part of it");
-  assert.deepEqual([sent(o, "LG41"), sent(o, "LG42")], [false, false], "a name that fits two guards counts for neither");
-  assert.deepEqual(o.strangers, ["Juan Carlos Rivera", "Pat <b>Unknown</b>", "Robin Mop"], "and the admins see which names those are");
-  assert.deepEqual((await overview("?week=2026-01-03")).strangers, [], "only with the current week");
-
-  // The hub's own sends come back under the name of the hub's key. That is nobody's log to sort out.
-  assert.equal((await send(h, "LG20", cleanLog("LG20"))).status, 200);
-  assert.equal((await send(h, "LG20", standLog("LG20"))).status, 200);
-  await look();
-  assert.deepEqual((await overview()).strangers, ["Juan Carlos Rivera", "Pat <b>Unknown</b>", "Robin Mop"]);
-
-  // An unknown partner named on somebody else's log is listed too: that log does not count for the partner.
-  const pair = standLog("LG30");
-  pair.answers[0].items[0].value = [{ id: "u-30" }, by("u-904", "Alex Partner")];
-  w.seed("f-stand", pair, by("u-30", "Test Guard Thirty"));
-  await look();
-  o = await overview();
-  assert.equal(sent(o, "LG30"), true);
-  assert.deepEqual(o.strangers, ["Alex Partner", "Juan Carlos Rivera", "Pat <b>Unknown</b>", "Robin Mop"]);
-
-  // Linking the name in Personnel gives the guard the log, and the name leaves the list.
-  assert.equal((await h.admin("/store/personnel/1042", "PUT", { data: { ...h.people[2], id: 1042, lgNumber: "LG42", name: "Juan Rivera", wtId: "Juan Carlos Rivera" } })).status, 200);
-  await look();
-  o = await overview();
-  assert.equal(sent(o, "LG42"), true);
-  assert.equal(sent(o, "LG41"), false);
-  assert.deepEqual(o.strangers, ["Alex Partner", "Pat <b>Unknown</b>", "Robin Mop"]);
-}));
-
-// ---------- 4. When the hub cannot read Watchtower ----------
-
-test("when Watchtower could not be read for 10 minutes, the Overview says so with the time of the last good reading, also after a restart", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "hub-blind-")), dbPath = join(dir, "hub.db");
-  let again = null;
-  try {
-    await fresh(async (h, w) => {
-      const look = async () => { await sleep(60); await check(h, "B1", "f-stand"); };
-      const pull = async () => (await h.admin("/store/watchtower/overview")).body.pull;
-      const from = Date.now();
-      await look();
-      const good = Date.now();
-      assert.equal((await pull()).blind, null, "read a moment ago");
-      w.set({ get: "500" });
-      await look();
-      let p = await pull();
-      assert.deepEqual([p.failing, p.blind], [true, null], "trouble for less than 10 minutes (2 seconds in this test) is not worth a line");
-      await sleep(2100);
-      await look();
-      p = await pull();
-      assert.deepEqual(p.blind.forms, [], "it is about all of the forms");
-      const since = Date.parse(p.blind.since);
-      assert.ok(since >= from && since <= good, `the last good reading, not the last try: ${p.blind.since}`);
-
-      // The hub is started again while Watchtower still cannot be read: it still knows.
-      await h.stop();
-      const read = async (env) => { again = await startAgain(dbPath, env); const ask = async () => (await (await fetch(`${again.base}/store/watchtower/overview`, { headers: { cookie: h.cookie, "x-requested-with": "bps" } })).json()).pull; await ask(); await sleep(300); const x = await ask(); await again.stop(); again = null; return x; };
-      const env = { ...w.env, ...FAST, WT_BLIND_MS: "2000" };
-      assert.equal(Math.abs(Date.parse((await read(env)).blind.since) - since) < 1000, true);
-      // The keys are gone: the hub cannot read Watchtower either.
-      p = await read({ ...FAST, WT_BLIND_MS: "2000" });
-      assert.deepEqual([p.on, Math.abs(Date.parse(p.blind.since) - since) < 1000], [false, true]);
-      // Watchtower answers again: the line goes away by itself.
-      w.set({ get: "ok" });
-      assert.equal((await read(env)).blind, null);
-    }, { DB_PATH: dbPath, WT_BLIND_MS: "2000" });
-  } finally { await again?.stop(); rmSync(dir, { recursive: true, force: true }); }
-});
-
-test("one form that cannot be read is named; a hub that never read Watchtower says nothing until it has tried for 10 minutes", () => {
-  const state = new Map(), kept = {}, min = 6e4, box = vm.createContext({ wtPullState: { forms: state }, wtKeys: () => ({ id: "x", secret: "y" }), wtLastGood: (db, id) => kept[id] ?? 0, WT_BLIND_MS: 10 * min });
-  vm.runInContext(fnSrc("wtBlind"), box);
-  const now = Date.now(), forms = [{ id: "a", name: "Daily Check Out Log" }, undefined, { id: "c", name: "Vehicle / Vessel Cleaning" }], blind = () => { const b = box.wtBlind(null, forms); return b && JSON.parse(JSON.stringify(b)); };
-  state.set("a", { okAt: now - min });
-  state.set("c", { okAt: now - 20 * min, errAt: now - min, badFrom: now - 15 * min });
-  assert.deepEqual(blind(), { since: new Date(now - 20 * min).toISOString(), forms: ["Vehicle / Vessel Cleaning"] });
-  state.set("c", { okAt: 0, errAt: now, badFrom: now - 3 * min });
-  assert.equal(blind(), null);
-  state.set("c", { okAt: 0, errAt: now, badFrom: now - 11 * min });
-  assert.deepEqual(blind(), { since: "", forms: ["Vehicle / Vessel Cleaning"] }, "never read so far");
-  // No reading for a while, but nothing went wrong either (the first look back through the history takes long).
-  state.set("c", { okAt: now - 30 * min });
-  assert.equal(blind(), null);
-});
-
-test("no alert is held back while Watchtower cannot be read: an overdue reminder adds that a log done there needs nothing more", async () => {
-  const sent = [], done = new Map();
-  let blind = [];
-  const S = Object.fromEntries(["checkout", "stand", "clean", "training"].map((k) => [k, { due: "09:00", overdue: "10:00", remind: { on: true, every: 30, max: 3 } }]));
-  const owes = { due: true, squad: "4", stand: { due: false }, clean: { due: false } };
-  const box = vm.createContext({
-    Set, Map, Array, Number, Math, String, logSched: () => S, lsAlertKeys: () => ["checkout", "stand", "clean"], pst: (db, k) => done.get(k), pstSet: (db, k, v) => done.set(k, v), wtKeys: () => ({ id: "x", secret: "y" }), wtPullSoon: async () => {},
-    wtGuardToday: () => owes, trainToday: () => null, pushOut: async (db, m) => sent.push(m), wtBlind: (db, [f]) => blind.includes(f?.id) ? { since: "" } : null, wtTrainFormMemo: { form: null },
-    wtGuardForms: () => [{ id: "sq", name: "Squad Check Out" }, { id: "cl", name: "Vehicle / Vessel Cleaning" }], wtStandForm: () => ({ id: "st", name: "Daily Check Out Log" })
-  });
-  vm.runInContext(["LS_NAME", "lsAddMin", "lsMilestones", "pushTime12", "pushSqName", "lsBlind", "pushLogsTick"].map(fnSrc).join("\n"), box);
-  const tick = async (now, bad = []) => { blind = bad; sent.length = 0; await box.pushLogsTick(null, {}, ["LG10"], "2026-12-28", now, false); return sent.map((m) => `${m.type}: ${m.title} | ${m.body}`); };
-  const ADD = "If you did it in Watchtower, you can ignore this.";
-  assert.deepEqual(await tick("10:00"), ["overdue: Squad 4 check-out overdue | Was due by 10:00 AM. Open the hub to send it."], "Watchtower is fine: as before");
-  done.clear();
-  assert.deepEqual(await tick("10:00", ["sq"]), [`overdue: Squad 4 check-out overdue | Was due by 10:00 AM. Open the hub to send it. ${ADD}`], "it still goes out, on time");
-  done.clear();
-  assert.deepEqual(await tick("10:00", ["cl"]), ["overdue: Squad 4 check-out overdue | Was due by 10:00 AM. Open the hub to send it."], "only for a log the hub cannot look up");
-  assert.deepEqual(await tick("10:31", ["sq"]), [`logs: Reminder: Squad 4 check-out | Still not sent. Was due by 10:00 AM. ${ADD}`]);
-  done.clear();
-  owes.stand.due = owes.clean.due = true;
-  assert.deepEqual(await tick("10:00", ["st"]), [`overdue: 3 logs overdue | Squad 4 check-out, Stand/Vehicle log, Cleaning Log. ${ADD}`]);
-  owes.due = owes.stand.due = false;
-  done.clear();
-  assert.deepEqual(await tick("10:00", ["cl"]), [`overdue: Cleaning Log overdue | Fill it in before you leave today. ${ADD}`]);
-});
-
-// ---------- 5. Training on the TV ----------
+// ---------- 3. Training on the TV ----------
 
 test("training typed on a day in the Schedule is on the TV too, once, before what was typed for the TV", async () => {
   const h = await startHub();
@@ -310,7 +139,7 @@ test("training typed on a day in the Schedule is on the TV too, once, before wha
 
 test("on the TV a training typed in both places is the same one only when whole words match", () => {
   const box = vm.createContext({ pushClip: (t, n) => t.slice(0, n) });
-  vm.runInContext(["wtNmz", "tvTrainings"].map(fnSrc).join("\n"), box);
+  vm.runInContext(["plainWords", "tvTrainings"].map(fnSrc).join("\n"), box);
   const shown = (note, title) => [...box.tvTrainings(note, [{ title }])].map((t) => t.title);
   assert.deepEqual(shown("Captain's briefing", "PT"), ["Captain's briefing", "PT"], "the letters PT are in Captain, the training is another one");
   assert.deepEqual(shown("PT", "September skills day"), ["PT", "September skills day"]);
@@ -417,11 +246,11 @@ test("\"Okay, cancel that\" to Siri does not save the change, and an unclear ans
 
 test("an alert about today is kept for a phone until midnight at the beach, every other alert for 24 hours", () => {
   const box = vm.createContext({ addDays }), dates = server.slice(server.indexOf("/*bps-dates-start*/"), server.indexOf("/*bps-dates-end*/"));
-  vm.runInContext(dates + ["wttIso", "PUSH_TODAY", "pushTtl"].map(fnSrc).join("\n"), box);
+  vm.runInContext(dates + ["beachIso", "PUSH_TODAY", "pushTtl"].map(fnSrc).join("\n"), box);
   const left = (type, iso) => box.pushTtl(type, Date.parse(iso));
   assert.equal(left("today", "2026-12-28T15:00:00Z"), 14 * 3600, "10 AM at the beach");
-  assert.equal(left("logs", "2026-07-04T15:00:00Z"), 13 * 3600, "11 AM in summer");
-  assert.equal(left("overdue", "2026-12-29T00:30:00Z"), 4.5 * 3600, "7:30 PM at the beach is still the 28th there");
+  assert.equal(left("today", "2026-07-04T15:00:00Z"), 13 * 3600, "11 AM in summer");
+  assert.equal(left("today", "2026-12-29T00:30:00Z"), 4.5 * 3600, "7:30 PM at the beach is still the 28th there");
   assert.equal(left("today", "2026-12-29T04:57:00Z"), 600, "3 minutes before midnight: 10 minutes at least");
   assert.equal(left("today", "2027-03-14T05:30:00Z"), 22.5 * 3600, "the day the clocks go forward has 23 hours");
   for (const type of ["sched", "message", "timeoff", "task", "gear", "sv_tor"]) assert.equal(left(type, "2026-12-28T15:00:00Z"), 86400, type);

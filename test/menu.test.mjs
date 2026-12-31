@@ -26,11 +26,11 @@ function menu(at, { asked = 0, tasks = 0 } = {}) {
 
 test("every page is one step away: in the side menu in the usual order, and on a phone once, in the bar or under More", () => {
   const main = list.filter((r) => !r.group).map((r) => r.id);
-  assert.deepEqual(main, ["schedule", "training", "fleet", "watchtower", "inventory", "projects", "personnel", "timeoff", "settings", "admins"]);
+  assert.deepEqual(main, ["schedule", "training", "fleet", "inventory", "projects", "personnel", "timeoff", "settings", "admins"]);
   assert.equal(list.length, 19, "all pages were read from the list");
   const m = menu("schedule");
   assert.deepEqual(m.go(m.side), ["my", ...main]);
-  assert.deepEqual(m.go(m.bar), ["schedule", "watchtower", "fleet", "timeoff"]);
+  assert.deepEqual(m.go(m.bar), ["schedule", "fleet", "timeoff", "personnel"]);
   assert.deepEqual([...m.go(m.bar), ...m.go(m.more)].sort(), [...main].sort());
   assert.match(m.more.value, /data-mnu="out"/, "Sign out is under More");
   m.box.mnu.open = "me";
@@ -41,7 +41,7 @@ test("every page is one step away: in the side menu in the usual order, and on a
 
 test("the page you are on is marked once, also from its sub-pages, and More is lit for a page inside it", () => {
   for (const r of list) {
-    const m = menu(r.id), here = r.group || r.id, now = (h) => [...h.value.matchAll(/href="#(\w+)" aria-current="page"/g)].map((x) => x[1]), inBar = ["schedule", "watchtower", "fleet", "timeoff"].includes(here);
+    const m = menu(r.id), here = r.group || r.id, now = (h) => [...h.value.matchAll(/href="#(\w+)" aria-current="page"/g)].map((x) => x[1]), inBar = ["schedule", "fleet", "timeoff", "personnel"].includes(here);
     assert.deepEqual(now(m.side), [here], r.id);
     assert.deepEqual([...now(m.bar), ...now(m.more)], [here], r.id);
     assert.equal(/class="mnu-b on" data-mnu="more"/.test(m.bar.value), !inBar, r.id);

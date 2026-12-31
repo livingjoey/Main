@@ -290,15 +290,14 @@ test("the .zip has the B units' training only when a captain downloads it: every
       for (const [guard, who] of [["B1", "BUNIT"], ["LG10", "GUARD"]]) {
         db.prepare("INSERT INTO training_logs (guard, week, workout, points, name, cat, created_at) VALUES (?, ?, 'gone', 2, ?, 'land', ?)").run(guard, week, `${who}-run-${tag}`, at);
         db.prepare("INSERT INTO training_skill_logs (guard, week, kind, options, note, created_at) VALUES (?, ?, 'dive', '[]', ?, ?)").run(guard, week, `${who}-note-${tag}`, at);
-        db.prepare("INSERT INTO watchtower_training (id, lg, form_id, form_name, day, at, by_name, items) VALUES (?, ?, 'f1', 'Master Training Log', ?, ?, '', ?)").run(`wt-${who}-${tag}`, guard, day, `${day}T17:00:00.000Z`, JSON.stringify([{ label: "Topic", type: "text", value: `Dive ${who}-wt-${tag}` }]));
       }
     };
     put(DAY, "now"); put(lastDay, "last");
     ok(await hub.admin("/store/timeoff/8001", "PUT", { data: { id: 8001, personnelId: 1020, startDate: lastDay, endDate: lastDay, type: "vacation", note: "", createdBy: "BEACH1" } }), "the hub was in use last month");
     ok(await hub.admin(`/store/archive/save?month=${LAST}`, "POST"), "last month is saved");
     // Gone from the hub since: only the saved copy still has last month.
-    db.prepare("DELETE FROM training_logs WHERE name LIKE '%-last'").run(); db.prepare("DELETE FROM training_skill_logs WHERE note LIKE '%-last'").run(); db.prepare("DELETE FROM watchtower_training WHERE id LIKE '%-last'").run();
-    const all = (who, tag) => [`${who}-note-${tag}`, `${who}-run-${tag}`, `${who}-wt-${tag}`];
+    db.prepare("DELETE FROM training_logs WHERE name LIKE '%-last'").run(); db.prepare("DELETE FROM training_skill_logs WHERE note LIKE '%-last'").run();
+    const all = (who, tag) => [`${who}-note-${tag}`, `${who}-run-${tag}`];
     const ranges = [[`range=month&key=${THIS}`, ["now"]], [`range=week&key=${DAY}`, weekStartOf(DAY) <= lastDay ? ["now", "last"] : ["now"]], [`range=month&key=${LAST}`, ["last"]], [`range=week&key=${lastDay}`, weekStartOf(DAY) <= lastDay ? ["now", "last"] : ["last"]], [`range=year&key=${THIS.slice(0, 4)}`, THIS.slice(0, 4) === LAST.slice(0, 4) ? ["now", "last"] : ["now"]], ["range=all", ["now", "last"]], [`range=month&key=${THIS}&sets=training`, ["now"]]];
     for (const [q, tags] of ranges) {
       const mine = await zipOf(captain, q), theirs = await zipOf(other, q);
@@ -315,7 +314,7 @@ test("the .zip has the B units' training only when a captain downloads it: every
     ok(await hub.admin("/store/personnel/1002", "PATCH", { data: { captain: false } }), "no captain any more");
     assert.deepEqual(marks(await zipOf(captain, `range=month&key=${LAST}`)), all("GUARD", "last"));
     ok(await hub.admin("/store/personnel/1001", "PATCH", { data: { captain: true } }), "B1 is the captain now");
-    assert.equal(marks(await zipOf(other, "range=all")).length, 12);
+    assert.equal(marks(await zipOf(other, "range=all")).length, 8);
     assert.equal((await hub.admin(`/store/training/logs?from=${DAY}&to=${DAY}`)).body.captain, true);
     // The monthly files that were saved go along for everybody: they list lifeguards only (next test).
     for (const [fmt, bytes] of [["pdf", "%PDF-1.4 lifeguards"], ["xlsx", "PK lifeguards"]]) {

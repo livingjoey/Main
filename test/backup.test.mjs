@@ -531,10 +531,10 @@ test("a brand-new hub started from an unpacked full backup knows the same admin,
     const asGuard = (id, pin) => ({ "x-guard-id": id, "x-access-pin": pin, "x-forwarded-for": fb.addr() });
     assert.equal((await call("/public/schedule?id=LG20", { headers: asGuard("LG20", PIN) })).status, 200, "the guard's own PIN works");
     assert.equal((await call("/public/schedule?id=LG20", { headers: asGuard("LG20", "0000") })).status, 401);
-    const items = (await call("/store/watchtower/lost", { headers: { cookie } })).body.items;
+    const items = (await call("/store/old/lost", { headers: { cookie } })).body.items;
     const towel = items.find((i) => i.note === "Red towel");
     assert.ok(towel, "the Lost and Found report is there");
-    const pic = await call(`/store/watchtower/lost/photo?id=${towel.id}`, { headers: { cookie } });
+    const pic = await call(`/store/old/lost/photo?id=${towel.id}`, { headers: { cookie } });
     assert.equal(pic.status, 200);
     assert.ok(pic.bytes.equals(LOST_PIC), "with its picture");
     assert.equal((await call("/public/training/log", { method: "POST", headers: asGuard("LG20", PIN), body: { id: "LG20", workout: "run1" } })).status, 200, "and the restored hub takes new work");

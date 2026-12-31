@@ -7,7 +7,7 @@ import { mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startHub, addDays } from "./helpers.mjs";
-import { startAgain } from "./watchtower-kit.mjs";
+import { startAgain } from "./again.mjs";
 
 let hub;
 before(async () => { hub = await startHub(); });

@@ -17,8 +17,8 @@ test("the Missing Person button is gone with everything behind it, and an old pa
     assert.equal(r.status, 410, `${method} ${path}`);
     assert.match(r.body.error, /NOTHING WAS SENT/);
   }
-  assert.deepEqual((await hub.admin("/store/watchtower/missing")).body.events, []);
-  assert.deepEqual((await hub.admin("/store/watchtower/lost")).body.items, []);
+  assert.deepEqual((await hub.admin("/store/old/missing")).body.events, []);
+  assert.deepEqual((await hub.admin("/store/old/lost")).body.items, []);
   for (const gone of ["mp-btn", "/public/missing", "pa=wtlog", "Report Incident"]) assert.ok(!page.includes(gone), gone);
 });
 

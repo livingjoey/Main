@@ -1,4 +1,4 @@
-// Records that move with a person: what Watchtower sends again must stay with the person it was given to.
+// Records that move with a person when a number changes hands.
 // Run with: npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -9,46 +9,9 @@ import { DatabaseSync } from "node:sqlite";
 import { createServer } from "node:http";
 import { createECDH, randomBytes } from "node:crypto";
 import { startHub, PIN } from "./helpers.mjs";
-import { startStandIn, FORMS } from "./watchtower-standin.mjs";
-import { sleep, FAST, GUARD_FORMS, quiet, check, minute } from "./watchtower-kit.mjs";
+import { sleep } from "./again.mjs";
 
 const ok = (r, what) => { assert.equal(r.status, 200, `${what}: ${JSON.stringify(r.body)}`); return r.body; };
-
-test("a training entry with typed numbers stays with the people it was given to when a number changes hands", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "hub-check5a-")), dbPath = join(dir, "hub.db"), wt = await startStandIn();
-  FORMS["f-train"].fields[0].items.push({ id: "tr-names", label: "Names of guards", type: "text", required: false, submittable: true });
-  let h = null, db = null;
-  try {
-    h = await startHub({ ...wt.env, ...FAST, DB_PATH: dbPath });
-    ok(await h.admin("/store/config/watchtower", "PUT", { data: { guardForms: GUARD_FORMS } }), "forms");
-    await quiet(h);
-    db = new DatabaseSync(dbPath);
-    const entry = (names) => ({ creationDateTime: minute(1), answers: [{ fieldId: "t1", items: [{ itemId: "tr-names", value: names }, { itemId: "tr-start", value: minute(1) }, { itemId: "tr-topic", value: "Rescue" }] }] });
-    const seed = async (names) => (await (await fetch(`${wt.env.WATCHTOWER_API_BASE}/__seed`, { method: "POST", body: JSON.stringify({ form: "f-train", body: entry(names), by: { id: "u-x", name: "Somebody Else" } }) })).json()).id;
-    const look = async () => { await sleep(80); await check(h, "LG30", "f-stand"); await quiet(h); };
-    const who = (id) => db.prepare("SELECT lg FROM watchtower_training WHERE id = ? ORDER BY lg").all(id).map((r) => r.lg);
-    const a = await seed("LG10, LG20");
-    await look();
-    assert.deepEqual(who(a), ["LG10", "LG20"], "found by the typed numbers");
-
-    ok(await h.admin("/store/personnel/1010", "PATCH", { data: { active: false } }), "LG10 left");
-    ok(await h.admin("/store/personnel/1102", "PUT", { data: { id: 1102, lgNumber: "LG10", name: "New Hire", active: true, certs: ["BASIC"], daysOff: [] }, takeOver: true }), "a new LG10");
-    ok(await h.admin("/store/personnel/1020", "PATCH", { data: { lgNumber: "LG77" } }), "LG20 becomes LG77");
-    assert.deepEqual(who(a), ["LG10-OLD", "LG77"]);
-    await look();
-    assert.deepEqual(who(a), ["LG10-OLD", "LG77"], "the same entry read again stays with them, and the new LG10 has nothing");
-
-    // Somebody corrects the entry in Watchtower: it follows the numbers as they are typed now.
-    const list = wt.responses("f-train");
-    list.find((r) => r.id === a).answers[0].items[0].value = "LG30";
-    await look();
-    assert.deepEqual(who(a), ["LG30"], "a corrected entry goes to whoever it names now");
-    // A new entry goes to the person who has the number today.
-    const b = await seed("LG10");
-    await look();
-    assert.deepEqual(who(b), ["LG10"]);
-  } finally { try { db?.close(); } catch {} await h?.stop(); await wt.stop?.(); rmSync(dir, { recursive: true, force: true }); }
-});
 
 test("deleted by mistake and typed in again: the admin says it is the same person and the records are there, somebody else starts clean", async () => {
   const h = await startHub();

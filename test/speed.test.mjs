@@ -65,9 +65,7 @@ const HM = `"en-GB", { timeZone: "America/New_York", hour: "2-digit", minute: "2
 const DATE_USES = [
   ["weather (bwxParts)", `"en-US", { timeZone: BWX.tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }`, "formatToParts"],
   ["project due date (pjDueTxt)", `"en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" }`, "toLocaleDateString"],
-  ["Watchtower training times (wttRowOf)", HM, "format"],
-  ["beach clock time to an instant (wttIso)", `"en-US", { timeZone: "America/New_York", hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }`, "formatToParts"],
-  ["log schedule clock (lsNowHM)", HM, "format"],
+  ["beach clock time to an instant (beachIso)", `"en-US", { timeZone: "America/New_York", hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }`, "formatToParts"],
   ["alerts clock (pushHM)", HM, "format"],
   ["alert day, weekday (pushDay)", `"en-US", { weekday: "short", timeZone: "UTC" }`, "toLocaleDateString"],
   ["alert day, date (pushDay)", `"en-US", { month: "short", day: "numeric", timeZone: "UTC" }`, "toLocaleDateString"],
@@ -116,11 +114,11 @@ test("kept formatters give exactly what a newly built one gave, at every use, ac
     if (was.startsWith("toLocale")) assert.equal(now(NaN), before(NaN), where);
     else { assert.throws(() => before(NaN), /RangeError/); assert.throws(() => now(NaN), /RangeError/); }
   }
-  assert.ok(compared > 1000, `compared ${compared} results`);
+  assert.ok(compared > 900, `compared ${compared} results`);
 });
 
-test("beachToday and wttIso answer exactly as before, and thousands of calls build one formatter", () => {
-  const box = datesBox(fnSrc("wttIso"));
+test("beachToday and beachIso answer exactly as before, and thousands of calls build one formatter", () => {
+  const box = datesBox(fnSrc("beachIso"));
   // The two functions as they were before the change.
   const oldToday = (now, timeZone = "America/New_York") => new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
   const oldIso = (day, min) => {
@@ -138,11 +136,11 @@ test("beachToday and wttIso answer exactly as before, and thousands of calls bui
   assert.equal(box.beachToday(new Date("2026-12-29T05:00:00.000Z")), "2026-12-29");
   assert.throws(() => box.beachToday(new Date(NaN)), /RangeError/);
   for (const day of ["2026-03-07", "2026-03-08", "2026-03-09", "2026-07-04", "2026-11-01", "2026-12-31", "2027-03-14", "2027-11-07"]) {
-    for (const min of [0, 1, 59, 60, 61, 119, 120, 121, 150, 179, 180, 181, 240, 719, 720, 1380, 1439]) assert.equal(box.wttIso(day, min), oldIso(day, min), `${day} ${min}`);
+    for (const min of [0, 1, 59, 60, 61, 119, 120, 121, 150, 179, 180, 181, 240, 719, 720, 1380, 1439]) assert.equal(box.beachIso(day, min), oldIso(day, min), `${day} ${min}`);
   }
   // 20,000 more dates and clock times: no new formatter is built for them.
   const builtBefore = box.built;
-  for (let i = 0; i < 20000; i++) { box.beachToday(new Date(17e11 + i * 36e5)); if (i % 4 === 0) box.wttIso("2026-06-01", i % 1440); }
+  for (let i = 0; i < 20000; i++) { box.beachToday(new Date(17e11 + i * 36e5)); if (i % 4 === 0) box.beachIso("2026-06-01", i % 1440); }
   assert.equal(box.built, builtBefore, "formatters built during 20,000 calls");
   assert.equal(box.dtf("en-GB", { hour: "2-digit" }), box.dtf("en-GB", { hour: "2-digit" }), "the same formatter is handed back");
   // The kept lists cannot grow without end, and stay correct when they are emptied.
@@ -161,53 +159,6 @@ async function hubWithDb(env = {}) {
   const sql = (fn) => { const db = new DatabaseSync(path); try { db.exec("PRAGMA busy_timeout = 5000"); return fn(db); } finally { db.close(); } };
   return { ...h, stop, sql, dbPath: path };
 }
-
-// Thousands of Watchtower logs sent through the hub, spread over the days before today (made-up guards and forms).
-function fillWatchtowerLogs(db, { form, days, perDay, guards, tag = "" }) {
-  const ins = db.prepare("INSERT INTO watchtower_sends (key, form_id, form_name, sent_by, at, status, response_id, summary, body) VALUES (?, ?, ?, ?, ?, 'sent', ?, ?, ?)");
-  const pulled = db.prepare("INSERT INTO watchtower_responses (id, form_id, form_name, day, at, lg, wt_user, wt_name, made, towers, named, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', '')");
-  const filler = Array.from({ length: 30 }, (_, i) => ({ itemId: `item-${i}`, value: i % 9 === 0 ? "Radio checked, kit sealed, flags up." : true }));
-  let n = 0;
-  db.exec("BEGIN");
-  for (let k = 1; k <= days; k++) {
-    const day = new Date(Date.now() - k * 864e5).toISOString().slice(0, 10);
-    for (let g = 0; g < perDay; g++) {
-      const lg = guards[(g + k) % guards.length], at = `${day} ${String(14 + g % 8).padStart(2, "0")}:${String(g * 7 % 60).padStart(2, "0")}:00`, rid = `r${tag}-${k}-${g}`;
-      ins.run(`k${tag}-${k}-${g}`, form.id, form.name, lg, at, rid, `${form.name} ${day}`, JSON.stringify({ answers: [{ fieldId: "f1", items: filler }], creationDateTime: `${at.replace(" ", "T")}Z` }));
-      pulled.run(rid, form.id, form.name, day, `${at.replace(" ", "T")}Z`, lg, `wt-${lg}`, `Test ${lg}`, `${at.replace(" ", "T")}Z`, String(1 + g % 11));
-      n++;
-    }
-  }
-  db.exec("COMMIT");
-  return n;
-}
-
-test("a Log Report over a year of Watchtower logs does not eat memory", { timeout: 120000 }, async (t) => {
-  const h = await hubWithDb();
-  try {
-    const form = { id: "f-stand", name: "Daily Check Out" };
-    assert.equal((await h.admin("/store/config/watchtower", "PUT", { data: { guardForms: [form] } })).status, 200);
-    const person = h.people.find((p) => p.lgNumber === "LG10");
-    // The first report makes the tables; then a year of logs is put in (25 a day).
-    assert.equal((await h.admin(`/store/watchtower/log-report?pid=${person.id}`)).status, 200);
-    const rows = h.sql((db) => fillWatchtowerLogs(db, { form, days: 365, perDay: 25, guards: h.people.map((p) => p.lgNumber) }));
-    assert.equal(rows, 9125);
-    const first = await h.admin(`/store/watchtower/log-report?pid=${person.id}`);
-    assert.equal(first.status, 200);
-    const logged = first.body.days.filter((d) => d.logs && Object.keys(d.logs).length).length;
-    assert.ok(logged > 300, `the report sees the guard's logs on ${logged} days`);
-    const before = h.memoryMb();
-    for (let i = 0; i < 4; i++) assert.equal((await h.admin(`/store/watchtower/log-report?pid=${h.people[i].id}`)).status, 200);
-    // The guard's own streak request reads the same history.
-    assert.equal((await h.guard("/public/streak", "LG10", PIN, { method: "POST", body: {} })).status, 200);
-    const after = h.memoryMb();
-    // Before the change each of these five requests built 9,000 formatters and grew the hub by about 300 MB.
-    if (before != null && after != null) t.diagnostic(`the hub grew by ${Math.round(after - before)} MB (from ${Math.round(before)} MB)`);
-    if (before != null && after != null) assert.ok(after - before < 400, `the hub grew by ${Math.round(after - before)} MB over four Log Reports and one streak request`);
-  } finally {
-    await h.stop();
-  }
-});
 
 // ---------------------------------------------------------------------------------------------------------------
 // 2. A PIN the slow check has just accepted is remembered for five minutes (guard sign-in only)
@@ -495,112 +446,7 @@ test("the sign-in counters start again after a minute and their list cannot grow
 });
 
 // ---------------------------------------------------------------------------------------------------------------
-// 4. A guard's Watchtower history is found by index
-// ---------------------------------------------------------------------------------------------------------------
-const WT_INDEXES = ["wr_form_day", "ws_form_at", "ws_form_resp"];
-// The three lookups wtLogRows makes for every schedule request, as they are written in server.mjs.
-function historyLookups() {
-  const found = [...fnSrc("wtLogRows").matchAll(/all\(db2, "(SELECT [^"]+ FROM watchtower_(?:responses|sends) WHERE [^"]+)"/g)].map((m) => m[1]);
-  assert.equal(found.length, 3, "wtLogRows makes three lookups");
-  return found;
-}
-// The two tables as a hub from before the indexes made them: nothing to find rows by but the primary key.
-function oldWatchtowerTables(db) {
-  for (const [fn, table, added] of [["wtRespTable", "watchtower_responses", ["answers", "units", "made", "towers", "named", "notes"]], ["wtTable", "watchtower_sends", ["attest", "meta"]]]) {
-    const m = new RegExp(`"(CREATE TABLE IF NOT EXISTS ${table} \\([^"]+\\))"`).exec(fnSrc(fn));
-    assert.ok(m, `${fn} makes ${table}`);
-    db.exec(m[1]);
-    for (const c of added) db.exec(`ALTER TABLE ${table} ADD COLUMN ${c} TEXT`);
-  }
-}
-const planOf = (db, q) => db.prepare(`EXPLAIN QUERY PLAN ${q}`).all(...Array(q.split("?").length - 1).fill("x")).map((r) => r.detail).join("; ");
-const rowsOf = (db, q, args) => db.prepare(q).all(...args).map((r) => JSON.stringify(r)).sort();
-const indexesOn = (db) => db.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name IN ('watchtower_sends', 'watchtower_responses') AND name NOT LIKE 'sqlite_%' ORDER BY name").all().map((r) => r.name);
-// Watchtower itself is never contacted from a test: this stand-in on this computer answers "not now" to everything.
-async function noWatchtower() {
-  const srv = http.createServer((req, res) => { res.statusCode = 503; res.end(); });
-  await new Promise((ok) => srv.listen(0, "127.0.0.1", ok));
-  return { env: { WATCHTOWER_CLIENT_ID: "test", WATCHTOWER_CLIENT_SECRET: "test", WATCHTOWER_API_BASE: `http://127.0.0.1:${srv.address().port}/api`, STREAK_TICK_MS: "99999999" }, stop: () => new Promise((ok) => { srv.close(ok); srv.closeAllConnections(); }) };
-}
-
-test("a guard's Watchtower history is found by index, also in a database made before the indexes", { timeout: 60000 }, async () => {
-  const dir = mkdtempSync(join(tmpdir(), "hub-old-")), path = join(dir, "hub.db");
-  const form = { id: "f-stand", name: "Daily Check Out" }, other = { id: "f-squad", name: "Squad Check-out" };
-  const lookups = historyLookups(), guards = ["B1", "B2", "LG10", "LG20", "LG30"];
-  const fromDay = new Date(Date.now() - 4 * 864e5).toISOString().slice(0, 10), args = [[form.id, fromDay], [form.id, fromDay], [form.id]];
-  const wt = await noWatchtower();
-  let h;
-  try {
-    // A database as the hub left it before this change: 150 days of logs on two forms, and no index on either table.
-    const old = new DatabaseSync(path);
-    oldWatchtowerTables(old);
-    assert.equal(fillWatchtowerLogs(old, { form, days: 150, perDay: 20, guards }) + fillWatchtowerLogs(old, { form: other, days: 150, perDay: 5, guards, tag: "s" }), 3750);
-    assert.deepEqual(indexesOn(old), []);
-    const plansBefore = lookups.map((q) => planOf(old, q)), rowsBefore = lookups.map((q, i) => rowsOf(old, q, args[i]));
-    old.close();
-    // As it was: each of the three reads its whole table, on every schedule request.
-    assert.deepEqual(plansBefore, ["SCAN watchtower_responses", "SCAN watchtower_sends", "SCAN watchtower_sends"]);
-    assert.deepEqual(rowsBefore.map((r) => r.length), [80, 120, 3000], "rows the three lookups find");
-
-    h = await startHub({ DB_PATH: path, ...wt.env });
-    assert.equal((await h.admin("/store/config/watchtower", "PUT", { data: { guardForms: [form] } })).status, 200);
-    const first = await h.guard(`/public/schedule?id=LG10`, "LG10", PIN);
-    assert.equal(first.status, 200);
-    assert.equal(first.body.wtToday.stand.done, false, "no stand log yet today");
-    const db = new DatabaseSync(path);
-    try {
-      db.exec("PRAGMA busy_timeout = 5000");
-      // The first request that reads the history has made the three indexes on the old tables.
-      assert.deepEqual(indexesOn(db), WT_INDEXES);
-      assert.match(planOf(db, lookups[0]), /^SEARCH watchtower_responses USING INDEX wr_form_day \(form_id=\? AND day>\?\)$/);
-      assert.match(planOf(db, lookups[1]), /^SEARCH watchtower_sends USING INDEX ws_form_at \(form_id=\? AND at>\?\)$/);
-      assert.match(planOf(db, lookups[2]), /^SEARCH watchtower_sends USING COVERING INDEX ws_form_resp \(form_id=\? AND response_id>\?\)$/);
-      // The admin's notes list reads every send and keeps doing it straight through the table: going through an index would be slower there.
-      const notes = /all\(db2, "(SELECT response_id, meta FROM watchtower_sends WHERE [^"]+)"/.exec(fnSrc("wtGuardNotes"));
-      assert.ok(notes, "wtGuardNotes reads the sends that have notes");
-      assert.equal(planOf(db, notes[1]), "SCAN watchtower_sends");
-      // The same rows are found as before, not one more or less.
-      assert.deepEqual(lookups.map((q, i) => rowsOf(db, q, args[i])), rowsBefore);
-      // A log sent now is seen by the very next schedule request (new rows land in the indexes too).
-      const at = new Date().toISOString().slice(0, 19);
-      db.prepare("INSERT INTO watchtower_sends (key, form_id, form_name, sent_by, at, status, response_id, summary, body) VALUES ('k-now', ?, ?, 'LG10', ?, 'sent', 'r-now', '', ?)").run(form.id, form.name, at.replace("T", " "), JSON.stringify({ answers: [], creationDateTime: `${at}Z` }));
-    } finally {
-      db.close();
-    }
-    const next = await h.guard(`/public/schedule?id=LG10`, "LG10", PIN);
-    assert.equal(next.status, 200);
-    assert.equal(next.body.wtToday.stand.done, true, "the stand log sent a moment ago counts");
-  } finally {
-    await h?.stop();
-    await wt.stop();
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test("a new database gets the same three indexes, and making them again changes nothing", async () => {
-  const wt = await noWatchtower();
-  const h = await hubWithDb(wt.env);
-  try {
-    assert.equal((await h.admin("/store/config/watchtower", "PUT", { data: { guardForms: [{ id: "f-stand", name: "Daily Check Out" }] } })).status, 200);
-    assert.equal((await h.guard("/public/schedule?id=LG10", "LG10", PIN)).status, 200);
-    const made = h.sql((db) => db.prepare("SELECT name, sql FROM sqlite_master WHERE type = 'index' AND name IN ('wr_form_day', 'ws_form_at', 'ws_form_resp') ORDER BY name").all().map((r) => ({ ...r })));
-    assert.deepEqual(made, [
-      { name: "wr_form_day", sql: "CREATE INDEX wr_form_day ON watchtower_responses(form_id, day)" },
-      { name: "ws_form_at", sql: "CREATE INDEX ws_form_at ON watchtower_sends(form_id, at)" },
-      { name: "ws_form_resp", sql: "CREATE INDEX ws_form_resp ON watchtower_sends(form_id, response_id, key)" }
-    ]);
-    // More requests, a streak count and an admin Log Report: still exactly these three.
-    assert.equal((await h.guard("/public/streak", "LG10", PIN, { method: "POST", body: {} })).status, 200);
-    assert.equal((await h.admin(`/store/watchtower/log-report?pid=${h.people[2].id}`)).status, 200);
-    assert.deepEqual(h.sql(indexesOn), WT_INDEXES);
-  } finally {
-    await h.stop();
-    await wt.stop();
-  }
-});
-
-// ---------------------------------------------------------------------------------------------------------------
-// 5. The Training Log when no workout list was saved yet
+// 4. The Training Log when no workout list was saved yet
 // ---------------------------------------------------------------------------------------------------------------
 // The placeholder workouts as the page has them (TL_DEFAULTS in index.html), read out of the page itself.
 function pageWorkouts() {
@@ -666,11 +512,6 @@ test("with no workout list saved, a Submit of a placeholder workout is taken, an
     const ledger = (await h.admin(`/store/training/logs?from=${h.today}&to=${h.today}`)).body.physical.filter((r) => r.guard === "LG10");
     assert.deepEqual(Object.fromEntries(ledger.map((r) => [r.workout, r.points])), pts);
     assert.equal(ledger.reduce((n, r) => n + r.points, 0), shown.reduce((n, x) => n + x.points, 0), "the week's total");
-    // An admin's Log Report names the workouts as the page does.
-    const report = await h.admin(`/store/watchtower/log-report?pid=${h.people.find((p) => p.lgNumber === "LG10").id}`);
-    assert.equal(report.status, 200);
-    const named = report.body.days.flatMap((d) => d.logs?.training ?? []).map((l) => l.t).sort();
-    assert.deepEqual(named, shown.map((x) => x.name).sort());
     // An undo takes the points off again.
     const undone = await h.guard("/public/training/undo", "LG10", PIN, { method: "POST", body: { id: "LG10", logId: last.body.logId } });
     assert.equal(undone.status, 200);
@@ -686,22 +527,6 @@ test("with no workout list saved, a Submit of a placeholder workout is taken, an
   } finally {
     await h.stop();
   }
-});
-
-test("a placeholder workout is filed under its own name and category when it goes on to Watchtower", () => {
-  const box = { readDoc: () => box.saved, beachToday: () => "2026-12-28", WTT_SK: {}, saved: null };
-  vm.runInNewContext(`${server.slice(server.indexOf("/*bps-tldefaults-start*/"), server.indexOf("/*bps-tldefaults-end*/"))}\nvar WTT_CATS = { land: "Land", swim: "Swim", paddle: "Paddle" };\n${fnSrc("wttLog")}`, box);
-  const row = (workout) => ({ src: "physical", id: 7, guard: "lg10", workout, points: 2, created_at: "2026-12-28 15:00:00" });
-  const pick = (o) => ({ title: o.title, cat: o.cat, catName: o.catName, points: o.points });
-  for (const saved of [null, { enabled: true }, { enabled: true, types: [] }]) {
-    box.saved = saved;
-    assert.deepEqual(pick(box.wttLog(null, row("s3"))), { title: "Ocean swim", cat: "swim", catName: "Swim", points: 2 });
-    assert.deepEqual(pick(box.wttLog(null, row("p10"))), { title: "Stand-up paddle", cat: "paddle", catName: "Paddle", points: 2 });
-  }
-  // With a saved list nothing changes: its names count, and an id it does not have is shown as it is.
-  box.saved = { enabled: true, types: [{ id: "run1", cat: "land", name: "Run 1 mile", points: 2, max: 10 }] };
-  assert.deepEqual(pick(box.wttLog(null, row("run1"))), { title: "Run 1 mile", cat: "land", catName: "Land", points: 2 });
-  assert.deepEqual(pick(box.wttLog(null, row("s3"))), { title: "s3", cat: "land", catName: "Land", points: 2 });
 });
 
 // ---------------------------------------------------------------------------------------------------------------

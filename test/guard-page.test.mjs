@@ -126,7 +126,7 @@ test("a request that never reached the hub is reported in plain words, never the
   const page1 = await box.bpsNet("/public/week", { credentials: "omit", headers: {} }).catch((e) => e);
   assert.equal(page1.message, "No connection. Check your signal and try again.");
   assert.equal(page1.offline, true);
-  const form = await box.bpsNet("/public/watchtower/send", { method: "POST", body: "{}" }).catch((e) => e);
+  const form = await box.bpsNet("/public/training/log", { method: "POST", body: "{}" }).catch((e) => e);
   assert.equal(form.message, "No connection. Your answers are still here. Try again when you have signal.");
   const bare = await box.bpsNet("/public/week").catch((e) => e);
   assert.equal(bare.message, "No connection. Check your signal and try again.");
@@ -158,116 +158,10 @@ test("back online: every remembered 'could not load' is dropped and the view on 
 
 test("every guard request that can fail for lack of signal uses those words", () => {
   // bpsNetTurn is bpsNet that asks again when the hub says "wait a few seconds"
-  for (const call of ["let r = await bpsNet(u, o);", "await bpsNetTurn(`/public/schedule?id=", "await bpsNetTurn(`/public/week${", "r=await bpsNet(pub,{", "r=await bpsNet(path?`/public/training/"]) assert.ok(page.includes(call), call);
+  for (const call of ["let r = await bpsNet(u, o);", "await bpsNetTurn(`/public/schedule?id=", "await bpsNetTurn(`/public/week${", "r=await bpsNet(path?`/public/training/"]) assert.ok(page.includes(call), call);
   // time off, gear and guard tasks keep their own small request helper; each says the same sentence
   assert.equal(page.split('new Error("No connection. Check your signal and try again.")').length - 1, 3);
   assert.ok(!/throw new Error\("Failed to fetch/.test(page));
-});
-
-// ---------- Sliding "all good" on a check-out window ----------
-
-// A yes/no row as the page sees it: a hidden select ("" = no answer, "true" = ✓, "false" = ✗) and a ✓ button.
-function ynRow(value = "") {
-  const row = { sel: { value }, taps: 0 };
-  row.btn = { click() { row.taps++; row.sel.value = "true"; } };
-  row.querySelector = (s) => (s === "select" ? row.sel : row.btn);
-  return row;
-}
-function slideHelpers() {
-  const box = { timers: [], setTimeout: (fn) => box.timers.push(fn) };
-  vm.runInNewContext(between("allgood") + "\nthis.wtFillYes = wtFillYes; this.wtBarTruth = wtBarTruth;", box);
-  return box;
-}
-
-test("sliding 'all good' fills only the rows with no answer yet: a ✗ stays a ✗", () => {
-  const p = slideHelpers();
-  const rows = [ynRow(""), ynRow("false"), ynRow("true"), ynRow("")];
-  p.wtFillYes(rows);
-  assert.deepEqual(rows.map((r) => r.sel.value), ["true", "false", "true", "true"]);
-  assert.deepEqual(rows.map((r) => r.taps), [1, 0, 0, 1], "only the empty rows were tapped");
-  // The other order (slide first, then ✗) ends in the same answers.
-  const other = [ynRow(""), ynRow(""), ynRow("true"), ynRow("")];
-  p.wtFillYes(other);
-  other[1].sel.value = "false";
-  assert.deepEqual(other.map((r) => r.sel.value), rows.map((r) => r.sel.value));
-});
-
-test("the bar reads 'all good' only when every row really is: it is put right after the swipe has marked it done", () => {
-  const p = slideHelpers();
-  const cls = new Set();
-  const bar = { classList: { toggle: (c, on) => (on ? cls.add(c) : cls.delete(c)), add: (c) => cls.add(c) } };
-  const rows = [ynRow("false"), ynRow("")];
-  const all = () => rows.every((r) => r.sel.value === "true");
-  p.wtFillYes(rows);
-  p.wtBarTruth(bar, all);
-  assert.equal(cls.has("done"), false);
-  bar.classList.add("done"); // what the swipe does right after the handler
-  p.timers.splice(0).forEach((fn) => fn());
-  assert.equal(cls.has("done"), false, "a ✗ row: the bar does not stay on 'All good'");
-  rows[0].sel.value = "true";
-  p.wtBarTruth(bar, all);
-  p.timers.splice(0).forEach((fn) => fn());
-  assert.equal(cls.has("done"), true, "every row ✓: the bar is done");
-});
-
-test("all three 'all good' bars use the fill-only-empty rule", () => {
-  assert.equal(page.split(".onclick=()=>{wtFillYes(").length - 1, 3, "the three bars: vehicle check, bags, medical");
-  assert.ok(!page.includes(`classList.remove("wt-xd");c.checked||`), "the bag slide no longer clears a tile marked missing");
-  assert.ok(!page.includes(`dmg&&dmg[1].querySelector('[data-v="none"]')?.click();bar.classList.add("done")`), "the vehicle slide no longer replaces a damage report");
-});
-
-// ---------- A window of a form can wait for the hub's own rule (blank Cleaning Log, vehicle not in Watchtower's list) ----------
-
-test("Next waits while a question's own rule says something is still missing", () => {
-  const a = page.indexOf("function wtNeeds(q){"), b = page.indexOf("function wtChipQty(q){");
-  assert.ok(a > 0 && b > a, "the page has wtNeeds");
-  const box = { wtStepVal: (q) => q.value || "", Y: () => [] };
-  vm.runInNewContext(page.slice(a, b) + "\nthis.wtNeeds = wtNeeds;", box);
-  const q = (over = {}) => ({ dataset: {}, value: "", star: false, querySelector(s) { return s === ".wt-req" && this.star ? {} : null; }, ...over });
-  assert.equal(box.wtNeeds(q()), false, "a question with no star and no rule never holds Next");
-  assert.equal(box.wtNeeds(q({ star: true })), true, "a starred question with no answer holds Next (as before)");
-  assert.equal(box.wtNeeds(q({ star: true, value: "x" })), false);
-  let missing = true;
-  const own = q({ _wtNeed: () => missing });
-  assert.equal(box.wtNeeds(own), true, "the hub's own rule holds Next");
-  missing = false;
-  assert.equal(box.wtNeeds(own), false, "and lets go once it is met");
-});
-
-test("a blank Cleaning Log is refused: window 1 waits for a unit, window 2 for a kind of cleaning, Send says what to do", () => {
-  assert.ok(page.includes(`need1=()=>!noFleet&&!ev.value`), "window 1: at least one unit (unless Fleet is empty)");
-  assert.ok(page.includes(`need2=()=>kinds.length>0&&!kinds.some(el=>D("select",el)?.value==="true")`), "window 2: at least one kind, Flushed counts");
-  assert.ok(page.includes(`kinds=[...tq.map(([,el])=>el),fq].filter(Boolean)`));
-  assert.ok(page.includes(`aq._wtNeed=need1;`) && page.includes(`tq[0]&&(tq[0][1]._wtNeed=need2);`));
-  assert.ok(page.includes(`dlg._wtStop=()=>need1()||need2()?"Pick what you cleaned.":"";`));
-  assert.ok(page.includes(`hintEl.textContent="Pick what you cleaned.";`));
-  // Send asks the form's own rule before anything else
-  assert.ok(page.includes(`let stop=dlg._wtStop?.();if(stop){err.textContent=stop;err.hidden=!1;return}`));
-});
-
-// ---------- Daily Check Out: a Fleet unit that Watchtower's own vehicle list does not have ----------
-
-test("window 1 waits for a pick from Watchtower's list, and Send says where to go", () => {
-  assert.ok(page.includes(`needWt=()=>!!vq&&!!vh?.required&&!vq.classList.contains("wt-clhid")&&!D("select",vq)?.value,`), "the list is open and nothing is picked in it");
-  assert.ok(page.includes(`pick._wtNeed=needWt;`), "window 1 waits");
-  assert.ok(page.includes("dlg._wtStop=()=>needWt()?`Pick the vehicle from Watchtower's list${D(\"form\",dlg).classList.contains(\"wt-wiz\")?\" (window 1)\":\"\"}.`:\"\";"), "the words at Send");
-  assert.ok(page.includes(`own&&!s.value&&was&&reveal()`), "the orange line and the list are brought onto the screen when they appear");
-  assert.ok(page.includes(`s.value=o?o.value:man?man.v:"";`), "the guard's own pick is kept when the window is painted again");
-});
-
-test("the unit really used goes into the vehicle note, and the note box does not open for the hub's own sentences", () => {
-  assert.ok(page.includes("own?`Used ${wtUnitNo(picked[0])}, not in Watchtower's list.`:\"\""));
-  const m = page.match(/typed=!!v&&!!ta\.value\.replace\((\/.*?\/),""\)\.trim\(\);/);
-  assert.ok(m, "the page has the test for typed text");
-  const typed = (text) => !!text.replace(vm.runInNewContext(m[1]), "").trim();
-  assert.equal(typed(""), false);
-  assert.equal(typed("Used Large ATV - 68994, not in Watchtower's list."), false);
-  assert.equal(typed("Also used: Small ATV - 70617."), false);
-  assert.equal(typed("Used Large ATV - 68994, not in Watchtower's list. Also used: Small ATV - 70617, Gator 67251 #67251."), false);
-  assert.equal(typed("Left rear tire low"), true);
-  assert.equal(typed("Used Large ATV - 68994, not in Watchtower's list. Left rear tire low"), true);
-  assert.equal(typed("Also used: Small ATV - 70617. Left rear tire low"), true);
-  assert.equal(typed("Used Large ATV - 68994, not in Watchtower's list. Also used: Small ATV - 70617. Left rear tire low"), true);
 });
 
 // ---------- The shared window helper: a window may ask before it closes ----------
@@ -300,7 +194,7 @@ test("every window still closes at once on the X, a tap outside and Escape", () 
   }
 });
 
-test("a window that asked to be asked first (the Watchtower forms) is not closed by the X, a tap outside or Escape", () => {
+test("a window that asked to be asked first is not closed by the X, a tap outside or Escape", () => {
   const w = windowHelper();
   let asked = 0, close;
   w.box.Ke({ value: "<form></form>" }, (dlg, c) => { close = c; dlg.bpsAsk = () => asked++; });
@@ -309,43 +203,6 @@ test("a window that asked to be asked first (the Watchtower forms) is not closed
   assert.equal(w.modal.hidden, false, "and stays open until it closes itself");
   close();
   assert.equal(w.modal.hidden, true, "its own close still closes it at once (after a send, or Discard)");
-});
-
-test("closing a half-filled form: the question, its two buttons, and one history entry per open form", () => {
-  const src = between("wtkeep");
-  assert.ok(src.includes("`Discard this ${noun}?`") && src.includes("<h3>${title}</h3>"));
-  assert.ok(src.includes(`noun = WT_CLEAN.test(f.name) ? "cleaning log" : /check/i.test(f.name) || wtIsStand(f) ? "check-out" : "form"`));
-  assert.ok(src.includes(`<button type="button" class="btn" data-ask="discard">\${going ? "Close" : "Discard"}</button><button type="button" class="btn primary" data-ask="keep">\${going ? "Keep waiting" : "Keep filling"}</button>`));
-  assert.ok(src.includes(`D('[data-ask="keep"]', q).focus();`), "Keep filling is the default button");
-  assert.ok(src.includes(`if (!going && !filled()) return close();`), "an untouched form closes at once");
-  assert.ok(src.includes(`going = !!D(".wt-att.sending", dlg)`) && src.includes(`"Still sending. Close anyway?"`), "a log that is on its way is never offered as something to discard");
-  assert.ok(src.includes(`going = !!D(".wt-att.sending", dlg) || unsure`) && src.includes(`"Still checking. Close anyway?"`), "nor one that may be in Watchtower already");
-  assert.ok(src.includes(`history.pushState({ wtForm: key }, "")`) && src.includes(`history.back();`), "the entry is added on opening and taken away on closing");
-  assert.ok(page.includes(`wtKeepOpen(dlg,close,f);`), "every Watchtower form uses it");
-});
-
-test("the place in the history of a form that is gone is stepped over, so Back never seems to do nothing", () => {
-  const src = between("wtkeep"), a = src.indexOf("var wtSkipGone = "), b = src.indexOf("function wtKeepOpen(", a);
-  assert.ok(a > 0 && b > a, "the page has the step-over");
-  const run = (state, formOpen, event) => {
-    const on = {}; let backs = 0;
-    vm.runInNewContext(src.slice(a, b), { history: { state, back: () => backs++ }, D: (q) => (q === "form.wt-fill" && formOpen ? {} : null), addEventListener: (t, fn) => { on[t] = fn; } });
-    on[event]();
-    return backs;
-  };
-  for (const event of ["popstate", "load"]) {
-    assert.equal(run({ wtForm: "k1" }, false, event), 1, `${event}: the form is gone, step over its place`);
-    assert.equal(run({ wtForm: "k1" }, true, event), 0, `${event}: the form is open, stay`);
-    assert.equal(run(null, false, event), 0, `${event}: any other page, stay`);
-  }
-});
-
-test("the Cleaning Log when the list of units does not load: it says so, and the guard can ask again", () => {
-  const a = page.indexOf("function wtGroupClean("), b = page.indexOf("/* Daily Check Out Log = hub", a), src = page.slice(a, b);
-  assert.ok(a > 0 && b > a);
-  assert.ok(src.includes('class="btn wt-clagain">Try again</button>'), "the failed list has a Try again button");
-  assert.ok(/D\("\.wt-clagain",list\)\.onclick=\(\)=>\{[^}]*loadFleet\(\)\}/.test(src), "which makes the same request again");
-  assert.ok(src.includes('need1()&&!D(".wt-clagain",list)'), "and 'Pick what you cleaned.' is not shown while there is nothing to pick");
 });
 
 // ---------- The task window and the gear window when their list does not load ----------
