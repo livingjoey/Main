@@ -32981,7 +32981,7 @@ function torPendDates(db2, gid, from, to) {
 // Archive (Joey 2026-12-19): the server saves a copy of everything the hub tracks once a month by itself
 // (1st of the month, 2 AM beach time; no admin browser needed). Admins download .zip files from Settings > Archive
 // for a week, a month, a year or everything. A saved month is kept as gzip'd JSON rows in archive_months; the CSV
-// files are built when someone downloads, so the data-set ticks and the pay-rate switch apply to old months too.
+// files are built when someone downloads, so the data-set ticks apply to old months too.
 // Saved PDFs (week versions, monthly reports, training reports) stay in their own tables and are added to the zip.
 var arZlib = require("node:zlib");
 var arFs = require("node:fs");
@@ -33021,14 +33021,6 @@ var arDocs = (db2, c) => all(db2, "SELECT id, data FROM app_docs WHERE collectio
 var arTry = (f, fb) => { try { return f(); } catch { return fb; } };
 var AR_DOW = ["Sat", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri"];
 var arDow = (d) => (new Date(`${d}T12:00:00Z`).getUTCDay() + 1) % 7;
-var arOt = (r) => Math.round(Math.round(r * 100) * 1.5) / 100;
-function arRateOn(p, d) {
-  const h = Array.isArray(p?.rateHistory) ? p.rateHistory.filter((x) => x && typeof x.from === "string").sort((a, b) => a.from < b.from ? -1 : a.from > b.from ? 1 : 0) : [];
-  if (!h.length) return typeof p?.hourlyRate === "number" ? p.hourlyRate : null;
-  let r = h[0].rate;
-  for (const x of h) if (x.from <= d) r = x.rate;
-  return typeof r === "number" ? r : null;
-}
 var arMin = (s) => { const [h, m] = s.split(":").map(Number); return h * 60 + (m || 0); };
 var arQ = (h) => Math.round(h * 4) / 4;
 // Joey 2026-12-22: a guard logged Sick / Out is taken off their post; the log keeps the removed entries in `off`.
@@ -33150,12 +33142,11 @@ function arWalk(db2, from, to) {
       r.scheduledH = off || p.active === false ? 0 : hp;
       if (pre) continue;
       if (uniq.length || xt || r.workedH) {
-        const rate = arRateOn(p, d);
         const why = [];
         if (r.compH) why.push(`Comp time (${r.compH} h) counts toward the 40 h`);
         if (r.otH > 0) why.push(`Over 40 h worked this week (${cum} h by ${AR_DOW[arDow(d)]})`);
         else if (p.partTime && r.workedH > 0 && cum > 40) why.push("Part time: not overtime");
-        overtime.push({ date: d, guard: lg, name: arStr(p.name), posts: r.posts, dayOff: off ? "yes" : "", scheduledH: r.scheduledH, workedH: r.workedH, otH: r.otH, why: why.join("; "), $hourly: rate ?? "", $otRate: rate == null ? "" : arOt(rate), $otPaid: rate == null || !r.otH ? "" : Math.round(r.otH * Math.round(arOt(rate) * 100)) / 100 });
+        overtime.push({ date: d, guard: lg, name: arStr(p.name), posts: r.posts, dayOff: off ? "yes" : "", scheduledH: r.scheduledH, workedH: r.workedH, otH: r.otH, why: why.join("; ") });
       }
       r.other = r.other.join("; ");
       const any = r.lateIn || r.earlyIn || r.earlyInMin || r.earlyOut || r.lateOut || r.lateOutMin || r.otH || r.sickH || r.vacationH || r.personalHolidayH || r.compH || r.noCallNoShow || r.other;
@@ -33298,14 +33289,14 @@ function arCollect(db2, from, to) {
   D.timecardWeeks = walk.timecardWeeks;
   D.timecardDays = walk.timecardDays;
   // Personnel (state when saved)
-  D.personnel = people.slice().sort((a, b) => arStr(a.lgNumber).localeCompare(arStr(b.lgNumber), void 0, { numeric: true })).map((p) => ({ id: arStr(p.lgNumber), name: arStr(p.name), active: p.active === false ? "no" : "yes", certs: (p.certs || []).join(" "), daysOff: [...arDaysOff(p, to)].sort().map((i) => AR_DOW[i]).join(" "), shiftsPerWeek: p.shiftsPerWeek ?? "", shiftHours: ((t) => `${t.start}-${t.end}`)(shiftOn(p, to)), partTime: p.partTime ? "yes" : "", newHire: p.newHire ? "yes" : "", captain: p.captain ? "yes" : "", watchtowerId: arStr(p.wtId), $hourly: arRateOn(p, to) ?? "", $otRate: arRateOn(p, to) == null ? "" : arOt(arRateOn(p, to)), $rateHistory: Array.isArray(p.rateHistory) ? p.rateHistory.map((x) => `${x.from} ${x.rate}`).join("; ") : "" }));
+  D.personnel = people.slice().sort((a, b) => arStr(a.lgNumber).localeCompare(arStr(b.lgNumber), void 0, { numeric: true })).map((p) => ({ id: arStr(p.lgNumber), name: arStr(p.name), active: p.active === false ? "no" : "yes", certs: (p.certs || []).join(" "), daysOff: [...arDaysOff(p, to)].sort().map((i) => AR_DOW[i]).join(" "), shiftsPerWeek: p.shiftsPerWeek ?? "", shiftHours: ((t) => `${t.start}-${t.end}`)(shiftOn(p, to)), partTime: p.partTime ? "yes" : "", newHire: p.newHire ? "yes" : "", captain: p.captain ? "yes" : "", watchtowerId: arStr(p.wtId) }));
   // Certification records from Personnel > Certifications (hand-entered, separate from the schedule certs)
   const crDoc = readDoc(db2, "config", "certrec");
   D.certRecords = D.personnel.flatMap((r) => {
     const p = people.find((x) => arStr(x.lgNumber) === r.id), mine = crDoc?.rec?.[p?.id] ?? {};
     return (crDoc?.cats ?? []).flatMap((c) => c.items.filter((i) => mine[i.id]?.v).map((i) => ({ id: r.id, name: r.name, category: arStr(c.name), certification: arStr(i.name), validThrough: mine[i.id].v === "none" ? "No expiry" : arStr(mine[i.id].v), onCurrentList: c.off || i.off ? "no" : "yes", by: arStr(mine[i.id].by), changed: arStr(mine[i.id].at) })));
   });
-  // Raw docs for restoring (pay fields are stripped on download unless asked for)
+  // Raw docs for restoring (pay fields are stripped on download)
   const raw = {
     weeks: Object.fromEntries(weeks),
     timeoff: toffs,
@@ -33333,17 +33324,17 @@ function csvText(s) {
   if (!/^\s*[=+\-@\uFF1D\uFF0B\uFF0D\uFF20]|^[\t\r\n]/.test(s)) return s;
   return /^[+-]?(\d[\d.,]*|\.\d+)%?$/.test(s) || /^\+\d{1,3}[ (](?=(?:\D*\d){7})[\d ().-]+$/.test(s) ? s : "'" + s;
 }
-// Columns that start with $ are pay: left out unless the admin ticks "Include pay rates".
-function arCsv(rows, pay) {
+// Columns that start with $ are pay, still in months saved before 2027: never downloaded (Joey 2026-12-31).
+function arCsv(rows) {
   const cols = [];
-  for (const r of rows) for (const k of Object.keys(r)) if (!cols.includes(k) && (pay || !k.startsWith("$"))) cols.push(k);
+  for (const r of rows) for (const k of Object.keys(r)) if (!cols.includes(k) && !k.startsWith("$")) cols.push(k);
   const cell = (v) => {
     if (v == null) return "";
     if (typeof v === "number" || typeof v === "boolean") return String(v);
     const s = csvText(typeof v === "object" ? JSON.stringify(v) : String(v));
     return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
-  const head = cols.map((c) => c.replace(/^\$/, "")).map(cell).join(",");
+  const head = cols.map(cell).join(",");
   return "\uFEFF" + [head, ...rows.map((r) => cols.map((c) => cell(r[c])).join(","))].join("\r\n") + "\r\n";
 }
 function arStripPay(raw) {
@@ -33357,14 +33348,13 @@ function arSlice(snap, from, to, sets) {
   for (const [set, key] of AR_FILES) if (sets.has(set)) D[key] = AR_STATE.has(key) ? snap.data[key] ?? [] : (snap.data[key] ?? []).filter(keep);
   return D;
 }
-function arReadme(title, from, to, sets, pay, parts, capt) {
+function arReadme(title, from, to, sets, parts, capt) {
   // Beach time: the hub's own clock runs in UTC and has tomorrow's date in the evening.
   const at = (t) => { const s = String(t), d = new Date(s.includes("T") ? s : s.replace(" ", "T") + "Z"); return isNaN(+d) ? s : dtf("en-US", { timeZone: "America/New_York", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }).format(d); };
   const lines = [
     `Beach Patrol Hub archive: ${title}`,
     `Dates: ${from} to ${to}`,
     `Made: ${at((/* @__PURE__ */ new Date()).toISOString())}`,
-    `Pay rates included: ${pay ? "yes" : "no"}`,
     ...sets.has("training") ? [capt ? "B units' training: included, because a captain downloaded this. Other admins' downloads leave it out." : "B units' training: left out. Only a captain's download has it."] : [],
     "",
     "Where each part came from:",
@@ -33533,17 +33523,17 @@ function arPdfs(db2, from, to, sets, prefix = "") {
 // capt = a captain is downloading. What B units trained is left out for every other admin, as on the Training tab, from the .csv
 // files and from data.json, also for months that were saved earlier (the saved copy itself keeps everything). The monthly PDF and
 // Excel files list lifeguards only, whoever's page saved them (tlaPeriod on the page).
-function arBuild(db2, from, to, sets, pay, title, perMonth, capt) {
+function arBuild(db2, from, to, sets, title, perMonth, capt) {
   const parts = arParts(db2, from, to);
   if (!capt) for (const p of parts) for (const k of ["trainingPhysical", "trainingSkills"]) if (p.snap.data[k]) p.snap.data[k] = p.snap.data[k].filter((r) => !bUnitRow(r));
-  // The change log says what somebody's rate was and is now. Without pay rates the entry stays and the amounts are left out.
-  if (!pay) for (const p of parts) p.snap.data.adminChanges = (p.snap.data.adminChanges ?? []).map((r) => /^rate (updated|replaced)$/i.test(r.action) ? { ...r, detail: String(r.detail).replace(/\$\d[\d.,]*/g, "(pay left out)") } : r);
+  // Old change log entries say what somebody's rate was and is now: the entry stays and the amounts are left out.
+  for (const p of parts) p.snap.data.adminChanges = (p.snap.data.adminChanges ?? []).map((r) => /^rate (updated|replaced)$/i.test(r.action) ? { ...r, detail: String(r.detail).replace(/\$\d[\d.,]*/g, "(pay left out)") } : r);
   const files = [];
   const filesFor = (part, lo, hi, prefix) => {
     const D = arSlice(part.snap, lo, hi, sets);
     if (sets.has("timecard")) Object.assign(D, arTry(() => arTimecard(db2, lo, hi), {}));
-    for (const [set, key, name] of AR_FILES) if (sets.has(set)) files.push({ name: prefix + name, data: arCsv(D[key] ?? [], pay) });
-    files.push({ name: prefix + "data.json", data: JSON.stringify({ app: "beach-patrol-hub", from: lo, to: hi, savedAt: part.savedAt || null, live: !part.saved, sets: [...sets], data: pay ? D : Object.fromEntries(Object.entries(D).map(([k, rows]) => [k, rows.map((r) => Object.fromEntries(Object.entries(r).filter(([c]) => !c.startsWith("$"))))])), raw: pay ? part.snap.raw : arStripPay(part.snap.raw ?? {}) }, null, 1) });
+    for (const [set, key, name] of AR_FILES) if (sets.has(set)) files.push({ name: prefix + name, data: arCsv(D[key] ?? []) });
+    files.push({ name: prefix + "data.json", data: JSON.stringify({ app: "beach-patrol-hub", from: lo, to: hi, savedAt: part.savedAt || null, live: !part.saved, sets: [...sets], data: Object.fromEntries(Object.entries(D).map(([k, rows]) => [k, rows.map((r) => Object.fromEntries(Object.entries(r).filter(([c]) => !c.startsWith("$"))))])), raw: arStripPay(part.snap.raw ?? {}) }, null, 1) });
     files.push(...arPdfs(db2, lo, hi, sets, prefix));
   };
   if (perMonth) {
@@ -33560,7 +33550,7 @@ function arBuild(db2, from, to, sets, pay, title, perMonth, capt) {
     }
     filesFor({ snap: merged, saved: parts.every((p) => p.saved), savedAt: parts.map((p) => p.savedAt).filter(Boolean).join(", ") }, from, to, "");
   }
-  files.unshift({ name: "README.txt", data: arReadme(title, from, to, sets, pay, parts, capt) });
+  files.unshift({ name: "README.txt", data: arReadme(title, from, to, sets, parts, capt) });
   return arZip(files);
 }
 async function arRoute(res, path, url, db2, me, method) {
@@ -33579,7 +33569,6 @@ async function arRoute(res, path, url, db2, me, method) {
   }
   if (path === "/store/archive/zip" && method === "GET") {
     const range = url.searchParams.get("range") ?? "", key = url.searchParams.get("key") ?? "";
-    const pay = url.searchParams.get("pay") === "1";
     const want = (url.searchParams.get("sets") ?? "").split(",").filter(Boolean);
     const sets = new Set(want.length ? want.filter((s) => AR_SETS.some(([k]) => k === s)) : AR_SETS.map(([k]) => k));
     if (!sets.size) throw new HttpErr(400, "Pick at least one kind of data.");
@@ -33606,7 +33595,7 @@ async function arRoute(res, path, url, db2, me, method) {
       const one = range === "all" ? "year" : "month";
       return json(res, 413, { error: `${range === "all" ? "Everything together" : title} is too large for one download. Download it one ${one} at a time.`, instead: one });
     }
-    const zip = arBuild(db2, from, to, sets, pay, title, perMonth, pjIsCaptain(db2, me));
+    const zip = arBuild(db2, from, to, sets, title, perMonth, pjIsCaptain(db2, me));
     res.writeHead(200, { "content-type": "application/zip", "content-length": zip.length, "content-disposition": `attachment; filename="${name}.zip"`, "cache-control": "no-store" });
     res.end(zip);
     return;

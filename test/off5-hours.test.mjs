@@ -16,7 +16,7 @@ const ok = (r, what) => assert.equal(r.status, 200, `${what}: ${JSON.stringify(r
 
 // One line of a .csv in the week's .zip from the Archive.
 async function weekRow(ws, guard) {
-  const r = await fetch(`${hub.base}/store/archive/zip?range=week&key=${ws}&pay=1`, { headers: { cookie: hub.cookie, "x-requested-with": "bps" } });
+  const r = await fetch(`${hub.base}/store/archive/zip?range=week&key=${ws}`, { headers: { cookie: hub.cookie, "x-requested-with": "bps" } });
   assert.equal(r.status, 200);
   const buf = Buffer.from(await r.arrayBuffer());
   let end = buf.length - 22;
