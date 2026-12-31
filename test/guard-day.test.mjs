@@ -99,31 +99,6 @@ test("Back in a training sheet with typed text asks before it closes", () => {
   assert.equal(closer(), "asks");
 });
 
-test("Back keeps what was picked for the clothing of a missing person", () => {
-  const COL = {}, S = { pop: {} }, f = { wear: {} };
-  let drawn = 0, click;
-  const input = { value: "" }, P = { querySelector: () => input, querySelectorAll: () => [], set onclick(v) { click = v; }, set onkeydown(v) {} };
-  const wearPop = new Function("WEAR", "COL", "S", "pop", "hd", "esc", "unpop", `${cut("function wearPop(k,f,done){", "\n/* ---------- incident: the fast window")}; return wearPop`)(
-    { top: ["Top", "", ["T-shirt", "Tank top"]] }, COL, S, () => P, () => "", String, () => {});
-  wearPop("top", f, () => { drawn++; });
-  click({ target: { closest: () => ({ dataset: { c: "Pink" } }) } });
-  click({ target: { closest: () => ({ dataset: { t: "T-shirt" }, classList: { toggle() {} }, setAttribute() {} }) } });
-  S.pop._keep();
-  assert.deepEqual(f.wear.top, { col: "Pink", tags: ["T-shirt"], txt: "" });
-  assert.equal(drawn, 1);
-  // Back goes to that, and closes a small window that keeps nothing as before.
-  const layer = new Function("S", "document", "window", "unpop", "shut", `${cut("function layer(cls,h,label){", "\nfunction ")}; return layer`);
-  let back, closed = 0;
-  const doc = { createElement: () => ({}), body: { append() {} }, documentElement: { classList: { add() {} } } };
-  const o = layer({}, doc, { bpsBack: (el, fn) => { back = fn; } }, () => { closed++; }, () => {})(" pop", "", "");
-  back();
-  assert.equal(closed, 1);
-  let kept = 0;
-  o._keep = () => { kept++; };
-  back();
-  assert.deepEqual([kept, closed], [1, 1]);
-});
-
 test("a note that is not sent yet is still there when the task is opened again", () => {
   const task = { id: "t1", note: "" }, other = { id: "t2", note: "" }, S = { lg: "LG10", sel: null, note: "" };
   let typed;
@@ -139,23 +114,4 @@ test("a note that is not sent yet is still there when the task is opened again",
   S.lg = "LG11"; // somebody else on the same phone
   pick("t1");
   assert.equal(S.note, "");
-});
-
-test("a missing person alert that was not sent says so where it can be seen on a short phone", () => {
-  const fail = new Function("document", `${cut("const fail=(el,t)=>{", '.({block:"nearest"})};')}.({block:"nearest"})};return fail`);
-  const sheet = { scrollTop: 0, scrollHeight: 800, clientHeight: 634 };
-  const window_ = (under) => {
-    let line = null;
-    const next = { matches: (s) => s === under, before: (p) => { line = p; } };
-    const p = { setAttribute() {}, closest: () => sheet, nextElementSibling: next, scrollIntoView() { p.shown = true; } };
-    fail({ createElement: () => p })({ querySelector: (s) => (s === ".mp-err" ? line : next) }, "Not sent.");
-    return line;
-  };
-  // the slider sticks to the bottom of the phone and would lie on top of the line: the window goes to its end
-  assert.equal(window_(".mp-sl").textContent, "Not sent.");
-  assert.equal(sheet.scrollTop, 800);
-  // a window with an ordinary button only brings the line into view
-  sheet.scrollTop = 0;
-  assert.equal(window_(".mp-bt").shown, true);
-  assert.equal(sheet.scrollTop, 0);
 });

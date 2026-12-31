@@ -87,8 +87,7 @@ There are three kinds of copy. Only the first one can bring the whole hub back.
   **Keep this file somewhere safe. It holds everyone's sign-in records.** Passwords and PINs are stored scrambled, not as typed,
   but anyone who has the file can read everything the hub knows and could work out short PINs. Don't email it and don't leave it
   on a shared computer.
-  Not inside: the photo on an open Missing Person report (the hub deletes it when the search ends and never copies it anywhere)
-  and the keys on Render's **Environment** page.
+  Not inside: the keys on Render's **Environment** page.
   To put one back, see **Restoring from a full backup** below.
 - **Render's own disk copies.** Render takes an automatic copy of the data disk every 24 hours and keeps each copy for 7 days.
   You can restore one from the service's **Disk** page. It puts the whole disk back as it was, so everything saved after that
@@ -164,7 +163,6 @@ Where things live on Render's disk:
 | The database | `/var/data/beach-patrol.db`. The `DB_PATH` line on the **Environment** page names this file. |
 | Its two helper files, normally there only while the hub runs | `/var/data/beach-patrol.db-wal` and `/var/data/beach-patrol.db-shm` |
 | Lost and Found pictures | `/var/data/lost-photos/` |
-| The photo on an open Missing Person report | `/var/data/missing-photos/` |
 
 The two helper files belong to the database beside them. They must never be left beside a different database, which is why
 step 4 moves all three away together.
@@ -239,9 +237,6 @@ value back to exactly `/var/data/beach-patrol.db` → **Save and deploy**. Wait 
 - On a phone, open the guard view and sign in with a guard's PIN.
 - Look at this week's schedule, at **Settings → Archive** (the saved months are listed) and at a Lost and Found report that has
   a picture.
-- A Missing Person report that was open when the backup was made is open again. On a new disk it has no photo, because that
-  photo is never in a backup: add the photo again if the search is still on. On the same disk the photo is still there, unless
-  the hub had already deleted it.
 - Press **Download full backup** once, so you hold a backup of the hub as it is now. The "Last full backup" line on that page
   does not know about the file you just put back: a backup cannot hold a note about its own download.
 

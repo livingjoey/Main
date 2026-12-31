@@ -62,7 +62,6 @@ function callsOf(name) {
 // Each place the server turns an instant into text: what it asks the kept formatter for now (exactly as written in
 // server.mjs), and the built-in it called with those same arguments before, which built a new formatter on every call.
 const HM = `"en-GB", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }`;
-const T12 = `"en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/New_York" }`;
 const DATE_USES = [
   ["weather (bwxParts)", `"en-US", { timeZone: BWX.tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }`, "formatToParts"],
   ["project due date (pjDueTxt)", `"en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" }`, "toLocaleDateString"],
@@ -72,10 +71,6 @@ const DATE_USES = [
   ["alerts clock (pushHM)", HM, "format"],
   ["alert day, weekday (pushDay)", `"en-US", { weekday: "short", timeZone: "UTC" }`, "toLocaleDateString"],
   ["alert day, date (pushDay)", `"en-US", { month: "short", day: "numeric", timeZone: "UTC" }`, "toLocaleDateString"],
-  ["missing person times (mpTime)", T12, "toLocaleTimeString"],
-  ["incident time edit", T12, "toLocaleTimeString"],
-  ["lost and found alert", `"en-US", { ...day === beachToday() ? {} : { month: "short", day: "numeric" }, hour: "numeric", minute: "2-digit", timeZone: "America/New_York" }`, "toLocaleString"],
-  ["incident reminder time", T12, "toLocaleTimeString"],
   ["archive hour (arBeachHour)", `"en-US", { timeZone: "America/New_York", hour: "numeric", hourCycle: "h23" }`, "format"],
   ["times in the archive's readme", `"en-US", { timeZone: "America/New_York", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }`, "format"]
 ];
@@ -116,14 +111,10 @@ test("kept formatters give exactly what a newly built one gave, at every use, ac
     const now = was === "format" ? run(`(t) => dtf(${args}).format(new Date(t))`)
       : was === "formatToParts" ? run(`(t) => JSON.stringify(dtf(${args}).formatToParts(new Date(t)))`)
       : run(`(t) => dtfText(new Date(t), ${args})`);
-    // "lost and found" words the time differently for today and for another day: both are compared.
-    for (const day of where === "lost and found alert" ? [box.beachToday(), "1999-01-01"] : [""]) {
-      box.day = day;
-      for (const t of times) { assert.equal(now(t), before(t), `${where} at ${new Date(t).toISOString()}`); compared++; }
-      // A date that cannot be read: the old calls answered "Invalid Date" or threw, and the new ones do the same.
-      if (was.startsWith("toLocale")) assert.equal(now(NaN), before(NaN), where);
-      else { assert.throws(() => before(NaN), /RangeError/); assert.throws(() => now(NaN), /RangeError/); }
-    }
+    for (const t of times) { assert.equal(now(t), before(t), `${where} at ${new Date(t).toISOString()}`); compared++; }
+    // A date that cannot be read: the old calls answered "Invalid Date" or threw, and the new ones do the same.
+    if (was.startsWith("toLocale")) assert.equal(now(NaN), before(NaN), where);
+    else { assert.throws(() => before(NaN), /RangeError/); assert.throws(() => now(NaN), /RangeError/); }
   }
   assert.ok(compared > 1000, `compared ${compared} results`);
 });
@@ -232,7 +223,7 @@ async function countingHub(env = {}) {
   return { ...h, slow, stop };
 }
 // What the guard page asks for when it opens (recorded from the real page).
-const firstLoad = (h, id) => [`/public/schedule?id=${id}`, "/public/push/status?endpoint=&device=Computer", "/public/conditions", `/public/pin?id=${id}`, `/public/tor?from=${h.week}&to=${h.week}`, "/public/gear", "/public/gtasks", "/public/missing"];
+const firstLoad = (h, id) => [`/public/schedule?id=${id}`, "/public/push/status?endpoint=&device=Computer", "/public/conditions", `/public/pin?id=${id}`, `/public/tor?from=${h.week}&to=${h.week}`, "/public/gear", "/public/gtasks"];
 
 let counted;
 const countedHub = async () => (counted ??= await countingHub());
@@ -242,10 +233,10 @@ test("opening the hub costs a guard one slow PIN check, not one for every reques
   const h = await countedHub();
   const before = h.slow();
   for (const path of firstLoad(h, "LG10")) assert.equal((await h.guard(path, "LG10", PIN)).status, 200, path);
-  assert.equal(h.slow() - before, 1, "slow checks for the first eight requests");
+  assert.equal(h.slow() - before, 1, "slow checks for the first seven requests");
   // The page reloads, and asks again a minute later: still the same one.
-  for (const path of [...firstLoad(h, "LG10"), "/public/schedule?id=LG10", "/public/gtasks", "/public/missing"]) assert.equal((await h.guard(path, "LG10", PIN)).status, 200, path);
-  assert.equal(h.slow() - before, 1, "slow checks after nineteen requests");
+  for (const path of [...firstLoad(h, "LG10"), "/public/schedule?id=LG10", "/public/gtasks"]) assert.equal((await h.guard(path, "LG10", PIN)).status, 200, path);
+  assert.equal(h.slow() - before, 1, "slow checks after sixteen requests");
   // Another guard pays for their own first check, and the same guard written another way does not pay again.
   assert.equal((await h.guard("/public/week", "LG20", PIN)).status, 200);
   assert.equal((await h.guard("/public/week", "lg020", PIN)).status, 200);

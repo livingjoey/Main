@@ -51,9 +51,6 @@ test("a tapped alert tells the open Hub where to go and never loads its page aga
 
     r = await tap(code, [{ path: "/#my/LG10" }], data, { answers: false });
     assert.deepEqual(r.list[0].went, [to], "a page that does not answer is taken there as before");
-
-    r = await tap(code, [{ path: "/#my/LG10" }], { url: "/?pa=wtlog", tok: "t", keep: { title: "Log", body: "", tag: "wtlog" } }, { action: "done" });
-    assert.deepEqual([r.fetched, r.list[0].told.map((m) => m.pushNew), r.list[0].fronted], [["/public/push/wtlog"], [true], 0], "a button on the reminder still answers without opening the Hub");
   } finally { await hub.stop(); }
 });
 
