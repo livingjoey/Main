@@ -4630,7 +4630,7 @@ put=(f,msg,act,det)=>Promise.resolve(n(cur=>{let l=f(shSets(cur));return{...cur,
 b.onclick=()=>shDlg(r,(x,m)=>{let isDef=x.start===def.start&&x.end===def.end;
 put(sets=>{let l=m==="all"?[]:sets.filter(o=>m==="few"||o.to||o.from<x.from);return isDef&&!x.to&&!l.some(o=>!o.to)||l.push(x),l},`${r.lgNumber}: ${shTxt(x)}, ${shLen(x.start,x.end)} h. ${shWhen(x)}.`,"Changed shift hours",`${r.lgNumber} \u2192 ${shTxt(x)}, ${shWhen(x)}`)});
 Y("[data-sh-del]",e).forEach(d=>d.onclick=()=>{let x=shSets(r).find(o=>String(o.id)===d.dataset.shDel);x&&put(sets=>sets.filter(o=>String(o.id)!==String(x.id)),`${r.lgNumber}: ${shTxt(x)} removed.`,"Removed shift hours",`${r.lgNumber} ${shTxt(x)}, ${shWhen(x)}`)})}
-/* ---------- Overtime counter + Personnel report (Joey, 2026-12-16) ----------
+/* ---------- Hours, overtime + Personnel report (Joey, 2026-12-16) ----------
    Scheduled hours = each day that is not one of the guard's regular days off x their shift hours.
    Overtime = a shift worked on a regular day off (the whole day's hours)
             + Event time outside the shift on a working day
