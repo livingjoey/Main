@@ -1,4 +1,4 @@
-// Hours and pay: the Timecard, the Personnel report and the Archive must say the same for every kind of day. These tests run
+// Hours: the Personnel report and the Archive must say the same for every kind of day. These tests run
 // the page's own code (index.html, main script) outside a browser, and the hub's own Archive through its API.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -23,7 +23,7 @@ test("hours and pay follow the posted week, not an admin's own open Edit mode co
   assert.equal(ctx.flags(ws).get(`1|${ws}`)[0].n, "posted");
   assert.equal(ctx.events(ws).n, "posted");
   assert.equal(box.P.weeks, mine, "the copy is back on screen afterwards");
-  for (const [a, b] of [["function bpoBase(", "function bpoRange("], ["function bpoRange(", "function bpoSections("], ["function tcWeek(", "function tcAuditOf("]]) assert.doesNotMatch(cut(a, b), /P\.weeks/, `${a} asks ctx for the week`);
+  for (const [a, b] of [["function bpoBase(", "function bpoRange("], ["function bpoRange(", "function bpoSections("]]) assert.doesNotMatch(cut(a, b), /P\.weeks/, `${a} asks ctx for the week`);
 });
 
 test("hours worked on a stand or event that was hidden from the schedule later still count", () => {
@@ -38,7 +38,7 @@ test("hours worked on a stand or event that was hidden from the schedule later s
   box.Ta = () => box.av(box.$t());
   vm.runInNewContext(eventTimes() + cut("function bpeLive(fn){", "function bpeBuild(){") + cut("/* Hours come from the posted weeks", "/* Joey"), box);
   assert.deepEqual(box.Ta().days[0].on, [1], "the schedule itself still hides it");
-  assert.deepEqual([...box.bpoCtx().view(ws).days[0].on], [1, 2], "Timecard and Personnel report");
+  assert.deepEqual([...box.bpoCtx().view(ws).days[0].on], [1, 2], "Personnel report");
   assert.equal(box.bpoShift(ws)({ id: 5 }, ws).hours, 11, "Hours by guard in the week and month reports");
   assert.equal(box.bpoShift(ws)({ id: 7 }, ws).hours, 6, "called in from a day off: the hours logged are the whole day");
   for (const a of ["function dcSections(", "function mSections("]) assert.doesNotMatch(cut(a, "inc.summary&&"), /_s\(/, `${a} counts every post`);
@@ -54,15 +54,9 @@ test("somebody marked inactive since keeps the paid leave they had, on the page 
   assert.equal(all.bpoPeople({}, "2026-12-01", "2026-12-31").length, 3, "listed when they worked or had leave, otherwise not");
 });
 
-test("the Timecard's boxes count Late in, Early out and No show logs made under the earlier names", () => {
-  const box = {
-    bpoCtx: () => ({ rules: new Map() }), ze: () => "", dcNum: (h) => h, tcHm: (t) => t, tcDur: (m) => `${m}m`,
-    bpoRange: () => ({ days: [["Late arrival", "11 am"], ["Left early", "4 pm"], ["No call / no show", null], ["Late In", "09:20"]].map(([reason, time]) => ({ date: "2026-12-08", sh: { start: "09:00", end: "17:00", hoursPerShift: 8 }, ot: 0, changes: [{ kind: "out", reason, time }] })) }),
-    Ys: (e) => { const [h, m] = e.split(":").map(Number); return h * 60 + (m || 0); }
-  };
-  vm.runInNewContext("var " + cut("dcOldReasons={", ",dcTimed=") + ";var " + cut("dcTo24=t=>", ",dcTo12=") + ";" + cut("function tcMin(t){", "\n") + "\n" + cut("function dcOutWhy(", "function dcOutHrs(") + cut("function tcWeek(p,ws){", "function tcAuditOf("), box);
-  const T = box.tcWeek({ id: 1 }, "2026-12-05").T;
-  assert.deepEqual([[...T.li], [...T.eo], [...T.nc]], [[2, 140], [1, 60], [1, 0]]);
+test("a guard's Personnel profile has no Timecard and no hours counter; the Personnel report stays", () => {
+  assert.doesNotMatch(page, /tcCard|tcBind|bpoCounter|tc-card|bpo-counter|Overtime counter/);
+  assert.match(page, /id="p-report"/);
 });
 
 test("two admins call in the same guard at the same moment: one call-in, one post, and the second admin is told", async () => {

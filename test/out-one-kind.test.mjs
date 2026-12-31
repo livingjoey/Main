@@ -66,7 +66,7 @@ test("Out hours: whole, part, late, early, no-show; the page and the hub have th
   const cut = (f, a, b) => { const t = readFileSync(new URL(`../${f}`, import.meta.url), "utf8"), i = t.indexOf(a), j = t.indexOf(b, i); assert.ok(i >= 0 && j > i, a); return t.slice(i, j); };
   const min = (e) => { const [h, m] = e.split(":").map(Number); return h * 60 + (m || 0); };
   const page = { Ys: min, dcOldReasons: { "No call / no show": "No call / No show" } }, hub2 = { arMin: min };
-  vm.runInNewContext(`var ${cut("index.html", "dcTo24=t=>", ",dcTo12")};${cut("index.html", "function tcMin(", "\nfunction tcDur")};${cut("index.html", "function dcOutWhy(", "function dcOutHrs(")}`, page);
+  vm.runInNewContext(`var ${cut("index.html", "dcTo24=t=>", ",dcTo12")};${cut("index.html", "function tcMin(", "\n")};${cut("index.html", "function dcOutWhy(", "function dcOutHrs(")}`, page);
   vm.runInNewContext(cut("server.mjs", "var AR_OUT_OLD", "// A page that was open") + cut("server.mjs", "function arTcMin(", "function arWalk("), hub2);
   for (const [c, h] of want) assert.deepEqual([page.dcOutH({ kind: "out", ...c }, sh), hub2.dcOutH({ kind: "out", ...c }, sh)], [h, h], JSON.stringify(c));
 });

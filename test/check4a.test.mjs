@@ -64,14 +64,14 @@ test("an event's hours do not count for a guard who was away, nor twice with ext
   assert.deepEqual(DAYS.map((d, i) => [d[0], Number(rows.find((x) => x.guard === `LG${201 + i}`)?.workedH ?? 0)]), DAYS.map((d) => [d[0], d[4]]));
 });
 
-test("the Timecard page counts the same hours", () => {
+test("the Personnel report counts the same hours", () => {
   const page = read("index.html"), pid = 1, date = "2026-12-09", ws = "2026-12-05";
   for (const [what, times, stand, log, hours, back] of DAYS) {
     const asg = [...stand ? [{ assignmentId: 1, kind: "stand", displayName: "Stand 1" }] : [], ...times.map((_, k) => ({ assignmentId: 10 + k, kind: "extra", displayName: "Event" }))], off = log && log.kind !== "extra" && !back;
     const day = { date, assignments: off ? [] : asg.map((a) => ({ ...a, slots: [{ entry: { personnelId: pid } }] })), offPosts: new Map(off ? [[pid, asg]] : []) };
     const box = { $t: () => 0, av: () => ({ days: [day] }), et: () => ws, shOn: () => ({ start: "09:00", end: "17:00", hoursPerShift: 8 }), dcNum: (h) => Math.round((Number(h) || 0) * 100) / 100, swOff: () => false, o1: () => new Set(), Na: () => 0, Gt: () => ({ reason: null }), Ys: (e) => { const [h, m] = e.split(":").map(Number); return h * 60 + (m || 0); }, tv: (e) => Math.round(e * 4) / 4, dcOldReasons: { "Late arrival": "Late In", "Left early": "Early Out", "No call / no show": "No call / No show" }, P: { assignments: new Map(), weeks: new Map() }, ze: addDays };
     vm.runInNewContext(["function dcTo24", "dcTo24="].some((x) => page.includes(x)) ? cut(page, "dcTo24=t=>", ",dcTo12").replace(/^/, "var ") : "", box);
-    vm.runInNewContext(cut(page, "function tcMin(", "\nfunction tcDur") + cut(page, "function bpEvAsg(", "// A new time in Settings > Assign") + cut(page, "function $s(", "function yr(") + cut(page, "function _s(", "var qi=null") + cut(page, "function dcOutWhy(", "\nfunction dcHp(") + cut(page, "function bpoWorks(", "\nfunction bpoWeekOf("), box);
+    vm.runInNewContext(cut(page, "function tcMin(", "\n") + cut(page, "function bpEvAsg(", "// A new time in Settings > Assign") + cut(page, "function $s(", "function yr(") + cut(page, "function _s(", "var qi=null") + cut(page, "function dcOutWhy(", "\nfunction dcHp(") + cut(page, "function bpoWorks(", "\nfunction bpoWeekOf("), box);
     const ev = Object.fromEntries(times.map(([start, end], k) => [`${10 + k}|${date}`, { start, end }]));
     const ctx = { view: () => ({ days: [day] }), rules: new Map([[pid, { timeOff: [] }]]), events: () => ev, flags: () => new Map(log ? [[`${pid}|${date}`, [{ date, personnelId: pid, ...log, ...(off ? { off: {} } : {}) }]]] : []) };
     assert.equal(box.bpoBase(ctx, { id: pid, active: true }, date).worked, hours, what);
