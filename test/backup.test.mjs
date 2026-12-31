@@ -210,19 +210,9 @@ test("pay stays out of the overtime file, also when an old page asks for it", as
 });
 
 // ---------- The full backup ----------
-// Settings > Archive > Download full backup: one .zip with a copy of the whole database and the Lost and Found pictures.
+// Settings > Archive > Download full backup: one .zip with a copy of the whole database.
 // Only a signed-in admin can make it or fetch it. The copy is a temporary file beside the database, and it never stays.
 const READ_KEY = "test-read-key-" + "k".repeat(30);
-const jpeg = (fill, n = 3000) => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(n, fill)]);
-const LOST_PIC = jpeg(7), MISSING_PIC = jpeg(9);
-// Lost and Found items and Missing Person reports from before the button was taken out: straight into the database.
-const inDb = (sql, ...v) => { const d = new DatabaseSync(join(fbDir, "hub.db")); d.exec("PRAGMA busy_timeout = 5000"); d.prepare(sql).run(...v); d.close(); };
-const lostItem = (key, by, note) => {
-  const pic = randomBytes(16).toString("hex");
-  mkdirSync(join(fbDir, "lost-photos"), { recursive: true });
-  writeFileSync(join(fbDir, "lost-photos", `${pic}.jpg`), LOST_PIC);
-  inDb("INSERT INTO lost_items (key, by, at, stand, note, photo) VALUES (?, ?, ?, 5, ?, ?)", key, by, new Date(Date.now() - 6e5).toISOString(), note, pic);
-};
 const tempCopies = (dir = fbDir) => readdirSync(dir).filter((f) => f.startsWith("full-backup-"));
 const fullFacts = async (h = fb) => (await h.admin("/store/archive")).body.fullBackup;
 const fetchFull = async (id, h = fb) => {
@@ -270,22 +260,12 @@ test("full backup: only a signed-in admin can make it or fetch it", async () => 
   assert.equal((await fullFacts()).last, null);
 });
 
-test("full backup: one .zip holds the whole database and the Lost and Found pictures, and the temporary copy is removed", async () => {
-  // A used hub: a Lost and Found item with a picture, and an open Missing Person report with a photo.
-  lostItem("test-lost-0001", "LG10", "Blue cooler");
-  mkdirSync(join(fbDir, "missing-photos"), { recursive: true });
-  writeFileSync(join(fbDir, "missing-photos", "test-miss-0001.jpg"), MISSING_PIC);
-  inDb("INSERT INTO missing_events (key, by, info, photo) VALUES ('test-miss-0001', 'LG10', '{}', 'test-miss-0001')");
-  const lostPics = readdirSync(join(fbDir, "lost-photos"));
-  assert.equal(lostPics.length, 1);
-  assert.equal(readdirSync(join(fbDir, "missing-photos")).length, 1);
-
+test("full backup: one .zip holds the whole database, and the temporary copy is removed", async () => {
   const before = liveCounts();
   const made = await fb.admin("/store/backup/full", "POST");
   ok(made, "make the backup");
   const after = liveCounts();
   assert.match(made.body.name, /^beach-patrol-full-backup-\d{4}-\d{2}-\d{2}\.zip$/);
-  assert.equal(made.body.pictures, 1);
   assert.equal(tempCopies().length, 1, "the copy waits beside the database");
   assert.match(tempCopies()[0], /^full-backup-[0-9a-f]{16}\.tmp$/);
   assert.equal((await fullFacts()).busy, true);
@@ -304,11 +284,9 @@ test("full backup: one .zip holds the whole database and the Lost and Found pict
   assert.equal(got.headers.get("cache-control"), "no-store");
   assert.equal(Number(got.headers.get("content-length")), got.bytes.length);
   const files = unzip(got.bytes);
-  assert.deepEqual([...files.keys()], ["README.txt", "beach-patrol.db", `lost-photos/${lostPics[0]}`]);
-  assert.ok(files.get(`lost-photos/${lostPics[0]}`).equals(LOST_PIC), "the Lost and Found picture is the one that was sent in");
-  assert.ok(!got.bytes.includes(MISSING_PIC), "the Missing Person photo is nowhere in the download");
+  assert.deepEqual([...files.keys()], ["README.txt", "beach-patrol.db"]);
   assert.match(files.get("README.txt").toString(), /Keep this file somewhere safe\. It holds everyone's sign-in records\./);
-  assert.match(files.get("README.txt").toString(), /Not inside:\s+- The photo on an open Missing Person report/);
+  assert.match(files.get("README.txt").toString(), /Not inside:\s+- /);
 
   // The database inside opens, passes SQLite's own check, and has every table with every row.
   assert.equal(files.get("beach-patrol.db").length, made.body.databaseBytes);
@@ -322,8 +300,6 @@ test("full backup: one .zip holds the whole database and the Lost and Found pict
     assert.deepEqual(Object.keys(inCopy), Object.keys(before));
     for (const [t, n] of Object.entries(inCopy)) assert.ok(n >= Math.min(before[t], after[t]) && n <= Math.max(before[t], after[t]), `${t}: ${n} rows in the copy, ${before[t]} to ${after[t]} in the hub`);
     assert.equal(inCopy.guard_pins, 5);
-    assert.equal(inCopy.lost_items, 1);
-    assert.equal(inCopy.missing_events, 1);
     // The sign-in records are the hub's own, so the same password and PINs work after a restore.
     const live = new DatabaseSync(join(fbDir, "hub.db"), { readOnly: true });
     try {
@@ -341,7 +317,6 @@ test("full backup: one .zip holds the whole database and the Lost and Found pict
   assert.equal(facts.last.by, "BEACH1");
   assert.equal(facts.last.bytes, got.bytes.length);
   assert.equal(made.body.bytes, got.bytes.length, "the size the page was told is the size that arrived");
-  assert.equal(facts.last.pictures, 1);
   assert.ok(Math.abs(Date.now() - Date.parse(facts.last.at)) < 60000);
   assert.ok(facts.about > 0);
   assert.match(fb.log.join(""), new RegExp(`\\[backup\\] full backup downloaded by BEACH1 at ${facts.last.at.replace(/[.]/g, "\\.")}: ${got.bytes.length} bytes`));
@@ -381,18 +356,13 @@ test("full backup: a download that is cut off leaves no temporary copy and does 
   // The next one works, and the big file arrives whole (unzip checks every file against its checksum).
   const next = await fb.admin("/store/backup/full", "POST");
   ok(next, "make the next backup");
-  assert.equal(next.body.pictures, 1);
-  // A picture the hub deletes between the two steps is left out, and the download is still a whole .zip.
-  for (const f of readdirSync(join(fbDir, "lost-photos"))) rmSync(join(fbDir, "lost-photos", f));
   const got = await fetchFull(next.body.id);
   assert.equal(got.status, 200);
   assert.equal(Number(got.headers.get("content-length")), got.bytes.length);
   const files = unzip(got.bytes);
   assert.deepEqual([...files.keys()], ["README.txt", "beach-patrol.db"]);
   assert.equal(files.get("beach-patrol.db").length, next.body.databaseBytes);
-  assert.match(files.get("README.txt").toString(), /the Lost and Found pictures \(0\)/);
   await until("the temporary copy is removed", () => tempCopies().length === 0);
-  assert.equal((await fullFacts()).last.pictures, 0);
 });
 
 test("full backup: a copy that is never fetched is removed after the wait", async () => {
@@ -421,19 +391,17 @@ test("the old /store/backup download still works and says it is not a full backu
 // ---------- Putting a full backup back ----------
 // restore-check.mjs checks a backup file and, when asked, unpacks it for a hub to start from (DEPLOY.md, "Restoring from a
 // full backup"). It must refuse a damaged file, must never delete what is already there, and a hub started from what it
-// unpacks must know the same admins, PINs and pictures.
+// unpacks must know the same admins and PINs.
 const checkScript = fileURLToPath(new URL("../restore-check.mjs", import.meta.url));
 const serverScript = fileURLToPath(new URL("../server.mjs", import.meta.url));
 const restoreCheck = (args, env = {}) => spawnSync(process.execPath, ["--disable-warning=ExperimentalWarning", checkScript, ...args], { encoding: "utf8", env: { PATH: process.env.PATH, ...env } });
-let backupZip, restoredPic;
+let backupZip;
 
 test("restore-check: a good full backup passes, a damaged or cut-off one is refused", async () => {
-  lostItem("test-lost-0002", "LG20", "Red towel");
   const made = await fb.admin("/store/backup/full", "POST");
   ok(made, "make the backup");
   const got = await fetchFull(made.body.id);
   assert.equal(got.status, 200);
-  restoredPic = [...unzip(got.bytes).keys()].find((n) => n.startsWith("lost-photos/"));
   mkdirSync(join(fbDir, "dl"));
   backupZip = join(fbDir, "dl", made.body.name);
   writeFileSync(backupZip, got.bytes);
@@ -443,9 +411,7 @@ test("restore-check: a good full backup passes, a damaged or cut-off one is refu
   assert.match(good.stdout, /Database: SQLite's own check says ok\./);
   assert.match(good.stdout, /Admins\s+1 \(BEACH1\)/);
   assert.match(good.stdout, /Guards with a PIN\s+5\n/);
-  // The earlier test deleted the first report's picture behind the hub's back: the check says so and still passes.
-  assert.match(good.stdout, /Lost and Found pictures\s+2 named in the database, 1 of them in this backup/);
-  assert.match(good.stdout, /NOTE: 1 picture\(s\) named in the database are not in the backup\./);
+  assert.doesNotMatch(good.stdout, /Lost and Found/);
   assert.match(good.stdout, /Rows in each of the \d+ tables:\n.*guard_pins 5 /);
   assert.match(good.stdout, /This backup looks good\.\n$/);
   assert.deepEqual(readdirSync(join(fbDir, "dl")), [made.body.name], "the check leaves nothing behind");
@@ -497,12 +463,10 @@ test("restore-check --unpack: refuses while the hub uses the database, and moves
   assert.equal(readFileSync(join(disk, aside[0], "beach-patrol.db"), "utf8"), "the old database");
   assert.equal(readFileSync(join(disk, aside[0], "beach-patrol.db-wal"), "utf8"), "its helper file");
   assert.equal(readFileSync(join(disk, aside[0], "lost-photos", "old.jpg"), "utf8"), "an old picture");
-  assert.deepEqual(readdirSync(disk).sort(), [aside[0], "beach-patrol.db", "lost-photos"].sort());
-  assert.deepEqual(readdirSync(join(disk, "lost-photos")), [restoredPic.split("/")[1]]);
-  assert.ok(readFileSync(join(disk, "lost-photos", restoredPic.split("/")[1])).equals(LOST_PIC));
+  assert.deepEqual(readdirSync(disk).sort(), [aside[0], "beach-patrol.db"].sort());
 });
 
-test("a brand-new hub started from an unpacked full backup knows the same admin, PINs and pictures", async () => {
+test("a brand-new hub started from an unpacked full backup knows the same admin and PINs", async () => {
   const disk = join(fbDir, "disk");
   const port = await new Promise((done, fail) => { const s = net.createServer(); s.on("error", fail); s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => done(p)); }); });
   const base = `http://127.0.0.1:${port}`, log = [];
@@ -531,15 +495,7 @@ test("a brand-new hub started from an unpacked full backup knows the same admin,
     const asGuard = (id, pin) => ({ "x-guard-id": id, "x-access-pin": pin, "x-forwarded-for": fb.addr() });
     assert.equal((await call("/public/schedule?id=LG20", { headers: asGuard("LG20", PIN) })).status, 200, "the guard's own PIN works");
     assert.equal((await call("/public/schedule?id=LG20", { headers: asGuard("LG20", "0000") })).status, 401);
-    const items = (await call("/store/old/lost", { headers: { cookie } })).body.items;
-    const towel = items.find((i) => i.note === "Red towel");
-    assert.ok(towel, "the Lost and Found report is there");
-    const pic = await call(`/store/old/lost/photo?id=${towel.id}`, { headers: { cookie } });
-    assert.equal(pic.status, 200);
-    assert.ok(pic.bytes.equals(LOST_PIC), "with its picture");
     assert.equal((await call("/public/training/log", { method: "POST", headers: asGuard("LG20", PIN), body: { id: "LG20", workout: "run1" } })).status, 200, "and the restored hub takes new work");
-    // The pictures are still there after the hub's own clean-up has run at start.
-    assert.deepEqual(readdirSync(join(disk, "lost-photos")), [restoredPic.split("/")[1]]);
   } finally {
     child.kill("SIGTERM");
     await new Promise((r) => { child.once("exit", r); setTimeout(() => { child.kill("SIGKILL"); r(); }, 3000).unref(); });

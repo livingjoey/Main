@@ -2920,8 +2920,7 @@ body:has(> #app > .shell) { margin: 0; }
 
   /* The bar at the top says the page's name, so the page does not say it again. What a page adds to its name stays
      ("Weekly workouts", "Who's working ...", "Scheduler access"). */
-  #view:is([data-page="fleet"], [data-page="stands"], [data-page="oldrecords"]) .topbar :is(.eyebrow, h1, div:has(> h1:last-child)),
-  #view[data-page="oldrecords"] .topbar:not(:has(button, a)),
+  #view:is([data-page="fleet"], [data-page="stands"]) .topbar :is(.eyebrow, h1, div:has(> h1:last-child)),
   #view:is([data-page="training"], [data-page="timeoff"], [data-page="admins"]) .topbar .eyebrow,
   #view[data-page="personnel"] .list-pane .pane-head h1,
   #view[data-page="projects"] .pj-hd h1,
@@ -2933,7 +2932,6 @@ body:has(> #app > .shell) { margin: 0; }
   #view[data-page="personnel"] .list-pane > .search { grid-area: 1 / 1; }
   #view[data-page="personnel"] .list-pane > .pane-head { grid-area: 1 / 2; padding: 0; }
   #view:is([data-page="fleet"], [data-page="stands"]) .topbar > .spacer { display: none; }
-  #view[data-page="oldrecords"] .wo-sum { margin-left: 0; justify-content: flex-start; }
   #view[data-page="schedule"] .wdc-tr { flex: 1 1 auto; justify-content: space-between; }
 
   /* More: every other page, and Sign out */
@@ -5463,86 +5461,6 @@ function stWrap(v,id){return{render(){return y`${stBar(id)}${v.render()}`},bind(
 var stHome={render(){return y`<div class="st-home"><h1>${L("settings",26)}<span>Settings</span></h1><p class="st-sub">Pick what you want to set up.</p><div class="st-cards">${ST_PAGES.map(([id,lb,d])=>y`<a class="st-card" href="#${id}"><span class="st-ic">${L(id,24)}</span><b>${lb}</b><span class="st-d">${d}</span></a>`)}</div></div>`},bind(){document.title="Settings \xB7 Beach Patrol"}};
 /* ---------- Push alerts admin: Settings > Alerts (Joey 2026-12-19). Guards / Sent / Rules + Send a message ---------- */
 b1.alerts='<path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>';
-/* ---------- Old records (2026-12-31): what was reported before the reporting button and the daily logs left the hub. Admins only,
-   Settings > Old records: Missing Persons Log, Lost and Found, and who sent the Cleaning Log each day. ---------- */
-var OR_MON=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"],OR_DOWL=["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
-var orD=d=>{let[a,b,c]=d.split("-").map(Number);return new Date(a,b-1,c)};
-var OR_CHK='<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
-function orTime(iso){return new Date(iso).toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit",timeZone:"America/New_York"})}
-/* Missing Persons Log (Joey 2026-12-22): every report from the guards' Missing Person button (taken out 2026-12-31). Read only. */
-var orMp={data:null,err:"",busy:!1};
-async function orMpLoad(){if(orMp.busy)return;orMp.busy=!0;try{orMp.data=await Tr("/store/old/missing");orMp.err=""}catch(e){orMp.err=e?.message||"Couldn't load the log."}orMp.busy=!1;orOn("missing")&&Yn(!0)}
-var orMpT=iso=>new Date(iso).toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit",timeZone:"America/New_York"}),
- orMpDur=e=>{let m=Math.max(0,Math.round((new Date(e.closedAt)-new Date(e.at))/6e4));return m<1?"under a minute":m<60?`${m} min`:`${Math.floor(m/60)} hr${m%60?` ${m%60} min`:""}`},
- orMpSt=e=>e.how==="notfound"?y`<div class="wo-f wo-mpn">Closed, not found</div>`:e.status==="closed"?y`<div class="wo-f wo-ok">${$(OR_CHK)} Found, closed</div>`:e.status==="found"?y`<div class="wo-f wo-mpf">Marked found</div>`:y`<div class="wo-f wo-due">Still missing</div>`,
- orMpSeen=e=>[e.stand?`Stand ${e.stand}`:"",e.loc].filter(Boolean).join(", ")||"Not given",
- orMpWho=e=>e.who.charAt(0).toUpperCase()+e.who.slice(1);
-function orMissing(){let ev=orMp.data?.events,list=ev??[],open=list.filter(e=>e.status!=="closed").length;
-  return y`<div class="wo-bar"><div class="wo-sum" style="margin-left:0"><span class="wo-chip wo-c-off">${list.length} reported</span><span class="wo-chip wo-c-done">${$(OR_CHK)} ${list.length-open} closed</span>${open?y`<span class="wo-chip wo-c-due">${open} open</span>`:""}</div></div>
-    ${orMp.err?y`<section class="card wt-card wt-err">${orMp.err} <button type="button" class="btn small" data-ov="mpretry">Try again</button></section>`:""}
-    ${!ev?orMp.err?"":y`<section class="card wt-card muted">Loading the log…</section>`:y`<section class="card wo-card"><table class="wo-t wo-tv wo-mp"><thead><tr><th class="wo-gh">Reported</th><th class="wo-gh">Missing person</th><th class="wo-gh">Last seen</th><th class="wo-gh">Reported by</th><th>Status</th><th class="wo-gh">Closed by</th></tr></thead><tbody>
-    ${list.length?list.map(e=>{let t=orD(e.day);return y`<tr><td class="wo-g"><b>${OR_DOWL[t.getDay()]}</b><small>${OR_MON[t.getMonth()]} ${t.getDate()}, ${t.getFullYear()} · ${orMpT(e.at)}</small></td><td><button type="button" class="wo-mpb" data-ov="mpev" data-d="${e.id}" aria-label="See the full report: ${e.who}"><b>${orMpWho(e)}</b><small>${e.name||"No name given"}</small></button></td><td data-l="Last seen">${orMpSeen(e)}</td><td data-l="Reported by"><b>${e.by}</b></td><td>${orMpSt(e)}</td><td data-l="Closed by">${e.status==="closed"?y`<b>${e.closedBy}</b><small>${orMpT(e.closedAt)} · open ${orMpDur(e)}</small>`:y`<span class="muted small">—</span>`}</td></tr>`}):y`<tr><td colspan="6" class="muted wo-empty">No missing person was ever reported.</td></tr>`}</tbody></table></section>`}
-    <div class="wo-leg"><span class="muted">Tap a person to see the full report and everything that happened. The hub no longer takes new reports.</span></div>`}
-function orMpEvent(id){let e=orMp.data?.events.find(x=>x.id===id);if(!e)return;let t=orD(e.day),up={report:"Reported",look:"Is looking",found:"Marked found",reopen:"Not found, keep searching",close:e.how==="notfound"?"Closed, not found":"Closed",photo:"Added a photo",photodel:"Removed the photo",photoend:"Photo deleted automatically"},
-  f=(l,v)=>y`<div class="wo-mpd"><small>${l}</small><b>${v||"Not given"}</b></div>`;
-  Ke(y`<div class="wo-pop"><div class="dl-h"><div><div class="dl-eb">Missing person · ${OR_DOWL[t.getDay()]}, ${OR_MON[t.getMonth()]} ${t.getDate()}, ${t.getFullYear()}</div><h2>${orMpWho(e)}</h2></div><button type="button" class="icon-btn" data-close aria-label="Close">${L("x",18)}</button></div>
-    ${orMpSt(e)}<div class="wo-mpg">${f("Name",e.name)}${f("Swimmer",e.swim==="yes"?"Yes":e.swim==="no"?"No":"")}${f("Wearing",e.wearing)}${f("Last seen",orMpSeen(e))}${f("Special considerations",e.special)}${e.status==="closed"?f("Closing note",e.closeNote||"None"):""}</div>
-    <h3 class="wo-mph">What happened</h3><ul class="wo-mpt">${[...e.updates].reverse().map(u=>y`<li><time>${orMpT(u.at)}</time><b>${u.by}</b><span>${up[u.kind]?up[u.kind]+(u.text?`: ${u.text}`:""):u.text}</span></li>`)}</ul></div>`,()=>{})}
-/* Lost and Found (Joey 2026-12-27): what guards reported until 2026-12-31. An admin changes the
-   status here; who and when is kept. */
-var orLf={kind:"found",data:null,err:"",busy:!1,f:"",edit:0,saving:!1};
-var OR_LFIC='<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 10a6 6 0 0 1 12 0v9a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 6 19z"/><path d="M9.5 4.3V3.500a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v.8M9 20.500V15h6v5.500M9.500 10h5"/></svg>';
-var OR_LFK={found:{holding:["Holding","lf-h"],returned:["Returned to owner","lf-r"],pd:["Turned in to PD","lf-p"]},lost:{looking:["Still looking","lf-h"],returned:["Returned to owner","lf-r"],unfound:["Closed, not found","lf-d"]}},OR_LFD=["Deleted","lf-d"],orLfS=k=>OR_LFK.found[k]??OR_LFK.lost[k]??OR_LFD;
-/* A held item that may be the one someone is looking for: they share a word that says what it is (colors only break ties). */
-var OR_LFX=/^(the|and|with|for|his|her|case|small|large|big|little|old|new|one|two|pair|item|lost|found|inside|has|left)$/,OR_LFC=/^(black|white|blue|green|pink|brown|gr[ae]y|red|yellow|orange|purple|navy|gold|silver|tan|clear|dark|light)$/;
-var orLfW=t=>new Set((t.toLowerCase().match(/[a-z]{3,}/g)??[]).filter(w=>!OR_LFX.test(w)).map(w=>w.length>3&&/[^s]s$/.test(w)?w.slice(0,-1):w));
-function orLfMatch(e,all){if(e.kind!=="lost"||e.status!=="looking")return null;let a=orLfW(e.note),best=null,top=0;for(let x of all){if(x.kind!=="found"||x.status!=="holding"||new Date(x.at)<new Date(e.at)-864e5)continue;let k=0,c=0;for(let w of orLfW(x.note))a.has(w)&&(OR_LFC.test(w)?c++:k++);if(k&&k*10+c>top){top=k*10+c;best=x}}return best}
-var orLfOn=()=>orOn("lost");
-function orLfTake(d){orLf.data=d;orLf.h=JSON.stringify(d);orLf.err=""}
-async function orLfLoad(){if(orLf.busy)return;orLf.busy=!0;let h=orLf.h,er=orLf.err;try{let d=await Tr("/store/old/lost");if(orLf.saving)return;orLfTake(d)}catch(e){orLf.err=e?.message||"Couldn't load the log."}finally{orLf.busy=!1}(h!==orLf.h||er!==orLf.err)&&orLfOn()&&Yn(!0)}
-async function orLfSame(v){let[a,b]=String(v).split("|").map(Number);if(orLf.saving)return;orLf.saving=!0;try{orLfTake(await Tr("/store/old/lost/match",{method:"POST",body:JSON.stringify({lost:a,found:b})}));orLf.edit=0}catch(e){orLf.err=`Not saved. ${e?.message||"Try again."}`}orLf.saving=!1;orLfOn()&&Yn(!0)}
-async function orLfSet(v){let[id,st]=String(v).split("|");if(orLf.saving)return;orLf.saving=!0;try{orLfTake(await Tr("/store/old/lost/status",{method:"POST",body:JSON.stringify({id:Number(id),status:st})}));orLf.edit=0}catch(e){orLf.err=`Not saved. ${e?.message||"Try again."}`}orLf.saving=!1;orLfOn()&&Yn(!0)}
-var orLfAt=e=>{let t=orD(e.day);return`${OR_MON[t.getMonth()]} ${t.getDate()}, ${t.getFullYear()} · ${orMpT(e.at)}`},
- orLfDay=iso=>new Date(iso).toLocaleDateString("en-US",{month:"short",day:"numeric",timeZone:"America/New_York"})+", "+orMpT(iso),
- orLfName=e=>e.note||(e.photo?"See the picture":"No description");
-function orLost(){let all=orLf.data?.items,lk=orLf.kind==="lost",ST=OR_LFK[orLf.kind],per=all??[],wk=per.filter(e=>e.kind===orLf.kind),n=k=>wk.filter(e=>k?e.status===k:e.status!=="deleted").length,list=wk.filter(e=>orLf.f?e.status===orLf.f:e.status!=="deleted");
-  return y`<div class="fl-seg lf-k" role="group" aria-label="Type of report">${[["found","Found items"],["lost","Lost reports"]].map(([k,l])=>y`<button type="button" class="${orLf.kind===k?"on":""}" data-ov="lfk" data-d="${k}" aria-pressed="${orLf.kind===k?"true":"false"}">${l} <b>${per.filter(e=>e.kind===k&&e.status!=="deleted").length}</b></button>`)}</div>
-    <div class="fl-sts lf-fs" role="group" aria-label="Show">${[["","All"],...Object.entries(ST).map(([k,v])=>[k,v[0]]),["deleted","Deleted"]].map(([k,l])=>y`<button type="button" class="fl-chip${orLf.f===k?" on":""}" data-ov="lff" data-d="${k}" aria-pressed="${orLf.f===k?"true":"false"}"><b>${n(k)}</b> ${l}</button>`)}</div>
-    ${orLf.err?y`<section class="card wt-card wt-err">${orLf.err} <button type="button" class="btn small" data-ov="lfretry">Try again</button></section>`:""}
-    ${!all?orLf.err?"":y`<section class="card wt-card muted">Loading the log…</section>`:y`<section class="card wo-card"><table class="wo-t wo-tv wo-mp wo-lf"><thead><tr><th class="wo-gh">Item</th><th class="wo-gh">${lk?"Lost around":"Found or turned in"}</th><th class="wo-gh">${lk?"Last seen":"Location"}</th><th class="wo-gh">Reported by</th><th>Status</th></tr></thead><tbody>
-    ${list.length?list.map(e=>{let m=orLfMatch(e,all);return y`<tr><td class="wo-g"><button type="button" class="wo-mpb lf-it" data-ov="lfev" data-d="${e.id}" aria-label="Open: ${orLfName(e)}"><i>${e.photo?y`<img src="/store/old/lost/photo?id=${e.id}&v=${e.photo}" alt="" loading="lazy">`:$(OR_LFIC)}</i><b>${orLfName(e)}</b></button>${lk&&(e.owner||e.phone)?y`<small class="lf-ow">Owner: ${[e.owner,e.phone].filter(Boolean).join(", ")}</small>`:""}${m?y`<div class="lf-m"><span><b>Possible match:</b> ${orLfName(m)}, ${orMpSeen(m)}, ${orLfDay(m.at)}</span><button type="button" data-ov="lfev" data-d="${m.id}">See it</button><button type="button" class="go" data-ov="lfsame" data-d="${e.id}|${m.id}">Same item, returned</button></div>`:""}</td><td data-l="${lk?"Lost around":"Found or turned in"}">${orLfAt(e)}</td><td data-l="${lk?"Last seen":"Location"}">${orMpSeen(e)}</td><td data-l="Reported by"><b>${e.by}</b></td>
-      <td>${e.status==="deleted"?y`<div class="lf-st lf-d">Deleted</div>`:y`<button type="button" class="lf-st ${orLfS(e.status)[1]}" data-ov="lfst" data-d="${e.id}" aria-expanded="${orLf.edit===e.id?"true":"false"}">${orLfS(e.status)[0]}</button>`}${e.statusBy?y`<small class="lf-by">${e.statusBy}, ${orLfDay(e.statusAt)}</small>`:""}${e.status==="deleted"?y`<small class="lf-by">${e.updates.at(-1)?.note}</small>`:""}${orLf.edit===e.id&&e.status!=="deleted"?y`<div class="lf-ch">${Object.entries(ST).filter(([k])=>k!==e.status).map(([k,v])=>y`<button type="button" class="lf-st ${v[1]}" data-ov="lfset" data-d="${e.id}|${k}">${v[0]}</button>`)}</div>`:""}</td></tr>`}):y`<tr><td colspan="5" class="muted wo-empty">${orLf.f?"Nothing with this status.":`No ${lk?"lost reports":"found items"}.`}</td></tr>`}</tbody></table></section>`}
-    <div class="wo-leg"><span class="muted">Tap an item to see its picture or delete the report. Tap a status to change it. Pictures${lk?" and the owner’s name and phone":""} are removed 30 days after ${lk?"a report is closed or deleted":"an item is returned, turned in to PD or deleted"}.</span></div>`}
-function orLfItem(id){let e=orLf.data?.items.find(x=>x.id===id);if(!e)return;let f=(l,v)=>y`<div class="wo-mpd"><small>${l}</small><b>${v||"Not given"}</b></div>`;
-  Ke(y`<div class="wo-pop"><div class="dl-h"><div><div class="dl-eb">${e.kind==="lost"?"Lost report":"Found item"}</div><h2>${orLfName(e)}</h2></div><button type="button" class="icon-btn" data-close aria-label="Close">${L("x",18)}</button></div>
-    ${e.photo?y`<img class="lf-big" src="/store/old/lost/photo?id=${e.id}&v=${e.photo}" alt="Picture of the item">`:""}<div class="wo-mpg">${f("Status",orLfS(e.status)[0])}${f(e.kind==="lost"?"Last seen":"Location",orMpSeen(e))}${f(e.kind==="lost"?"Lost around":"Found or turned in",orLfAt(e))}${f("Reported by",e.by)}${e.kind==="lost"?y`${f("Owner",e.owner)}${f("Owner’s phone",e.phone?y`<a href="tel:${e.phone.replace(/[^\d+]/g,"")}">${e.phone}</a>`:"")}`:""}</div>
-    <h3 class="wo-mph">History</h3><ul class="wo-mpt lf-h2"><li><time>${orLfDay(e.sent)}</time><b>${e.by}</b><span>Reported</span></li>${e.updates.map(u=>y`<li><time>${orLfDay(u.at)}</time><b>${u.by}</b><span>${orLfS(u.status)[0]}${u.note?`: ${u.note}`:""}</span></li>`)}</ul>
-    ${e.status==="deleted"?"":y`<div class="lf-del"><button type="button" class="btn small" data-lfdel>Delete this report</button><form hidden><label for="lf-why">Why are you deleting it?</label><input id="lf-why" maxlength="200" autocomplete="off" placeholder="Sent by mistake"><p class="lf-er" role="alert" hidden></p><div><button type="submit" class="lf-go">Delete report</button><button type="button" class="btn small" data-lfno>Cancel</button></div><small>It moves to Deleted with your name, the time and this reason.</small></form></div>`}</div>`,(box,close)=>{
-    let o=box.querySelector("[data-lfdel]"),fm=box.querySelector(".lf-del form");if(!o)return;let i=fm.querySelector("input"),er=fm.querySelector(".lf-er"),go=fm.querySelector(".lf-go"),say=t=>{er.textContent=t;er.hidden=!t};
-    o.onclick=()=>{o.hidden=!0;fm.hidden=!1;i.focus();fm.scrollIntoView({block:"nearest"})};fm.querySelector("[data-lfno]").onclick=()=>{fm.hidden=!0;o.hidden=!1;say("");o.focus()};
-    fm.onsubmit=async ev=>{ev.preventDefault();if(orLf.saving)return;if(!i.value.trim()){say("Say why you're deleting it.");return i.focus()}say("");orLf.saving=!0;go.disabled=!0;
-      try{orLfTake(await Tr("/store/old/lost/delete",{method:"POST",body:JSON.stringify({id:e.id,reason:i.value})}));orLf.edit=0;close();orLfOn()&&Yn(!0)}catch(x){say(`Not deleted. ${x?.message||"Try again."}`);go.disabled=!1}finally{orLf.saving=!1}}})}
-var orCl={data:null,err:"",busy:!1};
-async function orClLoad(){if(orCl.busy)return;orCl.busy=!0;try{orCl.data=await Tr("/store/old/cleaning");orCl.err=""}catch(e){orCl.err=e?.message||"Couldn't load the log."}orCl.busy=!1;orOn("cleaning")&&Yn(!0)}
-function orClean(){let l=orCl.data?.days;return y`${orCl.err?y`<section class="card wt-card wt-err">${orCl.err} <button type="button" class="btn small" data-ov="clretry">Try again</button></section>`:""}
-    ${!l?orCl.err?"":y`<section class="card wt-card muted">Loading the log…</section>`:y`<section class="card wo-card"><table class="wo-t wo-tv wo-mp"><thead><tr><th class="wo-gh">Day</th><th class="wo-gh">Completed by</th></tr></thead><tbody>
-    ${l.length?l.map(r=>{let t=orD(r.day);return y`<tr><td class="wo-g"><b>${OR_DOWL[t.getDay()]}</b><small>${OR_MON[t.getMonth()]} ${t.getDate()}, ${t.getFullYear()}</small></td><td data-l="Completed by">${r.logs.map(x=>y`<div class="wo-clp"><span class="wo-cllg">${x.by||"—"}</span><span class="wo-cltm">${x.at?orTime(x.at):""}</span></div>`)}</td></tr>`}):y`<tr><td colspan="2" class="muted wo-empty">No Cleaning Log was sent.</td></tr>`}</tbody></table></section>`}
-    <div class="wo-leg"><span class="muted">Days the Cleaning Log was sent, newest first. Guards now fill it out in Watchtower.</span></div>`}
-var OR_TABS=[["missing","Missing Persons Log"],["lost","Lost and Found"],["cleaning","Cleaning Log"]],orTab="missing",orOn=k=>location.hash==="#oldrecords"&&orTab===k;
-var orLoad=()=>orTab==="missing"?orMpLoad():orTab==="lost"?orLfLoad():orClLoad();
-ST_PAGES.push(["oldrecords","Old records","Missing Persons Log, Lost and Found, and Cleaning Log from before they left the hub."]);
-b1.oldrecords='<path d="M4 4h16v5H4zM5.5 9v11h13V9M10 13h4"/>';
-var orAdmin={render(){return y`<div class="page wt"><header class="topbar"><div><h1 class="h1">Old records</h1></div></header>
-    <div class="wt-subbar"><div class="sub-tabs" role="tablist" aria-label="Old records">${OR_TABS.map(([k,l])=>y`<button type="button" role="tab" class="${k===orTab?"on":""}" aria-selected="${k===orTab?"true":"false"}" data-ortab="${k}">${l}</button>`)}</div></div>
-    <div class="page-body">${orTab==="missing"?orMissing():orTab==="lost"?orLost():orClean()}</div></div>`},
-  bind(e){Y("[data-ortab]",e).forEach(b=>b.onclick=()=>{orTab=b.dataset.ortab;orLf.edit=0;Yn(!0)});Y("[data-ov]",e).forEach(b=>b.onclick=()=>orAct(b.dataset.ov,b.dataset.d));
-    let s=orTab==="missing"?orMp:orTab==="lost"?orLf:orCl;!s.data&&!s.err&&setTimeout(orLoad,0)}};
-function orAct(k,d){
-  if(k==="mpretry"||k==="lfretry"||k==="clretry")return orLoad();
-  if(k==="mpev")return orMpEvent(Number(d));if(k==="lfev")return orLfItem(Number(d));
-  if(k==="lfset")return orLfSet(d);if(k==="lfsame")return orLfSame(d);
-  if(k==="lfk"){orLf.kind=d;orLf.f="";orLf.edit=0}else if(k==="lff")orLf.f=d;else if(k==="lfst")orLf.edit=orLf.edit===Number(d)?0:Number(d);else return;
-  Yn(!0)}
 ST_PAGES.push(["alerts","Alerts","Push alerts to guards' phones: who has them on, what was sent, and the rules."]);
 var PA={tab:"guards",ov:null,log:null,day:"",type:"",filter:"all",err:"",to:"duty",pick:"",text:""};
 var paEsc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -5849,7 +5767,7 @@ function axAgain(month) {
     },
   );
 }
-/* Full backup (pre-rollout review, 2026-12-28): the hub's whole database and the Lost and Found pictures in one .zip.
+/* Full backup (pre-rollout review, 2026-12-28): the hub's whole database in one .zip.
    The server makes the copy first (POST /store/backup/full), then the browser downloads the file itself
    (GET /store/backup/full?id=), so a large backup is never held in this page's memory. */
 var axWhen = (iso) => {
@@ -5862,7 +5780,7 @@ function axFullHtml(o) {
   let last = f.last,
     making = ARX.full === "make";
   return '<div class="ar-card ar-fb"><div class="ar-fb-tx"><h2>' + AX_IC.disk + " Full backup</h2>" +
-    "<p>One .zip file with the hub's whole database and the Lost and Found pictures. It is what you need to bring the hub back if the server's disk is ever lost.</p>" +
+    "<p>One .zip file with the hub's whole database. It is what you need to bring the hub back if the server's disk is ever lost.</p>" +
     "<p><b>Keep this file somewhere safe. It holds everyone's sign-in records.</b></p>" +
     '<p class="ar-ct">Not inside: the keys saved on Render\'s Environment page.</p>' +
     '<p class="ar-ct">' + (last ? "Last full backup: " + axEsc(axWhen(last.at)) + " · " + axSize(last.bytes) + " · downloaded by " + axEsc(last.by) + "." : "No full backup has been downloaded yet.") + " A backup made now would be about " + axSize(f.about) + ".</p></div>" +
@@ -9202,7 +9120,7 @@ function mtrGSign(root,x,G,again,gone){let box=root.querySelector("#tl-info"),in
   bx.forEach(b=>b.onchange=upd);upd();f.querySelectorAll("[data-tl-close]").forEach(b=>b.onclick=close);box.onkeydown=ev=>{ev.key==="Escape"&&close()};bpsBack(box,close);f.addEventListener("input",()=>{er.hidden=!0});f.querySelector("[data-i]").focus();
   f.onsubmit=async ev=>{ev.preventDefault();if(go.disabled)return;let instructor=f.querySelector("[data-i]").value,pin=f.querySelector("[data-p]").value.trim();if(!instructor)return fail("Select the instructor.");if(!/^\d{4}$/.test(pin))return fail("Enter the instructor's 4-digit PIN.");go.disabled=!0;
     try{let o=await mtrGApi(G.id,"signoff",{item:x.id,rev:x.rev,instructor,pin,done:bx.filter(b=>b.checked).map(b=>Number(b.value)),note:f.querySelector("[data-n]").value});G.med={today:o.today,items:o.items};G.medAt=Date.now();close();again();root.querySelector(".mtg-h")?.scrollIntoView()}catch(x2){go.disabled=!1;if(gone(x2))return;f.querySelector("[data-p]").value="";fail(x2.message)}}}
-var Eu=[{id:"schedule",label:"Schedule",icon:"schedule",view:Og},{id:"training",label:"Training",icon:"training",line:!0,view:mtrWrap(tlAdmin)},{id:"medtrain",label:"Medical Training",icon:"medtrain",view:mtrAdmin,group:"training"},{id:"fleet",label:"Maintenance",icon:"fleet",view:flAdmin},{id:"stands",label:"Stands",icon:"fleet",view:sdAdmin,group:"fleet"},{id:"inventory",label:"Inventory",icon:"inventory",view:invAdmin},{id:"projects",label:"Projects",icon:"projects",view:pjAdmin},{id:"personnel",label:"Personnel",icon:"personnel",line:!0,view:crRoster(Lg)},{id:"certifications",label:"Certifications",icon:"certrec",view:crAdmin,group:"personnel"},{id:"timeoff",label:"Time Off",icon:"timeoff",view:qg},{id:"assignments",label:"Assign",icon:"assignments",view:stWrap(Kg,"assignments"),group:"settings"},{id:"layouts",label:"Layouts",icon:"layouts",view:stWrap(Sg,"layouts"),group:"settings"},{id:"criteria",label:"Criteria",icon:"criteria",view:stWrap(Xg,"criteria"),group:"settings"},{id:"alerts",label:"Alerts",icon:"alerts",view:stWrap(paAdmin,"alerts"),group:"settings"},{id:"archive",label:"Archive",icon:"archive",view:stWrap(arAdmin,"archive"),group:"settings"},{id:"tv",label:"TV",icon:"tv",view:stWrap(tvAdminView,"tv"),group:"settings"},{id:"oldrecords",label:"Old records",icon:"oldrecords",view:stWrap(orAdmin,"oldrecords"),group:"settings"},{id:"settings",label:"Settings",icon:"settings",line:!0,view:stHome},{id:"admins",label:"Admins",icon:"admins",view:Zg}],Ok=()=>Eu.find(e=>`#${e.id}`===location.hash)??Eu[0],Tu=!1,Nr=()=>D("#app");function c0(){let e=document.activeElement;return tvsTyped()||!!e&&Nr().contains(e)&&(e.tagName==="INPUT"||e.tagName==="TEXTAREA"||e.tagName==="SELECT")}
+var Eu=[{id:"schedule",label:"Schedule",icon:"schedule",view:Og},{id:"training",label:"Training",icon:"training",line:!0,view:mtrWrap(tlAdmin)},{id:"medtrain",label:"Medical Training",icon:"medtrain",view:mtrAdmin,group:"training"},{id:"fleet",label:"Maintenance",icon:"fleet",view:flAdmin},{id:"stands",label:"Stands",icon:"fleet",view:sdAdmin,group:"fleet"},{id:"inventory",label:"Inventory",icon:"inventory",view:invAdmin},{id:"projects",label:"Projects",icon:"projects",view:pjAdmin},{id:"personnel",label:"Personnel",icon:"personnel",line:!0,view:crRoster(Lg)},{id:"certifications",label:"Certifications",icon:"certrec",view:crAdmin,group:"personnel"},{id:"timeoff",label:"Time Off",icon:"timeoff",view:qg},{id:"assignments",label:"Assign",icon:"assignments",view:stWrap(Kg,"assignments"),group:"settings"},{id:"layouts",label:"Layouts",icon:"layouts",view:stWrap(Sg,"layouts"),group:"settings"},{id:"criteria",label:"Criteria",icon:"criteria",view:stWrap(Xg,"criteria"),group:"settings"},{id:"alerts",label:"Alerts",icon:"alerts",view:stWrap(paAdmin,"alerts"),group:"settings"},{id:"archive",label:"Archive",icon:"archive",view:stWrap(arAdmin,"archive"),group:"settings"},{id:"tv",label:"TV",icon:"tv",view:stWrap(tvAdminView,"tv"),group:"settings"},{id:"settings",label:"Settings",icon:"settings",line:!0,view:stHome},{id:"admins",label:"Admins",icon:"admins",view:Zg}],Ok=()=>Eu.find(e=>`#${e.id}`===location.hash)??Eu[0],Tu=!1,Nr=()=>D("#app");function c0(){let e=document.activeElement;return tvsTyped()||!!e&&Nr().contains(e)&&(e.tagName==="INPUT"||e.tagName==="TEXTAREA"||e.tagName==="SELECT")}
 /*bps-hop-start*/
 /* Someone types in one box and goes straight to the next one. The change redraws the page, so the tap landed on a box that
    was already gone and the next number they typed went nowhere. Now the redraw waits until they have arrived in the next
@@ -10060,67 +9978,23 @@ document.addEventListener("click",function(e){var t=e.target;if(!t.closest)retur
 </script>
 <style id="wt-css">
 .qa-nohead .attention{margin-top:4px;margin-bottom:18px;width:100%;box-sizing:border-box}
-.wt-card{margin-bottom:16px}
-.wt-err{color:#b91c1c;background:#fef2f2;border-color:#fecaca}
 .wt .eyebrow{color:#c2410c}.wt .topbar .eyebrow{color:var(--dk-orange,#c2410c)}
-
 .wt-fill{display:flex;flex-direction:column;max-height:min(86vh,900px)}
-.dl-pick{display:flex;flex-direction:column;gap:14px;width:100%;max-width:460px;box-sizing:border-box}.dl-h{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}.dl-h h2{margin:2px 0 0;font-size:22px;color:#0b2346}.dl-eb{font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#c8102e}
-
-
-
-
-
-
-
-
-
-
-
+.dl-pick{display:flex;flex-direction:column;gap:14px;width:100%;max-width:460px;box-sizing:border-box}
 /* guard/landing background: white + tower + waves stay fixed and fill the screen (Joey 2026-12-18) */
 .ld{min-height:100dvh;box-sizing:border-box;overflow:visible}
 .ld>.ld-waves{position:fixed;left:0;right:0;bottom:0}
 .ld>.ld-tower{position:fixed}
 html:has(.ld){background:#fff}
 .dl-pick{max-width:none}
-.wo-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:4px 0 12px}
 /* Joey 2026-12-18: glassy blue, less transparent */
-
-.wo-t.wo-mp{min-width:860px}.wo-t.wo-mp td:not(:nth-child(5)){padding-left:14px}.wo-mp td{font-size:14px;vertical-align:middle}.wo-mp td small{display:block;color:#64748b;font-size:12.5px}
-.wo-mpb{all:unset;cursor:pointer;display:block}.wo-mpb b{color:#1d5fb8;text-decoration:underline;text-underline-offset:3px}.wo-mpb:focus-visible{outline:2px solid #2563eb;outline-offset:3px;border-radius:6px}
 .fl-seg.lf-k{display:flex;width:fit-content;max-width:100%;margin:0 0 12px}.lf-m button:focus-visible{outline:2px solid #2563eb;outline-offset:2px}
-.wo-mp td small.lf-ow{margin-top:6px;color:#0b2346;font-size:13.5px}.lf-m{display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin-top:8px;max-width:440px;padding:9px 11px;border-radius:11px;background:#e2f4f1;font-size:13.5px;line-height:1.35;color:#0b2346;--dk-ink:#0f1d3a;font-weight:400;white-space:normal}.lf-m span{flex:1 1 100%}.lf-m button{all:unset;box-sizing:border-box;cursor:pointer;min-height:38px;padding:0 13px;display:inline-flex;align-items:center;border-radius:9px;border:1.5px solid #0b7a75;color:#07514f;font-weight:700;font-size:13.5px}.lf-m .go{background:#0b7a75;color:#fff}
+.lf-m{display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin-top:8px;max-width:440px;padding:9px 11px;border-radius:11px;background:#e2f4f1;font-size:13.5px;line-height:1.35;color:#0b2346;--dk-ink:#0f1d3a;font-weight:400;white-space:normal}.lf-m span{flex:1 1 100%}.lf-m button{all:unset;box-sizing:border-box;cursor:pointer;min-height:38px;padding:0 13px;display:inline-flex;align-items:center;border-radius:9px;border:1.5px solid #0b7a75;color:#07514f;font-weight:700;font-size:13.5px}.lf-m .go{background:#0b7a75;color:#fff}
 .lf-fs{margin:0 0 12px}.lf-st:focus-visible{outline:2px solid #2563eb;outline-offset:2px}
 .lf-it{display:flex!important;align-items:center;gap:12px;max-width:320px}.lf-it i{flex:none;width:52px;height:52px;border-radius:11px;overflow:hidden;background:#e2f4f1;color:#0b7a75;display:grid;place-items:center}.lf-it img{width:100%;height:100%;object-fit:cover;display:block}.lf-it b{overflow-wrap:anywhere;min-width:0}
 .lf-st{all:unset;box-sizing:border-box;cursor:pointer;display:grid;place-items:center;width:100%;min-width:164px;min-height:40px;padding:6px 10px;border-radius:10px;font-weight:700;font-size:13.5px;text-align:center;border:1px solid}.lf-st.lf-h{background:#fffaea;border-color:#e0a800;color:#6b4700}.lf-st.lf-r{background:#e8f6ee;border-color:#8fd0a9;color:#12633a}.lf-st.lf-p{background:#e4eefb;border-color:#93b6e6;color:#173f7a}
 .lf-st.lf-d{background:#f1f3f6;border-color:#c3ccd7;color:#46536a;cursor:default}.lf-del [hidden]{display:none!important}.lf-del{margin-top:14px;padding-top:12px;border-top:1px solid #e1e7ee}.lf-del label{display:block;font-weight:700;font-size:14px;margin-bottom:5px}.lf-del input{width:100%;box-sizing:border-box;min-height:44px;border:1.5px solid #cfd8e3;border-radius:10px;padding:0 11px;font-size:16px}.lf-del form>div{display:flex;gap:8px;margin:10px 0 6px}.lf-del small{color:#5c6a80;font-size:13px}.lf-go{border:0;border-radius:10px;min-height:40px;padding:0 16px;background:#b3141c;color:#fff;font:inherit;font-weight:700;cursor:pointer}.lf-go:disabled{opacity:.6}.lf-er{margin:6px 0 0;color:#a50d26;font-weight:600;font-size:14px}
-.lf-by{text-align:center;margin-top:3px}.lf-ch{display:grid;gap:6px;margin-top:8px;padding-top:8px;border-top:1px solid #dbe2ea}.lf-big{display:block;width:100%;max-height:46vh;object-fit:contain;background:#0b2346;border-radius:12px}.wo-mpt.lf-h2 li{grid-template-columns:128px 76px 1fr}
-.wo-f.wo-mpf{background:#fffaea;border:1px solid #e0a800;color:#7a5200}.wo-f.wo-mpn{background:#f1f5f9;border:1px solid #cbd5e1;color:#334155}
-.wo-mpg{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}.wo-mpd{border:1px solid #e1e7ee;border-radius:12px;padding:8px 11px;min-width:0;overflow-wrap:anywhere}.wo-mpd small{display:block;font-size:12px;color:#5c6a80}.wo-mpd b{font-size:14.5px}
-.wo-mph{font-size:15px;margin:16px 0 6px}.wo-mpt{list-style:none;margin:0;padding:0;max-height:240px;overflow:auto}.wo-mpt li{display:grid;grid-template-columns:72px 48px 1fr;gap:8px;padding:6px 0;border-top:1px solid #edf1f5;font-size:14px}.wo-mpt time{color:#5c6a80}.wo-mpt span{overflow-wrap:anywhere;min-width:0}
-@media (max-width:760px){.wo-t.wo-mp,.wo-mp tbody,.wo-mp tr,.wo-mp td{display:block;min-width:0;width:auto!important}.wo-mp thead{display:none}.wo-mp tr{padding:12px 14px;border-bottom:1px solid #e1e7ee}.wo-t.wo-mp td:nth-child(n){border:0!important;padding:3px 0!important;text-align:left!important;position:static!important}.wo-mp td[data-l]::before{content:attr(data-l) ": ";color:#5c6a80}}
-.wo-clp{display:flex;align-items:center;gap:10px;padding:3px 0;font-size:14px}
-.wo-cllg{font-weight:800;color:#0f1d3a;min-width:48px}.wo-cltm{font-size:12px;font-weight:700;color:#64748b}
-.wo-sum{display:flex;gap:8px;margin-left:auto;flex-wrap:wrap}
-.wo-chip{font-size:12px;font-weight:700;padding:5px 10px;border-radius:999px;display:inline-flex;gap:5px;align-items:center;white-space:nowrap}
-.wo-c-done{background:#dcfce7;color:#166534}.wo-c-due{background:#fee2e2;color:#991b1b}.wo-c-off{background:#e2e8f0;color:#475569}
-.wo-card{padding:0!important;overflow:auto}
-.wo-t{border-collapse:separate;border-spacing:0;width:100%;min-width:760px}
-.wo-t th{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:#475569;background:#f1f5f9;padding:10px 6px;font-weight:800;border-bottom:1px solid #e2e8f0;text-align:center}
-.wo-t th.wo-gh{text-align:left;padding-left:14px}
-.wo-t td{padding:5px;border-bottom:1px solid #eef2f6;vertical-align:middle}
-.wo-g{padding:8px 14px!important;white-space:nowrap}.wo-g b{display:block;font-size:14px;color:var(--dk-ink,#0f1d3a)}.wo-g small{font-size:12px;color:var(--dk-muted,#64748b)}
-.wo-due{background:#fff1f1;border:1.5px solid #f87171;color:#b91c1c}
-.wo-leg{display:flex;gap:14px;margin:12px 0 0;font-size:12px;color:#475569;align-items:center;flex-wrap:wrap}
-.wo-tv td{padding:7px}
-.wo-f{border-radius:10px;min-height:44px;display:flex;align-items:center;justify-content:center;gap:6px;font-size:13px;font-weight:700;padding:0 8px;text-align:center}
-.wo-f.wo-ok{background:#ecfdf3;border:1px solid #86efac;color:#166534}.wo-f small{font-weight:600;font-size:11px;opacity:.85}
-.wo-f.wo-due{background:#fff1f1;border:1.5px solid #f87171;color:#b91c1c}
-.wo-empty{text-align:center;padding:24px!important}
-.wo-pop{display:flex;flex-direction:column;gap:14px;min-width:min(380px,86vw)}.wo-pop .dl-h h2{color:var(--ink)}.wo-pop .wo-mpd small{color:var(--muted)}
-@media (max-width:480px){.wo-pop{min-width:0}}
-
-
+.lf-by{text-align:center;margin-top:3px}.lf-ch{display:grid;gap:6px;margin-top:8px;padding-top:8px;border-top:1px solid #dbe2ea}.lf-big{display:block;width:100%;max-height:46vh;object-fit:contain;background:#0b2346;border-radius:12px}
 </style>
 <style id="gp-css">
 /* ---------- Personal guard PINs (admin card, list badges, guard set-up) ---------- */
@@ -10693,8 +10567,8 @@ scan();
 @media (min-width:761px){.pa-fl.pa-quiet{flex-wrap:wrap}.pa-fl.pa-quiet>div{flex:1 1 120px}}
 /* iPads: tables that scroll sideways keep the unit or the name in view */
 @media (min-width:761px) and (max-width:1199px){
-  :is(.fl-tablewrap .fl-table,.tla-tw .tla-lt,.wo-card>.wo-t:not(.wo-mp),.pa-tw .pa-gt) tr>:first-child:not([colspan]){position:sticky;left:0;z-index:1;box-shadow:1px 0 0 var(--line)}
-  :is(.fl-tablewrap .fl-table,.tla-tw .tla-lt,.pa-tw .pa-gt) tr>:first-child:not([colspan]),.wo-card>.wo-t:not(.wo-mp) td:first-child:not([colspan]){background:var(--surface)}
+  :is(.fl-tablewrap .fl-table,.tla-tw .tla-lt,.pa-tw .pa-gt) tr>:first-child:not([colspan]){position:sticky;left:0;z-index:1;box-shadow:1px 0 0 var(--line)}
+  :is(.fl-tablewrap .fl-table,.tla-tw .tla-lt,.pa-tw .pa-gt) tr>:first-child:not([colspan]){background:var(--surface)}
   .pa-tw .pa-gt th:first-child{opacity:1;color:var(--muted)}
 }
 .pa-unit{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
@@ -12317,14 +12191,13 @@ document.addEventListener("touchstart",e=>{
 .st-bar>.st-title{min-height:38px}.st-bar>.btn{margin-left:auto}
 .fla>.topbar{padding-bottom:0;row-gap:4px}
 .inv-home>.sub-tabs{border-bottom:1px solid var(--line);margin:0 0 18px}.inv-home>.sub-tabs>*{margin-bottom:-1px}
-.page.wt>.topbar{border-bottom:0;padding-bottom:4px}.wt-subbar{background:var(--surface);border-bottom:1px solid var(--line);padding:0 24px}.wt-subbar>.sub-tabs{margin-bottom:-1px}.wt-subbar .sub-tabs>button{gap:.27em}
+.page.wt>.topbar{border-bottom:0;padding-bottom:4px}
 @media (max-width:760px){
  .sub-tabs,.sub-tabs.inner{gap:0}
  .sub-tabs>:is(a,button),.sub-tabs.inner>:is(a,button){flex:1 1 0;justify-content:center;min-width:0;min-height:44px;padding:8px 4px;box-sizing:border-box;font-size:14px;text-align:center}
  .sub-tabs.sub-six>a{flex-direction:column;gap:3px;padding:7px 2px;font-size:12px;line-height:1.2}
  .sub-tabs.tla-two>button{flex:0 1 auto;justify-content:flex-start;padding:8px 2px;text-align:left}
  .fla>.topbar{row-gap:12px}.fla>.topbar>.sub-tabs{margin-top:-4px}
- .wt-subbar{padding:0 12px}
 }
 </style>
 <style id="gth-css">

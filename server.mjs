@@ -25622,8 +25622,7 @@ function dcOutFix(w) {
   return next;
 }
 // No names (Joey 2026-12-31): the hub knows people by their number only. A name never gets into a record of a person or an admin,
-// whoever sends it. What was stored before is in a table of its own that no page, report or download reads (wt_names), until the
-// clean-up deletes it.
+// whoever sends it. What was stored before was deleted on 2026-12-31 (cleanOut).
 // Who trained a skill: a number. A name typed in for somebody without a number (older logs) is never shown.
 var insNo = (v) => { const s = String(v ?? "").trim(); return !s || /^(LG|B)\d+(-OLD\d*)?$/i.test(s) ? s : "Outside instructor"; };
 // What a save may not store: a name, or the Watchtower ID a profile had.
@@ -25632,14 +25631,14 @@ function noName(col, data) {
   const { name: _n, wtId: _w, ...rest } = data;
   return rest;
 }
-// Every start: a database put back from an older backup can still have them.
+// Every start: a database put back from an older backup can still have them. They go to wt_names, which cleanOut deletes at once.
 function namesOut(db2) {
   return tx(db2, () => {
-    db2.exec("CREATE TABLE IF NOT EXISTS wt_names (id TEXT PRIMARY KEY, name TEXT NOT NULL)");
     let n = 0;
     for (const { collection, id, data } of all(db2, "SELECT collection, id, data FROM app_docs WHERE collection IN ('personnel', 'admins') AND data IS NOT NULL")) {
       const d = JSON.parse(data);
       if (collection === "admins" ? String(d.displayName ?? "") !== String(d.identifier ?? "") : Object.hasOwn(d, "name") || Object.hasOwn(d, "wtId")) {
+        db2.exec("CREATE TABLE IF NOT EXISTS wt_names (id TEXT PRIMARY KEY, name TEXT NOT NULL)");
         for (const [k, v] of collection === "admins" ? [[`admin:${id}`, d.displayName]] : [[id, d.name], [`wtid:${id}`, d.wtId]]) if (v) run(db2, "INSERT OR REPLACE INTO wt_names (id, name) VALUES (?, ?)", k, String(v).slice(0, 120));
         writeDoc(db2, collection, id, d); n++;
       }
@@ -25689,22 +25688,14 @@ var docSeq = (db2, col, id) => get(db2, "SELECT seq FROM app_docs WHERE collecti
 // A new table that keeps a guard's number belongs in this list (test/people5.test.mjs fails when a column called guard, lg, by
 // and the like is not in it). Settings kept per number are at the end of numMove(): no test finds a new one, add it there.
 var NUM_COLS = {
-  training_logs: ["guard"], training_skill_logs: ["guard", "instructor"], training_wt_sends: ["guard"], watchtower_training: ["lg"], medtrain_tries: ["instructor", "by"],
-  watchtower_sends: ["sent_by"], watchtower_responses: ["lg"], watchtower_disputes: ["lg"], log_streaks: ["guard"], log_streak_days: ["guard"],
+  training_logs: ["guard"], training_skill_logs: ["guard", "instructor"], medtrain_tries: ["instructor", "by"],
   push_subs: ["guard"], push_guard: ["guard"], push_deliv: ["guard"],
-  missing_events: ["by", "found_by", "closed_by", "photo_by"], missing_updates: ["by"], incident_notes: ["by"], incident_parts: ["by"], incident_edits: ["by"],
-  lost_items: ["by", "status_by"], lost_updates: ["by"], lt_checks: ["by"], time_off_requests: ["guard"], gear_issues: ["guard"]
+  lt_checks: ["by"], time_off_requests: ["guard"], gear_issues: ["guard"]
 };
 // Numbers inside a longer text: [table, column, key columns, what the text looks like after the move].
 var numSwap = (list, from, to) => Array.isArray(list) ? [...new Set(list.map((g) => g === from ? to : g))] : list;
 var numKey = (o, from, to) => o && typeof o === "object" && Object.hasOwn(o, from) ? Object.fromEntries(Object.entries(o).map(([k, v]) => [k === from ? to : k, v])) : o;
 var NUM_TEXT = [
-  // The guards named on a Daily Check Out: "LG12,LG20".
-  ["watchtower_responses", "named", ["id"], (t, from, to) => numSwap(t.split(","), from, to).join(",")],
-  // Who signed a form.
-  ["watchtower_sends", "attest", ["key"], (t, from, to) => { const a = JSON.parse(t); for (const k of ["by", "as"]) if (String(a[k] ?? "").toUpperCase() === from) a[k] = to; return JSON.stringify(a); }],
-  // The guards added to an incident, unit by unit.
-  ["incident_notes", "info", ["id"], (t, from, to) => { const i = JSON.parse(t); if (i.who) i.who = Object.fromEntries(Object.entries(i.who).map(([n, g]) => [n, numSwap(g, from, to)])); return JSON.stringify(i); }],
   // Guard tasks: who is on it, and how far each of them is.
   ["pj_items", "data", ["id"], (t, from, to) => { const x = JSON.parse(t); return Array.isArray(x.gd) ? JSON.stringify({ ...x, gd: numSwap(x.gd, from, to), prog: numKey(x.prog, from, to) }) : t; }],
   // Alert memory (d, t, L, M) and the picked look (gth): "d|LG12|2027-01-02", "gth|LG12".
@@ -27637,26 +27628,6 @@ function agencySnap(db2, gid) {
     training, requests
   };
 }
-// ---------- Old records (Joey 2026-12-31) ----------
-// What was reported before the reporting button and Watchtower were taken out: missing persons, lost and found, and who sent the
-// Cleaning Log. Read only, except that an item still held can be marked. All of it is deleted in the clean-up.
-function oldCleaning(db2) {
-  const has = (t) => !!get(db2, "SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = ?", t), days = new Map(), ids = new Set();
-  const add = (day, by, at) => day && (days.get(day) ?? days.set(day, []).get(day)).push({ by: String(by || "").toUpperCase(), at });
-  if (has("watchtower_sends")) for (const r of all(db2, "SELECT at, sent_by, response_id FROM watchtower_sends WHERE status = 'sent' AND form_name LIKE '%clean%'")) {
-    if (r.response_id) ids.add(String(r.response_id));
-    const at = `${String(r.at).replace(" ", "T")}Z`;
-    add(beachToday(new Date(at)), r.sent_by, at);
-  }
-  if (has("watchtower_responses")) for (const r of all(db2, "SELECT id, day, at, lg FROM watchtower_responses WHERE form_name LIKE '%clean%'")) if (!ids.has(String(r.id))) add(r.day, r.lg, r.at);
-  return { days: [...days].map(([day, logs]) => ({ day, logs: logs.sort((a, b) => String(a.at).localeCompare(String(b.at))) })).sort((a, b) => b.day.localeCompare(a.day)) };
-}
-async function oldRoute(res, path, db2, me, req, method) {
-  if (path === "/store/old/missing" && method === "GET") return json(res, 200, mpLog(db2), { "cache-control": "no-store" });
-  if (path === "/store/old/cleaning" && method === "GET") return json(res, 200, oldCleaning(db2), { "cache-control": "no-store" });
-  if (path === "/store/old/lost" || path.startsWith("/store/old/lost/")) return lfAdmin(res, path, db2, me, req, method);
-  return json(res, 404, { error: "Not found." });
-}
 // ---------- Push alerts (Joey 2026-12-19): Web Push to guards' phones, no app store ----------
 // Guards turn alerts on from My schedule (iPhone: Home Screen app first). Alert types:
 // today (their own entries today changed),
@@ -28330,177 +28301,6 @@ self.addEventListener("notificationclick", (e) => {
 });
 `;
 
-// ---------- Missing person (Joey 2026-12-22) ----------
-// Guards reported with a button beside their ID until 2026-12-31. Joey had it taken out, with Report Incident and Lost and Found
-// behind it. What was reported before is still in the admin log, read only.
-var mpReady = /* @__PURE__ */ new WeakSet();
-function mpTable(db2) {
-  if (mpReady.has(db2)) return;
-  db2.exec(`CREATE TABLE IF NOT EXISTS missing_events (id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL UNIQUE, status TEXT NOT NULL DEFAULT 'live', by TEXT NOT NULL, at TEXT NOT NULL DEFAULT (datetime('now')), info TEXT NOT NULL,
-    found_by TEXT, found_at TEXT, found_where TEXT, closed_by TEXT, closed_at TEXT, close_note TEXT)`);
-  db2.exec("CREATE TABLE IF NOT EXISTS missing_updates (id INTEGER PRIMARY KEY AUTOINCREMENT, event INTEGER NOT NULL, by TEXT NOT NULL, at TEXT NOT NULL DEFAULT (datetime('now')), kind TEXT NOT NULL, text TEXT NOT NULL DEFAULT '')");
-  db2.exec("CREATE INDEX IF NOT EXISTS missing_updates_event ON missing_updates (event)");
-  // Incidents a guard notes so the hub can remind them (Joey 2026-12-22). day = the day it was entered, at = when it
-  // happened. wt_submitted: the guard said it was sent on (kind m = missing_events, i = incident_notes).
-  db2.exec("CREATE TABLE IF NOT EXISTS incident_notes (id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL UNIQUE, by TEXT NOT NULL, day TEXT NOT NULL, at TEXT NOT NULL, cat TEXT NOT NULL, stand INTEGER, loc TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', created TEXT NOT NULL DEFAULT (datetime('now')))");
-  db2.exec("CREATE INDEX IF NOT EXISTS incident_notes_by ON incident_notes (by, day)");
-  db2.exec("CREATE TABLE IF NOT EXISTS wt_submitted (kind TEXT NOT NULL, ref INTEGER NOT NULL, at TEXT NOT NULL DEFAULT (datetime('now')), PRIMARY KEY (kind, ref))");
-  // The fast incident window (Joey 2026-12-24): what happened, people, a map spot and who was added (info = JSON
-  // {res, ems, fire, law, who: {name: [guards]}}). alerted 0 = still inside the undo window, due = when alerts go (ms).
-  const cols = new Set(all(db2, "PRAGMA table_info(incident_notes)").map((c) => c.name));
-  for (const [c, t] of [["what", "TEXT NOT NULL DEFAULT ''"], ["people", "INTEGER"], ["lat", "REAL"], ["lon", "REAL"], ["info", "TEXT NOT NULL DEFAULT ''"], ["ended", "TEXT NOT NULL DEFAULT ''"], ["alerted", "INTEGER NOT NULL DEFAULT 1"], ["due", "INTEGER NOT NULL DEFAULT 0"]]) if (!cols.has(c)) db2.exec(`ALTER TABLE incident_notes ADD COLUMN ${c} ${t}`);
-  // One row per added guard once they answered (text '' = nothing to add), and who changed what on the report.
-  db2.exec("CREATE TABLE IF NOT EXISTS incident_parts (incident INTEGER NOT NULL, by TEXT NOT NULL, at TEXT NOT NULL DEFAULT (datetime('now')), text TEXT NOT NULL DEFAULT '', PRIMARY KEY (incident, by))");
-  db2.exec("CREATE TABLE IF NOT EXISTS incident_edits (id INTEGER PRIMARY KEY AUTOINCREMENT, incident INTEGER NOT NULL, by TEXT NOT NULL, at TEXT NOT NULL DEFAULT (datetime('now')), field TEXT NOT NULL, was TEXT NOT NULL, now TEXT NOT NULL)");
-  // One photo per event, only while it is open (Joey 2026-12-24). photo = the file's random name in mpDir().
-  const ev = new Set(all(db2, "PRAGMA table_info(missing_events)").map((c) => c.name));
-  // close_how: how it ended, 'found' or 'notfound' (see mpEnd). Empty on events closed before it was kept.
-  for (const c of ["photo", "photo_by", "photo_at", "close_how"]) if (!ev.has(c)) db2.exec(`ALTER TABLE missing_events ADD COLUMN ${c} TEXT`);
-  mpReady.add(db2);
-}
-// Photos of a missing person were files beside the database. Whatever is left of a closed event is deleted.
-var mpDir = () => arPath.join(arPath.dirname(arPath.resolve(process.env.DB_PATH ?? "./data/beach-patrol.db")), "missing-photos");
-var mpFile = (name) => arPath.join(mpDir(), `${name}.jpg`);
-// Takes the photo off the event, then deletes the file. If the delete fails, mpPhotoSweep tries again.
-function mpPhotoDrop(db2, r) {
-  if (!r.photo) return;
-  run(db2, "UPDATE missing_events SET photo = NULL, photo_by = NULL, photo_at = NULL WHERE id = ?", r.id);
-  try { arFs.rmSync(mpFile(r.photo), { force: true }); } catch (e) { console.warn("Missing person photo not deleted yet:", e?.message ?? e); }
-}
-// At start and every 10 minutes: any photo that no open event uses is deleted.
-function mpPhotoSweep(db2) {
-  try {
-    mpTable(db2);
-    for (const r of all(db2, "SELECT * FROM missing_events WHERE status = 'closed' AND photo IS NOT NULL")) mpPhotoDrop(db2, r);
-    if (!arFs.existsSync(mpDir())) return;
-    const keep = new Set(all(db2, "SELECT photo FROM missing_events WHERE photo IS NOT NULL").map((r) => `${r.photo}.jpg`));
-    for (const f of arFs.readdirSync(mpDir())) if (!keep.has(f)) arFs.rmSync(arPath.join(mpDir(), f), { force: true });
-  } catch (e) { console.warn("Missing person photo cleanup:", e?.message ?? e); }
-}
-function mpPhotoStart(db2) {
-  mpPhotoSweep(db2);
-  setInterval(() => mpPhotoSweep(db2), Number(process.env.MP_PHOTO_TICK_MS) || 6e5).unref?.();
-}
-var mpStr = (v, n) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, n);
-var mpIso = (t) => t ? `${String(t).replace(" ", "T")}Z` : null;
-function mpWho(i) {
-  const n = i.age === "Under 1" ? 0 : i.age === "" ? null : Number(i.age);
-  const m = i.sex === "male", f = i.sex === "female";
-  const w = n === null ? m ? "male" : f ? "female" : "person" : n === 0 ? m ? "baby boy" : f ? "baby girl" : "baby" : n < 13 ? m ? "boy" : f ? "girl" : "child" : n < 18 ? m ? "teen boy" : f ? "teen girl" : "teen" : m ? "man" : f ? "woman" : "adult";
-  return n ? `${w}, ${n}` : i.age === "Under 1" ? `${w}, under 1` : w;
-}
-function mpWear(i, k) {
-  const w = i.wear?.[k];
-  if (!w) return "";
-  const t = w.tags.join(", ");
-  return [[w.col, w.col && t ? t.toLowerCase() : t].filter(Boolean).join(" "), w.txt].filter(Boolean).join(", ");
-}
-function mpWearing(i) {
-  const label = { hat: " hat", top: " top", bot: " bottoms", oth: "" };
-  const t = ["hat", "top", "bot", "oth"].map((k) => { const s = mpWear(i, k), w = i.wear?.[k]; return !s ? "" : w.tags.length || !label[k] ? s : w.col && !w.txt ? s + label[k] : `${label[k].trim()}: ${s}`; }).filter(Boolean).map((s, n) => n ? s.charAt(0).toLowerCase() + s.slice(1) : s).join("; ");
-  return t ? t.charAt(0).toUpperCase() + t.slice(1) : "";
-}
-var mpSeen = (i) => [i.stand ? `Stand ${i.stand}` : "", i.loc].filter(Boolean).join(", ");
-// How an event ended (Joey 2026-12-28): found, or closed without finding anyone (a duplicate or a mistake).
-var mpHow = (r) => r.status !== "closed" ? "" : r.close_how === "notfound" ? "notfound" : "found";
-function mpView(db2, r) {
-  const i = JSON.parse(r.info);
-  return {
-    id: r.id, status: r.status, by: r.by, at: mpIso(r.at), who: mpWho(i), name: i.name, swim: i.swim, wearing: mpWearing(i), special: mpWear(i, "sp"), stand: i.stand, loc: i.loc,
-    foundBy: r.found_by, foundAt: mpIso(r.found_at), foundWhere: r.found_where || "", closedBy: r.closed_by, closedAt: mpIso(r.closed_at), closeNote: r.close_note || "", how: mpHow(r),
-    updates: all(db2, "SELECT by, at, kind, text FROM missing_updates WHERE event = ? ORDER BY id DESC LIMIT 60", r.id).map((u) => ({ by: u.by, at: mpIso(u.at), kind: u.kind, text: u.text }))
-  };
-}
-function mpLog(db2) {
-  mpTable(db2);
-  return { events: all(db2, "SELECT * FROM missing_events ORDER BY id DESC LIMIT 1000").map((r) => ({ ...mpView(db2, r), day: beachToday(new Date(mpIso(r.at)))})) };
-}
-// ---------- Lost and found (Joey 2026-12-27) ----------
-// What guards reported until 2026-12-31, when the button was taken out. Admins still see the list (Settings > Old records) and mark an item Returned to owner or Turned in to PD.
-// An admin can also delete a report, with a reason (Joey 2026-12-27). It leaves the list but the row stays, under Deleted:
-// what it said, who deleted it, when and why. A deleted report can't be changed again.
-// Pictures are files in lost-photos beside the database, deleted LF_KEEP days after the item left our hands or its report was deleted.
-// Someone lost something (Joey 2026-12-27): kind 'lost' is a visitor's report of a missing item, with the owner's name and
-// phone so they can be called. Those two are never in an alert and are wiped LF_KEEP days after the report is closed.
-var LF_ST = { found: ["holding", "returned", "pd"], lost: ["looking", "returned", "unfound"] }, LF_OPEN = "('holding', 'looking')", LF_KEEP = 30;
-var lfDir = () => arPath.join(arPath.dirname(mpDir()), "lost-photos");
-var lfFile = (name) => arPath.join(lfDir(), `${name}.jpg`);
-var lfReady = /* @__PURE__ */ new WeakSet();
-function lfTable(db2) {
-  if (lfReady.has(db2)) return;
-  db2.exec(`CREATE TABLE IF NOT EXISTS lost_items (id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL UNIQUE, by TEXT NOT NULL, created TEXT NOT NULL DEFAULT (datetime('now')), at TEXT NOT NULL,
-    stand INTEGER, loc TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', photo TEXT, status TEXT NOT NULL DEFAULT 'holding', status_by TEXT, status_at TEXT)`);
-  db2.exec("CREATE TABLE IF NOT EXISTS lost_updates (id INTEGER PRIMARY KEY AUTOINCREMENT, item INTEGER NOT NULL, by TEXT NOT NULL, at TEXT NOT NULL DEFAULT (datetime('now')), status TEXT NOT NULL, note TEXT NOT NULL DEFAULT '')");
-  db2.exec("CREATE INDEX IF NOT EXISTS lost_updates_item ON lost_updates (item)");
-  const cols = new Set(all(db2, "PRAGMA table_info(lost_items)").map((c) => c.name));
-  for (const [c, t] of [["kind", "TEXT NOT NULL DEFAULT 'found'"], ["owner", "TEXT NOT NULL DEFAULT ''"], ["phone", "TEXT NOT NULL DEFAULT ''"]]) if (!cols.has(c)) db2.exec(`ALTER TABLE lost_items ADD COLUMN ${c} ${t}`);
-  lfReady.add(db2);
-}
-var lfView = (r) => ({ id: r.id, kind: r.kind, owner: r.owner, phone: r.phone, by: r.by, at: r.at, stand: r.stand, loc: r.loc, note: r.note, photo: r.photo ? r.photo.slice(0, 8) : "", status: r.status, statusBy: r.status_by, statusAt: mpIso(r.status_at) });
-function lfPhotoSweep(db2) {
-  try {
-    lfTable(db2);
-    for (const r of all(db2, `SELECT id, photo FROM lost_items WHERE photo IS NOT NULL AND status NOT IN ${LF_OPEN} AND status_at < datetime('now', ?)`, `-${LF_KEEP} days`)) {
-      run(db2, "UPDATE lost_items SET photo = NULL WHERE id = ?", r.id);
-      arFs.rmSync(lfFile(r.photo), { force: true });
-    }
-    run(db2, `UPDATE lost_items SET owner = '', phone = '' WHERE (owner != '' OR phone != '') AND status NOT IN ${LF_OPEN} AND status_at < datetime('now', ?)`, `-${LF_KEEP} days`);
-    if (!arFs.existsSync(lfDir())) return;
-    const keep = new Set(all(db2, "SELECT photo FROM lost_items WHERE photo IS NOT NULL").map((r) => `${r.photo}.jpg`));
-    for (const f of arFs.readdirSync(lfDir())) if (!keep.has(f)) arFs.rmSync(arPath.join(lfDir(), f), { force: true });
-  } catch (e) { console.warn("Lost and found picture cleanup:", e?.message ?? e); }
-}
-function lfPhotoStart(db2) {
-  lfPhotoSweep(db2);
-  setInterval(() => lfPhotoSweep(db2), Number(process.env.MP_PHOTO_TICK_MS) || 36e5).unref?.();
-}
-function lfPic(res, r) {
-  const nc = { "cache-control": "no-store" };
-  let img = null;
-  if (r?.photo) try { img = arFs.readFileSync(lfFile(r.photo)); } catch {}
-  if (!img) return json(res, 404, { error: "There's no picture of this item." }, nc);
-  res.writeHead(200, { "content-type": "image/jpeg", "content-length": img.length, "x-content-type-options": "nosniff", ...nc });
-  res.end(img);
-}
-async function lfAdmin(res, path, db2, me, req, method) {
-  lfTable(db2);
-  const nc = { "cache-control": "no-store" }, find = (id) => get(db2, "SELECT * FROM lost_items WHERE id = ?", Number(id) || 0);
-  if (path === "/store/old/lost/photo" && method === "GET") return lfPic(res, find(new URL(req.url ?? "/", "http://x").searchParams.get("id")));
-  if (path === "/store/old/lost/status" && method === "POST") {
-    const b = await body(req), r = find(b.id), st = String(b.status ?? ""), by = String(me.identifier ?? "").slice(0, 40);
-    if (!r) throw new HttpErr(404, "We couldn't find that item.");
-    if (!(LF_ST[r.kind] ?? LF_ST.found).includes(st)) throw new HttpErr(400, "Pick a status.");
-    if (r.status === "deleted") throw new HttpErr(409, `${r.status_by} already deleted this report.`);
-    if (r.status !== st) tx(db2, () => {
-      run(db2, "UPDATE lost_items SET status = ?, status_by = ?, status_at = datetime('now') WHERE id = ?", st, by, r.id);
-      run(db2, "INSERT INTO lost_updates (item, by, status) VALUES (?, ?, ?)", r.id, by, st);
-    });
-  } else if (path === "/store/old/lost/match" && method === "POST") {
-    // The found item is the lost one: both are marked returned, and each one's history names the other.
-    const b = await body(req), a = find(b.lost), f = find(b.found), by = String(me.identifier ?? "").slice(0, 40);
-    if (a?.kind !== "lost" || f?.kind !== "found") throw new HttpErr(404, "We couldn't find those items.");
-    if (a.status !== "looking" || f.status !== "holding") throw new HttpErr(409, "One of these was already changed.");
-    const say = (r) => mpStr(`Same item as ${r.kind === "lost" ? "lost report" : "found item"}: ${r.note || "see the picture"}, ${mpSeen(r)}`, 200);
-    tx(db2, () => {
-      for (const [r, o] of [[a, f], [f, a]]) {
-        run(db2, "UPDATE lost_items SET status = 'returned', status_by = ?, status_at = datetime('now') WHERE id = ?", by, r.id);
-        run(db2, "INSERT INTO lost_updates (item, by, status, note) VALUES (?, ?, 'returned', ?)", r.id, by, say(o));
-      }
-    });
-  } else if (path === "/store/old/lost/delete" && method === "POST") {
-    const b = await body(req), r = find(b.id), why = mpStr(b.reason, 200), by = String(me.identifier ?? "").slice(0, 40);
-    if (!r) throw new HttpErr(404, "We couldn't find that item.");
-    if (r.status === "deleted") throw new HttpErr(409, `${r.status_by} already deleted this report.`);
-    if (!why) throw new HttpErr(400, "Say why you're deleting it.");
-    tx(db2, () => {
-      run(db2, "UPDATE lost_items SET status = 'deleted', status_by = ?, status_at = datetime('now') WHERE id = ?", by, r.id);
-      run(db2, "INSERT INTO lost_updates (item, by, status, note) VALUES (?, ?, 'deleted', ?)", r.id, by, why);
-    });
-  } else if (path !== "/store/old/lost" || method !== "GET") return json(res, 404, { error: "Not found." }, nc);
-  const ups = new Map();
-  for (const u of all(db2, "SELECT item, by, at, status, note FROM lost_updates ORDER BY id")) ups.has(u.item) ? ups.get(u.item).push(u) : ups.set(u.item, [u]);
-  return json(res, 200, { items: all(db2, "SELECT * FROM lost_items ORDER BY at DESC, id DESC LIMIT 1000").map((r) => ({ ...lfView(r), day: beachToday(new Date(r.at)), sent: mpIso(r.created), updates: (ups.get(r.id) ?? []).map((u) => ({ by: u.by, at: mpIso(u.at), status: u.status, note: u.note })) })) }, nc);
-}
 // LT Checklist (Joey 2026-12-22): one checklist a day, shared by all supervisors (B units). Every item is due every day.
 // Each check keeps who and when. Done needs all of them. A guard with Captain Privileges can read the weekly log.
 // Item ids are stored, so a label can be reworded without losing history.
@@ -30750,7 +30550,7 @@ function arCollect(db2, from, to) {
     const p = people.find((x) => arStr(x.lgNumber) === r.id), mine = crDoc?.rec?.[p?.id] ?? {};
     return (crDoc?.cats ?? []).flatMap((c) => c.items.filter((i) => mine[i.id]?.v).map((i) => ({ id: r.id, category: arStr(c.name), certification: arStr(i.name), validThrough: mine[i.id].v === "none" ? "No expiry" : arStr(mine[i.id].v), onCurrentList: c.off || i.off ? "no" : "yes", by: arStr(mine[i.id].by), changed: arStr(mine[i.id].at) })));
   });
-  // Raw docs for restoring (pay fields are stripped on download)
+  // Raw docs for restoring
   const raw = {
     weeks: Object.fromEntries(weeks),
     timeoff: toffs,
@@ -30777,10 +30577,9 @@ function csvText(s) {
   if (!/^\s*[=+\-@\uFF1D\uFF0B\uFF0D\uFF20]|^[\t\r\n]/.test(s)) return s;
   return /^[+-]?(\d[\d.,]*|\.\d+)%?$/.test(s) || /^\+\d{1,3}[ (](?=(?:\D*\d){7})[\d ().-]+$/.test(s) ? s : "'" + s;
 }
-// Columns that start with $ are pay, still in months saved before 2027: never downloaded (Joey 2026-12-31).
 function arCsv(rows) {
   const cols = [];
-  for (const r of rows) for (const k of Object.keys(r)) if (!cols.includes(k) && !k.startsWith("$")) cols.push(k);
+  for (const r of rows) for (const k of Object.keys(r)) if (!cols.includes(k)) cols.push(k);
   const cell = (v) => {
     if (v == null) return "";
     if (typeof v === "number" || typeof v === "boolean") return String(v);
@@ -30790,19 +30589,11 @@ function arCsv(rows) {
   const head = cols.map(cell).join(",");
   return "\uFEFF" + [head, ...rows.map((r) => cols.map((c) => cell(r[c])).join(","))].join("\r\n") + "\r\n";
 }
-// Months saved before 2027 still have names in them: they are left out of every download (Joey 2026-12-31).
-var AR_NAMED = /* @__PURE__ */ new Set(["schedule", "scheduleNotes", "daily", "timeOff", "requests", "overtime", "fleetNotes", "trainingPhysical", "trainingSkills", "trainingNotes", "medicalResults", "pushDeliveries", "personnel", "certRecords", "timecardWeeks", "timecardDays"]);
-function arStripPay(raw) {
-  const clean = (p) => { const { hourlyRate: _a, rateHistory: _b, name: _n, wtId: _w, ...rest } = p; return rest; };
-  return { ...noByName(raw), personnel: (raw.personnel ?? []).map(clean) };
-}
 // Cut a snapshot down to from..to (dated rows) and to the chosen data sets.
 function arSlice(snap, from, to, sets) {
   const D = {};
   const keep = (r) => r.from != null && r.to != null && !r.date ? r.from <= to && r.to >= from : !r.date || (r.date >= from && r.date <= to);
   for (const [set, key] of AR_FILES) if (sets.has(set)) D[key] = AR_STATE.has(key) ? snap.data[key] ?? [] : (snap.data[key] ?? []).filter(keep);
-  for (const k of Object.keys(D)) if (AR_NAMED.has(k)) D[k] = D[k].map(({ name: _, ...r }) => r);
-  if (D.adminChanges) D.adminChanges = D.adminChanges.map(auNoName);
   return D;
 }
 function arReadme(title, from, to, sets, parts, capt) {
@@ -30880,9 +30671,6 @@ function arLoad(db2, month) {
   const r = get(db2, "SELECT data, created_at FROM archive_months WHERE month = ?", month);
   if (!r) return null;
   const snap = JSON.parse(arZlib.gunzipSync(Buffer.from(r.data)).toString("utf8"));
-  // Months saved before Sick became Out (2026-12-31).
-  for (const d of snap.data?.daily ?? []) if (d.change === "Sick") d.change = "Out";
-  for (const [ws, w] of Object.entries(snap.raw?.weeks ?? {})) snap.raw.weeks[ws] = dcOutFix(w);
   snap.savedAt = r.created_at;
   // Months saved before day notes had their own rows still hold them inside the weeks.
   snap.data.dayNotes ??= arDayNotes(Object.entries(snap.raw?.weeks ?? {}), snap.from, snap.to);
@@ -30985,14 +30773,12 @@ function arPdfs(db2, from, to, sets, prefix = "") {
 function arBuild(db2, from, to, sets, title, perMonth, capt) {
   const parts = arParts(db2, from, to);
   if (!capt) for (const p of parts) for (const k of ["trainingPhysical", "trainingSkills"]) if (p.snap.data[k]) p.snap.data[k] = p.snap.data[k].filter((r) => !bUnitRow(r));
-  // Old change log entries say what somebody's rate was and is now: the entry stays and the amounts are left out.
-  for (const p of parts) p.snap.data.adminChanges = (p.snap.data.adminChanges ?? []).map((r) => /^rate (updated|replaced)$/i.test(r.action) ? { ...r, detail: String(r.detail).replace(/\$\d[\d.,]*/g, "(pay left out)") } : r);
   const files = [];
   const filesFor = (part, lo, hi, prefix) => {
     const D = arSlice(part.snap, lo, hi, sets);
     if (sets.has("timecard")) Object.assign(D, arTry(() => arTimecard(db2, lo, hi), {}));
     for (const [set, key, name] of AR_FILES) if (sets.has(set)) files.push({ name: prefix + name, data: arCsv(D[key] ?? []) });
-    files.push({ name: prefix + "data.json", data: JSON.stringify({ app: "beach-patrol-hub", from: lo, to: hi, savedAt: part.savedAt || null, live: !part.saved, sets: [...sets], data: Object.fromEntries(Object.entries(D).map(([k, rows]) => [k, rows.map((r) => Object.fromEntries(Object.entries(r).filter(([c]) => !c.startsWith("$"))))])), raw: arStripPay(part.snap.raw ?? {}) }, null, 1) });
+    files.push({ name: prefix + "data.json", data: JSON.stringify({ app: "beach-patrol-hub", from: lo, to: hi, savedAt: part.savedAt || null, live: !part.saved, sets: [...sets], data: D, raw: part.snap.raw ?? {} }, null, 1) });
     files.push(...arPdfs(db2, lo, hi, sets, prefix));
   };
   if (perMonth) {
@@ -31072,11 +30858,8 @@ async function arRoute(res, path, url, db2, me, method) {
 // Settings > Archive > "Download full backup": one download with what is needed to bring the hub back after the data
 // disk is lost. It is a .zip written file by file with nothing compressed, so it is never held in memory:
 //   beach-patrol.db   a consistent copy of the WHOLE database (every table: sign-ins, PINs, logs, saved PDFs, the archive)
-//   lost-photos/      the Lost and Found pictures, which are files beside the database (lfDir)
 //   README.txt        what is inside, what is not, and where the restore steps are (DEPLOY.md)
-// NOT inside, on purpose: the photo on an open Missing Person report. It is deleted when the search ends and is never
-// put in an export (Joey 2026-12-24, see mpPhotoSave). The keys kept in the host's Environment page are not data and
-// are not inside either.
+// NOT inside: the keys kept in the host's Environment page. They are not data.
 // How: POST /store/backup/full makes the copy with VACUUM INTO a temporary file beside the database. That runs on a
 // worker thread with its own read-only connection, so other requests keep being answered. GET /store/backup/full?id=
 // then streams the .zip. The temporary file is deleted when the download ends or is cut off, after FB_WAIT_MS if it is
@@ -31084,7 +30867,7 @@ async function arRoute(res, path, url, db2, me, method) {
 // FULL_BACKUP_WAIT_MS is only for tests (a shorter wait).
 var fbThreads = require("node:worker_threads");
 var FB_WAIT_MS = Number(process.env.FULL_BACKUP_WAIT_MS) || 10 * 6e4, FB_STALL_MS = 2 * 6e4, FB_CHUNK = 1 << 20, FB_ZIP_MAX = 4294967295 - (1 << 24);
-var FB_TMP = /^full-backup-[0-9a-f]{16}\.tmp(-journal|-wal|-shm)?$/, FB_PIC = /^[0-9a-f]{32}\.jpg$/;
+var FB_TMP = /^full-backup-[0-9a-f]{16}\.tmp(-journal|-wal|-shm)?$/;
 var fbState = { busy: false, pending: null };
 var fbDbDir = (dbPath) => arPath.dirname(arPath.resolve(dbPath));
 function fbRm(file) {
@@ -31098,17 +30881,13 @@ function fbSweep(dbPath) {
     for (const f of arFs.existsSync(dir) ? arFs.readdirSync(dir) : []) if (FB_TMP.test(f)) { arFs.rmSync(arPath.join(dir, f), { force: true }); console.log("[backup] removed a leftover temporary copy: " + f); }
   } catch (e) { console.warn("[backup] cleanup:", e?.message ?? e); }
 }
-// The Lost and Found pictures as they are on disk now.
-function fbPics() {
-  try { return arFs.readdirSync(lfDir()).filter((f) => FB_PIC.test(f)).sort().map((f) => ({ name: f, size: arTry(() => arFs.statSync(arPath.join(lfDir(), f)).size, 0) })); } catch { return []; }
-}
 // For the Archive page: the last full backup that was downloaded, whether one is being made, and about how big the next one is
-// (the database pages in use, since the copy leaves out free pages, plus the pictures).
+// (the database pages in use, since the copy leaves out free pages).
 function fbInfo(db2) {
   const last = readDoc(db2, "config", "fullbackup");
   const n = (q) => Number(Object.values(get(db2, q) ?? {})[0]) || 0;
   const dbBytes = arTry(() => (n("PRAGMA page_count") - n("PRAGMA freelist_count")) * n("PRAGMA page_size"), 0) || arDisk().db;
-  return { last: last && last.at ? { at: last.at, by: arStr(last.by), bytes: Number(last.bytes) || 0, pictures: Number(last.pictures) || 0 } : null, busy: fbState.busy, about: dbBytes + fbPics().reduce((s, f) => s + f.size, 0) };
+  return { last: last && last.at ? { at: last.at, by: arStr(last.by), bytes: Number(last.bytes) || 0} : null, busy: fbState.busy, about: dbBytes };
 }
 // Runs on its own thread: copies the database with VACUUM INTO, then reads the copy once for its size and checksum.
 var FB_WORKER = `
@@ -31144,12 +30923,10 @@ function fbReadme(p) {
     "everything the hub knows and could work out short PINs. Treat it like a key to the hub.",
     "",
     "Inside:",
-    "  beach-patrol.db   the hub's whole database (" + p.size + " bytes): schedules, people, pay rates, time off, training,",
+    "  beach-patrol.db   the hub's whole database (" + p.size + " bytes): schedules, people, time off, training,",
     "                    saved PDFs and reports, the monthly archive, tasks, alerts, admin sign-ins and guard PINs.",
-    "  lost-photos/      the Lost and Found pictures (" + p.pics.length + ").",
     "",
     "Not inside:",
-    "  - The photo on an open Missing Person report. That photo is deleted when the search ends and is never copied anywhere.",
     "  - The keys typed into the host's Environment page (Claude, the read-only key, the setup code).",
     "    They stay with the host. Type them in again if you ever build the hub on a new server.",
     "",
@@ -31161,16 +30938,16 @@ function fbReadme(p) {
 // closing record. The browser is told the length, so it can show progress and can tell a cut-off file from a whole one.
 function fbPlan(p) {
   const readme = Buffer.from(fbReadme(p), "utf8");
-  const files = [["README.txt", readme.length], ["beach-patrol.db", p.size], ...p.pics.map((f) => ["lost-photos/" + f.name, f.size])];
+  const files = [["README.txt", readme.length], ["beach-patrol.db", p.size]];
   return { readme, bytes: files.reduce((s, [name, size]) => s + 76 + 2 * Buffer.byteLength(name) + size, 22) };
 }
 // Writes the .zip to the response as it goes. Each file is stored as it is (method 0); the big database copy is sent in
-// pieces and waits whenever the browser is not keeping up. Returns how many bytes and pictures were sent.
+// pieces and waits whenever the browser is not keeping up. Returns how many bytes were sent.
 async function fbSend(res, p, readme) {
   const now = new Date();
   const dt = (((now.getFullYear() - 1980) << 25) | ((now.getMonth() + 1) << 21) | (now.getDate() << 16) | (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1)) >>> 0;
   const central = [];
-  let sent = 0, entries = 0, pictures = 0;
+  let sent = 0, entries = 0;
   const put = (buf) => new Promise((resolve, reject) => {
     if (res.destroyed || res.writableEnded) return reject(new Error("cut off"));
     sent += buf.length;
@@ -31207,13 +30984,6 @@ async function fbSend(res, p, readme) {
       await put(Buffer.from(buf.subarray(0, bytesRead)));
     }
   } finally { await fh.close(); }
-  // The Lost and Found pictures that were there when the copy was made, one at a time.
-  for (const f of p.pics) {
-    const data = await arFs.promises.readFile(arPath.join(lfDir(), f.name));
-    if (data.length !== f.size) throw new Error("a picture changed while it was being sent");
-    await small("lost-photos/" + f.name, data);
-    pictures++;
-  }
   const cd = Buffer.concat(central), end = Buffer.alloc(22);
   end.writeUInt32LE(101010256, 0); end.writeUInt16LE(entries, 8); end.writeUInt16LE(entries, 10); end.writeUInt32LE(cd.length, 12); end.writeUInt32LE(sent, 16);
   await put(cd);
@@ -31227,7 +30997,7 @@ async function fbSend(res, p, readme) {
     res.once("close", () => { clearTimeout(timer); res.writableFinished ? resolve() : reject(new Error("cut off")); });
     res.end();
   });
-  return { bytes: sent, pictures };
+  return { bytes: sent };
 }
 function fbDrop(p) {
   if (fbState.pending !== p) return;
@@ -31248,13 +31018,13 @@ async function fbRoute(req, res, url, db2, me, method, dbPath) {
       if (disk.free != null && disk.free < disk.db + (16 << 20)) throw new HttpErr(507, "The server's disk does not have enough free space to make a backup copy. Free up space or make the disk bigger, then try again.");
       const { size, crc } = await fbCopy(arPath.resolve(dbPath), tmp);
       try { arFs.chmodSync(tmp, 0o600); } catch {}
-      const p = { id: randomBytes3(16).toString("hex"), tmp, size, crc, by: who, made: new Date().toISOString(), name: "beach-patrol-full-backup-" + beachToday() + ".zip", pics: fbPics(), sending: false, timer: null };
+      const p = { id: randomBytes3(16).toString("hex"), tmp, size, crc, by: who, made: new Date().toISOString(), name: "beach-patrol-full-backup-" + beachToday() + ".zip", sending: false, timer: null };
       const bytes = fbPlan(p).bytes;
-      if (bytes > FB_ZIP_MAX || p.pics.length > 65000) throw new HttpErr(413, "The hub's data is too large for one download (over 4 GB). The copy has to be taken on the server instead.");
+      if (bytes > FB_ZIP_MAX) throw new HttpErr(413, "The hub's data is too large for one download (over 4 GB). The copy has to be taken on the server instead.");
       p.timer = setTimeout(() => { if (fbState.pending === p && !p.sending) { console.log("[backup] the full backup made for " + p.by + " was not downloaded; the temporary copy was removed"); fbDrop(p); } }, FB_WAIT_MS);
       p.timer.unref?.();
       fbState.pending = p;
-      return json(res, 200, { id: p.id, name: p.name, bytes, databaseBytes: size, pictures: p.pics.length }, { "cache-control": "no-store" });
+      return json(res, 200, { id: p.id, name: p.name, bytes, databaseBytes: size }, { "cache-control": "no-store" });
     } catch (e) {
       fbRm(tmp);
       fbState.busy = false;
@@ -31269,14 +31039,12 @@ async function fbRoute(req, res, url, db2, me, method, dbPath) {
     p.sending = true;
     clearTimeout(p.timer);
     try {
-      // A picture the hub deleted since the copy was made is left out, so the length told to the browser is exact.
-      p.pics = p.pics.filter((f) => arTry(() => arFs.statSync(arPath.join(lfDir(), f.name)).size, -1) === f.size);
       const plan = fbPlan(p);
       res.writeHead(200, { "content-type": "application/zip", "content-length": String(plan.bytes), "content-disposition": "attachment; filename=\"" + p.name + "\"", "cache-control": "no-store" });
       const out = await fbSend(res, p, plan.readme);
       const at = new Date().toISOString();
-      console.log("[backup] full backup downloaded by " + who + " at " + at + ": " + out.bytes + " bytes (database " + p.size + " bytes, " + out.pictures + " Lost and Found pictures)");
-      writeDoc(db2, "config", "fullbackup", { at, by: who, bytes: out.bytes, databaseBytes: p.size, pictures: out.pictures });
+      console.log("[backup] full backup downloaded by " + who + " at " + at + ": " + out.bytes + " bytes (database " + p.size + " bytes)");
+      writeDoc(db2, "config", "fullbackup", { at, by: who, bytes: out.bytes, databaseBytes: p.size });
     } catch (e) {
       console.log("[backup] the full backup download for " + who + " did not finish (" + (e?.message ?? e) + "); the temporary copy was removed");
       if (!res.destroyed) res.destroy();
@@ -31420,9 +31188,6 @@ var RO_ROUTES = {
     }
     return { items: LT_ITEMS.map(([id, label]) => ({ id, label })), days };
   }],
-  "/ro/missing-persons": ["Missing person events: times, stand and who handled them only", (db2) => ({
-    events: all(db2, "SELECT id, status, by, at, info, found_by, found_at, closed_by, closed_at, close_how FROM missing_events ORDER BY id DESC LIMIT 200").map((r) => ({ id: r.id, status: r.status, by: r.by, at: mpIso(r.at), stand: arTry(() => JSON.parse(r.info).stand, null) ?? null, foundBy: r.found_by, foundAt: mpIso(r.found_at), closedBy: r.closed_by, closedAt: mpIso(r.closed_at), closedAs: { found: "found", notfound: "not found" }[mpHow(r)] ?? null, updates: all(db2, "SELECT by, at, kind FROM missing_updates WHERE event = ? AND kind NOT LIKE 'photo%' ORDER BY id", r.id).map((u) => ({ by: u.by, at: mpIso(u.at), kind: u.kind })) }))
-  })],
   "/ro/protocols": ["Protocol archive: files and counts only, no protocol text", (db2) => {
     if (!get(db2, "SELECT 1 AS x FROM sqlite_master WHERE name = 'proto_docs'")) return { files: [], live: 0, waiting: 0, retired: 0 };
     const n = (sql) => get(db2, sql).n;
@@ -31666,13 +31431,11 @@ function createHostedServer(db2, opts) {
   db2.exec(HOSTED_SCHEMA);
   // These tables are otherwise made on first use, which the read-only connection can't do. They come after the main tables:
   // one of the steps adds columns to a main table, which on a brand-new database is not there before this point.
-  if (roKey()) for (const make of [tsCols, mpTable, ltTable]) make(db2);
+  if (roKey()) for (const make of [tsCols, ltTable]) make(db2);
   try { tlCols(db2); } catch (err) { console.error("[training] could not keep the workout names with the logs:", err); }
   pushStart(db2);
   arStart(db2);
   fbSweep(opts.dbPath);
-  mpPhotoStart(db2);
-  lfPhotoStart(db2);
   const attempts = /* @__PURE__ */ new Map();
   const lookups = gateCounter();
   const pinFails = /* @__PURE__ */ new Map();
@@ -32133,7 +31896,6 @@ function createHostedServer(db2, opts) {
     }
     const me = currentAdmin(req);
     if (!me) throw new HttpErr(401, "Sign in required.");
-    if (path.startsWith("/store/old/")) return oldRoute(res, path, db2, me, req, method);
     if (path.startsWith("/store/claude/")) return claudeRoute(res, path, method, { db2, me, req });
     if (path === "/store/projects" || path.startsWith("/store/projects/")) return pjRoute(res, path, url, db2, me, method, req);
     if (path === "/store/guard-pins" || path.startsWith("/store/guard-pins/")) return gpAdminRoute(res, path, db2, me, method, req);
@@ -32410,6 +32172,120 @@ function sickToOut(db2) {
     return n;
   });
 }
+// One-time (Joey 2026-12-31, "Delete everything, old reports too"): what the hub stored for the parts that were taken out is
+// deleted for good: names, pay, everything from Watchtower, the missing person, incident and lost and found reports with their
+// pictures, and the chats with Melvin. Saved months keep their rows without names and pay. Saved monthly PDFs and training files
+// were made with names in them: they are deleted, and the page makes them again from the records. The config doc "cleanout"
+// marks it done. A database put back from an older backup has no mark (or has names again) and is cleaned at the next start.
+var CO_TABLES = ["wt_names", "watchtower_sends", "watchtower_responses", "watchtower_training", "watchtower_training_raw", "watchtower_disputes", "training_wt_sends", "log_streak_days", "log_streaks", "log_streak_skips",
+  "missing_events", "missing_updates", "incident_notes", "incident_parts", "incident_edits", "wt_submitted", "lost_items", "lost_updates"];
+var CO_CONFIG = ["logsched", "wttrain", "watchtower", "logcleanup"];
+// Alerts that told what was reported: a missing person, an incident, a lost or found item, a disputed log.
+var CO_ALERTS = ["missing", "incident", "lost", "wtlog", "sv_dispute"];
+// A name is taken out where it stands beside its number ("LG12 Smith", "LG12 · Smith", "Smith (LG12)"). `who` = [[number, name]].
+function coNames(who) {
+  const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const list = who.filter(([n, name]) => n && /\p{L}{2}/u.test(name)).map(([n, name]) => ({ n, low: name.toLowerCase(), re: [
+    new RegExp(`(?<![\\w-])(${esc(n)})(?:\\s*[\u00b7,:\u2013\u2014-]\\s*|\\s+)${esc(name)}(?![\\p{L}\\p{N}])`, "giu"),
+    new RegExp(`(?<![\\w-])(${esc(n)})\\s*\\(${esc(name)}\\)`, "giu"), new RegExp(`(?<![\\p{L}\\p{N}])${esc(name)}\\s*\\((${esc(n)})\\)`, "giu")] }));
+  return (text) => {
+    const low = text.toLowerCase();
+    for (const x of list) if (low.includes(x.low)) for (const re of x.re) text = text.replace(re, "$1");
+    return text;
+  };
+}
+function coDoc(col, d) {
+  if (col === "personnel") { const { hourlyRate: _a, rateHistory: _b, ...rest } = noName(col, d); return rest; }
+  if (col === "admins") return noName(col, d);
+  if (col === "weeks") return dcOutFix(d);
+  if (col === "config") return noByName(d);
+  if (col === "audit") return { ...d, events: Object.fromEntries(Object.entries(d.events ?? {}).map(([k, ev]) => [k, coEvent(ev)])) };
+  return d;
+}
+function coEvent(ev) {
+  if (!ev || typeof ev !== "object") return ev;
+  const e = { ...auNoName(ev) };
+  // What somebody's rate was and is now: the entry stays, the amounts go.
+  if (/^rate (updated|replaced)$/i.test(e.action)) e.detail = String(e.detail).replace(/\$\d[\d.,]*/g, "(pay left out)");
+  return { ...e, action: String(e.action ?? "").replace(/\bsick\b/gi, "out"), ...e.detail == null ? {} : { detail: String(e.detail).replace(/\bSick\b/g, "Out").replace(/\bsick\b/g, "out") } };
+}
+// A saved month: only the lists a download has, without names, pay and the alerts above.
+function coMonth(snap) {
+  const keep = new Set([...AR_FILES.map(([, k]) => k), "dayNotes"]), gone = new Set((snap.data?.pushAlerts ?? []).filter((r) => CO_ALERTS.includes(r.type)).map((r) => `${r.at}|${r.title}`)), data = {};
+  for (const [k, rows] of Object.entries(snap.data ?? {})) if (keep.has(k)) data[k] = !Array.isArray(rows) ? rows : rows
+    .filter((r) => !(k === "pushAlerts" && CO_ALERTS.includes(r.type)) && !(k === "pushDeliveries" && gone.has(`${r.alertAt}|${r.title}`)))
+    .map((r) => Object.fromEntries(Object.entries(r).filter(([c]) => !c.startsWith("$") && !(c === "name" && k !== "fleetAssets"))));
+  if (data.daily) data.daily = data.daily.map((r) => r.change === "Sick" ? { ...r, change: "Out" } : r);
+  if (data.adminChanges) data.adminChanges = data.adminChanges.map(coEvent);
+  for (const k of ["trainingSkills", "medicalResults"]) if (data[k]) data[k] = data[k].map((r) => r.instructor ? { ...r, instructor: insNo(r.instructor) } : r);
+  const raw = noByName(snap.raw ?? {});
+  if (Array.isArray(raw.personnel)) raw.personnel = raw.personnel.map((x) => coDoc("personnel", x));
+  for (const [ws, w] of Object.entries(raw.weeks ?? {})) raw.weeks[ws] = dcOutFix(w);
+  for (const k of CO_CONFIG) if (raw.config) delete raw.config[k];
+  return { ...snap, data, raw };
+}
+function cleanOut(db2) {
+  const have = new Set(all(db2, "SELECT name FROM sqlite_master WHERE type = 'table'").map((r) => r.name));
+  if (readDoc(db2, "config", "cleanout") && !have.has("wt_names")) return null;
+  return tx(db2, () => {
+    const cols = (t) => new Set(all(db2, `PRAGMA table_info(${t})`).map((c) => c.name)), n = { records: 0, months: 0, tables: 0 };
+    // Whose name is whose number: Personnel, people who left, and the admins.
+    const nums = new Map(all(db2, "SELECT collection, id, data FROM app_docs WHERE collection IN ('personnel', 'admins') AND data IS NOT NULL").map((r) => { const d = JSON.parse(r.data); return [r.collection === "admins" ? `admin:${r.id}` : r.id, String(d.lgNumber ?? d.identifier ?? "")]; }));
+    const left = have.has("number_left") ? all(db2, "SELECT number, person, name FROM number_left") : [];
+    for (const r of left) if (!nums.has(r.person)) nums.set(r.person, r.number);
+    const who = left.map((r) => [r.number, r.name]);
+    if (have.has("wt_names")) for (const r of all(db2, "SELECT id, name FROM wt_names")) who.push([nums.get(r.id) ?? "", r.name]);
+    const plain = coNames(who);
+    for (const { collection, id, data } of all(db2, "SELECT collection, id, data FROM app_docs WHERE data IS NOT NULL")) {
+      if (collection === "config" && CO_CONFIG.includes(id)) { writeDoc(db2, collection, id, null); n.records++; continue; }
+      const next = plain(JSON.stringify(coDoc(collection, JSON.parse(data))));
+      if (next !== JSON.stringify(JSON.parse(data))) { writeDoc(db2, collection, id, JSON.parse(next)); n.records++; }
+    }
+    arTable(db2);
+    for (const r of all(db2, "SELECT month, data FROM archive_months")) {
+      const snap = coMonth(JSON.parse(arZlib.gunzipSync(Buffer.from(r.data)).toString("utf8"))), buf = arZlib.gzipSync(Buffer.from(plain(JSON.stringify(snap)), "utf8"));
+      run(db2, "UPDATE archive_months SET data = ?, size = ?, rows = ? WHERE month = ?", buf, buf.length, arCount(snap), r.month);
+      n.months++;
+    }
+    // Typed or built text in the other tables that people read back.
+    for (const [t, keys, list] of [["push_log", ["id"], ["title", "body"]], ["pj_items", ["id"], ["data"]], ["gear_issues", ["id"], ["note"]], ["training_skill_logs", ["id"], ["note"]], ["time_off_requests", ["id"], ["note", "answer"]]]) {
+      if (!have.has(t)) continue;
+      const mine = cols(t), cs = list.filter((c) => mine.has(c));
+      for (const r of all(db2, `SELECT ${[...keys, ...cs].join(", ")} FROM ${t}`)) for (const c of cs) {
+        let next = r[c] == null ? null : plain(String(r[c]));
+        if (t === "pj_items" && next) next = JSON.stringify(noByName(JSON.parse(next)));
+        if (next !== r[c]) run(db2, `UPDATE ${t} SET ${c} = ? WHERE id = ?`, next, r.id);
+      }
+    }
+    for (const t of ["training_skill_logs", "medtrain_tries"]) if (have.has(t) && cols(t).has("instructor")) for (const { v } of all(db2, `SELECT DISTINCT instructor AS v FROM ${t} WHERE instructor IS NOT NULL`)) if (insNo(v) !== String(v).trim()) run(db2, `UPDATE ${t} SET instructor = ? WHERE instructor = ?`, insNo(v), v);
+    if (have.has("gear_issues") && cols("gear_issues").has("name")) run(db2, "UPDATE gear_issues SET name = NULL");
+    if (have.has("number_left")) run(db2, "UPDATE number_left SET name = ''");
+    // The tables of the first version of the hub (before app_docs), if anything is still in them.
+    run(db2, "UPDATE personnel SET name = lg_number");
+    run(db2, "UPDATE users SET display_name = identifier");
+    run(db2, "DELETE FROM audit_log");
+    if (have.has("push_log")) {
+      const q = CO_ALERTS.map(() => "?").join(", ");
+      if (have.has("push_deliv")) run(db2, `DELETE FROM push_deliv WHERE log_id IN (SELECT id FROM push_log WHERE type IN (${q}))`, ...CO_ALERTS);
+      run(db2, `DELETE FROM push_log WHERE type IN (${q})`, ...CO_ALERTS);
+    }
+    if (have.has("push_state")) run(db2, "DELETE FROM push_state WHERE k LIKE 'M|%'");
+    for (const t of ["ai_chats", "ai_props", "month_reports", "training_reports"]) if (have.has(t)) run(db2, `DELETE FROM ${t}`);
+    for (const t of CO_TABLES) if (have.has(t)) { db2.exec(`DROP TABLE ${t}`); n.tables++; }
+    writeDoc(db2, "config", "cleanout", { at: (/* @__PURE__ */ new Date()).toISOString(), ...n });
+    return n;
+  });
+}
+// The pictures are files beside the database. A deleted row stays readable in the database file until the file is written anew.
+function cleanDisk(db2, dbPath) {
+  const dir = arPath.dirname(arPath.resolve(dbPath));
+  for (const d of ["missing-photos", "lost-photos"]) arFs.rmSync(arPath.join(dir, d), { recursive: true, force: true });
+  const done = readDoc(db2, "config", "cleanout");
+  if (!done || done.disk) return;
+  db2.exec("VACUUM");
+  db2.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+  writeDoc(db2, "config", "cleanout", { ...done, disk: true });
+}
 try {
   const n = namesOut(db);
   if (n) console.log(`[names] taken out of ${n} records`);
@@ -32427,6 +32303,13 @@ try {
   if (n) console.log(`[checklist] ${n} checks of the Mote report and the Daily LT Log kept`);
 } catch (err) {
   console.error("[checklist] could not keep the checks:", err);
+}
+try {
+  const n = cleanOut(db);
+  if (n) console.log(`[clean-up] ${n.records} records and ${n.months} saved months cleaned, ${n.tables} tables deleted`);
+  cleanDisk(db, cfg.dbPath);
+} catch (err) {
+  console.error("[clean-up] did not finish, tried again at the next start:", err);
 }
 // One-time: the Uniform Inventory list (read 2026-12-27, counts included) replaces every item in
 // Inventory > Uniform/Gear (Joey 2026-12-27). Rows are [name, sizes or count, id]. An id of an older hub item is kept where the

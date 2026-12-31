@@ -1,4 +1,4 @@
-// Admin pages, small things: deleted lost and found reports, copying last week, publishing, new admins, shift times.
+// Admin pages, small things: copying last week, publishing, new admins, shift times.
 // Run with: npm test
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
@@ -17,13 +17,7 @@ test("the Missing Person button is gone with everything behind it, and an old pa
     assert.equal(r.status, 410, `${method} ${path}`);
     assert.match(r.body.error, /NOTHING WAS SENT/);
   }
-  assert.deepEqual((await hub.admin("/store/old/missing")).body.events, []);
-  assert.deepEqual((await hub.admin("/store/old/lost")).body.items, []);
   for (const gone of ["mp-btn", "/public/missing", "pa=wtlog", "Report Incident"]) assert.ok(!page.includes(gone), gone);
-});
-
-test("the title and labels of a report window follow dark mode", () => {
-  assert.match(page, /\.wo-pop \.dl-h h2\{color:var\(--ink\)\}\.wo-pop \.wo-mpd small\{color:var\(--muted\)\}/);
 });
 
 // ---------- Copy last week takes the plan, not the week as Stand changes left it ----------
