@@ -67,7 +67,7 @@ const ok = (r, what) => assert.equal(r.status, 200, `${what}: ${JSON.stringify(r
 
 // ---------- Overtime in the Archive ----------
 // Joey's rule since Dec 21, 2026: overtime starts only after 40 hours actually worked in the week (Saturday to Friday).
-// Sick time is not time worked. A shift on a regular day off and Extra time are not overtime by themselves.
+// Out time is not time worked. A shift on a regular day off and Extra time are not overtime by themselves.
 // The overtime file and the Timecard audit file in the same .zip must tell the same story.
 const lastWeek = () => addDays(hub.week, -7);
 const day = (n) => addDays(lastWeek(), n);
@@ -99,7 +99,7 @@ test("overtime in the Archive: set up last week for five people", async () => {
   const entries = Object.fromEntries([
     // LG10: 8 h Saturday, 8 h Sunday, and a shift on Monday, a regular day off. 2 h Extra time on Sunday. 26 h in all.
     entry(day(0), 3005, 1010), entry(day(1), 3005, 1010), entry(day(2), 3005, 1010),
-    // LG20: on a stand on Saturday, logged sick for the whole shift.
+    // LG20: on a stand on Saturday, logged out for the whole shift.
     entry(day(0), 3001, 1020),
     // LG30: six 8 h shifts, Sunday to Friday, plus 2.25 h Extra time on Tuesday. 50.25 h in all.
     ...[1, 2, 3, 4, 5, 6].map((n) => entry(day(n), 3001, 1030)),
@@ -110,7 +110,7 @@ test("overtime in the Archive: set up last week for five people", async () => {
   ]);
   const dailyChanges = Object.fromEntries([
     change({ date: day(1), personnelId: 1010, kind: "extra", reason: "Late Out", hours: 2, from: "17:00", to: "19:00" }),
-    change({ date: day(0), personnelId: 1020, kind: "sick" }),
+    change({ date: day(0), personnelId: 1020, kind: "out", whole: true }),
     change({ date: day(3), personnelId: 1030, kind: "extra", reason: "Late Out", hours: 2.25, from: "17:00", to: "19:15" }),
   ]);
   ok(await hub.admin(`/store/weeks/${lastWeek()}`, "PUT", { data: { status: "published", publishedAt: new Date().toISOString(), publishedBy: "BEACH1", entries, dailyChanges, dayStatus: {}, slotCounts: {} } }), "last week");
@@ -129,11 +129,11 @@ test("a shift on a regular day off and Extra time are not overtime while the wee
   assert.equal(total(rows, "workedH"), 26);
 });
 
-test("a day logged sick counts as 0 hours worked in the overtime file", async () => {
+test("a day logged out counts as 0 hours worked in the overtime file", async () => {
   const files = await lastWeekZip();
   const rows = rowsFor(files, "overtime.csv", "LG20");
   assert.deepEqual(rows.map((r) => [r.date, r.posts, r.workedH, r.otH]), [[day(0), "Stand 1", "0", "0"]]);
-  assert.equal(rowsFor(files, "timecard-audit/days.csv", "LG20")[0].sickH, "8");
+  assert.equal(rowsFor(files, "timecard-audit/days.csv", "LG20")[0].outH, "8");
 });
 
 test("past 40 hours worked the overtime is counted", async () => {

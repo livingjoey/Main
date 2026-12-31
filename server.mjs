@@ -25355,7 +25355,7 @@ function personalWeek(input) {
     const placed = mine.map((e) => slotTo.get(e.slotId)).filter((x) => !!x);
     // Called in from a day off (Stand changes), with or without a post: the hours that were logged are the whole day.
     const mineLog = w ? Object.values(w.dailyChanges ?? {}).filter((c) => c && c.date === date2 && String(c.personnelId) === String(person.id)) : [];
-    const calledIn = mineLog.some((c) => c.kind === "sick" && c.whole !== false) ? [] : mineLog.filter((c) => c.kind === "extra" && c.called);
+    const calledIn = mineLog.some(dcOutAll) ? [] : mineLog.filter((c) => c.kind === "extra" && c.called);
     const calledDay = () => {
       const at = (k) => calledIn.map((c) => c[k]).filter((x) => /^\d{2}:\d{2}$/.test(x ?? "")).sort();
       const hours = Math.round(calledIn.reduce((s, c) => s + (Number(c.hours) || 0), 0) * 100) / 100;
@@ -25593,7 +25593,36 @@ function readDoc(db2, col, id) {
   const r = get(db2, "SELECT data FROM app_docs WHERE collection = ? AND id = ?", col, id);
   return r?.data ? JSON.parse(r.data) : null;
 }
+// ---------- Out (Joey 2026-12-31) ----------
+// There is one kind of absence, Out, and all of it counts the same for hours. An entry of a week's dailyChanges is
+// { kind: "out", whole: true } (the whole shift), { kind: "out", whole: false, hours, from, to } (part of it), or it has a reason:
+// Late In / Early Out (with a time), No call / No show or Time off. dcOutH is the one rule for how many hours of the shift that is;
+// the page has the same one (dcOutH in index.html). Out hours are listed by themselves and are not hours worked.
+// Out entries logged as "Other" before that day have no `whole`: they took no hours off then, so those weeks keep their totals.
+var AR_OUT_OLD = { "Late arrival": "Late In", "Left early": "Early Out", "No call / no show": "No call / No show" };
+var dcOutWhy = (c) => { const r = String(c?.reason ?? ""); return AR_OUT_OLD[r] ?? r; };
+var dcOutAll = (c) => c?.kind === "out" && c.whole === true;
+var dcOutPart = (c) => c?.kind === "out" && c.whole === false;
+function dcOutH(c, sh) {
+  const why = dcOutWhy(c), m = arTcMin(c.time), hp = sh.hoursPerShift;
+  if (why === "Late In") return m == null ? 0 : Math.min(hp, Math.max(0, m - arMin(sh.start)) / 60);
+  if (why === "Early Out") return m == null ? 0 : Math.min(hp, Math.max(0, arMin(sh.end) - m) / 60);
+  if (dcOutPart(c)) return Number(c.hours) > 0 ? Math.min(Number(c.hours), hp) : hp;
+  return dcOutAll(c) || why === "No call / No show" || why === "Time off" ? hp : 0;
+}
+// A page that was open before that day still saves the old kind of entry: every week is saved as Out, whoever sends it.
+function dcOutFix(w) {
+  const fix = (c) => c && typeof c === "object" && c.kind === "sick" ? { ...c, kind: "out", whole: c.whole !== false, reason: null } : c;
+  const each = (o, f) => o && typeof o === "object" ? Object.fromEntries(Object.entries(o).map(([k, v]) => [k, f(v)])) : o;
+  const text = JSON.stringify(w);
+  if (!text.includes('"kind":"sick"') && !text.includes("(Sick)")) return w;
+  const next = { ...w };
+  if (w.dailyChanges) next.dailyChanges = each(w.dailyChanges, fix);
+  if (w.dayMoves) next.dayMoves = each(w.dayMoves, (d) => d?.moves ? { ...d, moves: each(d.moves, (m) => m && typeof m === "object" ? { ...m, ...typeof m.text === "string" ? { text: m.text.replace(/\(Sick\)$/, "(Out)") } : {}, ...m.dc ? { dc: each(m.dc, (x) => x && typeof x === "object" ? { ...x, ...x.a ? { a: fix(x.a) } : {}, ...x.b ? { b: fix(x.b) } : {} } : x) } : {} } : m) } : d);
+  return next;
+}
 function writeDoc(db2, col, id, data) {
+  if (col === "weeks" && data) data = dcOutFix(data);
   const seq = nextSeq(db2);
   run(
     db2,
@@ -26111,7 +26140,7 @@ async function claudeAsk({ system, prompt, maxTokens = 8e3, effort = "low" } = {
 // Claude only READS through its tools. Every change is a proposal the admin must Confirm in the chat panel; the server
 // re-checks it and applies it then (same doc shapes as the page writes, so the page and logs update live).
 var AI_DAYS = ["Saturday", "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday"];
-var AI_DC_OUT = ["Late In", "Early Out", "No call / No show", "Other"];
+var AI_DC_OUT = ["Late In", "Early Out", "No call / No show"];
 var AI_DC_XT = ["Early In", "Late Out", "Called in", "Other"];
 var AI_DC_XT_OLD = { "stayed late": "Late Out", "came in early": "Early In" };
 var AI_FL_ST = { ok: "In Service", due: "Maintenance Due", out: "Out of Service", shop: "In the Shop", pickup: "Ready for Pickup" };
@@ -26177,10 +26206,11 @@ function aiPosts(db2, ctx, pid, date) {
   if (!w?.entries) return [];
   return Object.values(w.entries).filter((e) => e && e.date === date && String(e.personnelId) === String(pid)).map((e) => ctx.slotAsg.get(String(e.slotId))).filter(Boolean).map(({ a, sl }) => ({ where: `${a.displayName}${sl.name ? ` \xB7 ${sl.name}` : ""}`, kind: a.kind }));
 }
+var aiOutText = (c) => [c.reason || (dcOutPart(c) ? "part of the shift" : dcOutAll(c) ? "whole shift" : "Other"), c.time ? ai12(c.time) : "", dcOutPart(c) ? `${c.from && c.to ? `${ai12(c.from)}\u2013${ai12(c.to)}, ` : ""}${c.hours} h` : ""].filter(Boolean).join(", ");
 function aiDcText(c, ctx) {
   const who = ctx.byId.get(String(c.personnelId)) ? aiLg(ctx.byId.get(String(c.personnelId))) : c.who || "Unknown";
-  const kind = c.kind === "sick" ? "Sick" : c.kind === "extra" ? "Extra time" : "Out";
-  const why = c.kind === "extra" ? `${c.reason || ""}${c.from && c.to ? `, ${c.from}-${c.to}` : ""}, +${c.hours} h` : c.kind === "out" ? `${c.reason || "Other"}${c.time ? `, ${c.time}` : ""}` : "";
+  const kind = c.kind === "extra" ? "Extra time" : "Out";
+  const why = c.kind === "extra" ? `${c.reason || ""}${c.from && c.to ? `, ${c.from}-${c.to}` : ""}, +${c.hours} h` : aiOutText(c);
   return `${who} (${c.where || "no post"}): ${kind}${why ? ` \u2014 ${why}` : ""}${c.details ? `. ${c.details}` : ""} [logged by ${c.by || "?"}]`;
 }
 function aiSchedule(db2, input) {
@@ -26263,19 +26293,26 @@ function aiDcBuild(db2, input, by) {
   if (!aiIso(input.date)) throw new Error("date must be YYYY-MM-DD.");
   const f = aiFindGuard(ctx, input.guard);
   if (f.err) throw new Error(f.err);
-  const p = f.p, kind = String(input.kind ?? "");
-  if (!["sick", "out", "extra"].includes(kind)) throw new Error("kind must be sick, out or extra.");
+  const p = f.p, kind = input.kind === "sick" ? "out" : String(input.kind ?? "");
+  if (!["out", "extra"].includes(kind)) throw new Error("kind must be out or extra.");
   const posts = aiPosts(db2, ctx, p.id, input.date);
   if (kind !== "extra" && !posts.length) throw new Error(`${aiLg(p)} isn't scheduled on ${aiDay(input.date)}, so they can't be logged ${kind}.`);
   const det = String(input.details ?? "").trim().slice(0, 200) || null;
   const t24 = (v) => { const m = /^\s*(\d{1,2})(?::(\d{2}))?\s*([ap])?\.?m?\.?\s*$/i.exec(String(v ?? "")); if (!m) return ""; let h = +m[1]; if (m[3]) h = h % 12 + (m[3].toLowerCase() === "p" ? 12 : 0); return h < 24 && +(m[2] ?? 0) < 60 ? `${String(h).padStart(2, "0")}:${m[2] ?? "00"}` : ""; };
   const c = { id: aiId(), date: input.date, personnelId: p.id, who: aiLg(p), where: posts.map((x) => x.where).join(" + "), kind, reason: null, time: null, details: det, by, at: "" };
   if (kind === "out") {
-    const r = AI_DC_OUT.find((x) => x.toLowerCase() === String(input.reason ?? "").trim().toLowerCase());
-    if (!r) throw new Error(`For out, reason must be one of: ${AI_DC_OUT.join(", ")}.`);
-    if (r === "Other" && !det) throw new Error("Out with reason Other needs details.");
+    const rq = String(input.reason ?? "").trim().toLowerCase(), r = AI_DC_OUT.find((x) => x.toLowerCase() === rq) ?? null, hp = shiftOn(p, input.date).hoursPerShift;
+    if (rq && !r && !["other", "sick"].includes(rq)) throw new Error(`For out, leave the reason away, or use one of: ${AI_DC_OUT.join(", ")}.`);
     c.reason = r;
     if (r === "Late In" || r === "Early Out") { c.time = t24(input.time); if (!c.time) throw new Error(`${r} needs a time (like 9:30 AM).`); }
+    else {
+      const fr = t24(input.from), to = t24(input.to);
+      let h = Math.round((Number(input.hours) || 0) * 4) / 4;
+      if (!h && fr && to && to > fr) h = Math.round((arMin(to) - arMin(fr)) / 15) / 4;
+      if ((fr || to) && !h) throw new Error("Part of a shift needs the hours, or a from and to time.");
+      const part = !r && h > 0 && h < hp;
+      Object.assign(c, { whole: !part, hours: part ? h : hp, from: part && fr || null, to: part && to || null });
+    }
   }
   if (kind === "extra") {
     const rq = String(input.reason ?? "").trim().toLowerCase(), r = AI_DC_XT.find((x) => x.toLowerCase() === (AI_DC_XT_OLD[rq]?.toLowerCase() ?? rq));
@@ -26290,7 +26327,7 @@ function aiDcBuild(db2, input, by) {
   const w = readDoc(db2, "weeks", weekStartOf(input.date));
   const dup = Object.values(w?.dailyChanges ?? {}).find((x) => x && x.date === c.date && String(x.personnelId) === String(p.id) && (x.kind === "extra") === (kind === "extra"));
   if (dup) throw new Error(`${aiLg(p)} already has a daily change that day: ${aiDcText(dup, ctx)}. To change it, an admin edits it in Daily changes.`);
-  const lines = [`${c.who}${c.where ? ` \xB7 ${c.where}` : ""}`, aiNice(c.date), kind === "sick" ? "Sick" : kind === "extra" ? `Extra time: ${c.reason}${c.from && c.to ? `, ${ai12(c.from)}\u2013${ai12(c.to)}` : ""}, +${c.hours} h` : `Out: ${c.reason}${c.time ? `, ${ai12(c.time)}` : ""}`];
+  const lines = [`${c.who}${c.where ? ` \xB7 ${c.where}` : ""}`, aiNice(c.date), kind === "extra" ? `Extra time: ${c.reason}${c.from && c.to ? `, ${ai12(c.from)}\u2013${ai12(c.to)}` : ""}, +${c.hours} h` : `Out: ${aiOutText(c)}`];
   if (det) lines.push(det);
   if (kind !== "extra" && posts.length) lines.push(`Comes off ${[...new Set(posts.map((x) => x.where.split(" \xB7 ")[0]))].join(", ")} for the day`);
   return { kind: "daily", data: c, title: "Log a daily change", lines };
@@ -26356,7 +26393,7 @@ function aiMover(db2, g, q) {
   if (f.err) throw new Error(f.err);
   if (f.p.active === false) throw new Error(`${aiLg(f.p)} is inactive.`);
   const c = Object.values(g.w.dailyChanges ?? {}).find((x) => x && x.date === g.date && x.personnelId === f.p.id && x.kind !== "extra");
-  if (c) throw new Error(`${aiLg(f.p)} is logged ${c.kind === "sick" ? "Sick" : `Out (${c.reason ?? "Other"})`} today. An admin clears that or puts them back in Stand changes first.`);
+  if (c) throw new Error(`${aiLg(f.p)} is logged Out (${aiOutText(c)}) today. An admin clears that or puts them back in Stand changes first.`);
   return f.p;
 }
 function aiCheck(g, slotId, p, ignore, warn) {
@@ -26553,6 +26590,7 @@ function aiApply(db2, pr, me) {
   if (pr.kind === "daily") {
     const c = { ...pr.data, by, at: aiNow() };
     aiDcBuild(db2, { date: c.date, guard: String(aiCtx(db2).byId.get(String(c.personnelId))?.lgNumber ?? ""), kind: c.kind, reason: c.reason, time: c.time, from: c.from, to: c.to, hours: c.hours, details: c.details }, by); // re-check against current data
+    if (c.kind === "sick") Object.assign(c, { kind: "out", whole: true });
     tx(db2, () => {
       const ws = weekStartOf(c.date), w = readDoc(db2, "weeks", ws) ?? { status: "draft", publishedAt: null, publishedBy: null, entries: {}, dayStatus: {}, slotCounts: {} };
       const next = { ...w, entries: { ...w.entries ?? {} } };
@@ -26564,14 +26602,14 @@ function aiApply(db2, pr, me) {
         if (c.date === beachToday()) {
           const ctx = aiCtx(db2), dm = w.dayMoves?.[c.date], mid = aiId();
           const names = [...new Set(off.map(([, e]) => ctx.slotAsg.get(String(e.slotId))?.a.displayName).filter(Boolean))];
-          const text = `${ctx.byId.get(String(c.personnelId))?.lgNumber ?? c.who} off ${names.join(", ")} (${c.kind === "sick" ? "Sick" : c.reason || "Out"})`;
+          const text = `${ctx.byId.get(String(c.personnelId))?.lgNumber ?? c.who} off ${names.join(", ")} (${c.reason || "Out"})`;
           const original = dm?.original ?? { savedAt: c.at, savedBy: by, entries: Object.fromEntries(Object.entries(w.entries ?? {}).filter(([, e]) => e && e.date === c.date)) };
           next.dayMoves = { ...w.dayMoves ?? {}, [c.date]: { ...dm ?? {}, original, moves: { ...dm?.moves ?? {}, [mid]: { id: mid, at: c.at, by, k: "off", text, keys: Object.fromEntries(off.map(([k, e]) => [k, { b: e, a: null }])), ds: {}, sc: {}, dc: { [c.id]: { b: null, a: c } } } } } };
         }
       }
       writeDoc(db2, "weeks", ws, { ...next, dailyChanges: { ...w.dailyChanges ?? {}, [c.id]: c } });
     });
-    aiAudit(db2, by, c.kind === "sick" ? "Logged sick" : c.kind === "extra" ? "Logged extra time" : "Logged out", `${c.date} \xB7 ${c.who} \xB7 ${c.where || ""} (via Claude)`);
+    aiAudit(db2, by, c.kind === "extra" ? "Logged extra time" : "Logged out", `${c.date} \xB7 ${c.who} \xB7 ${c.where || ""} (via Claude)`);
     return `Logged: ${pr.lines.join(", ")}.`;
   }
   if (pr.kind === "move" || pr.kind === "asg") {
@@ -26598,11 +26636,11 @@ function aiApply(db2, pr, me) {
   throw new HttpErr(400, "Unknown change.");
 }
 var AI_TOOLS = [
-  { name: "get_schedule", description: "Read who works where for a date or a range of up to 7 days, with each day's daily changes (sick, out, extra time) and whether the week is published. Use for any question about the schedule, stands, squads, boats, jet skis or events.", input_schema: { type: "object", properties: { start_date: { type: "string", description: "YYYY-MM-DD. Defaults to today." }, end_date: { type: "string", description: "YYYY-MM-DD, at most 6 days after start_date." }, assignment: { type: "string", description: "Optional filter, e.g. 'Stand 3', 'Squad', 'RB-11'." } } } },
+  { name: "get_schedule", description: "Read who works where for a date or a range of up to 7 days, with each day's daily changes (out, extra time) and whether the week is published. Use for any question about the schedule, stands, squads, boats, jet skis or events.", input_schema: { type: "object", properties: { start_date: { type: "string", description: "YYYY-MM-DD. Defaults to today." }, end_date: { type: "string", description: "YYYY-MM-DD, at most 6 days after start_date." }, assignment: { type: "string", description: "Optional filter, e.g. 'Stand 3', 'Squad', 'RB-11'." } } } },
   { name: "get_guard", description: "Look up one guard by LG number (LG45 or 45) or name: certifications, regular days off, time off, their shifts this week and next, and their daily changes.", input_schema: { type: "object", properties: { guard: { type: "string" } }, required: ["guard"] } },
   { name: "get_fleet", description: "Read the fleet (vehicles, ATVs, boats, jet skis, trailers): status, assigned location, last service, miles/hours, notes, and the 15 latest fleet changes.", input_schema: { type: "object", properties: { type: { type: "string", enum: ["truck", "atv", "boat", "ski", "trailer"] }, status: { type: "string", enum: ["ok", "due", "shop", "out", "pickup"] } } } },
   { name: "get_log_form", description: "List the Daily Logs forms, or read one form's sections and fields (labels, required, options) to walk the admin through filling it in.", input_schema: { type: "object", properties: { form: { type: "string", description: "Part of the form name, e.g. 'squad', 'stand', 'clean'. Leave out to list forms." } } } },
-  { name: "propose_daily_change", description: "Draft a daily change. sick and out also take the guard off their stand and any other post for that day (an admin can put them back); extra never changes the schedule. The admin sees a card and must tap Confirm before it is saved. sick: no reason. out: reason Late In / Early Out (need time) / No call / No show / Other (needs details). extra: reason Early In (came in before the shift) / Late Out (stayed after the shift) / Called in / Other, plus hours or from+to.", input_schema: { type: "object", properties: { date: { type: "string", description: "YYYY-MM-DD" }, guard: { type: "string" }, kind: { type: "string", enum: ["sick", "out", "extra"] }, reason: { type: "string" }, time: { type: "string", description: "For Late In / Early Out, e.g. 9:30 AM" }, from: { type: "string" }, to: { type: "string" }, hours: { type: "number" }, details: { type: "string" } }, required: ["date", "guard", "kind"] } },
+  { name: "propose_daily_change", description: "Draft a daily change. There is one kind of absence, out: a guard who calls in sick or is away for any other reason is logged as out. out also takes the guard off their stand and any other post for that day (an admin can put them back); extra never changes the schedule. The admin sees a card and must tap Confirm before it is saved. out: no reason needed; without hours it is the whole shift, with hours or from+to it is part of the shift. A reason only for Late In / Early Out (need time) or No call / No show. Never put a health reason in details. extra: reason Early In (came in before the shift) / Late Out (stayed after the shift) / Called in / Other, plus hours or from+to.", input_schema: { type: "object", properties: { date: { type: "string", description: "YYYY-MM-DD" }, guard: { type: "string" }, kind: { type: "string", enum: ["out", "extra"] }, reason: { type: "string" }, time: { type: "string", description: "For Late In / Early Out, e.g. 9:30 AM" }, from: { type: "string" }, to: { type: "string" }, hours: { type: "number" }, details: { type: "string" } }, required: ["date", "guard", "kind"] } },
   { name: "propose_move", description: "Draft a stand change for TODAY only: move one guard to a stand, squad or existing one-day assignment (give `to`), or swap two guards (give `swap_with` instead). Moving to a stand replaces the guard's stand and keeps their squad, and the other way round. The admin sees a card and must confirm.", input_schema: { type: "object", properties: { guard: { type: "string" }, to: { type: "string", description: "Stand 5, Squad 4, or the name of an assignment on today's list" }, swap_with: { type: "string", description: "The other guard, for a swap" } }, required: ["guard"] } },
   { name: "propose_day_assignment", description: "Draft a NEW one-day assignment for TODAY only (ATV, beach cleanup, parade...) and put guards on it; they come off their stand. The admin sees a card and must confirm. Use propose_move if that assignment is already on today's list.", input_schema: { type: "object", properties: { name: { type: "string" }, from: { type: "string", description: "24-hour HH:MM. Defaults to 09:00." }, to: { type: "string", description: "24-hour HH:MM. Defaults to 17:00. '9-5' means 09:00 to 17:00." }, whole_shift: { type: "boolean", description: "true to credit each guard's full shift instead of a time" }, guards: { type: "array", items: { type: "string" } } }, required: ["name"] } },
   { name: "propose_fleet_change", description: "Draft a change to one fleet unit. The admin sees a card and must tap Confirm before it is saved. Only send the fields that change. status: ok = In Service, due = Maintenance Due, shop = In the Shop, out = Out of Service, pickup = Ready for Pickup (repaired, waiting to be picked up). When setting pickup, first ask the admin for the last service date and send it as last_service, unless they gave it or say no service was done.", input_schema: { type: "object", properties: { unit: { type: "string", description: "Unit name like ATV-3 or RB-11, or its asset number" }, status: { type: "string", enum: ["ok", "due", "shop", "out", "pickup"] }, assigned: { type: "string", description: "Location, e.g. Headquarters or Manatee Beach" }, last_service: { type: "string", description: "YYYY-MM-DD" }, usage: { type: "number", description: "Miles (vehicles, trailers) or hours (ATVs, vessels)" }, add_note: { type: "string", description: "A line to add to the unit's notes" }, reason: { type: "string", description: "Why, especially for a status change" } }, required: ["unit"] } }
@@ -26611,14 +26649,14 @@ var AI_SYSTEM = `You are Melvin, the friendly dolphin lifeguard who is the assis
 
 What you can do:
 - Answer questions about the schedule, guards, time off, daily changes and the fleet. Always read with the tools first; never guess names, posts or statuses.
-- Draft daily changes (sick, out, extra time), today's stand moves, swaps and one-day assignments, and fleet changes with the propose_ tools. A proposal is NOT saved: the admin sees a card and taps Confirm or Cancel. Never say a change is done until a later message tells you it was confirmed.
+- Draft daily changes (out, extra time), today's stand moves, swaps and one-day assignments, and fleet changes with the propose_ tools. A proposal is NOT saved: the admin sees a card and taps Confirm or Cancel. Never say a change is done until a later message tells you it was confirmed.
 - Walk the admin through filling in a Daily Logs form: read it with get_log_form, then go one section at a time, say what each field wants and which are required, and ask for answers. You can't send logs: guards send their own from their guard view, and admins use the Watchtower tab.
 
 How to answer:
 - Short, plain sentences for a busy supervisor on a phone. Use guard numbers and names like "LG45 Demo Lifeguard 45". Use day names with dates.
 - The week runs Saturday to Friday. "Today" is the newest date the hub gives you: "Today is ..." at the start of the chat, or a later "It is now ..." when the chat goes on another day. What was said before that line may be about an earlier day.
 - If a request is unclear (which guard, which day), ask one short question instead of guessing.
-- A bare number is a guard: "20" or "LG 20" means LG20, unless it follows stand or squad. "Sick: 34, 35, 36" is three guards. Daily changes and moves are for today unless the admin says another day.
+- A bare number is a guard: "20" or "LG 20" means LG20, unless it follows stand or squad. "Sick: 34, 35, 36" or "Out: 34, 35, 36" is three guards who are out. Daily changes and moves are for today unless the admin says another day.
 - If one message asks for several changes, draft every one with its own propose_ call, all together in the order given. They land on one card with one Confirm. If some can't be drafted, still draft the rest and say which failed and why.
 - Stand moves, swaps and one-day assignments work for today only. You can't edit other days on the schedule grid, admins, PINs, time off or settings; say so and point to the right tab.`;
 async function aiRunTool(db2, conv, me, name, input) {
@@ -28579,9 +28617,8 @@ function lsToday(S, date = beachToday(), now = lsNowHM()) {
 // Why a guard is not working a whole day: [state, reason], or null. onPost = still on a post that day, chg = their
 // daily changes and toff = their time off for that day.
 function lsAway(onPost, chg, toff) {
-  const sick = chg.find((c) => c.kind === "sick"), out = chg.find((c) => c.kind === "out");
-  if (sick && (!onPost || sick.whole !== false)) return ["sick", "Sick"];
-  if (out && (!onPost || !["Late In", "Early Out"].includes(out.reason))) return ["out", wtStr(out.reason || "Out", 60)];
+  const out = chg.find((c) => c.kind === "out");
+  if (out && (!onPost || !dcOutPart(out) && !["Late In", "Early Out"].includes(dcOutWhy(out)))) return ["out", wtStr(out.reason || "Out", 60)];
   const away = toff.find((t) => !["extra_workday", "swap_in"].includes(t.type));
   return away ? ["toff", away.type === "swap_off" ? "Swapped off" : PUSH_TOFF[away.type] ?? "Time off"] : null;
 }
@@ -28908,7 +28945,7 @@ function wtCleanRange(db2, from, to) {
   return { from, to, today, built: !!cForm, cleanHour: WT_CLEAN_HOUR, days: out };
 }
 // ---------- Log Report (Joey 2026-12-22): Personnel › one guard's logs, day by day, over their whole history ----------
-// Each day is work / off (regular day off) / toff (time off) / sick / out / none (not on a published schedule). Only a work
+// Each day is work / off (regular day off) / toff (time off) / out / none (not on a published schedule). Only a work
 // day can have a missed log, by the same rules as the Overview: Squad Check-out on SQ-4 / SQ-11, Daily Check Out on a stand
 // or ATV, Training every working day, each on the days ticked in the Log schedule. The Cleaning Log is one send for everyone,
 // so it is listed for whoever sent it and never counts as missed. Days before WT_MISSED_FROM only list what was logged.
@@ -29004,7 +29041,7 @@ function logReport(db2, pid, me) {
 //                    sent, and the streak after that day
 //   log_streaks      one row per guard: current streak, best ever, shifts completed
 // A day counts when all of the guard's own due logs are in (Cleaning is one send for everyone, so it is left out).
-// Days off, sick, out, time off, unpublished weeks, disputed logs and days with nothing due leave the streak alone.
+// Days off, out, time off, unpublished weeks, disputed logs and days with nothing due leave the streak alone.
 // The first missed shift of a calendar month is free (Joey); a second one that month starts the streak over.
 // Which logs were switched on is saved with each day, so a later Log schedule change never rewrites the past, and a
 // past day that counted keeps counting. A missed day is looked at again each time, so back-logging it repairs the streak.
@@ -29138,7 +29175,7 @@ function agencySnap(db2, gid) {
   const isOpen = (a) => { const v = w?.dayStatus?.[`${a.id}|${today}`]; return typeof v === "boolean" ? v : a.openByDefault !== false; };
   // Daily changes (log only) and stand changes for today
   const dc = Object.values(w?.dailyChanges ?? {}).filter((c) => c && c.date === today).sort((a, b) => String(a.at).localeCompare(String(b.at)));
-  const sick = new Set(dc.filter((c) => c.kind === "sick").map((c) => c.personnelId));
+  const gone = new Set(dc.filter(dcOutAll).map((c) => c.personnelId));
   const out = new Map(dc.filter((c) => c.kind === "out").map((c) => [c.personnelId, c]));
   const dm = w?.dayMoves?.[today];
   const moved = new Set();
@@ -29161,7 +29198,7 @@ function agencySnap(db2, gid) {
   // Log schedule (Joey 2026-12-21): each log has its own opening / overdue time and days.
   const LS = logSched(db2), lt = lsToday(LS, today);
   const overdueAt = LS.checkout.overdue, late = lt.checkout.late || lt.stand.late;
-  const chip = (pid) => ({ id: lgOf(pid), sick: sick.has(pid), out: out.has(pid) ? [String(out.get(pid).reason || "Out"), out.get(pid).time ? String(out.get(pid).time) : ""].filter(Boolean).join(" ") : "", moved: moved.has(pid) });
+  const chip = (pid) => ({ id: lgOf(pid), gone: gone.has(pid), out: out.has(pid) ? [String(out.get(pid).reason || "Out"), out.get(pid).time ? String(out.get(pid).time) : ""].filter(Boolean).join(" ") : "", moved: moved.has(pid) });
   const crewOf = (a) => {
     const ids = [];
     for (const s of a.slots) for (const e of entries) if (e.slotId === s.id && !ids.includes(e.personnelId) && byId.has(e.personnelId)) ids.push(e.personnelId);
@@ -29169,7 +29206,7 @@ function agencySnap(db2, gid) {
   };
   const logsFor = (ids, key) => {
     let need = 0, sent = 0;
-    for (const pid of ids) { if (sick.has(pid)) continue; const l = logOf.get(lgOf(pid)); if (l && l[key] !== null && l[key] !== undefined && (l[key] || lt[key].open)) { need++; if (l[key]) sent++; } }
+    for (const pid of ids) { if (gone.has(pid)) continue; const l = logOf.get(lgOf(pid)); if (l && l[key] !== null && l[key] !== undefined && (l[key] || lt[key].open)) { need++; if (l[key]) sent++; } }
     return { need, sent, late: lt[key].late };
   };
   const stands = asgs.filter((a) => a.kind === "stand").map((a) => {
@@ -29184,12 +29221,12 @@ function agencySnap(db2, gid) {
     return { kind: a.kind, label: String(a.short ?? a.displayName ?? a.code), open: isOpen(a), guards: ids.map(chip), logs: a.kind === "medical" ? logsFor(ids, "checkout") : { need: 0, sent: 0, late: false } };
   }).filter((u) => u.guards.length);
   const onIds = new Set(entries.map((e) => e.personnelId).filter((pid) => byId.has(pid)));
-  // Sick / Out guards come off their post (Joey 2026-12-22) but still count as scheduled today.
+  // Out guards come off their post (Joey 2026-12-22) but still count as scheduled today.
   const schedIds = new Set([...onIds, ...dc.filter((c) => c.off && byId.has(c.personnelId)).map((c) => c.personnelId)]);
   const openStands = stands.filter((s) => s.open);
   const missing = [];
-  for (const s of stands) if (s.logs.need > s.logs.sent) missing.push({ where: s.label, kind: "stand", n: s.logs.need - s.logs.sent, late: lt.stand.late, due: LS.stand.due, overdue: LS.stand.overdue, who: s.guards.filter((g) => !g.sick && logOf.get(g.id)?.stand === false).map((g) => g.id) });
-  for (const u of units) if (u.logs.need > u.logs.sent) missing.push({ where: u.label, kind: "checkout", n: u.logs.need - u.logs.sent, late: lt.checkout.late, due: LS.checkout.due, overdue: LS.checkout.overdue, who: u.guards.filter((g) => !g.sick && logOf.get(g.id)?.checkout === false).map((g) => g.id) });
+  for (const s of stands) if (s.logs.need > s.logs.sent) missing.push({ where: s.label, kind: "stand", n: s.logs.need - s.logs.sent, late: lt.stand.late, due: LS.stand.due, overdue: LS.stand.overdue, who: s.guards.filter((g) => !g.gone && logOf.get(g.id)?.stand === false).map((g) => g.id) });
+  for (const u of units) if (u.logs.need > u.logs.sent) missing.push({ where: u.label, kind: "checkout", n: u.logs.need - u.logs.sent, late: lt.checkout.late, due: LS.checkout.due, overdue: LS.checkout.overdue, who: u.guards.filter((g) => !g.gone && logOf.get(g.id)?.checkout === false).map((g) => g.id) });
   // Cleaning Log: one send by anyone working covers the day.
   let clean = null;
   try {
@@ -29231,8 +29268,8 @@ function agencySnap(db2, gid) {
   return {
     today, weekStart: ws, at: new Date().toISOString(), published, late, overdueAt,
     me: { id: gid, name: String(me.name ?? ""), captain: me.captain === true },
-    staff: { onDuty: [...onIds].filter((pid) => !sick.has(pid)).length, scheduled: schedIds.size, sick: [...schedIds].filter((pid) => sick.has(pid)).length, out: changes.filter((c) => c.kind === "out").length, supervisors: [...onIds].map(lgOf).filter((x) => /^B\d/.test(x)).sort((a, b) => a.localeCompare(b, void 0, { numeric: true })) },
-    stands: { open: openStands.length, total: stands.length, staffed: openStands.filter((s) => s.guards.some((g) => !g.sick)).length },
+    staff: { onDuty: [...onIds].filter((pid) => !gone.has(pid)).length, scheduled: schedIds.size, out: changes.filter((c) => c.kind === "out").length, supervisors: [...onIds].map(lgOf).filter((x) => /^B\d/.test(x)).sort((a, b) => a.localeCompare(b, void 0, { numeric: true })) },
+    stands: { open: openStands.length, total: stands.length, staffed: openStands.filter((s) => s.guards.some((g) => !g.gone)).length },
     beaches, units, changes, moves,
     logs: { built: !!(ov && (ov.built.stand || ov.built.checkout)), missing, clean, training: trainLog, sched: { checkout: ov?.built.checkout ? lt.checkout : null, stand: ov?.built.stand ? lt.stand : null } },
     fleet: { total: fleet.length, down: fleetDown, due: fleetDue },
@@ -29606,10 +29643,10 @@ function pushCtx(db2) {
     slotAsg: (id) => slotAsg.get(id),
     person: (g) => people.find((p) => p.active !== false && String(p.lgNumber ?? "").toUpperCase() === g),
     // null = week not published (unknown: never alert on it), else this guard's posts that day
-    // Why a guard has no post: they were logged Sick or Out / Other and came off their stand (Joey 2026-12-22).
+    // Why a guard has no post: they were logged Out and came off their stand (Joey 2026-12-22).
     offWhy(p, date) {
       const c = Object.values(weeks.get(weekStartOf(date))?.dailyChanges ?? {}).find((x) => x && x.off && x.date === date && String(x.personnelId) === String(p.id));
-      return !c ? "" : c.kind === "sick" ? "You're logged as sick." : c.reason === "Time off" ? "You have time off." : `You're logged as ${c.reason === "Other" || !c.reason ? "out" : c.reason}${c.time ? ` (${c.time})` : ""}.${c.reason === "Late In" ? " Check with your supervisor for your post when you arrive." : ""}`;
+      return !c ? "" : c.reason === "Time off" ? "You have time off." : `You're logged as ${c.reason === "Other" || !c.reason ? "out" : c.reason}${c.time ? ` (${c.time})` : ""}.${c.reason === "Late In" ? " Check with your supervisor for your post when you arrive." : ""}`;
     },
     asg(p, date) {
       const ws = weekStartOf(date);
@@ -30012,9 +30049,8 @@ var PUSH_FL_ST = { ok: "In Service", due: "Maintenance Due", out: "Out of Servic
 var pushIsSv = (g) => /^B\d/i.test(String(g));
 function pushDcText(c) {
   const who = String(c.who || "A guard"), where = c.where ? ` (${c.where})` : "";
-  if (c.kind === "sick") return `${who} sick${where}`;
   if (c.kind === "extra") return `${who} extra time +${c.hours ?? "?"} h${c.reason ? `, ${c.reason}` : ""}`;
-  return `${who} out: ${c.reason || "Other"}${c.time ? ` ${c.time}` : ""}${where}`;
+  return `${who} out${c.reason ? `: ${c.reason}` : ""}${c.time ? ` ${c.time}` : ""}${where}`;
 }
 async function pushSvTick(db2, R, today, now, quiet) {
   const S = Object.fromEntries(PUSH_SV_KEYS.map((k) => [k, Object.values(R.svg).some((x) => x[k])]));
@@ -30304,8 +30340,8 @@ function mpLog(db2) {
   return { events: all(db2, "SELECT * FROM missing_events ORDER BY id DESC LIMIT 1000").map((r) => ({ ...mpView(db2, r), day: beachToday(new Date(mpIso(r.at))), byName: names.get(r.by) ?? "", closedName: names.get(r.closed_by) ?? "" })) };
 }
 // Who is on duty now (Joey 2026-12-24: everyone on duty is alerted). On duty = a post on today's published schedule and
-// not sick for the whole day. Also: a guard logged for Extra time today, one who comes in late (from that time) or
-// leaves early (until then), one sick for part of the day, and the Chief and Captain, who are never on the schedule, on
+// not out for the whole day. Also: a guard logged for Extra time today, one who comes in late (from that time) or
+// leaves early (until then), one out for part of the day, and the Chief and Captain, who are never on the schedule, on
 // their working days. When it isn't clear, they are alerted. If this week isn't published nobody can be ruled out, so
 // everyone counts. If no scheduled supervisor is on duty, every supervisor does: someone has to close the event.
 var mpCmd = (g) => g === "B1" || g === "B2";
@@ -30317,9 +30353,9 @@ function mpDuty(db2) {
   const works = (p) => {
     const a = ctx.asg(p, today);
     if (a === null) return true;
-    const mine = chg.filter((c) => String(c.personnelId) === String(p.id)), sick = mine.find((c) => c.kind === "sick"), out = mine.find((c) => c.kind === "out");
-    if (sick && sick.whole !== false) return false;
-    if (a.length || sick || mine.some((c) => c.kind === "extra")) return true;
+    const mine = chg.filter((c) => String(c.personnelId) === String(p.id)), out = mine.find((c) => c.kind === "out");
+    if (dcOutAll(out)) return false;
+    if (a.length || dcOutPart(out) || mine.some((c) => c.kind === "extra")) return true;
     // The page writes the time as "9:30 AM", Melvin as "09:30": both are read as minutes, never compared as text.
     if (out) { const t = arTcMin(out.time); return out.reason === "Late In" ? t == null || arMin(now) >= t : out.reason === "Early Out" ? t == null || arMin(now) < t : false; }
     if (!mpCmd(lg(p))) return false;
@@ -30955,7 +30991,7 @@ async function ltReports(db2, item, day) {
   return out;
 }
 // Who worked where on one day, for the Staffing page of BP Leadership Daily Updates (Joey 2026-12-22). The week's entries
-// already hold the day's moves, and Sick / Out guards are off them, so daily changes always win over the published schedule.
+// already hold the day's moves, and Out guards are off them, so daily changes always win over the published schedule.
 function leadStaff(db2, date) {
   const docs = (c) => all(db2, "SELECT data FROM app_docs WHERE collection = ? AND data IS NOT NULL", c).map((r) => JSON.parse(r.data));
   const w = readDoc(db2, "weeks", weekStartOf(date));
@@ -30973,10 +31009,9 @@ function leadStaff(db2, date) {
   const postsOf = (list, pid) => [...new Set(list.filter((e) => String(e.personnelId) === String(pid)).map((e) => slotAsg.get(String(e.slotId))))];
   const dc = Object.values(w.dailyChanges ?? {}).filter((c) => c && c.date === date && (lg(c.personnelId) || c.who)).sort((a, b) => String(a.at).localeCompare(String(b.at)));
   const idOf = (c) => lg(c.personnelId) || wtStr(c.who, 20);
-  const partSick = (c) => c.kind === "sick" && c.whole === false;
-  const gone = new Set(dc.filter((c) => c.kind === "sick" && !partSick(c)).map((c) => String(c.personnelId)));
+  const gone = new Set(dc.filter(dcOutAll).map((c) => String(c.personnelId)));
   const span = (c) => [c.time, c.from && c.to ? `${c.from}-${c.to}` : c.from || c.to].filter(Boolean).map((t) => String(t).replace(/\b(\d{2}):(\d{2})\b/g, (_, h, m) => `${h % 12 || 12}:${m} ${h < 12 ? "AM" : "PM"}`))[0] ?? "";
-  const why = (c) => wtStr([c.kind === "sick" ? "sick" : c.reason || c.kind, span(c) || (partSick(c) && c.hours ? `${c.hours} h` : "")].filter(Boolean).join(" "), 80);
+  const why = (c, off) => wtStr([c.reason || (off ? "" : c.kind), span(c) || (dcOutPart(c) && c.hours ? `${c.hours} h` : "")].filter(Boolean).join(" "), 80);
   const origAll = at(orig?.entries);
   const moved = new Set();
   const guards = (a) => {
@@ -30987,7 +31022,7 @@ function leadStaff(db2, date) {
         const was = postsOf(origAll, pid);
         if (!was.includes(a)) { const now = postsOf(entries, pid), left = was.filter((x) => !now.includes(x)); notes.push(left.length ? `from ${left.map(nameOf).join(", ")}` : "added"); moved.add(pid); }
       }
-      for (const c of dc) if (String(c.personnelId) === pid && (c.kind !== "sick" || partSick(c))) notes.push(why(c));
+      for (const c of dc) if (String(c.personnelId) === pid && !dcOutAll(c)) notes.push(why(c));
       return { id: lg(pid), name: nm(pid), note: notes.join(", ") };
     }).sort((x, y) => num(x.id, y.id));
   };
@@ -31015,16 +31050,16 @@ function leadStaff(db2, date) {
   add("oth", "Other posts", other);
   const offRow = (l, list) => list.length ? [{ l, off: true, g: list.map((c) => {
     const was = [...new Set([...at(c.off).map((e) => slotAsg.get(String(e.slotId))), ...gone.has(String(c.personnelId)) ? postsOf(entries, c.personnelId) : []])].map(nameOf);
-    return { id: idOf(c), name: nm(c.personnelId), note: [l === "Sick" ? partSick(c) ? why(c) : "" : why(c), was.length ? `was ${was.join(", ")}` : ""].filter(Boolean).join(", ") };
+    return { id: idOf(c), name: nm(c.personnelId), note: [why(c, true), was.length ? `was ${was.join(", ")}` : ""].filter(Boolean).join(", ") };
   }) }] : [];
   const away = (c) => gone.has(String(c.personnelId)) || !onIds.has(String(c.personnelId));
-  add("off", "Off today's schedule", [...offRow("Sick", dc.filter((c) => c.kind === "sick" && away(c))), ...offRow("Out", dc.filter((c) => c.kind === "out" && away(c)))]);
+  add("off", "Off today's schedule", [...offRow("Out", dc.filter((c) => c.kind === "out" && away(c)))]);
   for (const c of extra) c.personnelId != null && onIds.add(String(c.personnelId));
   return { date, published: true, onDuty: onIds.size, changes: dc.length + moved.size, groups };
 }
 // Call on (Joey 2026-12-22): what a supervisor reads to ECC, opened from the "Daily Roster (ECC)" item. Stands in service
 // (open with a guard on them), then squads and vessels with a crew, then Beach units (B units on today's schedule) by number.
-// The week's entries already hold today's moves. Guards sick all day are left out, and Sick / Out takes guards off their post.
+// The week's entries already hold today's moves. Guards out all day are left out, and Out takes guards off their post.
 // Not in service (Joey 2026-12-24): `down` lists stands closed today, open with no guard or marked Out of Service in
 // Maintenance, then squads, boats and jet skis with no crew today or down in Fleet. ECC only needs to know
 // what is out, so repairs, reasons and "in the shop" stay out of it, and so does the rest of Fleet (ATVs, trucks, trailers).
@@ -31048,7 +31083,7 @@ function callOn(db2) {
   if (!w || w.status !== "published") return { date, at, published: false, stands: [], off: [], units: [], beach: [], down: callSort([...fleet.values()]) };
   const lgs = new Map(docs("personnel").map((p) => [String(p.id), String(p.lgNumber ?? "").toUpperCase()]));
   const dc = Object.values(w.dailyChanges ?? {}).filter((c) => c && c.date === date);
-  const gone = new Set(dc.filter((c) => c.kind === "sick" && c.whole !== false).map((c) => String(c.personnelId)));
+  const gone = new Set(dc.filter(dcOutAll).map((c) => String(c.personnelId)));
   const onSlot = /* @__PURE__ */ new Map();
   for (const e of Object.values(w.entries ?? {})) {
     if (!e || e.date !== date || gone.has(String(e.personnelId)) || !lgs.get(String(e.personnelId))) continue;
@@ -33023,8 +33058,8 @@ var AR_DOW = ["Sat", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri"];
 var arDow = (d) => (new Date(`${d}T12:00:00Z`).getUTCDay() + 1) % 7;
 var arMin = (s) => { const [h, m] = s.split(":").map(Number); return h * 60 + (m || 0); };
 var arQ = (h) => Math.round(h * 4) / 4;
-// Joey 2026-12-22: a guard logged Sick / Out is taken off their post; the log keeps the removed entries in `off`.
-// Hours still start from the shift they were scheduled for, then take off the sick / late / early time.
+// Joey 2026-12-22: a guard logged Out is taken off their post; the log keeps the removed entries in `off`.
+// Hours still start from the shift they were scheduled for, then take off the out time (dcOutH).
 function offEntries(w, date, pid) {
   return Object.values(w?.dailyChanges ?? {}).filter((c) => c && c.off && c.date === date && String(c.personnelId) === String(pid)).flatMap((c) => Object.values(c.off)).filter(Boolean);
 }
@@ -33039,15 +33074,16 @@ function arHours(sh, onShift, evs) {
   return { hours: arQ((onShift ? sh.hoursPerShift : 0) + o / 60), extra: arQ(o / 60) };
 }
 var arNum = (h) => Math.round((Number(h) || 0) * 100) / 100;
-// Hours of a day's event times that do not count for a guard, by one log of that day: the guard was away by then (sick, no show,
+// Hours of a day's event times that do not count for a guard, by one log of that day: the guard was away by then (out, no show,
 // late, left early), or extra time was logged for the same minutes and counts by itself. Only time outside the shift: what is
 // lost of the shift itself is taken off in arWalk. The page follows the same rule (bpEvLost in index.html).
 function arEvLost(c, sh, onShift, evs) {
   const hm = (x) => /^\d{2}:\d{2}$/.test(x ?? "") ? arMin(x) : null, f = hm(c.from), u = hm(c.to), all = [0, 9999];
   let w = null;
-  if (c.kind === "sick") w = c.whole !== false ? all : !onShift ? null : f != null ? [f, u == null || u >= arMin(sh.end) ? 9999 : u] : c.off ? all : null; // hours only, no clock time: as long as the guard is off the event
+  if (dcOutAll(c)) w = all;
+  else if (dcOutPart(c)) w = !onShift ? null : f != null ? [f, u == null || u >= arMin(sh.end) ? 9999 : u] : c.off ? all : null; // hours only, no clock time: as long as the guard is off the event
   else if (c.kind === "out") {
-    const r = AR_OUT_OLD[c.reason] ?? c.reason, m = arTcMin(c.time);
+    const r = dcOutWhy(c), m = arTcMin(c.time);
     w = r === "No call / No show" || r === "Time off" ? all : !onShift || m == null ? null : r === "Late In" ? [0, m] : r === "Early Out" ? [m, 9999] : null;
   } else if (c.kind === "extra" && f != null && u != null) w = [f, u <= f ? u + 1440 : u];
   if (!w) return 0;
@@ -33066,18 +33102,16 @@ function arDaysOff(p, d) {
 }
 // ---------- Timecard audit (Joey, 2026-12-20) ----------
 // Per guard per day: Late in / Early out (Daily changes "out", minutes vs the shift), Early in / Late out (Daily changes "extra"),
-// Sick, Vacation / Personal holiday (Time off), No call / No show, overtime. Weekly rows add the
+// Out (all of it, outH), Vacation / Personal holiday (Time off), No call / No show, overtime. Weekly rows add the
 // admin's "Timecard audit" sign-off (personnel doc tcAudit[weekStart] = { by, at }). Always read live when a zip is built.
 // arWalk is the ONE day-by-day walk for hours worked and overtime (Joey 2026-12-21: overtime starts only after 40 hours
-// actually worked in the week, Saturday to Friday; sick time is not time worked). The Timecard audit files (arTimecard) and
+// actually worked in the week, Saturday to Friday; out time is not time worked). The Timecard audit files (arTimecard) and
 // the Archive's overtime rows (arCollect, overtime.csv) are both built from it, so the two cannot disagree. The page's
 // Personnel report follows the same rule (bpoBase / bpoWeekOf, BPO_OT = 40).
-// Paid leave (Vacation, Personal holiday, Comp time, Sick) counts hours only on days the person would have worked, not on
+// Paid leave (Vacation, Personal holiday, Comp time) and Out count hours only on days the person would have worked, not on
 // their days off of that week (same as bpoWorks on the page). With no days off set every day counts.
 var AR_TC_OLD = { "Stayed late": "Late Out", "Came in early": "Early In" };
 var AR_LEAVE = { vacation: "Vacation", leave: "Personal holiday", comp: "Comp time" };
-// Out reasons under their earlier names (the same list as the page's dcOldReasons): counted like today's names.
-var AR_OUT_OLD = { "Late arrival": "Late In", "Left early": "Early Out", "No call / no show": "No call / No show" };
 function arTcMin(t) {
   const m = /^\s*(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m?\.?\s*$/i.exec(t || "");
   if (m) return (+m[1] % 12 + (m[3].toLowerCase() === "p" ? 12 : 0)) * 60 + Number(m[2] ?? 0);
@@ -33106,20 +33140,23 @@ function arWalk(db2, from, to) {
       const tod = mine.filter((t) => t.startDate <= d && t.endDate >= d);
       const toff = tod.find((t) => t.type !== "extra_workday" && t.type !== "swap_in")?.type ?? "";
       const off = tod.some((t) => t.type === "swap_in") ? false : tod.some((t) => t.type === "swap_off") ? true : arDaysOff(p, d).has(arDow(d));
-      const r = { date: d, week: ws, guard: lg, name: arStr(p.name), posts: uniq.map((a) => arStr(a.displayName)).join(", "), lateIn: "", lateInMin: "", earlyIn: "", earlyInMin: "", earlyOut: "", earlyOutMin: "", lateOut: "", lateOutMin: "", otH: 0, sickH: "", vacationH: "", personalHolidayH: "", compH: "", noCallNoShow: "", other: [] };
+      const r = { date: d, week: ws, guard: lg, name: arStr(p.name), posts: uniq.map((a) => arStr(a.displayName)).join(", "), lateIn: "", lateInMin: "", earlyIn: "", earlyInMin: "", earlyOut: "", earlyOutMin: "", lateOut: "", lateOutMin: "", otH: 0, outH: "", vacationH: "", personalHolidayH: "", compH: "", noCallNoShow: "", other: [] };
       // Scheduled Overtime (an extra day) makes a day off a working day; when they were posted on it, that shift counts and no leave is used.
       const works = !off || !uniq.length && tod.some((t) => t.type === "extra_workday") && !tod.some((t) => t.type === "swap_off");
       if (!works && AR_LEAVE[toff]) r.other.push(`${AR_LEAVE[toff]} on a day off (no hours)`);
       else if (toff === "vacation") r.vacationH = hp; else if (toff === "leave") r.personalHolidayH = hp; else if (toff === "comp") r.compH = hp; else if (toff === "training") r.other.push("Training"); else if (toff === "other") r.other.push("Time off");
       let xt = 0, lost = 0;
       for (const c of chg) {
-        if (c.kind === "sick") { const sh = c.whole === false && Number(c.hours) > 0 ? Math.min(Number(c.hours), hp) : hp; if (works || uniq.length) r.sickH = arNum((Number(r.sickH) || 0) + sh); else r.other.push("Sick on a day off (no hours)"); lost += sh; }
-        else if (c.kind === "out") {
-          const why = AR_OUT_OLD[c.reason] ?? (arStr(c.reason) || "Other"), m = arTcMin(c.time);
-          if (why === "Late In") { r.lateIn = arStr(c.time); r.lateInMin = m == null ? "" : Math.max(0, m - s0); lost += m == null ? 0 : Math.max(0, m - s0) / 60; }
-          else if (why === "Early Out") { r.earlyOut = arStr(c.time); r.earlyOutMin = m == null ? "" : Math.max(0, s1 - m); lost += m == null ? 0 : Math.max(0, s1 - m) / 60; }
-          else if (why === "No call / No show") { r.noCallNoShow = "yes"; lost += hp; }
-          else { if (why === "Time off") lost += hp; r.other.push(`Out: ${why}${c.details ? ` (${c.details})` : ""}`); } // Time off: the post was taken off, nothing was worked (same as bpoBase)
+        if (c.kind === "out") {
+          const why = arStr(dcOutWhy(c)), m = arTcMin(c.time), h = dcOutH(c, sh);
+          if (why === "Time off" && works && AR_LEAVE[toff]); // counted as leave already
+          else if (h > 0 && (works || uniq.length)) r.outH = arNum((Number(r.outH) || 0) + h);
+          else if (h > 0) r.other.push("Out on a day off (no hours)");
+          lost += h;
+          if (why === "Late In") { r.lateIn = arStr(c.time); r.lateInMin = m == null ? "" : Math.max(0, m - s0); }
+          else if (why === "Early Out") { r.earlyOut = arStr(c.time); r.earlyOutMin = m == null ? "" : Math.max(0, s1 - m); }
+          else if (why === "No call / No show") r.noCallNoShow = "yes";
+          else { const t = [why, dcOutPart(c) && c.from ? `${c.from}${c.to ? `-${c.to}` : ""}` : "", arStr(c.details)].filter(Boolean).join(", "); if (t || !h) r.other.push(`Out: ${t || "Other"}`); }
         } else if (c.kind === "extra") {
           const why = AR_TC_OLD[c.reason] ?? arStr(c.reason), mins = Math.round((Number(c.hours) || 0) * 60), fr = /^\d{2}:\d{2}$/.test(c.from || "") ? arMin(c.from) : null;
           xt += Number(c.hours) || 0;
@@ -33149,16 +33186,16 @@ function arWalk(db2, from, to) {
         overtime.push({ date: d, guard: lg, name: arStr(p.name), posts: r.posts, dayOff: off ? "yes" : "", scheduledH: r.scheduledH, workedH: r.workedH, otH: r.otH, why: why.join("; ") });
       }
       r.other = r.other.join("; ");
-      const any = r.lateIn || r.earlyIn || r.earlyInMin || r.earlyOut || r.lateOut || r.lateOutMin || r.otH || r.sickH || r.vacationH || r.personalHolidayH || r.compH || r.noCallNoShow || r.other;
+      const any = r.lateIn || r.earlyIn || r.earlyInMin || r.earlyOut || r.lateOut || r.lateOutMin || r.otH || r.outH || r.vacationH || r.personalHolidayH || r.compH || r.noCallNoShow || r.other;
       const k = `${lg}|${ws}`;
-      if (!weeks.has(k)) weeks.set(k, { week: ws, from: ws, to: addDays(ws, 6), guard: lg, name: arStr(p.name), daysInRange: 0, scheduledH: 0, workedH: 0, lateIn: 0, lateInMin: 0, earlyIn: 0, earlyInMin: 0, earlyOut: 0, earlyOutMin: 0, lateOut: 0, lateOutMin: 0, otH: 0, sickDays: 0, sickH: 0, vacationDays: 0, vacationH: 0, personalHolidayDays: 0, personalHolidayH: 0, compDays: 0, compH: 0, noCallNoShow: 0, audited: "no", auditedBy: "", auditedAt: "", _act: p.active !== false });
+      if (!weeks.has(k)) weeks.set(k, { week: ws, from: ws, to: addDays(ws, 6), guard: lg, name: arStr(p.name), daysInRange: 0, scheduledH: 0, workedH: 0, lateIn: 0, lateInMin: 0, earlyIn: 0, earlyInMin: 0, earlyOut: 0, earlyOutMin: 0, lateOut: 0, lateOutMin: 0, otH: 0, outDays: 0, outH: 0, vacationDays: 0, vacationH: 0, personalHolidayDays: 0, personalHolidayH: 0, compDays: 0, compH: 0, noCallNoShow: 0, audited: "no", auditedBy: "", auditedAt: "", _act: p.active !== false });
       const W = weeks.get(k);
       W.daysInRange++; W.scheduledH = arNum(W.scheduledH + r.scheduledH); W.workedH = arNum(W.workedH + r.workedH); W.otH = arNum(W.otH + r.otH);
       if (r.lateIn !== "") { W.lateIn++; W.lateInMin += Number(r.lateInMin) || 0; }
       if (r.earlyIn !== "" || r.earlyInMin !== "") { W.earlyIn++; W.earlyInMin += Number(r.earlyInMin) || 0; }
       if (r.earlyOut !== "") { W.earlyOut++; W.earlyOutMin += Number(r.earlyOutMin) || 0; }
       if (r.lateOut !== "" || r.lateOutMin !== "") { W.lateOut++; W.lateOutMin += Number(r.lateOutMin) || 0; }
-      if (r.sickH !== "") { W.sickDays++; W.sickH = arNum(W.sickH + Number(r.sickH)); }
+      if (r.outH !== "") { W.outDays++; W.outH = arNum(W.outH + Number(r.outH)); }
       if (r.vacationH !== "") { W.vacationDays++; W.vacationH += hp; }
       if (r.personalHolidayH !== "") { W.personalHolidayDays++; W.personalHolidayH += hp; }
       if (r.compH !== "") { W.compDays++; W.compH += hp; }
@@ -33231,7 +33268,7 @@ function arCollect(db2, from, to) {
   D.daily = [];
   D.swaps = [];
   for (const [, w] of weeks) {
-    for (const c of Object.values(w.dailyChanges ?? {})) if (c && c.id && inR(c.date)) D.daily.push({ date: c.date, guard: lgOf(c.personnelId), name: nameOf(c.personnelId), change: c.kind === "sick" ? "Sick" : c.kind === "extra" ? "Extra time" : "Out", reason: arStr(c.reason), time: arStr(c.time), from: arStr(c.from), to: arStr(c.to), hours: c.kind === "extra" ? arNum(c.hours) : "", details: arStr(c.details), by: arStr(c.by), at: arStr(c.at) });
+    for (const c of Object.values(w.dailyChanges ?? {})) if (c && c.id && inR(c.date)) D.daily.push({ date: c.date, guard: lgOf(c.personnelId), name: nameOf(c.personnelId), change: c.kind === "extra" ? "Extra time" : "Out", reason: arStr(c.reason), time: arStr(c.time), from: arStr(c.from), to: arStr(c.to), hours: c.kind === "extra" || c.kind === "out" && c.hours ? arNum(c.hours) : "", details: arStr(c.details), by: arStr(c.by), at: arStr(c.at) });
     for (const s of Object.values(w.swaps ?? {})) if (s && s.id && inR(s.date)) D.swaps.push({ date: s.date, off: arStr(s.off), covers: arStr(s.in), posts: (s.posts || []).join(", "), payBack: arStr(s.payback?.date), payBackPosts: (s.payback?.posts || []).join(", "), override: arStr(s.reason), note: arStr(s.note), moved: s.moved ? "yes" : "no (published)", by: arStr(s.by), at: arStr(s.at), status: s.undone ? `Undone by ${arStr(s.undone.by)}` : "Active" });
   }
   D.daily.sort((a, b) => a.date.localeCompare(b.date) || a.at.localeCompare(b.at));
@@ -33366,9 +33403,9 @@ function arReadme(title, from, to, sets, parts, capt) {
     "",
     "Columns named date, from, to and week are beach days. Clock times such as at, asked and answered are in UTC (5 hours ahead of the beach in winter, 4 in summer), so in the evening they show the next day.",
     "Personnel, certifications and fleet/assets show the roster, records and units as they were when that month was saved.",
-    "Vacation, personal holiday, comp time and sick hours count only on days the person would have worked, not on their days off.",
+    "Vacation, personal holiday, comp time and out hours count only on days the person would have worked, not on their days off.",
     // Late logs for the last days of a month come in after it was saved: then overtime.csv and the timecard files differ.
-    ...parts.some((p) => p.saved) && sets.has("timecard") ? ["", "The timecard-audit files always show the hub at the moment of this download. Every other file of a saved month shows it as it was on the day it was saved.", "If something in that month was changed since (a late sick call, for example), overtime.csv still has the old hours. Press Save again for that month in Settings > Archive, then download it again."] : []
+    ...parts.some((p) => p.saved) && sets.has("timecard") ? ["", "The timecard-audit files always show the hub at the moment of this download. Every other file of a saved month shows it as it was on the day it was saved.", "If something in that month was changed since (a late call-out, for example), overtime.csv still has the old hours. Press Save again for that month in Settings > Archive, then download it again."] : []
   ];
   return lines.join("\r\n") + "\r\n";
 }
@@ -33423,6 +33460,9 @@ function arLoad(db2, month) {
   const r = get(db2, "SELECT data, created_at FROM archive_months WHERE month = ?", month);
   if (!r) return null;
   const snap = JSON.parse(arZlib.gunzipSync(Buffer.from(r.data)).toString("utf8"));
+  // Months saved before Sick became Out (2026-12-31).
+  for (const d of snap.data?.daily ?? []) if (d.change === "Sick") d.change = "Out";
+  for (const [ws, w] of Object.entries(snap.raw?.weeks ?? {})) snap.raw.weeks[ws] = dcOutFix(w);
   snap.savedAt = r.created_at;
   // Months saved before day notes had their own rows still hold them inside the weeks.
   snap.data.dayNotes ??= arDayNotes(Object.entries(snap.raw?.weeks ?? {}), snap.from, snap.to);
@@ -33833,7 +33873,7 @@ async function fbRoute(req, res, url, db2, me, method, dbPath) {
 //   1. these routes run on their own SQLite connection, opened read-only, so SQLite itself refuses any write;
 //   2. only GET is answered, and nothing here calls Watchtower, sends an alert or reads a request body;
 //   3. each route lists the fields it returns, so a field added to a record later stays private until it is added here;
-//   4. never returned: passwords, PINs, alert subscriptions and keys, pay, time off, form answers, who was sick,
+//   4. never returned: passwords, PINs, alert subscriptions and keys, pay, time off, form answers, who was out and why,
 //      missing persons' names or descriptions, B units' training (captains only), typed notes about people.
 var RO_MIN_KEY = 32, RO_MAX_DAYS = 31, RO_PER_MIN = 60, RO_BAD_MAX = 10, RO_BAD_MS = 15 * 6e4;
 var roKey = () => { const k = (process.env.HUB_READ_KEY ?? "").trim(); return k.length >= RO_MIN_KEY ? k : ""; };
@@ -33927,12 +33967,12 @@ var RO_ROUTES = {
     const rows = roVals(w?.entries).map((e) => { const x = slots.get(String(e.slotId)); return { date: arStr(e.date), post: arStr(x?.a.displayName || x?.a.code), kind: arStr(x?.a.kind), slot: arStr(x?.s.name), lg: P.lg(e.personnelId), source: arStr(e.source), backup: !!e.backup, locked: !!e.locked }; });
     return { week, exists: !!w, status: w ? arStr(w.status || "draft") : null, version: w?.version ?? null, entries: rows.sort((a, b) => a.date.localeCompare(b.date) || a.post.localeCompare(b.post, void 0, { numeric: true }) || a.slot.localeCompare(b.slot, void 0, { numeric: true })) };
   }],
-  "/ro/daily-changes": ["Daily changes; ?week=YYYY-MM-DD (sick and other absences both show as away)", (db2, q) => {
+  "/ro/daily-changes": ["Daily changes; ?week=YYYY-MM-DD (an absence shows as away)", (db2, q) => {
     const week = roWeek(q), P = roPeople(db2), known = ["Late In", "Early Out", "No call / No show"];
     return { week, changes: roVals(readDoc(db2, "weeks", week)?.dailyChanges).filter((c) => c.id).map((c) => {
       const base = { date: arStr(c.date), lg: P.lg(c.personnelId), by: arStr(c.by), at: arStr(c.at) };
       if (c.kind === "extra") return { ...base, change: "extra", from: arStr(c.from), to: arStr(c.to), hours: arNum(c.hours) };
-      if (c.kind === "sick" || c.kind === "out") return { ...base, change: "away", ...c.kind === "out" && known.includes(c.reason) ? { reason: c.reason, time: arStr(c.time) } : {} };
+      if (c.kind === "out") return { ...base, change: "away", ...known.includes(c.reason) ? { reason: c.reason, time: arStr(c.time) } : {} };
       return { ...base, change: arStr(c.kind) };
     }).sort((a, b) => a.date.localeCompare(b.date) || a.at.localeCompare(b.at)) };
   }],
@@ -34015,7 +34055,7 @@ function roRoute(req, res, path, url, method, opts, conn) {
 // TV view (Joey 2026-12-24, "Shoreline"): /tv shows today's stands, units, other assignments and training on a television.
 // A TV opens /tv and shows a 4-digit code; an admin types it in Settings > TV once. After that the TV holds its own cookie
 // (only its hash is stored) that can read the day and nothing else, until an admin removes it. A device where an admin is
-// signed in connects by itself. Who is sick or out is never sent: anyone in the room can read a TV.
+// signed in connects by itself. Who is out is never sent: anyone in the room can read a TV.
 var TV_COOKIE = "bps_tv", TV_CODE_MS = 10 * 6e4, TV_MAX = 20;
 var tvReady = /* @__PURE__ */ new WeakSet();
 var tvCodes = /* @__PURE__ */ new Map(); // code -> { key, ip, until, token }
@@ -34097,7 +34137,7 @@ function tvDay(db2) {
   // Everything that isn't a stand, squad or vessel: events, day assignments, and guards working extra.
   const entries = Object.values(w?.entries ?? {}).filter((e) => e && e.date === date);
   const dc = Object.values(w?.dailyChanges ?? {}).filter((c) => c && c.date === date);
-  const gone = new Set(dc.filter((c) => c.kind === "sick" && c.whole !== false).map((c) => String(c.personnelId)));
+  const gone = new Set(dc.filter(dcOutAll).map((c) => String(c.personnelId)));
   for (const a of docs("assignments").filter((a) => a.active !== false && a.kind !== "stand" && !CALL_KINDS.includes(a.kind) && (!a.dayOnly || a.dayOnly === date)).sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0))) {
     const ids = new Set((Array.isArray(a.slots) ? a.slots : []).map((s) => String(s.id)));
     const guards = [...new Set(entries.filter((e) => ids.has(String(e.slotId)) && !gone.has(String(e.personnelId))).map((e) => byId.get(String(e.personnelId))).filter(Boolean))];
@@ -34982,6 +35022,28 @@ function logCleanup(db2) {
     if (tr) writeDoc(db2, "config", "training", { ...tr, enabled: false });
     return true;
   });
+}
+// One-time (Joey 2026-12-31): Sick becomes Out in every week that is stored (dcOutFix). The config doc "sickout" marks it done.
+// The memory of the supervisors' Daily changes alert is reworded too, so the new word is not sent out as a change.
+function sickToOut(db2) {
+  return tx(db2, () => {
+    if (readDoc(db2, "config", "sickout")) return null;
+    let n = 0;
+    for (const { id, data } of all(db2, "SELECT id, data FROM app_docs WHERE collection = 'weeks' AND data IS NOT NULL")) {
+      const w = JSON.parse(data), next = dcOutFix(w);
+      if (next !== w) { writeDoc(db2, "weeks", id, next); n++; }
+    }
+    db2.exec(PUSH_SCHEMA);
+    for (const { k, v } of all(db2, "SELECT k, v FROM push_state WHERE k LIKE 'sv|dc|%'")) run(db2, "UPDATE push_state SET v = ? WHERE k = ?", String(v).replace(/ sick(?= \(|\\*")/g, " out"), k);
+    writeDoc(db2, "config", "sickout", { at: (/* @__PURE__ */ new Date()).toISOString(), weeks: n });
+    return n;
+  });
+}
+try {
+  const n = sickToOut(db);
+  if (n) console.log(`[daily changes] Sick is now Out in ${n} weeks`);
+} catch (err) {
+  console.error("[daily changes] could not rename Sick:", err);
 }
 try {
   if (logCleanup(db)) console.log("[logs] Training Log off for guards, Stand / Vehicle not due");
