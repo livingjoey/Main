@@ -171,7 +171,7 @@ test("two admins at the same moment: every entry is kept", async () => {
   assert.equal(new Set(now.map((e) => e.id)).size, 40);
 });
 
-test("the hub writes sign-ins, admin accounts, PINs, Captain Privileges and names itself", async () => {
+test("the hub writes sign-ins, admin accounts, PINs, and Captain Privileges itself", async () => {
   const n = (await log()).length, NEW = "Fresh-Pass-2026", since = async () => (await log()).slice(n).map((e) => `${e.admin}: ${e.action}${e.detail ? ` | ${e.detail}` : ""}`);
   const acct = async (id) => { const { salt: _s, hash: _h, ...a } = (await hub.admin(`/store/admins/${id}`)).body.data; return a; };
   ok(await b5("/store/admins/9007", "PUT", { data: account("9007", "BEACH77", PASS2, { canOverride: true }) }), "add");
@@ -187,7 +187,7 @@ test("the hub writes sign-ins, admin accounts, PINs, Captain Privileges and name
   assert.equal((await b7("/store/snapshot")).status, 401);
   assert.deepEqual(await since(), [
     "BEACH55: Added admin | BEACH77 · can approve overrides", "BEACH77: Signed in", "BEACH55: Reset password | BEACH77", "BEACH2: Changed override permission | BEACH77: no",
-    "BEACH2: Deactivated admin | BEACH77", "BEACH2: Activated admin | BEACH77", "BEACH2: Changed admin ID | BEACH77 → BEACH88", "BEACH2: Changed admin name | BEACH88: Admin BEACH77 → Someone Else", "BEACH2: Deleted admin | BEACH88"]);
+    "BEACH2: Deactivated admin | BEACH77", "BEACH2: Activated admin | BEACH77", "BEACH2: Changed admin ID | BEACH77 → BEACH88", "BEACH2: Deleted admin | BEACH88"]);
   const m = (await log()).length, more = async () => (await log()).slice(m).map((e) => `${e.admin}: ${e.action}${e.detail ? ` | ${e.detail}` : ""}`);
   // Your own password.
   const own = await signIn("BEACH55", PASS5);
@@ -203,13 +203,13 @@ test("the hub writes sign-ins, admin accounts, PINs, Captain Privileges and name
   // People.
   ok(await b5("/store/personnel/1001", "PATCH", { data: { captain: true } }), "captain");
   ok(await b5("/store/personnel/1001", "PATCH", { data: { captain: false } }), "no captain");
-  ok(await b5("/store/personnel/1030", "PATCH", { data: { name: "Somebody New" } }), "name");
+  ok(await b5("/store/personnel/1030", "PATCH", { data: { name: "Somebody New" } }), "a name is never kept or logged");
   ok(await b5("/store/personnel/1030", "PATCH", { data: { labelColor: "red" } }), "nothing to log");
   ok(await b5("/store/personnel/1077", "PUT", { data: { id: 1077, lgNumber: "B77", name: "New Captain", active: true, captain: true, certs: [], daysOff: [] } }), "a new person who is a captain");
   ok(await b5("/store/personnel/1077", "DELETE"), "and gone");
   assert.deepEqual(await more(), [
     "BEACH55: Signed in", "BEACH55: Changed own password", "BEACH55: Signed in", "BEACH55: Set temporary PIN | LG30", "BEACH55: Set official PIN | LG30", "BEACH55: Removed PIN | LG30",
-    "BEACH55: Gave Captain Privileges | B1", "BEACH55: Removed Captain Privileges | B1", "BEACH55: Changed name | LG30: Test Guard Thirty → Somebody New", "BEACH55: Gave Captain Privileges | B77"]);
+    "BEACH55: Gave Captain Privileges | B1", "BEACH55: Removed Captain Privileges | B1", "BEACH55: Gave Captain Privileges | B77"]);
 });
 
 test("a save that is refused leaves no entry", async () => {

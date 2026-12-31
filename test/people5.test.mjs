@@ -133,9 +133,9 @@ test("the number of somebody active is refused, whatever is asked for", async ()
   for (const more of [{}, { takeOver: true }]) {
     const r = await put({ id: 1101, lgNumber: "LG30", name: "New Hire" }, more);
     assert.equal(r.status, 409);
-    assert.equal(r.body.error, "LG30 already belongs to Test Guard Thirty. Pick another number.");
+    assert.equal(r.body.error, "LG30 already belongs to someone else. Pick another number.");
   }
-  assert.deepEqual(ok(await hub.admin("/store/number?id=1101&lg=LG30"), "ask"), { name: "Test Guard Thirty" });
+  assert.deepEqual(ok(await hub.admin("/store/number?id=1101&lg=LG30"), "ask"), { taken: true });
   assert.deepEqual(ok(await hub.admin("/store/number?id=1101&lg=LG55"), "ask"), {});
 });
 
@@ -143,13 +143,12 @@ test("the number of an inactive person: they keep every record as LG10-OLD, the 
   ok(await patch(1010, { active: false }), "LG10 left");
   const had = where("LG10");
   const asked = ok(await hub.admin("/store/number?id=1102&lg=LG10"), "ask");
-  assert.deepEqual(asked, { old: "LG10-OLD", name: "Test Guard Ten", gone: false });
+  assert.deepEqual(asked, { old: "LG10-OLD", gone: false });
   const old = await put({ id: 1102, lgNumber: "LG10", name: "New Hire" });
   assert.equal(old.status, 409, "a page from before the update still finds the number taken");
   assert.deepEqual(where("LG10"), had, "and nothing was moved");
   ok(await put({ id: 1102, lgNumber: "LG10", name: "New Hire" }, { takeOver: true }), "given to the new person");
   assert.equal(person(1010).lgNumber, "LG10-OLD");
-  assert.equal(person(1010).name, "Test Guard Ten");
   assert.deepEqual(where("LG10-OLD"), had, "all of it went along");
   assert.deepEqual(where("LG10"), ["personnel/1010", "personnel/1102"], "under LG10 there is only the new person, and the note who made room");
   assert.equal((await hub.guard("/public/push/status", "LG10", PIN)).status, 401, "the old PIN does not open it");
@@ -175,7 +174,7 @@ test("next time it is LG10-OLD2, and two admins at the same moment: one gets it,
   ok(await patch(1102, { active: false }), "the second one left too");
   const both = await Promise.all([1103, 1104].map((id) => put({ id, lgNumber: "LG10", name: `Hire ${id}` }, { takeOver: true })));
   assert.deepEqual(both.map((r) => r.status).sort(), [200, 409]);
-  assert.match(both.find((r) => r.status === 409).body.error, /^LG10 already belongs to Hire 110\d\. Pick another number\.$/);
+  assert.match(both.find((r) => r.status === 409).body.error, /^LG10 already belongs to someone else\. Pick another number\.$/);
   assert.equal(person(1102).lgNumber, "LG10-OLD2");
   assert.equal(person(1010).lgNumber, "LG10-OLD");
   assert.ok(where("LG10-OLD2").includes("training_logs.guard") && where("LG10-OLD").includes("training_logs.guard"), "each has their own records");
@@ -189,21 +188,15 @@ test("a new person takes over the number of somebody active: one save, all or no
   assert.equal((await put({ id: 1302, lgNumber: "B8", name: "Next Holder" }, { takeOver: "1001" })).status, 409, "nor is the name of somebody else");
   assert.equal(person(1001).active, true);
   ok(await put({ id: 1302, lgNumber: "B8", name: "Next Holder" }, { takeOver: "1301" }), "taken over");
-  assert.deepEqual([person(1301).lgNumber, person(1301).active, person(1301).name], ["B8-OLD", false, "First Holder"]);
+  assert.deepEqual([person(1301).lgNumber, person(1301).active], ["B8-OLD", false]);
   assert.deepEqual(where("B8-OLD"), had);
   assert.deepEqual(where("B8"), ["personnel/1301", "personnel/1302"]);
-});
-
-test("a completely different name is asked about, a corrected one is not", () => {
-  const other = Function(`${/function bpsNameOther[\s\S]*?\n\}/.exec(page)[0]}; return bpsNameOther`)();
-  for (const [a, b] of [["Ann Ray", "Anne Ray"], ["Ann Ray", "Ann Miller"], ["Jon Reed", "John Reid"], ["Sam", "Samuel Ortiz"], ["José Díaz", "Jose Diaz"], ["Ray, Ann", "Ann Ray"], ["", "Ann Ray"], ["Michael Ortiz", "Mike Ortiz"]]) assert.equal(other(a, b), false, `${a} > ${b}`);
-  for (const [a, b] of [["Ann Ray", "Sam Lee"], ["Test Supervisor One", "Maria Gomez"], ["Open", "Sam Lee"]]) assert.equal(other(a, b), true, `${a} > ${b}`);
 });
 
 test("coming back: an old number cannot be switched on, a new one brings the records along", async () => {
   const no = await patch(1010, { active: true });
   assert.equal(no.status, 409);
-  assert.equal(no.body.error, "LG10-OLD is an old number. Give Test Guard Ten a new number first, then make them active.");
+  assert.equal(no.body.error, "LG10-OLD is an old number. Give this person a new number first, then make them active.");
   // A page that still has the record from before writes the old number back: somebody else has it now.
   const stale = await put({ id: 1010, lgNumber: "LG10", name: "Test Guard Ten" });
   assert.equal(stale.status, 409);
@@ -251,7 +244,7 @@ test("somebody deleted: no more alerts; the same person put back has their recor
   ok(await put(p), "put back by a page that still had them");
   assert.deepEqual(where("LG20"), [...had, "personnel/1020"].sort(), "their records are theirs again");
   ok(await hub.admin("/store/personnel/1020", "DELETE"), "deleted again");
-  assert.deepEqual(ok(await hub.admin("/store/number?id=1105&lg=LG20"), "ask"), { old: "LG20-OLD", name: "Test Guard Twenty", gone: true });
+  assert.deepEqual(ok(await hub.admin("/store/number?id=1105&lg=LG20"), "ask"), { old: "LG20-OLD", gone: true });
   ok(await put({ id: 1105, lgNumber: "LG20", name: "Another Hire" }), "nobody has the number, so it can be given, by an older page too");
   assert.deepEqual(where("LG20"), ["personnel/1105"]);
   assert.deepEqual(where("LG20-OLD").filter((x) => x !== "number_left.number"), had);

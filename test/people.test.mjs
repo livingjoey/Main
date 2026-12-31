@@ -85,27 +85,27 @@ test("profile: three certifications tapped quickly on a slow connection are all 
   const page = await pageFor({ slowMs: 120 });
   // The taps arrive before the first save has come back: each one waits its turn and builds on the one before.
   const taps = ["EMR", "EMT", "PMD"].map((c) => page.save(key, addCert(c)));
-  await page.save(key, (cur) => ({ ...cur, name: "Renamed Straight After" }));
+  await page.save(key, (cur) => ({ ...cur, labelColor: "yellow" }));
   await Promise.all(taps);
   const now = await stored(key);
   assert.deepEqual(now.certs, ["BASIC", "EMR", "EMT", "PMD"]);
-  assert.equal(now.name, "Renamed Straight After");
+  assert.equal(now.labelColor, "yellow");
   assert.equal(page.sent.length, 4, "four saves, one after the other");
   assert.ok(page.sent.every((s) => Number.isInteger(s.ifSeq) && s.ifSeq > 0), "every save names the version it was worked out from");
 });
 
-test("profile: one admin renames a guard while another ticks a certification, and both are stored", async () => {
+test("profile: one admin changes a label while another ticks a certification, and both are stored", async () => {
   const key = `personnel/${hub.people[3].id}`;
   const a = await pageFor(), b = await pageFor();
-  const ra = await a.save(key, (cur) => ({ ...cur, name: "Renamed By A" }));
+  const ra = await a.save(key, (cur) => ({ ...cur, labelColor: "yellow" }));
   // B's page has not heard of A's change yet.
   const rb = await b.save(key, addCert("EMR"));
   assert.deepEqual([...ra.clashes], []);
   assert.deepEqual([...rb.clashes], []);
   const now = await stored(key);
-  assert.equal(now.name, "Renamed By A");
+  assert.equal(now.labelColor, "yellow");
   assert.deepEqual(now.certs, ["BASIC", "EMR"]);
-  assert.equal(b.cache.get(key).name, "Renamed By A", "B's page now shows A's change too");
+  assert.equal(b.cache.get(key).labelColor, "yellow", "B's page now shows A's change too");
 });
 
 test("profile: two admins tick different certifications at the same moment, and both are stored", async () => {
@@ -125,15 +125,15 @@ test("profile: two admins tick different certifications at the same moment, and 
 test("profile: both admins change the very same box: the first one stays and the second admin is told", async () => {
   const key = `personnel/${hub.people[0].id}`;
   const a = await pageFor(), b = await pageFor();
-  await a.save(key, (cur) => ({ ...cur, name: "Name From A", radio: "R-1" }));
-  const rb = await b.save(key, (cur) => ({ ...cur, name: "Name From B", captain: true }));
-  assert.deepEqual([...rb.clashes], ["name"]);
+  await a.save(key, (cur) => ({ ...cur, radio: "R-1", phone: "P-1" }));
+  const rb = await b.save(key, (cur) => ({ ...cur, radio: "R-2", captain: true }));
+  assert.deepEqual([...rb.clashes], ["radio"]);
   const now = await stored(key);
-  assert.equal(now.name, "Name From A");
   assert.equal(now.radio, "R-1");
+  assert.equal(now.phone, "P-1");
   assert.equal(now.captain, true, "the part of B's change that did not clash is stored");
-  const note = b.box.bpsClashNote("B1", ["name"]);
-  assert.equal(note, "Someone else changed B1's name at the same moment. It was left the way they made it. Check it, and change it again if you still need to.");
+  const note = b.box.bpsClashNote("B1", ["ID"]);
+  assert.equal(note, "Someone else changed B1's ID at the same moment. It was left the way they made it. Check it, and change it again if you still need to.");
 });
 
 test("profile: a change that asks for what is already stored sends nothing", async () => {
@@ -153,9 +153,9 @@ test("profile: a second try after a dropped connection cannot wipe out a change 
     assert.equal((await hub.admin(`/store/${key}`, "PATCH", { data: { radio: "R-99" } })).status, 200);
     await page.sync();
   });
-  await page.save(key, (cur) => ({ ...cur, name: "Saved On The Second Try" }));
+  await page.save(key, (cur) => ({ ...cur, labelColor: "yellow" }));
   const now = await stored(key);
-  assert.equal(now.name, "Saved On The Second Try");
+  assert.equal(now.labelColor, "yellow");
   assert.equal(now.radio, "R-99", "the other admin's change is still there");
 });
 
@@ -164,12 +164,12 @@ test("profile: when the connection is down the save fails with plain words and n
   const page = await pageFor();
   const was = await stored(key);
   page.failNext(2);
-  await assert.rejects(() => page.save(key, (cur) => ({ ...cur, name: "Never Stored" })), (e) => e instanceof page.xe && e.message === "Could not save. Check your connection and try again.");
+  await assert.rejects(() => page.save(key, (cur) => ({ ...cur, labelColor: "red" })), (e) => e instanceof page.xe && e.message === "Could not save. Check your connection and try again.");
   assert.deepEqual(await stored(key), was);
-  assert.equal(page.box.bpsNotSaved(new page.xe("Could not save. Check your connection and try again."), "B2", ["name"]), "B2's name was not saved. Check your connection and try again.");
+  assert.equal(page.box.bpsNotSaved(new page.xe("Could not save. Check your connection and try again."), "B2", ["ID"]), "B2's ID was not saved. Check your connection and try again.");
   // The next change goes through as usual: a failed save does not block the ones after it.
-  await page.save(key, (cur) => ({ ...cur, name: "Stored After All" }));
-  assert.equal((await stored(key)).name, "Stored After All");
+  await page.save(key, (cur) => ({ ...cur, labelColor: "red" }));
+  assert.equal((await stored(key)).labelColor, "red");
 });
 
 test("profile: a change to someone another admin has just removed is refused, and they are not brought back", async () => {

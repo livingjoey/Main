@@ -99,7 +99,7 @@ test("one ID number, one person: the second of two admins who give out the same 
     const add = (id, lgNumber, name, more = {}) => hub.admin(`/store/personnel/${id}`, "PUT", { data: { id, lgNumber, name, active: true, labelColor: "white", certs: [], daysOff: [], ...more } });
     const said = await Promise.all([add(880001, "LG96", "New Guard One"), add(880002, "LG96", "New Guard Two")]);
     assert.deepEqual(said.map((r) => r.status).sort(), [200, 409]);
-    assert.match(said.find((r) => r.status === 409).body.error, /^LG96 already belongs to New Guard (One|Two)\. Pick another number\.$/);
+    assert.match(said.find((r) => r.status === 409).body.error, /^LG96 already belongs to someone else\. Pick another number\.$/);
     assert.equal((await add(880003, "LG97", "New Guard Three")).status, 200);
     assert.equal((await hub.admin("/store/personnel/880003", "PATCH", { data: { lgNumber: "LG96" } })).status, 409, "changing an ID to a used one");
     assert.equal((await hub.admin("/store/personnel/880003", "PATCH", { data: { certs: ["EMT"] } })).status, 200, "everything else saves as before");

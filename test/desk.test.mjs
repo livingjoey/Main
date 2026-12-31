@@ -57,10 +57,6 @@ test("a page left open over night moves on to the new day, and to the new week o
   assert.deepEqual([box.drawn, box.Z.weekStart], [3, "2027-01-16"]);
 });
 
-test("the PDF kept of a replaced week leaves the last names out, so the guard numbers keep their normal size", () => {
-  assert.match(cut("async function bpePdf(", "async function bpeUpload("), /showNames:!1/);
-});
-
 test("Reset session after Discard copy: this admin's guards come off, somebody else's stay", async () => {
   const plain = (v) => JSON.parse(JSON.stringify(v)), D = "2027-01-11", slot = (k, who, locked = false) => ({ id: who * 10, date: D, slotId: k, personnelId: who, locked });
   const box = {
