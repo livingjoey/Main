@@ -7,7 +7,6 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { inflateRawSync } from "node:zlib";
 import { DatabaseSync } from "node:sqlite";
 import { startHub, addDays, beachToday, PIN, ADMIN } from "./helpers.mjs";
 
@@ -81,40 +80,3 @@ test("the phone on which a guard chose the own PIN is known at once", async () =
   } finally { await h.stop(); }
 });
 
-// The files of a .zip: name -> text.
-function unzip(b) {
-  const out = {};
-  let i = b.lastIndexOf(Buffer.from([0x50, 0x4b, 5, 6])), p = b.readUInt32LE(i + 16);
-  for (let n = b.readUInt16LE(i + 10); n--;) {
-    const len = b.readUInt16LE(p + 28), at = b.readUInt32LE(p + 42), from = at + 30 + b.readUInt16LE(at + 26) + b.readUInt16LE(at + 28), data = b.subarray(from, from + b.readUInt32LE(p + 20));
-    out[b.toString("utf8", p + 46, p + 46 + len)] = (b.readUInt16LE(p + 10) ? inflateRawSync(data) : data).toString("utf8");
-    p += 46 + len + b.readUInt16LE(p + 30) + b.readUInt16LE(p + 32);
-  }
-  return out;
-}
-
-test("a download has no pay in the change log: week, month, everything, and a saved month", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "hub-pay-")), dbPath = join(dir, "hub.db"), h = await startHub({ DB_PATH: dbPath });
-  try {
-    const today = beachToday(), month = today.slice(0, 7), before = addDays(`${month}-01`, -1);
-    const entries = [["Rate updated", "LG10 $21.35 \u2192 $1,023.45 from 2026-12-28"], ["Rate replaced", "LG20 $21.35 \u2192 none"], ["Updated fleet", "ATV-3: note: repair was $75"]];
-    const events = Object.fromEntries(entries.map(([action, detail], i) => [5001 + i, { id: 5001 + i, at: `${before}T15:00:00.000Z`, admin: ADMIN.identifier, action, detail }]));
-    for (const [id, e] of Object.entries(events)) assert.equal((await h.admin(`/store/audit/${today}`, "PATCH", { data: { events: { [id]: e } } })).status, 200);
-    const zip = async (range, key, pay) => { const r = await fetch(`${h.base}/store/archive/zip?range=${range}&key=${key}${pay ? "&pay=1" : ""}`, { headers: { cookie: h.cookie, "x-requested-with": "bps" } }); assert.equal(r.status, 200); return unzip(Buffer.from(await r.arrayBuffer())); };
-    const look = async (range, key) => {
-      const without = Object.entries(await zip(range, key, true)), all = without.map(([, t]) => t).join("\n");
-      for (const [name, t] of without) for (const sum of ["21.35", "023.45"]) assert.equal(t.includes(sum), false, `${range} ${key}: ${name} has a rate`);
-      assert.ok(all.includes("LG10 (pay left out) \u2192 (pay left out) from 2026-12-28"), "the entry itself is still there");
-      assert.ok(all.includes("LG20 (pay left out) \u2192 none"));
-      assert.ok(all.includes("repair was $75"), "any other entry stays as it is");
-    };
-    await look("week", today); await look("month", month); await look("all", "");
-    // The month before, saved as it was then.
-    const db = new DatabaseSync(dbPath);
-    db.prepare("INSERT INTO app_docs (collection, id, data, seq, updated_at) VALUES ('audit', ?, ?, 1, datetime('now'))").run(before, JSON.stringify({ events })); db.close();
-    assert.equal((await h.admin(`/store/archive/save?month=${before.slice(0, 7)}`, "POST")).status, 200);
-    await look("month", before.slice(0, 7));
-    // On the hub itself nothing changes: the admins read the entry as it was written.
-    assert.ok(JSON.stringify((await h.admin(`/store/audit/${today}`)).body).includes("$1,023.45"));
-  } finally { await h.stop(); rmSync(dir, { recursive: true, force: true }); }
-});

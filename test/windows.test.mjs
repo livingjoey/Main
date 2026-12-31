@@ -74,7 +74,7 @@ test("Melvin closes on Escape only when no other window is open", () => {
   assert.match(ai, /if \(e\.key !== "Escape" \|\| !d\.classList\.contains\("open"\)\) return;\s*if \(!\[\.\.\.document\.querySelectorAll\(\x27\[role="dialog"\]\x27\)\]\.some\(\(x\) => x !== d && x\.getClientRects\(\)\.length\)\) close\(\);\s*\}, true\);/);
 });
 
-test("on a dark device, Maintenance group titles and the guards in Old records use the hub's own dark colours", () => {
+test("on a dark device, Maintenance group titles use the hub's own dark colours", () => {
   // The helper colours exist only in the hub's two dark blocks, so a light screen keeps the old colour (the fallback).
   for (const name of ["--dk-soft: var(--surface2)", "--dk-ink: var(--ink)", "--dk-muted: var(--muted)", "--dk-onaccent: #08111b"]) {
     assert.equal(page.split(name).length - 1, 2, `${name} is set in the two dark blocks and nowhere else`);
@@ -82,8 +82,6 @@ test("on a dark device, Maintenance group titles and the guards in Old records u
   const light = page.slice(page.indexOf(":root {"), page.indexOf("@media (prefers-color-scheme: dark) {"));
   assert.ok(!light.includes("--dk-"), "the light colours do not define them");
   assert.match(page, /\.fl-gh \{[^}]*background: var\(--dk-soft, #f8fafc\);/, "Maintenance group bar: dark surface on a dark device, the old colour otherwise");
-  assert.match(page, /\.wo-g b\{[^}]*color:var\(--dk-ink,#0f1d3a\)\}/, "guard in Old records");
-  assert.match(page, /\.wo-g small\{[^}]*color:var\(--dk-muted,#64748b\)\}/, "small line under it");
   // every use carries the old light colour as its fallback
   for (const m of page.matchAll(/var\(--dk-[a-z]+(.)/g)) assert.equal(m[1], ",", "a --dk- colour is never used without a fallback");
 });

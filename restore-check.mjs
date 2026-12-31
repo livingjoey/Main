@@ -81,11 +81,11 @@ function checkDatabase(dbFile, picturesInBackup) {
     line('Time off requests', n('SELECT COUNT(*) AS n FROM time_off_requests'));
     line('Training logs', n('SELECT COUNT(*) AS n FROM training_logs'));
     line('Tasks (Projects)', n('SELECT COUNT(*) AS n FROM pj_items'));
-    line('Lost and Found reports', n('SELECT COUNT(*) AS n FROM lost_items'));
+    if (one('SELECT COUNT(*) AS n FROM lost_items')) line('Lost and Found reports', n('SELECT COUNT(*) AS n FROM lost_items')); // backups from 2026 only
     line('Saved archive months', `${months.length}${months.length ? ` (${months[0]} to ${months[months.length - 1]})` : ''}`);
     line('Phones signed up for alerts', n('SELECT COUNT(*) AS n FROM push_subs'));
     line('Newest change to the schedule', newest ? `${newest} UTC` : 'none');
-    if (picturesInBackup) {
+    if (picturesInBackup && named.length) {
       const missing = named.filter((p) => !picturesInBackup.has(`lost-photos/${p}.jpg`));
       line('Lost and Found pictures', `${named.length} named in the database, ${named.length - missing.length} of them in this backup`);
       if (missing.length) console.log(`  NOTE: ${missing.length} picture(s) named in the database are not in the backup. Those reports will show without a picture.`);
@@ -168,7 +168,7 @@ function main() {
       if (made) console.log(`  ${made[0].trim()}`);
     }
     for (const e of pictures) if (!takeOut(fd, e, null)) stop(`${e.name} inside the .zip is damaged. Download the backup again, or try an earlier one.`);
-    console.log(`  pictures: ${pictures.length} Lost and Found picture(s), all whole`);
+    if (pictures.length) console.log(`  pictures: ${pictures.length} Lost and Found picture(s), all whole`);
     work = workFolder([target, dirname(resolve(file)), tmpdir()].filter(Boolean));
     const dbCopy = join(work, 'beach-patrol.db');
     if (!takeOut(fd, dbEntry, dbCopy)) stop('beach-patrol.db inside the .zip is damaged. Download the backup again, or try an earlier one.');
@@ -180,7 +180,7 @@ function main() {
       // The pictures are written into the work folder first. Only when everything is there: the old database and
       // pictures are moved aside (never deleted), and the new ones are moved into place.
       const picCopy = join(work, 'lost-photos');
-      mkdirSync(picCopy, { mode: 0o700 });
+      if (pictures.length) mkdirSync(picCopy, { mode: 0o700 }); // backups from 2026 can have them
       for (const e of pictures) if (!takeOut(fd, e, join(picCopy, basename(e.name)))) stop(`${e.name} could not be written whole. Nothing was changed. Check the free space on the disk.`);
       if (old.length) {
         const aside = join(target, `before-restore-${new Date().toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-')}`);
@@ -188,9 +188,9 @@ function main() {
         for (const f of old) renameSync(join(target, f), join(aside, f));
         console.log(`The database and pictures that were in ${target} are now in ${aside}. Nothing was deleted.`);
       }
-      renameSync(picCopy, join(target, 'lost-photos'));
+      if (pictures.length) renameSync(picCopy, join(target, 'lost-photos'));
       renameSync(dbCopy, join(target, 'beach-patrol.db'));
-      console.log(`Unpacked into ${target}: beach-patrol.db and lost-photos (${pictures.length} picture(s)).`);
+      console.log(`Unpacked into ${target}: beach-patrol.db${pictures.length ? ` and lost-photos (${pictures.length} picture(s))` : ''}.`);
       console.log('Next: point the hub back at this database (DEPLOY.md, "Restoring from a full backup", step 5).');
     }
   } finally {

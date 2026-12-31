@@ -1,5 +1,5 @@
 // Watchtower, its forms and the daily logs are out of the hub (2026-12-31). Guards fill out every log in Watchtower itself.
-// What was logged before sits read only in Settings > Old records until it is deleted.
+// What was logged before is deleted (test/clean-up.test.mjs).
 // Run with: node --test test/watchtower-out.test.mjs
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
@@ -42,35 +42,12 @@ test("a page that is still open on a form hears that nothing was sent, and to us
 
 test("the page has no form, no daily log and no link to Watchtower left", () => {
   const page = read("index.html"), found = page.match(/watchtower/gi) ?? [];
-  assert.equal(found.length, 1, "only the line in Old records that says where the Cleaning Log is filled out now");
-  assert.ok(page.includes("Guards now fill it out in Watchtower."));
+  assert.equal(found.length, 0);
   assert.ok(!/watchtower/i.test(read("tv.html")));
   for (const gone of ["Daily Logs", "Logs Complete", "Squad Check", "Leadership Daily", "Log Report", "Log streak", "log-report"]) assert.ok(!page.includes(gone), gone);
   // The server asks nobody for a Watchtower key and never calls it.
   assert.ok(!/WATCHTOWER_|https?:\/\/[^"`]*watchtower/.test(read("server.mjs")));
   assert.ok(!/watchtower/i.test(read("render.yaml")));
-});
-
-test("Old records: who sent the Cleaning Log, each log once, and only what was really sent", async () => {
-  const r = await hub.admin("/store/old/cleaning");
-  assert.equal(r.status, 200);
-  assert.deepEqual(r.body.days.map((d) => [d.day, d.logs.map((l) => l.by)]), [["2026-12-21", ["LG20"]], ["2026-12-20", ["LG10"]]]);
-  assert.ok(!/Test Guard|Test Captain/.test(JSON.stringify(r.body)), "numbers only");
-});
-
-test("Old records: an item that is still held can be marked, and it is for admins only", async () => {
-  await hub.admin("/store/old/lost"); // makes the table on a new hub
-  const db = new DatabaseSync(file);
-  db.prepare("INSERT INTO lost_items (key, kind, by, at, stand, note, status) VALUES ('wtout-0001', 'found', 'LG10', '2026-12-20T15:00:00Z', 5, 'Red towel', 'holding')").run();
-  db.close();
-  const [item] = (await hub.admin("/store/old/lost")).body.items;
-  assert.equal(item.note, "Red towel");
-  assert.equal((await hub.admin("/store/old/lost/status", "POST", { id: item.id, status: "returned" })).status, 200);
-  assert.equal((await hub.admin("/store/old/lost")).body.items[0].status, "returned");
-  for (const path of ["missing", "lost", "cleaning"]) {
-    assert.equal((await fetch(`${hub.base}/store/old/${path}`)).status, 401, path);
-    assert.notEqual((await hub.guard(`/store/old/${path}`, "LG10", PIN)).status, 200, path);
-  }
 });
 
 test("the LT Checklist keeps the days that a form had ticked off", async () => {

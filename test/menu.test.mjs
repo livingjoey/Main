@@ -27,7 +27,7 @@ function menu(at, { asked = 0, tasks = 0 } = {}) {
 test("every page is one step away: in the side menu in the usual order, and on a phone once, in the bar or under More", () => {
   const main = list.filter((r) => !r.group).map((r) => r.id);
   assert.deepEqual(main, ["schedule", "training", "fleet", "inventory", "projects", "personnel", "timeoff", "settings", "admins"]);
-  assert.equal(list.length, 19, "all pages were read from the list");
+  assert.equal(list.length, 18, "all pages were read from the list");
   const m = menu("schedule");
   assert.deepEqual(m.go(m.side), ["my", ...main]);
   assert.deepEqual(m.go(m.bar), ["schedule", "fleet", "timeoff", "personnel"]);

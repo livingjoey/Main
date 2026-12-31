@@ -23,25 +23,15 @@ const pin = async (id) => ok(await hub.admin(`/store/guard-pins/${id}/assign`, "
 
 // ---------- What the hub's list says, read from the server's own text ----------
 const listed = Function(`return ${/var NUM_COLS = (\{[\s\S]*?\n\});/.exec(source)[1]}`)();
-const inText = { watchtower_responses: "named", watchtower_sends: "attest", incident_notes: "info", pj_items: "data", push_state: "k" };
-// Tables of parts that are gone, still in the live database until the clean-up: a number that changes hands moves in them too.
-const OLD = `CREATE TABLE IF NOT EXISTS watchtower_responses (id TEXT PRIMARY KEY, form_id TEXT NOT NULL, form_name TEXT, day TEXT, at TEXT, lg TEXT, wt_user TEXT, wt_name TEXT, seen TEXT NOT NULL DEFAULT (datetime('now')));
-CREATE TABLE IF NOT EXISTS watchtower_training (id TEXT NOT NULL, lg TEXT NOT NULL, form_id TEXT, form_name TEXT, day TEXT, at TEXT, by_name TEXT, items TEXT, seen TEXT NOT NULL DEFAULT (datetime('now')), PRIMARY KEY (id, lg));
-CREATE TABLE IF NOT EXISTS training_wt_sends (src TEXT NOT NULL, log_id INTEGER NOT NULL, guard TEXT, form_id TEXT, status TEXT NOT NULL, response_id TEXT, error TEXT, body TEXT, at TEXT NOT NULL DEFAULT (datetime('now')), PRIMARY KEY (src, log_id));
-CREATE TABLE IF NOT EXISTS watchtower_disputes (lg TEXT NOT NULL, day TEXT NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', at TEXT NOT NULL DEFAULT (datetime('now')), PRIMARY KEY (lg, day, kind));
-CREATE TABLE IF NOT EXISTS watchtower_sends (key TEXT PRIMARY KEY, form_id TEXT NOT NULL, form_name TEXT, sent_by TEXT, at TEXT NOT NULL DEFAULT (datetime('now')), status TEXT NOT NULL, response_id TEXT, error TEXT, summary TEXT, body TEXT);
-CREATE TABLE IF NOT EXISTS log_streak_days (person TEXT NOT NULL, day TEXT NOT NULL, guard TEXT NOT NULL, status TEXT NOT NULL, rule TEXT NOT NULL, due TEXT NOT NULL, sent TEXT NOT NULL, streak INTEGER NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')), shown_at TEXT, PRIMARY KEY (person, day));
-CREATE TABLE IF NOT EXISTS log_streaks (person TEXT PRIMARY KEY, guard TEXT NOT NULL, current INTEGER NOT NULL, best INTEGER NOT NULL, best_day TEXT NOT NULL DEFAULT '', shifts INTEGER NOT NULL, synced_day TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT (datetime('now')));`;
+const inText = { pj_items: "data", push_state: "k" };
 // Every table of the hub, made from its own CREATE TABLE text (most are only made when somebody first uses that part of the hub).
 function createAll() {
-  db.exec(OLD);
   const start = source.indexOf("// src/hosted.ts");
   for (const m of source.slice(start).matchAll(/CREATE TABLE IF NOT EXISTS (\w+) \(/g)) {
     let i = start + m.index + m[0].length, depth = 1;
     while (depth && i < source.length) { const c = source[i++]; if (c === "(") depth++; else if (c === ")") depth--; else if (c === "-" && source[i] === "-") i = source.indexOf("\n", i); }
     db.exec(source.slice(start + m.index, i).replaceAll("${LF_OPEN}", "('')"));
   }
-  for (const [t, c] of [["watchtower_responses", "named TEXT"], ["watchtower_sends", "attest TEXT"], ["incident_notes", "info TEXT NOT NULL DEFAULT ''"], ["missing_events", "photo_by TEXT"], ["missing_events", "found_by TEXT"], ["missing_events", "closed_by TEXT"], ["lost_items", "status_by TEXT"]]) try { db.exec(`ALTER TABLE ${t} ADD COLUMN ${c}`); } catch {}
 }
 const tables = () => db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all().map((r) => r.name);
 const columns = (t) => db.prepare("SELECT name, type, \"notnull\" AS nn, dflt_value AS d, pk FROM pragma_table_info(?)").all(t);
@@ -53,12 +43,8 @@ function addRow(t, set) {
   const val = (c) => c.name in set ? set[c.name] : /INT|REAL/i.test(c.type) ? ++n : c.name === "day" ? hub.today : c.name === "info" ? "{}" : c.name === "items" ? "[]" : `x${++n}`;
   db.prepare(`INSERT INTO ${t} (${cols.map((c) => c.name).join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`).run(...cols.map(val));
 }
-const textFor = (t, lg, other) => ({
-  watchtower_responses: { named: `${other},${lg}` }, watchtower_sends: { attest: JSON.stringify({ by: lg, as: lg, name: "Somebody" }) },
-  incident_notes: { info: JSON.stringify({ res: ["Stand 5"], who: { "Stand 5": [lg, other] } }) }
-})[t] ?? {};
 function fill(lg, other = "LG30") {
-  for (const [t, cols] of Object.entries(listed)) addRow(t, { ...Object.fromEntries(cols.map((c) => [c, lg])), ...textFor(t, lg, other) });
+  for (const [t, cols] of Object.entries(listed)) addRow(t, { ...Object.fromEntries(cols.map((c) => [c, lg])) });
   addRow("pj_items", { data: JSON.stringify({ kind: "task", title: "Rinse the boards", gd: [lg, other], prog: { [lg]: { seenAt: "x" } } }) });
   const doc = JSON.parse(db.prepare("SELECT data FROM app_docs WHERE collection = 'config' AND id = 'training'").get().data);
   db.prepare("UPDATE app_docs SET data = ? WHERE collection = 'config' AND id = 'training'").run(JSON.stringify({ ...doc, guardRequired: { ...doc.guardRequired, [lg]: 55 } }));
@@ -87,10 +73,10 @@ after(async () => { try { db?.close(); } catch {} await hub?.stop(); rmSync(dir,
 
 test("every column that can hold a guard's number is on the list that moves", () => {
   // These hold the name of an admin, never a guard's number. A new column with such a name belongs here or in NUM_COLS.
-  const admins = new Set(["week_pdfs.created_by", "month_reports.created_by", "training_reports.created_by", "guard_pins.assigned_by", "guard_pins.set_by", "log_streak_skips.by", "time_off_requests.by",
+  const admins = new Set(["week_pdfs.created_by", "month_reports.created_by", "training_reports.created_by", "guard_pins.assigned_by", "guard_pins.set_by", "time_off_requests.by",
     "gear_issues.by", "gear_issues.cancelled_by", "medtrain_items.updated_by", "medtrain_assigns.by", "proto_docs.by", "proto_vers.live_by", "proto_checks.by", "tv_screens.added_by", "archive_months.created_by",
     "push_log.by", // the words of an alert as it went out
-    "watchtower_training.by_name"]);
+  ]);
   const hubTables = new Set([...source.slice(source.indexOf("// src/hosted.ts")).matchAll(/CREATE TABLE IF NOT EXISTS (\w+) \(/g)].map((m) => m[1]));
   const found = [...hubTables].flatMap((t) => columns(t).map((c) => [t, c.name])).filter(([, c]) => /^(guard|lg|by|instructor|number)$|_by$|^by_/.test(c)).map((x) => x.join("."));
   const missing = found.filter((x) => !admins.has(x) && x !== "number_left.number" && !(listed[x.split(".")[0]] ?? []).includes(x.split(".")[1]));

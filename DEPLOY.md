@@ -81,7 +81,7 @@ There are three kinds of copy. Only the first one can bring the whole hub back.
 
 - **Full backup (the one to keep).** Sign in, open **Settings → Archive** and press **Download full backup**. You get one file,
   `beach-patrol-full-backup-<date>.zip`. Inside are the hub's whole database (every schedule, log, saved PDF and report, the
-  monthly archive, admin sign-ins and guard PINs) and the Lost and Found pictures.
+  monthly archive, admin sign-ins and guard PINs).
   It's worth doing at the end of each week and before every update. To make the copy the hub needs free disk space about the
   size of its database. If the disk is too full, it says so.
   **Keep this file somewhere safe. It holds everyone's sign-in records.** Passwords and PINs are stored scrambled, not as typed,
@@ -162,14 +162,13 @@ Where things live on Render's disk:
 |---|---|
 | The database | `/var/data/beach-patrol.db`. The `DB_PATH` line on the **Environment** page names this file. |
 | Its two helper files, normally there only while the hub runs | `/var/data/beach-patrol.db-wal` and `/var/data/beach-patrol.db-shm` |
-| Lost and Found pictures | `/var/data/lost-photos/` |
 
 The two helper files belong to the database beside them. They must never be left beside a different database, which is why
 step 4 moves all three away together.
 
 > **How far these steps were tested.** The whole procedure was run from start to finish on a test computer on Dec 28, 2026,
 > with a folder standing in for Render's disk. A brand-new hub started from a full backup had the admins (their passwords
-> worked), the guard PINs, training logs, time off requests, tasks, Lost and Found pictures and saved archive months.
+> worked), the guard PINs, training logs, time off requests, tasks and saved archive months.
 > What could **not** be tried is Render itself. Everything marked *(Render: not tried)* comes from Render's own guides as
 > they read on Dec 28, 2026, and Render changes its screens from time to time. Do one practice run on a quiet day before
 > you need it.
@@ -216,10 +215,10 @@ node restore-check.mjs /var/data/restore/beach-patrol-full-backup-2026-12-28.zip
 ```
 
 - It checks the backup first and changes nothing unless the backup is good.
-- Then it moves the old database, its two helper files and the old Lost and Found pictures into a new folder,
+- Then it moves the old database and its two helper files into a new folder,
   `/var/data/before-restore-<date and time>/`. Nothing is deleted.
-- Then it puts the database from the backup at `/var/data/beach-patrol.db` and its pictures in `/var/data/lost-photos/`.
-  It leaves `/var/data/missing-photos/` alone.
+- Then it puts the database from the backup at `/var/data/beach-patrol.db`.
+- A backup made before January 2027 can still hold names, pay rates and old reports. The hub deletes them when it starts.
 - It must end with `This backup looks good.` and `Unpacked into /var/data`. (A line that starts with `ExperimentalWarning`
   is normal.)
 - If it says `STOP`, nothing was changed. Read what it says. It stops when the hub is still using the database (step 3 was
@@ -235,8 +234,7 @@ value back to exactly `/var/data/beach-patrol.db` → **Save and deploy**. Wait 
 
 - Open the hub and sign in as an admin with your usual password.
 - On a phone, open the guard view and sign in with a guard's PIN.
-- Look at this week's schedule, at **Settings → Archive** (the saved months are listed) and at a Lost and Found report that has
-  a picture.
+- Look at this week's schedule and at **Settings → Archive** (the saved months are listed).
 - Press **Download full backup** once, so you hold a backup of the hub as it is now. The "Last full backup" line on that page
   does not know about the file you just put back: a backup cannot hold a note about its own download.
 
@@ -265,7 +263,7 @@ database (step 3), move the restored files away and move the files in that folde
 ## Technical notes (for IT)
 
 - **Server:** `server.mjs` is the whole server bundled into one file. It needs Node ≥ 22.13 and the two npm packages named in `package.json` (`@anthropic-ai/sdk` and `@cantoo/pdf-lib`). Render installs them with `npm install` at every deploy (the build command in `render.yaml`), so a deploy needs the npm registry to be reachable. `npm start` runs it, and it serves `index.html` from the same folder.
-- **Data:** a single SQLite file at `DB_PATH` (the Render disk), plus two folders of pictures beside it: `lost-photos/` and `missing-photos/`. `node restore-check.mjs <file>` checks a full backup or a database file without changing it.
+- **Data:** a single SQLite file at `DB_PATH` (the Render disk). `node restore-check.mjs <file>` checks a full backup or a database file without changing it.
 - **Source:** the readable source (TypeScript, tests and the build scripts) is in the separate source zip. Rebuild the two files from it with `npm run build:web` plus the esbuild bundle step in its README.
 - **Security:**
   - Sign-in is checked on the server. Sessions use HttpOnly, SameSite=Strict, Secure cookies. An admin stays signed in for 2 weeks after signing in (`TOKEN_TTL_HOURS` changes it; the default is 336). Changing an admin's password signs that admin out on every device.
